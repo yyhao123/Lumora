@@ -1,0 +1,83 @@
+using Microsoft.Data.Sqlite;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Repositories;
+using Shiguang.Infrastructure.Options;
+
+namespace Shiguang.Infrastructure.Data;
+
+public sealed class SqliteAttachmentRepository : IAttachmentRepository
+{
+    private readonly StorageOptions _options;
+
+    public SqliteAttachmentRepository(StorageOptions options)
+    {
+        _options = options;
+    }
+
+    public async Task<IReadOnlyList<DiaryAttachment>> ListByEntryAsync(Guid entryId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, CreatedAt
+            FROM DiaryAttachments
+            WHERE DiaryEntryId = $entryId
+            ORDER BY CreatedAt DESC;
+            """;
+        command.Parameters.AddWithValue("$entryId", entryId.ToString());
+
+        var attachments = new List<DiaryAttachment>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            attachments.Add(new DiaryAttachment
+            {
+                Id = Guid.Parse(reader.GetString(0)),
+                DiaryEntryId = Guid.Parse(reader.GetString(1)),
+                FileName = reader.GetString(2),
+                LocalPath = reader.GetString(3),
+                ContentType = reader.GetString(4),
+                CreatedAt = DateTimeOffset.Parse(reader.GetString(5))
+            });
+        }
+
+        return attachments;
+    }
+
+    public async Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, CreatedAt)
+            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $createdAt)
+            ON CONFLICT(Id) DO UPDATE SET
+                FileName = excluded.FileName,
+                LocalPath = excluded.LocalPath,
+                ContentType = excluded.ContentType;
+            """;
+        command.Parameters.AddWithValue("$id", attachment.Id.ToString());
+        command.Parameters.AddWithValue("$entryId", attachment.DiaryEntryId.ToString());
+        command.Parameters.AddWithValue("$fileName", attachment.FileName);
+        command.Parameters.AddWithValue("$localPath", attachment.LocalPath);
+        command.Parameters.AddWithValue("$contentType", attachment.ContentType);
+        command.Parameters.AddWithValue("$createdAt", attachment.CreatedAt.ToString("O"));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM DiaryAttachments WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _options.DatabasePath }.ToString());
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return connection;
+    }
+}
