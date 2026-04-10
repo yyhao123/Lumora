@@ -21,6 +21,7 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryRepository, SqliteDiaryRepository>();
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
         services.AddSingleton<IAttachmentRepository, SqliteAttachmentRepository>();
+        services.AddSingleton<IAttachmentStorageService, AttachmentStorageService>();
         services.AddSingleton<IDiarySearchService, SqliteDiarySearchService>();
         services.AddSingleton<IDiaryArchiveService, SqliteDiaryArchiveService>();
         services.AddSingleton<IDiaryCalendarService, DiaryCalendarService>();

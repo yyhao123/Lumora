@@ -3,6 +3,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Data.Core;
 using Avalonia.Data.Core.Plugins;
 using Avalonia.Markup.Xaml;
+using AvaloniaWebView;
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.ViewModels;
@@ -16,6 +17,7 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        AvaloniaWebViewBuilder.Initialize(default);
         AvaloniaXamlLoader.Load(this);
     }
 

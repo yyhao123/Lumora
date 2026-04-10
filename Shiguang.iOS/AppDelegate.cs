@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.iOS;
+using Avalonia.WebView.iOS;
 using Foundation;
 
 namespace Shiguang.iOS;
@@ -12,6 +13,7 @@ public sealed partial class AppDelegate : AvaloniaAppDelegate<global::Shiguang.A
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         return base.CustomizeAppBuilder(builder)
-            .WithInterFont();
+            .WithInterFont()
+            .UseIosWebView();
     }
 }

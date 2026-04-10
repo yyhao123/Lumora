@@ -1,8 +1,21 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:web="using:AvaloniaWebView"
              x:Class="Shiguang.App.Views.DiaryEditorView"
              x:DataType="vm:DiaryEditorViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.editor-tool">
+      <Setter Property="Background" Value="#454B4F" />
+      <Setter Property="BorderBrush" Value="#5A5F63" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.editor-tool.active">
+      <Setter Property="Background" Value="#D97706" />
+      <Setter Property="BorderBrush" Value="#F59E0B" />
+      <Setter Property="Foreground" Value="#FFF7ED" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*"
         Background="#2B2F31"
         IsEnabled="{Binding HasSelection}">
@@ -59,22 +72,22 @@
         <StackPanel Orientation="Horizontal"
                     HorizontalAlignment="Left"
                     Spacing="4">
-          <Button MinWidth="28" Padding="6,2" Content="H" Command="{Binding InsertHeadingCommand}" />
-          <Button MinWidth="28" Padding="6,2" Content="B" FontWeight="Bold" Command="{Binding InsertBoldCommand}" />
-          <Button MinWidth="28" Padding="6,2" Content="I" FontStyle="Italic" Command="{Binding InsertItalicCommand}" />
-          <Button MinWidth="28" Padding="6,2" Content="~S" Command="{Binding InsertStrikeCommand}" />
-          <Button MinWidth="28" Padding="6,2" Content="•" Command="{Binding InsertBulletListCommand}" />
-          <Button MinWidth="28" Padding="6,2" Content="1." Command="{Binding InsertNumberedListCommand}" />
-          <Button MinWidth="28" Padding="6,2" Content="&gt;" Command="{Binding InsertQuoteCommand}" />
-          <Button MinWidth="34" Padding="6,2" Content="{}" Command="{Binding InsertCodeBlockCommand}" />
-          <Button MinWidth="34" Padding="6,2" Content="---" Command="{Binding InsertDividerCommand}" />
+          <Button x:Name="HeadingButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="H" Tag="heading" Click="ToolbarButton_Click" />
+          <Button x:Name="BoldButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="B" FontWeight="Bold" Tag="bold" Click="ToolbarButton_Click" />
+          <Button x:Name="ItalicButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="I" FontStyle="Italic" Tag="italic" Click="ToolbarButton_Click" />
+          <Button x:Name="StrikeButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="~S" Tag="strike" Click="ToolbarButton_Click" />
+          <Button x:Name="BulletButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="o" Tag="bullet" Click="ToolbarButton_Click" />
+          <Button x:Name="NumberedButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="1." Tag="numbered" Click="ToolbarButton_Click" />
+          <Button x:Name="QuoteButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="&gt;" Tag="quote" Click="ToolbarButton_Click" />
+          <Button x:Name="CodeButton" Classes="editor-tool" MinWidth="34" Padding="6,2" Content="{}" Tag="code" Click="ToolbarButton_Click" />
+          <Button x:Name="DividerButton" Classes="editor-tool" MinWidth="34" Padding="6,2" Content="---" Tag="divider" Click="ToolbarButton_Click" />
         </StackPanel>
 
         <Button DockPanel.Dock="Right"
                 MinWidth="58"
                 Margin="10,0,0,0"
                 Content="Save"
-                Command="{Binding SaveCommand}" />
+                Click="SaveButton_Click" />
       </DockPanel>
     </Border>
 
@@ -94,20 +107,15 @@
                    Text="{Binding Title, Mode=TwoWay}" />
         </Border>
 
-        <TextBox Grid.Row="1"
-                 Margin="18,16,12,12"
-                 Padding="22,18"
-                 AcceptsReturn="True"
-                 TextWrapping="Wrap"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 FontFamily="{Binding SelectedFontFamily}"
-                 FontSize="{Binding SelectedFontSize}"
-                 LineHeight="28"
-                 Background="#2F3335"
-                 BorderThickness="0"
-                 Watermark="Write Markdown here..."
-                 Text="{Binding Content, Mode=TwoWay}" />
+        <Border Grid.Row="1"
+                Margin="18,16,12,12"
+                BorderBrush="#202325"
+                BorderThickness="1"
+                CornerRadius="2"
+                Background="#2C3032">
+          <web:WebView x:Name="EditorWebView"
+                       Background="#2F3335" />
+        </Border>
       </Grid>
     </Border>
   </Grid>

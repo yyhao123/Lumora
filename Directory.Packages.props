@@ -13,6 +13,10 @@
         <PackageVersion Include="Avalonia.Desktop" Version="11.3.12" />
         <PackageVersion Include="Avalonia.iOS" Version="11.3.12" />
         <PackageVersion Include="Avalonia.Android" Version="11.3.12" />
+        <PackageVersion Include="WebView.Avalonia" Version="11.0.0.1" />
+        <PackageVersion Include="WebView.Avalonia.Desktop" Version="11.0.0.1" />
+        <PackageVersion Include="WebView.Avalonia.Android" Version="11.0.0.1" />
+        <PackageVersion Include="WebView.Avalonia.iOS" Version="11.0.0.1" />
 
         <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.0" />
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="9.0.4" />

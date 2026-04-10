@@ -1,5 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
+using Shiguang.Core.Attachments;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -10,6 +10,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
     private readonly IEditorDocumentService _documentService;
+    private readonly IAttachmentStorageService _attachmentStorageService;
     private DiaryEntry? _entry;
     private bool _suppressDirtyTracking;
 
@@ -18,6 +19,9 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _content = string.Empty;
+
+    [ObservableProperty]
+    private string _editorHtml = "<p><br></p>";
 
     [ObservableProperty]
     private bool _hasSelection;
@@ -46,10 +50,14 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     [ObservableProperty]
     private string _editorModeText = "Editing";
 
-    public DiaryEditorViewModel(IDiaryRepository diaryRepository, IEditorDocumentService documentService)
+    public DiaryEditorViewModel(
+        IDiaryRepository diaryRepository,
+        IEditorDocumentService documentService,
+        IAttachmentStorageService attachmentStorageService)
     {
         _diaryRepository = diaryRepository;
         _documentService = documentService;
+        _attachmentStorageService = attachmentStorageService;
     }
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
@@ -60,24 +68,28 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 
     public event EventHandler? StatusChanged;
 
+    public event EventHandler? EditorDocumentReloadRequested;
+
     public void LoadEntry(DiaryEntry? entry)
     {
         _suppressDirtyTracking = true;
         _entry = entry;
         Title = entry?.Title ?? string.Empty;
         Content = entry?.Content ?? string.Empty;
+        EditorHtml = _documentService.ToEditableHtml(Content);
         HasSelection = entry is not null;
         IsDirty = false;
         HeaderDateText = entry is null
             ? string.Empty
-            : $"{entry.CreatedAt.LocalDateTime:yyyy年M月d日 dddd}";
+            : $"{entry.CreatedAt.LocalDateTime:yyyy-MM-dd dddd}";
         HeaderMetaText = entry is null
             ? string.Empty
             : $"{entry.UpdatedAt.LocalDateTime:HH:mm}  {(IsDirty ? "Draft" : "Saved")}";
         TagHintText = "(click to add tags)";
-        EditorModeText = "Editing";
+        EditorModeText = "Rich text";
         _suppressDirtyTracking = false;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
     }
 
     public Core.Entries.EditorDocumentStatus GetStatus()
@@ -85,8 +97,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         return _documentService.GetStatus(Content, IsDirty);
     }
 
-    [RelayCommand]
-    private async Task SaveAsync()
+    public async Task SaveAsync()
     {
         if (_entry is null)
         {
@@ -96,9 +107,9 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            // Markdown stays as plain text for now; rendering and rich editing remain replaceable.
             _entry.Title = string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title.Trim();
-            _entry.Content = Content;
+            _entry.Content = _documentService.NormalizeStoredHtml(Content);
+            Content = _entry.Content;
 
             await _diaryRepository.SaveAsync(_entry);
             IsDirty = false;
@@ -114,6 +125,23 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         {
             IsBusy = false;
         }
+    }
+
+    public async Task SaveFromEditorAsync(string editorHtml)
+    {
+        UpdateEditorHtml(editorHtml);
+        await SaveAsync();
+    }
+
+    public void UpdateEditorHtml(string editorHtml)
+    {
+        if (_suppressDirtyTracking)
+        {
+            return;
+        }
+
+        EditorHtml = string.IsNullOrWhiteSpace(editorHtml) ? "<p><br></p>" : editorHtml;
+        Content = _documentService.NormalizeStoredHtml(EditorHtml);
     }
 
     partial void OnTitleChanged(string value)
@@ -138,68 +166,37 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    [RelayCommand]
-    private void InsertHeading()
+    public async Task<EditorImageInsertResult?> SavePastedImageAsync(string dataUrl, CancellationToken cancellationToken = default)
     {
-        InsertSnippet("# ", string.Empty);
-    }
-
-    [RelayCommand]
-    private void InsertBold()
-    {
-        InsertSnippet("**", "**");
-    }
-
-    [RelayCommand]
-    private void InsertItalic()
-    {
-        InsertSnippet("*", "*");
-    }
-
-    [RelayCommand]
-    private void InsertStrike()
-    {
-        InsertSnippet("~~", "~~");
-    }
-
-    [RelayCommand]
-    private void InsertBulletList()
-    {
-        InsertSnippet("- ", string.Empty);
-    }
-
-    [RelayCommand]
-    private void InsertNumberedList()
-    {
-        InsertSnippet("1. ", string.Empty);
-    }
-
-    [RelayCommand]
-    private void InsertQuote()
-    {
-        InsertSnippet("> ", string.Empty);
-    }
-
-    [RelayCommand]
-    private void InsertCodeBlock()
-    {
-        InsertSnippet("```text" + Environment.NewLine, Environment.NewLine + "```");
-    }
-
-    [RelayCommand]
-    private void InsertDivider()
-    {
-        InsertSnippet(Environment.NewLine + "---" + Environment.NewLine, string.Empty);
-    }
-
-    private void InsertSnippet(string prefix, string suffix)
-    {
-        if (!HasSelection)
+        if (_entry is null)
         {
-            return;
+            return null;
         }
 
-        var spacer = string.IsNullOrWhiteSpace(Content) ? string.Empty : Environment.NewLine;
-        Content += spacer + prefix + suffix;
+        var commaIndex = dataUrl.IndexOf(',', StringComparison.Ordinal);
+        if (commaIndex < 0)
+        {
+            return null;
+        }
+
+        var payload = dataUrl[(commaIndex + 1)..];
+        var bytes = Convert.FromBase64String(payload);
+        await using var stream = new MemoryStream(bytes);
+        var result = await _attachmentStorageService.SaveImageAsync(_entry.Id, stream, cancellationToken);
+        TagHintText = "(image attached)";
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        return new EditorImageInsertResult(dataUrl, result.RelativePath, result.FileName);
+    }
+
+    public void NotifyPasteState(string message)
+    {
+        TagHintText = message;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void NotifyDropState(string message)
+    {
+        TagHintText = message;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 }

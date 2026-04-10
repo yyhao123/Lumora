@@ -366,7 +366,7 @@
             Padding="10,4">
       <DockPanel>
         <TextBlock DockPanel.Dock="Left"
-                   Text="Markdown plain text" />
+                   Text="Rich text editor" />
         <StackPanel DockPanel.Dock="Right"
                     Orientation="Horizontal"
                     Spacing="18">
