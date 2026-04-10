@@ -79,15 +79,39 @@ public sealed partial class DiaryListViewModel : ViewModelBase
     [RelayCommand]
     private async Task NewAsync()
     {
+        var entry = await CreateEntryAsync(DateTimeOffset.Now, "Untitled");
+        await LoadAsync(entry.Id);
+        EntryCreated?.Invoke(this, EventArgs.Empty);
+    }
+
+    public async Task<DiaryEntry> CreateTodayEntryAsync()
+    {
+        return await CreateEntryAsync(DateTimeOffset.Now, $"Daily note {DateTime.Now:yyyy-MM-dd}");
+    }
+
+    public async Task<DiaryEntry> GetOrCreateTodayEntryAsync()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var entries = await _diaryRepository.ListByDateAsync(today);
+        var existingEntry = entries
+            .OrderByDescending(entry => entry.UpdatedAt)
+            .FirstOrDefault();
+
+        return existingEntry ?? await CreateTodayEntryAsync();
+    }
+
+    private async Task<DiaryEntry> CreateEntryAsync(DateTimeOffset createdAt, string title)
+    {
         var entry = new DiaryEntry
         {
-            Title = "Untitled",
-            Content = "# Untitled" + Environment.NewLine + Environment.NewLine
+            Title = title,
+            Content = $"# {title}{Environment.NewLine}{Environment.NewLine}",
+            CreatedAt = createdAt,
+            UpdatedAt = createdAt
         };
 
         await _diaryRepository.SaveAsync(entry);
-        await LoadAsync(entry.Id);
-        EntryCreated?.Invoke(this, EventArgs.Empty);
+        return entry;
     }
 
     [RelayCommand]

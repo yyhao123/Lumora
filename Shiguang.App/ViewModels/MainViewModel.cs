@@ -113,6 +113,35 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private async Task OpenNavigationAsync(ShellNavigationItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        foreach (var navigationItem in NavigationItems)
+        {
+            navigationItem.IsSelected = navigationItem == item;
+        }
+
+        if (item.Route == "Diary")
+        {
+            var entry = await DiaryList.GetOrCreateTodayEntryAsync();
+            var entryDate = DateOnly.FromDateTime(entry.CreatedAt.LocalDateTime);
+            await Calendar.LoadAsync(entryDate);
+            await DiaryList.LoadByDateAsync(entryDate, entry.Id);
+            await Tags.LoadAsync();
+            await Archive.LoadAsync();
+            _navigationService.NavigateTo(NavigationRoutes.DiaryEditor, entry);
+            StatusMessage = $"Opened {entry.Title}";
+            return;
+        }
+
+        StatusMessage = $"{item.Title} is not implemented yet";
+    }
+
+    [RelayCommand]
     private async Task OpenArchiveNodeAsync(ArchiveNodeViewModel? node)
     {
         if (node?.EntryId is not { } entryId)

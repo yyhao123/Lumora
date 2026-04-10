@@ -50,23 +50,29 @@
           <ItemsControl ItemsSource="{Binding NavigationItems}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
-                <StackPanel Margin="0,8"
-                            HorizontalAlignment="Center"
-                            Spacing="4">
-                  <Border Width="28"
-                          Height="28"
-                          CornerRadius="6"
-                          Background="#454B4F">
+                <Button Margin="2,6"
+                        Padding="0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
+                        CommandParameter="{Binding}">
+                  <StackPanel HorizontalAlignment="Center"
+                              Spacing="4">
+                    <Border Width="28"
+                            Height="28"
+                            CornerRadius="6"
+                            Background="#454B4F">
+                      <TextBlock HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Text="{Binding Glyph}"
+                                 FontWeight="Bold" />
+                    </Border>
                     <TextBlock HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               Text="{Binding Glyph}"
-                               FontWeight="Bold" />
-                  </Border>
-                  <TextBlock HorizontalAlignment="Center"
-                             Text="{Binding Title}"
-                             FontSize="10"
-                             Opacity="0.74" />
-                </StackPanel>
+                               Text="{Binding Title}"
+                               FontSize="10"
+                               Opacity="0.74" />
+                  </StackPanel>
+                </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -349,13 +355,8 @@
         </Grid>
       </Border>
 
-      <Grid Grid.Column="2"
-            RowDefinitions="Auto,*">
-        <views:DiaryListView Grid.Row="0"
-                             DataContext="{Binding DiaryList}" />
-        <views:DiaryEditorView Grid.Row="1"
-                               DataContext="{Binding DiaryEditor}" />
-      </Grid>
+      <views:DiaryEditorView Grid.Column="2"
+                             DataContext="{Binding DiaryEditor}" />
     </Grid>
 
     <Border Grid.Row="2"
