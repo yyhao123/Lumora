@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:entities="using:Shiguang.Core.Entities"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             x:Class="Shiguang.App.Views.DiaryListView"
+             x:DataType="vm:DiaryListViewModel">
+  <Border Background="#2F3335"
+          BorderBrush="#242729"
+          BorderThickness="0,0,0,1"
+          Padding="10">
+    <Grid RowDefinitions="Auto,*">
+      <DockPanel Grid.Row="0">
+        <TextBlock DockPanel.Dock="Left"
+                   Text="Entries"
+                   FontWeight="SemiBold" />
+        <StackPanel DockPanel.Dock="Right"
+                    Orientation="Horizontal"
+                    Spacing="8">
+          <Button Content="New"
+                  Command="{Binding NewCommand}" />
+          <Button Content="Delete"
+                  Command="{Binding DeleteCommand}" />
+        </StackPanel>
+      </DockPanel>
+
+      <ListBox Grid.Row="1"
+               Margin="0,8,0,0"
+               MaxHeight="118"
+               Background="#303436"
+               ScrollViewer.HorizontalScrollBarVisibility="Auto"
+               ScrollViewer.VerticalScrollBarVisibility="Disabled"
+               ItemsSource="{Binding Entries}"
+               SelectedItem="{Binding SelectedEntry, Mode=TwoWay}">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.DataTemplates>
+          <DataTemplate x:DataType="entities:DiaryEntry">
+            <Border Width="210"
+                    Margin="4"
+                    Padding="10"
+                    Background="#3B4043"
+                    CornerRadius="4">
+              <StackPanel>
+                <TextBlock Text="{Binding Title}"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding UpdatedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}"
+                           FontSize="12"
+                           Opacity="0.65" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.DataTemplates>
+      </ListBox>
+    </Grid>
+  </Border>
+</UserControl>

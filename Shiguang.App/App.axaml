@@ -1,0 +1,70 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Shiguang.App"
+             x:Class="Shiguang.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.DataTemplates>
+    <local:ViewLocator />
+  </Application.DataTemplates>
+
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="#E6E8EA" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#303436" />
+      <Setter Property="Foreground" Value="#F2F4F5" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#3B4043" />
+      <Setter Property="Foreground" Value="#F2F4F5" />
+      <Setter Property="BorderBrush" Value="#555B5F" />
+    </Style>
+    <Style Selector="TreeViewItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="18" />
+    </Style>
+    <Style Selector="TreeViewItem /template/ ToggleButton">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Margin" Value="0,0,2,0" />
+      <Setter Property="Background" Value="#4A5054" />
+      <Setter Property="BorderBrush" Value="#7A8084" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="Root"
+                  Width="12"
+                  Height="12"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}">
+            <TextBlock x:Name="Glyph"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Text="+"
+                       FontSize="9"
+                       FontWeight="Bold"
+                       Foreground="#E6E8EA" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TreeViewItem /template/ ToggleButton:checked /template/ TextBlock#Glyph">
+      <Setter Property="Text" Value="-" />
+    </Style>
+    <Style Selector="TreeViewItem /template/ ToggleButton:pointerover /template/ Border#Root">
+      <Setter Property="Background" Value="#575D62" />
+    </Style>
+    <Style Selector="TreeViewItem:pointerover /template/ Border#SelectionBorder">
+      <Setter Property="Background" Value="#3C4245" />
+    </Style>
+    <Style Selector="TreeViewItem:selected /template/ Border#SelectionBorder">
+      <Setter Property="Background" Value="#C98216" />
+    </Style>
+  </Application.Styles>
+</Application>

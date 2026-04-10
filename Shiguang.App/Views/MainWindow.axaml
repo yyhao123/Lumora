@@ -1,0 +1,12 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Shiguang.App.Views"
+        x:Class="Shiguang.App.Views.MainWindow"
+        Width="1100"
+        Height="720"
+        MinWidth="860"
+        MinHeight="520"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="Shiguang">
+  <views:MainView />
+</Window>

@@ -384,7 +384,8 @@ test-results/
 
 # Mac bundle stuff
 *.dmg
-*.app
+*.app/
+!Shiguang.App/
 
 # content below from: https://github.com/github/gitignore/blob/master/Global/macOS.gitignore
 # General

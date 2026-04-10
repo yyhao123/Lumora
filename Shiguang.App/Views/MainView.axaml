@@ -1,0 +1,381 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:views="using:Shiguang.App.Views"
+             x:Class="Shiguang.App.Views.MainView"
+             x:DataType="vm:MainViewModel">
+  <Grid RowDefinitions="Auto,*,Auto"
+        Background="#2B2F31">
+    <Border Grid.Row="0"
+            Background="#3A3F42"
+            BorderBrush="#242729"
+            BorderThickness="0,0,0,1">
+      <Grid RowDefinitions="32,34">
+        <DockPanel Grid.Row="0"
+                   Margin="8,0">
+          <TextBlock DockPanel.Dock="Left"
+                     VerticalAlignment="Center"
+                     Text="Shiguang - Local diary library"
+                     FontWeight="SemiBold" />
+          <TextBlock DockPanel.Dock="Right"
+                     VerticalAlignment="Center"
+                     Text="{Binding StatusMessage}"
+                     Opacity="0.72" />
+        </DockPanel>
+        <Menu Grid.Row="1"
+              Background="#353A3D">
+          <MenuItem Header="_File" />
+          <MenuItem Header="_Edit" />
+          <MenuItem Header="_View" />
+          <MenuItem Header="_Diary" />
+          <MenuItem Header="_Insert" />
+          <MenuItem Header="_Attachment" />
+          <MenuItem Header="_Format" />
+          <MenuItem Header="_Table" />
+          <MenuItem Header="_Favorites" />
+          <MenuItem Header="_Tools" />
+          <MenuItem Header="_Help" />
+        </Menu>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1"
+          ColumnDefinitions="44,292,*">
+      <Border Grid.Column="0"
+              Background="#33383B"
+              BorderBrush="#242729"
+              BorderThickness="0,0,1,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding NavigationItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
+                <StackPanel Margin="0,8"
+                            HorizontalAlignment="Center"
+                            Spacing="4">
+                  <Border Width="28"
+                          Height="28"
+                          CornerRadius="6"
+                          Background="#454B4F">
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Text="{Binding Glyph}"
+                               FontWeight="Bold" />
+                  </Border>
+                  <TextBlock HorizontalAlignment="Center"
+                             Text="{Binding Title}"
+                             FontSize="10"
+                             Opacity="0.74" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+
+      <Border Grid.Column="1"
+              Background="#3A3F42"
+              BorderBrush="#242729"
+              BorderThickness="0,0,1,0">
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+          <Grid Margin="8"
+                ColumnDefinitions="*,Auto">
+            <TextBox Grid.Column="0"
+                     Watermark="Search"
+                     Text="{Binding SearchKeyword, Mode=TwoWay}" />
+            <Button Grid.Column="1"
+                    Margin="6,0,0,0"
+                    Content="Go"
+                    Command="{Binding SearchCommand}" />
+          </Grid>
+
+          <Border Grid.Row="1"
+                  Margin="8,0,8,8"
+                  Padding="8"
+                  Background="#303436">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <Button Grid.Column="0"
+                        Content="&lt;"
+                        MinWidth="34"
+                        Command="{Binding Calendar.PreviousMonthCommand}" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Calendar.MonthTitle}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           FontWeight="SemiBold" />
+                <Button Grid.Column="2"
+                        Content="&gt;"
+                        MinWidth="34"
+                        Command="{Binding Calendar.NextMonthCommand}" />
+              </Grid>
+              <Border BorderBrush="#4A4F52"
+                      BorderThickness="1,1,0,0">
+                <Grid RowDefinitions="24,*">
+                  <UniformGrid Grid.Row="0"
+                               Columns="7">
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="S" Opacity="0.55" />
+                    </Border>
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="M" Opacity="0.55" />
+                    </Border>
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="T" Opacity="0.55" />
+                    </Border>
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="W" Opacity="0.55" />
+                    </Border>
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="T" Opacity="0.55" />
+                    </Border>
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="F" Opacity="0.55" />
+                    </Border>
+                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="S" Opacity="0.55" />
+                    </Border>
+                  </UniformGrid>
+                  <ItemsControl Grid.Row="1"
+                                ItemsSource="{Binding Calendar.Days}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Columns="7" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:CalendarDayViewModel">
+                        <Button Width="36"
+                                Height="36"
+                                Margin="0"
+                                Padding="0"
+                                CornerRadius="0"
+                                Background="{Binding Background}"
+                                BorderBrush="{Binding BorderBrush}"
+                                BorderThickness="0,0,1,1"
+                                Command="{Binding $parent[ItemsControl].DataContext.Calendar.SelectDateCommand}"
+                                CommandParameter="{Binding}">
+                          <Grid RowDefinitions="*,Auto">
+                            <TextBlock Grid.Row="0"
+                                       Margin="0,4,0,0"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Top"
+                                       Text="{Binding Label}"
+                                       Foreground="{Binding Foreground}" />
+                            <Border Grid.Row="1"
+                                    Width="4"
+                                    Height="4"
+                                    Margin="0,0,0,4"
+                                    CornerRadius="2"
+                                    HorizontalAlignment="Center"
+                                    Background="#F59E0B"
+                                    Opacity="{Binding MarkerOpacity}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Row="2"
+                  Margin="8,0,8,8"
+                  Padding="8"
+                  Background="#303436">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Tags"
+                         FontWeight="SemiBold" />
+              <ScrollViewer MaxHeight="96"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Tags.Tags}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TagItemViewModel">
+                      <TextBlock Margin="0,2"
+                                 Text="{Binding DisplayText}"
+                                 Opacity="0.78" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Row="3"
+                  Margin="8,0,8,8"
+                  Padding="8"
+                  Background="#303436">
+            <Grid RowDefinitions="Auto,*"
+                  RowSpacing="8">
+              <TextBlock Text="Archive"
+                         FontWeight="SemiBold" />
+              <ScrollViewer Grid.Row="1"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <TreeView x:Name="ArchiveTree"
+                          ItemsSource="{Binding Archive.Nodes}"
+                          DoubleTapped="ArchiveTree_DoubleTapped">
+                  <TreeView.ItemTemplate>
+                    <TreeDataTemplate x:DataType="vm:ArchiveNodeViewModel"
+                                      ItemsSource="{Binding Children}">
+                      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
+                            Margin="0">
+                        <ItemsControl Grid.Column="0"
+                                      ItemsSource="{Binding GuideLevels}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Border Width="10"
+                                      Height="14"
+                                      BorderBrush="#7B8287"
+                                      BorderThickness="1,0,0,0"
+                                      Opacity="0.72" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Grid.Column="1"
+                                Width="6"
+                                Height="1"
+                                Margin="0,0,3,0"
+                                VerticalAlignment="Center"
+                                Background="{Binding ConnectorBrush}"
+                                IsVisible="{Binding ShowConnector}" />
+                        <Border Grid.Column="2"
+                                Width="12"
+                                Height="12"
+                                Margin="0,0,4,0"
+                                CornerRadius="2"
+                                Background="{Binding IconBackground}"
+                                BorderBrush="#62686C"
+                                BorderThickness="1"
+                                IsVisible="{Binding IsGroup}">
+                          <TextBlock HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     Text="{Binding IconText}"
+                                     FontSize="7"
+                                     FontWeight="Bold"
+                                     Foreground="{Binding IconForeground}" />
+                        </Border>
+                        <Grid Grid.Column="2"
+                              Width="12"
+                              Height="12"
+                              Margin="0,0,4,0"
+                              IsVisible="{Binding IsEntry}">
+                          <Border Width="9"
+                                  Height="11"
+                                  VerticalAlignment="Center"
+                                  HorizontalAlignment="Center"
+                                  Background="#41474B"
+                                  BorderBrush="#7A8084"
+                                  BorderThickness="1" />
+                          <Border Width="4"
+                                  Height="4"
+                                  Margin="0,1,1,0"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Top"
+                                  Background="#5B6267"
+                                  BorderBrush="#7A8084"
+                                  BorderThickness="1,1,0,0" />
+                          <Border Width="5"
+                                  Height="1"
+                                  Margin="0,3,0,0"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Top"
+                                  Background="#8B9296" />
+                          <Border Width="5"
+                                  Height="1"
+                                  Margin="0,6,0,0"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Top"
+                                  Background="#8B9296" />
+                        </Grid>
+                        <TextBlock Grid.Column="3"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding Title}"
+                                   Foreground="{Binding TitleForeground}"
+                                   FontSize="11"
+                                   TextTrimming="CharacterEllipsis"
+                                   IsVisible="{Binding IsGroup}" />
+                        <Grid Grid.Column="3"
+                              ColumnDefinitions="*,Auto"
+                              IsVisible="{Binding IsEntry}">
+                          <TextBlock Grid.Column="0"
+                                     VerticalAlignment="Center"
+                                     Text="{Binding Title}"
+                                     Foreground="{Binding TitleForeground}"
+                                     FontSize="11"
+                                     TextTrimming="CharacterEllipsis" />
+                          <Border Grid.Column="1"
+                                  Margin="4,0,0,0"
+                                  Padding="3,0"
+                                  MinWidth="20"
+                                  Height="14"
+                                  CornerRadius="2"
+                                  Background="{Binding EntryBadgeBackground}"
+                                  IsVisible="{Binding HasCount}">
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding CountText}"
+                                       FontSize="9"
+                                       Foreground="{Binding CountForeground}" />
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Column="4"
+                                   Margin="4,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding CountText}"
+                                   IsVisible="{Binding IsGroup}"
+                                   FontSize="10"
+                                   Foreground="{Binding CountForeground}" />
+                      </Grid>
+                    </TreeDataTemplate>
+                  </TreeView.ItemTemplate>
+                </TreeView>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+
+          <Button Grid.Row="4"
+                  Margin="8"
+                  HorizontalAlignment="Stretch"
+                  Content="Write today's diary"
+                  Command="{Binding DiaryList.NewCommand}" />
+        </Grid>
+      </Border>
+
+      <Grid Grid.Column="2"
+            RowDefinitions="Auto,*">
+        <views:DiaryListView Grid.Row="0"
+                             DataContext="{Binding DiaryList}" />
+        <views:DiaryEditorView Grid.Row="1"
+                               DataContext="{Binding DiaryEditor}" />
+      </Grid>
+    </Grid>
+
+    <Border Grid.Row="2"
+            Background="#353A3D"
+            BorderBrush="#242729"
+            BorderThickness="0,1,0,0"
+            Padding="10,4">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Left"
+                   Text="Markdown plain text" />
+        <StackPanel DockPanel.Dock="Right"
+                    Orientation="Horizontal"
+                    Spacing="18">
+          <TextBlock Text="{Binding EditorStatus.SaveState}" />
+          <TextBlock Text="{Binding EditorStatus.WordCount, StringFormat='Words: {0}'}" />
+          <TextBlock Text="{Binding EditorStatus.LineCount, StringFormat='Lines: {0}'}" />
+          <TextBlock Text="{Binding EditorStatus.AttachmentCount, StringFormat='Attachments: {0}'}" />
+          <TextBlock Text="{Binding EditorStatus.TagCount, StringFormat='Tags: {0}'}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>
