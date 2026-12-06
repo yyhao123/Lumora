@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Bootstrap;
+using Shiguang.Core.Services;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.ViewModels;
 using Shiguang.App.Views;
@@ -45,6 +46,30 @@ public partial class App : Application
             CrashLog.Step("bootstrap begin");
             _serviceProvider = AppBootstrapper.BuildServiceProvider();
             CrashLog.Step("service provider built");
+
+            // Vault background policy: when the app leaves the
+            // foreground the session starts its background clock (and
+            // the still-visible surface is already behind FLAG_SECURE
+            // while the vault overlay is open); on return, a stay
+            // longer than the grace period locks the vault. Desktop
+            // lifetimes do not implement IActivatableLifetime, so this
+            // is a no-op there.
+            if (ApplicationLifetime is IActivatableLifetime activatableLifetime)
+            {
+                var vaultSession = _serviceProvider.GetRequiredService<IVaultSession>();
+                // Avalonia reports backgrounding through Deactivated
+                // (Kind == Background); every Activated event means the
+                // app is back in the foreground.
+                activatableLifetime.Deactivated += (_, e) =>
+                {
+                    if (e.Kind == ActivationKind.Background)
+                    {
+                        vaultSession.NotifyBackgrounded(DateTimeOffset.UtcNow);
+                    }
+                };
+                activatableLifetime.Activated += (_, _) =>
+                    vaultSession.CheckForegrounded(DateTimeOffset.UtcNow);
+            }
 
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {

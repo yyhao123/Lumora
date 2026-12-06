@@ -7,9 +7,12 @@ namespace Shiguang.Infrastructure.Data;
 /// Plain-text statistics for stored diary content (HTML or legacy text).
 /// Mirrors the counting rules used by <see cref="EditorDocumentService"/> so
 /// the WordCount column the repository maintains matches what the editor
-/// status bar displays.
+/// status bar displays. Public so the app layer can reuse
+/// <see cref="ToPlainText"/> as the single stored-content → plain-text
+/// conversion (the card action menu's 复制内容 uses it too) instead of
+/// growing a second HTML-stripping implementation.
 /// </summary>
-internal static partial class TextStatistics
+public static partial class TextStatistics
 {
     public static int CountWords(string? content)
     {

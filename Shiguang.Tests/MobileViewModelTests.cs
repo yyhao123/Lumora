@@ -160,7 +160,7 @@ public sealed class MobileViewModelTests
     [Fact]
     public void CardActions_OpenSheet_SetsTitleAndToggleTexts()
     {
-        var viewModel = new MobileCardActionsViewModel(new FakeDiaryRepository());
+        var viewModel = CreateCardActions(new FakeDiaryRepository());
         var entry = Entry("Pinned diary", 2026, 7, 12);
         entry.IsPinned = true;
         var card = new MobileEntryCardViewModel(entry);
@@ -180,7 +180,7 @@ public sealed class MobileViewModelTests
         var repository = new FakeDiaryRepository();
         var entry = Entry("Diary", 2026, 7, 12);
         repository.Entries.Add(entry);
-        var viewModel = new MobileCardActionsViewModel(repository);
+        var viewModel = CreateCardActions(repository);
         var order = new List<string>();
         viewModel.Mutated += args =>
         {
@@ -203,7 +203,7 @@ public sealed class MobileViewModelTests
         var repository = new FakeDiaryRepository();
         var entry = Entry("Diary", 2026, 7, 12);
         repository.Entries.Add(entry);
-        var viewModel = new MobileCardActionsViewModel(repository);
+        var viewModel = CreateCardActions(repository);
         CardMutatedEventArgs? mutated = null;
         string? toast = null;
         viewModel.Mutated += args =>
@@ -219,13 +219,131 @@ public sealed class MobileViewModelTests
         Assert.NotNull(entry.DeletedAt);
         Assert.NotNull(mutated);
         Assert.True(mutated.EntryDeleted);
-        Assert.Equal("已删除", toast);
+        Assert.Equal("已移入回收站，可在回收站恢复", toast);
+    }
+
+    [Fact]
+    public async Task CardActions_CopyContent_CopiesTitleAndFullPlainTextBody()
+    {
+        var repository = new FakeDiaryRepository();
+        var entry = Entry("海边日记", 2026, 7, 12);
+        entry.Content = "<p>第一行 &amp; 序</p><p>第二行</p><p>第三行很长很长，超出卡片摘要的九十个字也必须完整复制进来才行，这里继续把正文写长一点确保不是摘要。</p>";
+        repository.Entries.Add(entry);
+        var clipboard = new RecordingClipboardService();
+        var viewModel = CreateCardActions(repository, clipboardService: clipboard);
+        string? toast = null;
+        viewModel.ToastRequested += message => toast = message;
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+
+        await viewModel.CopyCardContentCommand.ExecuteAsync(null);
+
+        var copied = Assert.Single(clipboard.PlainCopies);
+        Assert.Equal("海边日记\n\n第一行 & 序\n第二行\n第三行很长很长，超出卡片摘要的九十个字也必须完整复制进来才行，这里继续把正文写长一点确保不是摘要。", copied);
+        Assert.Empty(clipboard.SensitiveCopies);
+        Assert.Equal("已复制内容", toast);
+        Assert.False(viewModel.IsCardSheetOpen);
+    }
+
+    [Fact]
+    public async Task CardActions_CopyContent_BlankTitle_CopiesBodyOnly()
+    {
+        var repository = new FakeDiaryRepository();
+        var entry = Entry(string.Empty, 2026, 7, 12);
+        entry.Content = "纯文本正文，没有标题。";
+        repository.Entries.Add(entry);
+        var clipboard = new RecordingClipboardService();
+        var viewModel = CreateCardActions(repository, clipboardService: clipboard);
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+
+        await viewModel.CopyCardContentCommand.ExecuteAsync(null);
+
+        Assert.Equal("纯文本正文，没有标题。", Assert.Single(clipboard.PlainCopies));
+    }
+
+    [Fact]
+    public async Task CardActions_TagPanel_OpensWithAssignedStates_SaveAppliesDiff()
+    {
+        var repository = new FakeDiaryRepository();
+        var entry = Entry("Diary", 2026, 7, 12);
+        repository.Entries.Add(entry);
+        var tags = new FakeTagRepository();
+        var assigned = new DiaryTag { Name = "旅行" };
+        var unassigned = new DiaryTag { Name = "工作" };
+        tags.Tags.Add(assigned);
+        tags.Tags.Add(unassigned);
+        tags.Assignments.Add((entry.Id, assigned.Id));
+        var viewModel = CreateCardActions(repository, tagRepository: tags);
+        string? toast = null;
+        viewModel.ToastRequested += message => toast = message;
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+
+        await viewModel.OpenCardTagsCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.IsCardSheetOpen);
+        Assert.True(viewModel.IsCardTagPanelOpen);
+        Assert.Equal(2, viewModel.TagOptions.Count);
+        Assert.True(viewModel.TagOptions[0].IsSelected);
+        Assert.False(viewModel.TagOptions[1].IsSelected);
+
+        // Untick the assigned tag, tick the other one, and add a brand-new tag.
+        viewModel.ToggleCardTagOptionCommand.Execute(viewModel.TagOptions[0]);
+        viewModel.ToggleCardTagOptionCommand.Execute(viewModel.TagOptions[1]);
+        viewModel.NewTagName = "新标签";
+        viewModel.AddCardTagCommand.Execute(null);
+        Assert.Equal(3, viewModel.TagOptions.Count);
+        Assert.True(viewModel.TagOptions[2].IsSelected);
+
+        await viewModel.SaveCardTagsCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.IsCardTagPanelOpen);
+        Assert.DoesNotContain((entry.Id, assigned.Id), tags.Assignments);
+        Assert.Contains((entry.Id, unassigned.Id), tags.Assignments);
+        var created = Assert.Single(tags.Tags, tag => tag.Name == "新标签");
+        Assert.Contains((entry.Id, created.Id), tags.Assignments);
+        Assert.Equal("标签已保存", toast);
+    }
+
+    [Fact]
+    public async Task CardActions_Share_InvokesShareServiceWithExportedMarkdown()
+    {
+        var repository = new FakeDiaryRepository();
+        var entry = Entry("分享日记", 2026, 7, 12);
+        entry.Content = "<p>正文内容</p>";
+        repository.Entries.Add(entry);
+        var share = new RecordingShareService();
+        var viewModel = CreateCardActions(repository, shareService: share);
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+
+        await viewModel.ShareCardCommand.ExecuteAsync(null);
+
+        var (title, text) = Assert.Single(share.Shared);
+        Assert.Equal("分享日记", title);
+        Assert.Contains("# 分享日记", text);
+        Assert.Contains("正文内容", text);
+        Assert.False(viewModel.IsCardSheetOpen);
+    }
+
+    [Fact]
+    public async Task CardActions_Share_Unavailable_Toasts()
+    {
+        var repository = new FakeDiaryRepository();
+        var entry = Entry("Diary", 2026, 7, 12);
+        repository.Entries.Add(entry);
+        var share = new RecordingShareService { Result = false };
+        var viewModel = CreateCardActions(repository, shareService: share);
+        string? toast = null;
+        viewModel.ToastRequested += message => toast = message;
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+
+        await viewModel.ShareCardCommand.ExecuteAsync(null);
+
+        Assert.Equal("当前设备不支持分享", toast);
     }
 
     [Fact]
     public void CardActions_Suppression_IsConsumedExactlyOnce()
     {
-        var viewModel = new MobileCardActionsViewModel(new FakeDiaryRepository());
+        var viewModel = CreateCardActions(new FakeDiaryRepository());
         var entryId = Guid.NewGuid();
 
         Assert.False(viewModel.TryConsumeSuppression(entryId));
@@ -295,6 +413,19 @@ public sealed class MobileViewModelTests
 
     // ---- Factories / helpers ----
 
+    private static MobileCardActionsViewModel CreateCardActions(
+        FakeDiaryRepository repository,
+        FakeTagRepository? tagRepository = null,
+        RecordingShareService? shareService = null,
+        RecordingClipboardService? clipboardService = null)
+    {
+        return new MobileCardActionsViewModel(
+            repository,
+            tagRepository ?? new FakeTagRepository(),
+            shareService ?? new RecordingShareService(),
+            clipboardService ?? new RecordingClipboardService());
+    }
+
     private static MobileDiaryViewModel CreateDiaryViewModel(
         FakeDiaryRepository? repository = null,
         FakeTimelineService? timelineService = null,
@@ -328,7 +459,7 @@ public sealed class MobileViewModelTests
             new DiaryListViewModel(repository),
             repository,
             new FakeFilePickerService(),
-            new MobileCardActionsViewModel(repository));
+            CreateCardActions(repository));
     }
 
     private static MobileTimelineDayViewModel Day(int year, int month, int day, int entries)

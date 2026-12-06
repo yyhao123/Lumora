@@ -19,6 +19,10 @@ namespace Shiguang.Infrastructure.Data;
 ///   bundled SQLite lacks FTS5 the table is skipped and search falls back
 ///   to LIKE queries; repositories keep the index in sync afterwards (see
 ///   <see cref="SearchIndexUpdater"/>).
+/// - v4 (password vault MVP): PasswordVaultMeta (single row: KDF
+///   parameters, wrapped vault key, verification blob) and
+///   PasswordEntries (opaque AES-256-GCM cipher blobs only — no plaintext
+///   content columns, and these tables are never added to the FTS index).
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -45,6 +49,7 @@ internal static class DatabaseMigrator
     [
         new(2, MigrateToVersion2Async),
         new(3, MigrateToV3Async),
+        new(4, MigrateToV4Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -342,6 +347,34 @@ internal static class DatabaseMigrator
             insert.Parameters.AddWithValue("$mood", mood ?? string.Empty);
             await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// v4: the password vault tables. PasswordEntries deliberately has no
+    /// plaintext content columns — every entry field lives inside the
+    /// cipher blob, so the schema itself cannot leak metadata.
+    /// </summary>
+    private static async Task MigrateToV4Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS PasswordVaultMeta (
+                Id INTEGER NOT NULL PRIMARY KEY CHECK (Id = 1),
+                FormatVersion INTEGER NOT NULL,
+                KdfParameters TEXT NOT NULL,
+                WrappedVaultKey BLOB NOT NULL,
+                VerificationBlob BLOB NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS PasswordEntries (
+                Id TEXT NOT NULL PRIMARY KEY,
+                CipherBlob BLOB NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL,
+                DeletedAt TEXT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

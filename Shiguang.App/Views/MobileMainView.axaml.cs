@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
@@ -12,15 +13,33 @@ public partial class MobileMainView : UserControl
 {
     private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(550);
 
+    /// <summary>Pointer travel (in DIPs) that turns a hold into a scroll and cancels the long-press.</summary>
+    private const double LongPressMoveTolerance = 12;
+
     private MobileMainViewModel? _viewModel;
     private DispatcherTimer? _longPressTimer;
-    private Button? _longPressCandidate;
+    private MobileEntryCardViewModel? _longPressCandidate;
+    private Point _longPressPoint;
 
     public MobileMainView()
     {
         InitializeComponent();
         AttachedToVisualTree += OnAttachedToVisualTree;
         DataContextChanged += OnDataContextChanged;
+
+        // Card long-presses are observed here, at the shell level, not on
+        // the card buttons: Button handles PointerPressed internally
+        // (IsHandled = true while building its Click), so a handler
+        // attached to the button itself — in XAML or otherwise — never
+        // runs for a primary press. Tunnel routing sees the press on its
+        // way down, before the button can swallow it, and
+        // handledEventsToo keeps the observation independent of which
+        // control in between marks the event handled. See
+        // CardLongPressTarget for how a press is mapped back to a card.
+        AddHandler(PointerPressedEvent, OnShellPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, OnShellPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnShellPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, OnShellPointerCaptureLost, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -30,6 +49,7 @@ public partial class MobileMainView : UserControl
         // through it. The registration lives on the shell itself, so it is
         // unaffected by the editor view being created lazily below.
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
+        TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -37,6 +57,7 @@ public partial class MobileMainView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.Editor.PropertyChanged -= OnEditorSessionPropertyChanged;
+            _viewModel.PropertyChanged -= OnShellPropertyChanged;
             _viewModel.ScrollToMonthRequested -= OnScrollToMonthRequested;
             _viewModel.ScrollToTopRequested -= OnScrollToTopRequested;
         }
@@ -45,6 +66,7 @@ public partial class MobileMainView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.Editor.PropertyChanged += OnEditorSessionPropertyChanged;
+            _viewModel.PropertyChanged += OnShellPropertyChanged;
             _viewModel.ScrollToMonthRequested += OnScrollToMonthRequested;
             _viewModel.ScrollToTopRequested += OnScrollToTopRequested;
 
@@ -89,6 +111,23 @@ public partial class MobileMainView : UserControl
         if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsEditorOpen))
         {
             EnsureEditorView();
+        }
+    }
+
+    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MobileMainViewModel.IsEntryInfoOpen)
+            && _viewModel is { IsEntryInfoOpen: true })
+        {
+            // The soft keyboard is a native window above every Avalonia
+            // overlay, and the editor WebView holding text focus is what
+            // keeps it alive (on device it covered the info page's lower
+            // half). The shell view-model hides it natively through
+            // ISoftKeyboardService; here the focus additionally moves to
+            // the info page's back button so the WebView releases its
+            // input focus and cannot pull the keyboard back up. Posted at
+            // Loaded priority so the overlay is visible before focusing.
+            Dispatcher.UIThread.Post(() => EntryInfoBackButton.Focus(), DispatcherPriority.Loaded);
         }
     }
 
@@ -142,6 +181,14 @@ public partial class MobileMainView : UserControl
         }
     }
 
+    private void OnCardTagPanelOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.CardActions.CloseCardTagPanelCommand.Execute(null);
+        }
+    }
+
     private void OnTagSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.Source == sender)
@@ -190,42 +237,67 @@ public partial class MobileMainView : UserControl
         }
     }
 
-    // ---- Entry card long-press (opens the card action sheet) ----
+    // ---- Entry card long-press (opens the card action dialog) ----
     // The card is a Button whose click opens the entry, so the long-press
-    // is timed manually: press starts a 550 ms timer, release / capture
-    // loss (list scroll) cancels it. When the timer fires, the view-model
-    // is told to swallow the click that the finger-lift is about to
-    // produce, and the action sheet opens instead.
+    // is timed manually from the shell-level pointer observation
+    // registered in the constructor: a press inside a card starts a
+    // 550 ms timer; a release, a pointer-capture loss (the list taking
+    // the pointer over for scrolling) or a move beyond a small tolerance
+    // cancels it. When the timer fires, the view-model is told to swallow
+    // the click that the finger-lift is about to produce, and the action
+    // dialog opens instead.
 
-    private void OnEntryCardPointerPressed(object? sender, PointerPressedEventArgs e)
+    private void OnShellPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is not Button { DataContext: MobileEntryCardViewModel } button)
+        if (_viewModel is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var card = CardLongPressTarget.FindCard(e.Source as Visual);
+        if (card is null)
         {
             return;
         }
 
         CancelLongPress();
-        _longPressCandidate = button;
+        _longPressCandidate = card;
+        _longPressPoint = e.GetPosition(this);
         _longPressTimer = new DispatcherTimer { Interval = LongPressDuration };
         _longPressTimer.Tick += OnLongPressTimerTick;
         _longPressTimer.Start();
     }
 
-    private void OnEntryCardPointerReleased(object? sender, PointerReleasedEventArgs e)
+    private void OnShellPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_longPressCandidate is null)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(this);
+        if (Math.Abs(position.X - _longPressPoint.X) > LongPressMoveTolerance
+            || Math.Abs(position.Y - _longPressPoint.Y) > LongPressMoveTolerance)
+        {
+            CancelLongPress();
+        }
+    }
+
+    private void OnShellPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         CancelLongPress();
     }
 
-    private void OnEntryCardPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    private void OnShellPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         CancelLongPress();
     }
 
     private void OnLongPressTimerTick(object? sender, EventArgs e)
     {
-        var button = _longPressCandidate;
+        var card = _longPressCandidate;
         CancelLongPress();
-        if (button?.DataContext is MobileEntryCardViewModel card && _viewModel is not null)
+        if (card is not null && _viewModel is not null)
         {
             _viewModel.CardActions.SuppressNextCardOpen(card.EntryId);
             _viewModel.CardActions.OpenCardActionsCommand.Execute(card);

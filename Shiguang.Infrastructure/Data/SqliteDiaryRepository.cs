@@ -54,6 +54,27 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
         return entries;
     }
 
+    public async Task<DiaryBook> GetDefaultBookAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var bookId = await DatabaseMigrator.GetOrCreateDefaultBookIdAsync(connection, cancellationToken).ConfigureAwait(false);
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id, Name, CreatedAt FROM DiaryBooks WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", bookId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new DiaryBook
+        {
+            Id = Guid.Parse(reader.GetString(0)),
+            Name = reader.GetString(1),
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(2))
+        };
+    }
+
     public async Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
@@ -241,6 +262,80 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<DiaryEntry>> ListDeletedAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {EntryColumns}
+            FROM DiaryEntries
+            WHERE DeletedAt IS NOT NULL
+            ORDER BY DeletedAt DESC;
+            """;
+
+        var entries = new List<DiaryEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            entries.Add(ReadEntry(reader));
+        }
+
+        return entries;
+    }
+
+    public async Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE DiaryEntries SET DeletedAt = NULL WHERE Id = $id AND DeletedAt IS NOT NULL;";
+        command.Parameters.AddWithValue("$id", id.ToString());
+
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // The entry is live again: put it back into the search index
+        // (SyncEntryAsync recomputes the row and skips deleted entries).
+        await SearchIndexUpdater.SyncEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeletePermanentlyAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        // Guard: only a recycled entry may be purged. The DELETE below is
+        // conditional on DeletedAt being set, and the dependent rows are
+        // only cleaned up when the entry row was actually removed.
+        await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
+
+        await using var deleteCommand = connection.CreateCommand();
+        deleteCommand.CommandText = "DELETE FROM DiaryEntries WHERE Id = $id AND DeletedAt IS NOT NULL;";
+        deleteCommand.Parameters.AddWithValue("$id", id.ToString());
+        var removed = await deleteCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (removed == 0)
+        {
+            return;
+        }
+
+        await using var tagCommand = connection.CreateCommand();
+        tagCommand.CommandText = "DELETE FROM DiaryEntryTags WHERE EntryId = $id;";
+        tagCommand.Parameters.AddWithValue("$id", id.ToString());
+        await tagCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // Attachment records go with the entry. The files themselves live
+        // under the app's attachment store; the storage service has no
+        // per-file delete API today, so orphaned files are inert data
+        // (they are only ever reached through a DiaryAttachments row).
+        await using var attachmentCommand = connection.CreateCommand();
+        attachmentCommand.CommandText = "DELETE FROM DiaryAttachments WHERE DiaryEntryId = $id;";
+        attachmentCommand.Parameters.AddWithValue("$id", id.ToString());
+        await attachmentCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureSchemaAsync(CancellationToken cancellationToken)

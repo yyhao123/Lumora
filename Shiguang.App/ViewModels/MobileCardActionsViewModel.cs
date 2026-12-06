@@ -1,7 +1,12 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.Services;
+using Shiguang.Infrastructure.Data;
 
 namespace Shiguang.App.ViewModels;
 
@@ -18,18 +23,24 @@ public sealed class CardMutatedEventArgs : EventArgs
 }
 
 /// <summary>
-/// The card long-press action sheet （置顶 / 收藏 / 信息 / 删除） shared by
-/// the diary, favorites and review streams. Split out of
+/// The card long-press menu shared by the diary, favorites and review
+/// streams: a centered dialog (eDiary's long-press form) with six actions —
+/// 置顶 / 收藏 / 复制内容 / 设置标签 / 分享 / 移入回收站. Split out of
 /// MobileMainViewModel (architecture review item #1). All mutations go
-/// through IDiaryRepository — delete is the repository's soft delete
-/// (DeletedAt), the exact path the desktop list uses. List refreshes and
-/// toasts are the shell's job, raised through <see cref="Mutated"/> and
-/// <see cref="ToastRequested"/> so ordering (refresh first, then the
+/// through the repositories — delete is the repository's soft delete
+/// (DeletedAt), the exact path the desktop list uses, and tag edits use
+/// the same <see cref="IDiaryTagRepository"/> calls as the entry info
+/// page's tag sheet, so the two editors can never diverge. List refreshes
+/// and toasts are the shell's job, raised through <see cref="Mutated"/>
+/// and <see cref="ToastRequested"/> so ordering (refresh first, then the
 /// confirmation toast) matches the pre-split behavior.
 /// </summary>
 public sealed partial class MobileCardActionsViewModel : ViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
+    private readonly IDiaryTagRepository _tagRepository;
+    private readonly IShareService _shareService;
+    private readonly ISecureClipboardService _clipboardService;
 
     [ObservableProperty]
     private bool _isCardSheetOpen;
@@ -37,23 +48,42 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
     [ObservableProperty]
     private string _cardSheetTitle = string.Empty;
 
+    [ObservableProperty]
+    private bool _isCardTagPanelOpen;
+
+    [ObservableProperty]
+    private string _newTagName = string.Empty;
+
     private MobileEntryCardViewModel? _sheetCard;
+
+    private List<DiaryTag> _allTags = [];
+    private HashSet<Guid> _assignedTagIds = [];
 
     private Guid _suppressOpenEntryId;
 
     private DateTimeOffset _suppressOpenUntil;
 
-    public MobileCardActionsViewModel(IDiaryRepository diaryRepository)
+    public MobileCardActionsViewModel(
+        IDiaryRepository diaryRepository,
+        IDiaryTagRepository tagRepository,
+        IShareService shareService,
+        ISecureClipboardService clipboardService)
     {
         _diaryRepository = diaryRepository;
+        _tagRepository = tagRepository;
+        _shareService = shareService;
+        _clipboardService = clipboardService;
     }
 
-    /// <summary>The card the open sheet acts on (used by the shell's 信息 flow).</summary>
+    /// <summary>The card the open menu acts on (used by the shell's 信息 flow).</summary>
     public MobileEntryCardViewModel? CurrentCard => _sheetCard;
 
     public string CardSheetPinText => _sheetCard?.IsPinned == true ? "取消置顶" : "置顶";
 
     public string CardSheetFavoriteText => _sheetCard?.IsFavorite == true ? "取消收藏" : "收藏";
+
+    /// <summary>Toggle chips of the card tag panel (same row type as the info page's tag sheet).</summary>
+    public ObservableCollection<MobileTagEditOptionViewModel> TagOptions { get; } = [];
 
     /// <summary>Raised after a mutation has been persisted; the shell refreshes its lists.</summary>
     public event Func<CardMutatedEventArgs, Task>? Mutated;
@@ -65,7 +95,7 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
     /// Called by the view when a card long-press fires: the card button's
     /// click (open entry) still lands when the finger lifts, so the very
     /// next open request for this entry is swallowed instead of opening
-    /// the editor on top of the action sheet.
+    /// the editor on top of the action menu.
     /// </summary>
     public void SuppressNextCardOpen(Guid entryId)
     {
@@ -100,7 +130,7 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
         IsCardSheetOpen = true;
     }
 
-    /// <summary>Closes the sheet without acting (also used by the shell's 信息 flow).</summary>
+    /// <summary>Closes the menu without acting (also used by the shell's 信息 flow).</summary>
     public void CloseSheet()
     {
         IsCardSheetOpen = false;
@@ -174,6 +204,120 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// 复制内容： the entry's title plus its full body as plain text —
+    /// loaded from the repository (never the card's truncated snippet) and
+    /// converted through the same stored-content → plain-text path the
+    /// search index uses. Goes to the ordinary clipboard through the
+    /// clipboard service's plain copy: no sensitive flag and no
+    /// auto-clear, unlike the vault's secret copies.
+    /// </summary>
+    [RelayCommand]
+    private async Task CopyCardContentAsync()
+    {
+        var card = _sheetCard;
+        IsCardSheetOpen = false;
+        if (card is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var entry = await _diaryRepository.GetByIdAsync(card.EntryId);
+            if (entry is null)
+            {
+                ToastRequested?.Invoke("日记不存在");
+                return;
+            }
+
+            await _clipboardService.CopyTextAsync(BuildCopyText(entry));
+            ToastRequested?.Invoke("已复制内容");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileCardActionsViewModel.CopyCardContentAsync", ex);
+            ToastRequested?.Invoke("复制失败");
+        }
+    }
+
+    /// <summary>
+    /// The clipboard text for 复制内容： the trimmed title, a blank line,
+    /// then the body converted to plain text with ragged whitespace
+    /// normalized (per-line trailing spaces dropped, runs of blank lines
+    /// collapsed). An entry without a real title copies just its body.
+    /// </summary>
+    public static string BuildCopyText(DiaryEntry entry)
+    {
+        var plain = TextStatistics.ToPlainText(entry.Content);
+        var lines = new List<string>();
+        foreach (var rawLine in plain.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 && (lines.Count == 0 || lines[^1].Length == 0))
+            {
+                continue; // leading blank, or a run of blanks collapsing into one
+            }
+
+            lines.Add(line);
+        }
+
+        while (lines.Count > 0 && lines[^1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        var body = string.Join("\n", lines);
+        var title = string.IsNullOrWhiteSpace(entry.Title) ? string.Empty : entry.Title.Trim();
+        if (title.Length == 0 || title == "Untitled")
+        {
+            return body;
+        }
+
+        return body.Length == 0 ? title : $"{title}\n\n{body}";
+    }
+
+    /// <summary>
+    /// 分享： the same system text share the entry info page offers — the
+    /// entry rendered by <see cref="EntryMarkdownExporter"/> with its tag
+    /// names, handed to the platform share service.
+    /// </summary>
+    [RelayCommand]
+    private async Task ShareCardAsync()
+    {
+        var card = _sheetCard;
+        IsCardSheetOpen = false;
+        if (card is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var entry = await _diaryRepository.GetByIdAsync(card.EntryId);
+            if (entry is null)
+            {
+                ToastRequested?.Invoke("日记不存在");
+                return;
+            }
+
+            var namesByEntry = await _tagRepository.GetTagNamesByEntryAsync();
+            var tagNames = namesByEntry.TryGetValue(entry.Id, out var names) ? names : [];
+            var markdown = EntryMarkdownExporter.Build(entry, tagNames);
+            var title = string.IsNullOrWhiteSpace(entry.Title) ? "无标题" : entry.Title.Trim();
+            var shared = await _shareService.ShareTextAsync(title, markdown);
+            if (!shared)
+            {
+                ToastRequested?.Invoke("当前设备不支持分享");
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileCardActionsViewModel.ShareCardAsync", ex);
+            ToastRequested?.Invoke("分享失败");
+        }
+    }
+
     [RelayCommand]
     private async Task DeleteCardAsync()
     {
@@ -187,16 +331,134 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
         try
         {
             // Repository soft delete (sets DeletedAt) — the same call the
-            // desktop DiaryListViewModel delete command makes; the row is
-            // recoverable from the recycle bin in a later phase.
+            // desktop DiaryListViewModel delete command makes; the entry
+            // lands in the recycle bin and can be restored from there.
             await _diaryRepository.DeleteAsync(card.EntryId);
             await RaiseMutatedAsync(entryDeleted: true);
-            ToastRequested?.Invoke("已删除");
+            ToastRequested?.Invoke("已移入回收站，可在回收站恢复");
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.DeleteCardAsync", ex);
             ToastRequested?.Invoke("删除失败");
+        }
+    }
+
+    // ---- Tag panel ----
+    // Opened from the menu's 设置标签 row: the menu closes and the panel
+    // (a second centered dialog in the same overlay family) takes its
+    // place. The load / toggle / save flow mirrors the entry info page's
+    // tag sheet exactly — same repository calls, same diff-on-save — so
+    // edits made here and edits made on the info page stay consistent.
+
+    [RelayCommand]
+    private async Task OpenCardTagsAsync()
+    {
+        var card = _sheetCard;
+        IsCardSheetOpen = false;
+        if (card is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _allTags = [.. await _tagRepository.ListAsync()];
+            var namesByEntry = await _tagRepository.GetTagNamesByEntryAsync();
+            var names = namesByEntry.TryGetValue(card.EntryId, out var assigned) ? assigned : [];
+            _assignedTagIds = _allTags
+                .Where(tag => names.Contains(tag.Name))
+                .Select(tag => tag.Id)
+                .ToHashSet();
+
+            TagOptions.Clear();
+            foreach (var tag in _allTags)
+            {
+                TagOptions.Add(new MobileTagEditOptionViewModel(tag.Id, tag.Name, _assignedTagIds.Contains(tag.Id), isNew: false));
+            }
+
+            NewTagName = string.Empty;
+            IsCardTagPanelOpen = true;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileCardActionsViewModel.OpenCardTagsAsync", ex);
+            ToastRequested?.Invoke("标签加载失败");
+        }
+    }
+
+    [RelayCommand]
+    private void CloseCardTagPanel()
+    {
+        IsCardTagPanelOpen = false;
+    }
+
+    [RelayCommand]
+    private void ToggleCardTagOption(MobileTagEditOptionViewModel? option)
+    {
+        if (option is not null)
+        {
+            option.IsSelected = !option.IsSelected;
+        }
+    }
+
+    [RelayCommand]
+    private void AddCardTag()
+    {
+        var name = NewTagName.Trim();
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        var existing = TagOptions.FirstOrDefault(option => string.Equals(option.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            existing.IsSelected = true;
+        }
+        else
+        {
+            TagOptions.Add(new MobileTagEditOptionViewModel(null, name, isSelected: true, isNew: true));
+        }
+
+        NewTagName = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task SaveCardTagsAsync()
+    {
+        var card = _sheetCard;
+        if (card is null)
+        {
+            IsCardTagPanelOpen = false;
+            return;
+        }
+
+        try
+        {
+            foreach (var option in TagOptions)
+            {
+                if (option.IsSelected && (option.TagId is null || !_assignedTagIds.Contains(option.TagId.Value)))
+                {
+                    var tag = option.TagId is { } id
+                        ? _allTags.First(candidate => candidate.Id == id)
+                        : await _tagRepository.GetOrCreateAsync(option.Name);
+                    await _tagRepository.AssignAsync(card.EntryId, tag.Id);
+                }
+                else if (!option.IsSelected && option.TagId is { } removedId && _assignedTagIds.Contains(removedId))
+                {
+                    await _tagRepository.RemoveAsync(card.EntryId, removedId);
+                }
+            }
+
+            IsCardTagPanelOpen = false;
+            await RaiseMutatedAsync(entryDeleted: false);
+            ToastRequested?.Invoke("标签已保存");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileCardActionsViewModel.SaveCardTagsAsync", ex);
+            ToastRequested?.Invoke("标签保存失败");
         }
     }
 

@@ -18,9 +18,20 @@ internal sealed class FakeDiaryRepository : IDiaryRepository
 {
     public List<DiaryEntry> Entries { get; } = [];
 
+    public DiaryBook Book { get; set; } = new()
+    {
+        Name = "My Diary",
+        CreatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+    };
+
     public Task<IReadOnlyList<DiaryEntry>> ListAsync(CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<DiaryEntry>>(Live());
+    }
+
+    public Task<DiaryBook> GetDefaultBookAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(Book);
     }
 
     public Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
@@ -65,6 +76,37 @@ internal sealed class FakeDiaryRepository : IDiaryRepository
         if (entry is not null)
         {
             entry.DeletedAt = DateTimeOffset.UtcNow;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<DiaryEntry>> ListDeletedAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryEntry>>(Entries
+            .Where(entry => entry.DeletedAt is not null)
+            .OrderByDescending(entry => entry.DeletedAt)
+            .ToList());
+    }
+
+    public Task RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var entry = Entries.FirstOrDefault(existing => existing.Id == id);
+        if (entry is not null)
+        {
+            entry.DeletedAt = null;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task DeletePermanentlyAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // Mirror the real repository's guard: only recycled entries purge.
+        var entry = Entries.FirstOrDefault(existing => existing.Id == id);
+        if (entry is { DeletedAt: not null })
+        {
+            Entries.Remove(entry);
         }
 
         return Task.CompletedTask;
@@ -127,6 +169,9 @@ internal sealed class FakeTagRepository : IDiaryTagRepository
 {
     public List<DiaryTag> Tags { get; } = [];
 
+    /// <summary>Live entry → tag assignments, mutated by Assign/Remove like the real repository's join table.</summary>
+    public HashSet<(Guid EntryId, Guid TagId)> Assignments { get; } = [];
+
     public Task<IReadOnlyList<DiaryTag>> ListAsync(CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<DiaryTag>>(Tags);
@@ -134,24 +179,76 @@ internal sealed class FakeTagRepository : IDiaryTagRepository
 
     public Task<DiaryTag> GetOrCreateAsync(string name, CancellationToken cancellationToken = default)
     {
-        var tag = new DiaryTag { Name = name.Trim() };
+        var trimmed = name.Trim();
+        var existing = Tags.FirstOrDefault(tag => string.Equals(tag.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            return Task.FromResult(existing);
+        }
+
+        var tag = new DiaryTag { Name = trimmed };
         Tags.Add(tag);
         return Task.FromResult(tag);
     }
 
     public Task AssignAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
     {
+        Assignments.Add((entryId, tagId));
         return Task.CompletedTask;
     }
 
     public Task RemoveAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
     {
+        Assignments.Remove((entryId, tagId));
         return Task.CompletedTask;
     }
 
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagNamesByEntryAsync(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(new Dictionary<Guid, IReadOnlyList<string>>());
+        var names = Assignments
+            .GroupBy(assignment => assignment.EntryId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<string>)group
+                    .Select(assignment => Tags.FirstOrDefault(tag => tag.Id == assignment.TagId)?.Name)
+                    .Where(name => name is not null)
+                    .Cast<string>()
+                    .ToList());
+        return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(names);
+    }
+}
+
+/// <summary>Records share requests instead of presenting a share UI.</summary>
+internal sealed class RecordingShareService : IShareService
+{
+    public List<(string Title, string Text)> Shared { get; } = [];
+
+    public bool Result { get; set; } = true;
+
+    public Task<bool> ShareTextAsync(string title, string text, CancellationToken cancellationToken = default)
+    {
+        Shared.Add((title, text));
+        return Task.FromResult(Result);
+    }
+}
+
+/// <summary>Records clipboard copies, keeping plain and sensitive copies apart.</summary>
+internal sealed class RecordingClipboardService : ISecureClipboardService
+{
+    public List<string> PlainCopies { get; } = [];
+
+    public List<string> SensitiveCopies { get; } = [];
+
+    public Task CopyTextAsync(string text, CancellationToken cancellationToken = default)
+    {
+        PlainCopies.Add(text);
+        return Task.CompletedTask;
+    }
+
+    public Task CopySensitiveTextAsync(string text, CancellationToken cancellationToken = default)
+    {
+        SensitiveCopies.Add(text);
+        return Task.CompletedTask;
     }
 }
 
@@ -216,15 +313,18 @@ internal sealed class FakeAttachmentStorageService : IAttachmentStorageService
 
 internal sealed class FakeSettingsService : ISettingsService
 {
+    private readonly Dictionary<string, object?> _values = [];
+
     public event EventHandler<string>? SettingsChanged;
 
     public Task<T> GetAsync<T>(string key, T defaultValue, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(defaultValue);
+        return Task.FromResult(_values.TryGetValue(key, out var value) && value is T typed ? typed : defaultValue);
     }
 
     public Task SetAsync<T>(string key, T value, CancellationToken cancellationToken = default)
     {
+        _values[key] = value;
         SettingsChanged?.Invoke(this, key);
         return Task.CompletedTask;
     }

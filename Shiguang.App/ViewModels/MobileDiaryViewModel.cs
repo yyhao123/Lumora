@@ -127,11 +127,17 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
         await LoadArchiveAsync();
     }
 
-    [RelayCommand]
-    private async Task ShowReviewSegmentAsync()
+    /// <summary>Switches to the 回顾 segment and loads it (the 我的 tab's 统计 › jump lands here).</summary>
+    public async Task GoToReviewSegmentAsync()
     {
         DiarySegment = ReviewSegmentIndex;
         await LoadReviewAsync();
+    }
+
+    [RelayCommand]
+    private async Task ShowReviewSegmentAsync()
+    {
+        await GoToReviewSegmentAsync();
     }
 
     // ---- Diary stream ----

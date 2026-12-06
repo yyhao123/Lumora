@@ -9,14 +9,14 @@
     <!-- eDiary-style entry card, shared by the diary stream and the favorites stream. -->
     <DataTemplate x:Key="EntryCardTemplate"
                   x:DataType="vm:MobileEntryCardViewModel">
-      <!-- Tap opens the entry (Command); a ~550ms press-and-hold is timed
-           in code-behind and opens the card action sheet instead. -->
+      <!-- Tap opens the entry (Command); a ~550ms press-and-hold opens
+           the card action dialog instead. The hold is timed by the
+           shell-level pointer observation in code-behind, NOT by handlers
+           on this button: Button handles PointerPressed internally, so
+           handlers attached here would never run. -->
       <Button Classes="entry-card"
               Command="{Binding $parent[UserControl].DataContext.Editor.OpenCardCommand}"
-              CommandParameter="{Binding}"
-              PointerPressed="OnEntryCardPointerPressed"
-              PointerReleased="OnEntryCardPointerReleased"
-              PointerCaptureLost="OnEntryCardPointerCaptureLost">
+              CommandParameter="{Binding}">
         <Grid RowDefinitions="Auto,Auto,Auto">
           <TextBlock Text="{Binding Title}"
                      FontSize="16"
@@ -71,10 +71,7 @@
         <Button Grid.Column="1"
                 Classes="diary-card"
                 Command="{Binding $parent[UserControl].DataContext.Editor.OpenCardCommand}"
-                CommandParameter="{Binding}"
-                PointerPressed="OnEntryCardPointerPressed"
-                PointerReleased="OnEntryCardPointerReleased"
-                PointerCaptureLost="OnEntryCardPointerCaptureLost">
+                CommandParameter="{Binding}">
           <StackPanel>
             <TextBlock Text="{Binding Title}"
                        FontSize="16"
@@ -151,6 +148,22 @@
       <Setter Property="Margin" Value="0,1" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <!-- 我的 tab shortcut tiles （密码管理器 / 回收站 / 设置）: quiet icon+label buttons. -->
+    <Style Selector="Button.tile">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,2" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <!-- 我的 tab list-group rows: full-width tappable rows inside a card. -->
+    <Style Selector="Button.profile-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,10" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Button.tab">
       <Setter Property="BorderThickness" Value="0" />
@@ -285,7 +298,7 @@
       <Setter Property="BorderBrush" Value="#4A4F52" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="14" />
+      <Setter Property="Padding" Value="14,16" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -643,107 +656,340 @@
         </ScrollViewer>
       </Grid>
 
-      <!-- 我的 tab: statistics, on-this-day, categories, settings -->
-      <ScrollViewer IsVisible="{Binding IsProfileTab}"
-                    VerticalScrollBarVisibility="Auto"
-                    HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="12,10"
-                    Spacing="14">
-          <TextBlock Text="我的"
-                     FontSize="20"
-                     FontWeight="SemiBold" />
-          <Border Background="#303436"
-                  CornerRadius="10"
-                  Padding="14">
-            <StackPanel Spacing="8">
-              <TextBlock Text="统计"
-                         FontWeight="SemiBold"
-                         FontSize="16" />
-              <Grid ColumnDefinitions="*,*"
-                    RowDefinitions="Auto,Auto,Auto"
-                    RowSpacing="4">
-                <TextBlock Text="{Binding Statistics.TotalEntries, StringFormat='日记篇数： {0}'}" />
-                <TextBlock Grid.Column="1"
-                           Text="{Binding Statistics.TotalDays, StringFormat='记录天数： {0}'}" />
-                <TextBlock Grid.Row="1"
-                           Text="{Binding Statistics.CurrentStreak, StringFormat='当前连续： {0} 天'}" />
-                <TextBlock Grid.Row="1"
-                           Grid.Column="1"
-                           Text="{Binding Statistics.LongestStreak, StringFormat='最长连续： {0} 天'}" />
-                <TextBlock Grid.Row="2"
-                           Text="{Binding Statistics.TotalWords, StringFormat='总字数： {0}'}" />
-              </Grid>
-              <TextBlock Text="历史上的今天"
-                         FontWeight="SemiBold"
-                         Margin="0,6,0,0"
-                         IsVisible="{Binding Statistics.HasOnThisDay}" />
-              <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}"
-                            IsVisible="{Binding Statistics.HasOnThisDay}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
-                    <Button Classes="list-row"
-                            Command="{Binding $parent[UserControl].DataContext.Statistics.OpenEntryCommand}"
-                            CommandParameter="{Binding}">
-                      <StackPanel Orientation="Horizontal"
-                                  Spacing="8">
-                        <TextBlock Text="{Binding DateText}"
-                                   FontSize="12"
-                                   Opacity="0.6" />
-                        <TextBlock Text="{Binding Title}"
-                                   TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
+      <!-- 我的 tab: redesigned profile page （沈清和's design — eDiary's
+           structure, Shiguang's own content). Home: header with editable
+           nickname, live statistics row, an honest WebDAV status card,
+           three shortcut tiles and two list groups. Sub-pages (settings,
+           book, backup, app lock, about, appearance, sync info, nickname,
+           recycle bin) are hosted inside the tab and reuse the existing
+           feature view-models. -->
+      <Grid IsVisible="{Binding IsProfileTab}">
 
-          <Border Background="#303436"
-                  CornerRadius="10"
-                  Padding="14">
-            <StackPanel Spacing="8">
-              <TextBlock Text="分类管理"
-                         FontWeight="SemiBold"
-                         FontSize="16" />
-              <ItemsControl ItemsSource="{Binding Categories.Items}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CategoryItemViewModel">
-                    <Button Classes="list-row"
-                            Background="{Binding Background}"
-                            Command="{Binding $parent[UserControl].DataContext.Categories.SelectCommand}"
-                            CommandParameter="{Binding}">
-                      <TextBlock Text="{Binding DisplayText}"
-                                 Foreground="{Binding Foreground}" />
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBox PlaceholderText="分类名称"
-                         Text="{Binding Categories.EditName, Mode=TwoWay}" />
-                <Button Grid.Column="1"
-                        Margin="8,0,0,0"
-                        Content="添加"
-                        Command="{Binding Categories.AddCommand}" />
-              </Grid>
-              <StackPanel Orientation="Horizontal"
-                          Spacing="8">
-                <Button Content="重命名"
-                        Command="{Binding Categories.RenameCommand}" />
-                <Button Content="删除"
-                        Command="{Binding Categories.DeleteCommand}" />
+        <!-- Home -->
+        <ScrollViewer IsVisible="{Binding Profile.IsHomePage}"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="12,12,12,24"
+                      Spacing="13">
+            <!-- Header: feather-and-crescent avatar, nickname, companion line -->
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="54"
+                      Height="54"
+                      CornerRadius="27"
+                      Background="#3A3F42"
+                      BorderBrush="#F59E0B"
+                      BorderThickness="1.5">
+                <Canvas Width="54"
+                        Height="54">
+                  <Path Canvas.Left="10"
+                        Canvas.Top="15"
+                        Width="25"
+                        Height="25"
+                        Stretch="Uniform"
+                        Stroke="#F59E0B"
+                        StrokeThickness="1.7"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        Data="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z M16 8L2 22 M17.5 15H9" />
+                  <Path Canvas.Left="29"
+                        Canvas.Top="8"
+                        Width="15"
+                        Height="15"
+                        Stretch="Uniform"
+                        Stroke="#F59E0B"
+                        StrokeThickness="1.7"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        Data="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+                </Canvas>
+              </Border>
+              <StackPanel Grid.Column="1"
+                          Margin="12,0,0,0"
+                          VerticalAlignment="Center"
+                          Spacing="3">
+                <TextBlock Text="{Binding Profile.Nickname}"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Profile.CompanionText}"
+                           FontSize="11.5"
+                           Foreground="#9BA1A5" />
               </StackPanel>
-            </StackPanel>
-          </Border>
+              <Button Grid.Column="2"
+                      Content="编辑 ›"
+                      Background="Transparent"
+                      Foreground="#9BA1A5"
+                      FontSize="12"
+                      VerticalAlignment="Center"
+                      Command="{Binding Profile.OpenEditNicknameCommand}" />
+            </Grid>
 
-          <Border Background="#303436"
-                  CornerRadius="10"
-                  Padding="14">
-            <StackPanel Spacing="10">
-              <TextBlock Text="设置"
+            <!-- Statistics row (real counts from the repository) -->
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+              <StackPanel Orientation="Horizontal"
+                          Spacing="3">
+                <TextBlock Text="日记："
+                           Foreground="#9BA1A5"
+                           FontSize="12"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Profile.TotalEntries}"
+                           FontWeight="SemiBold"
+                           FontSize="13.5"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Grid.Column="1"
+                          Orientation="Horizontal"
+                          Spacing="3"
+                          Margin="16,0,0,0">
+                <TextBlock Text="收藏："
+                           Foreground="#9BA1A5"
+                           FontSize="12"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Profile.FavoriteCount}"
+                           FontWeight="SemiBold"
+                           FontSize="13.5"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Grid.Column="2"
+                          Orientation="Horizontal"
+                          Spacing="3"
+                          Margin="16,0,0,0">
+                <TextBlock Text="连续记录："
+                           Foreground="#9BA1A5"
+                           FontSize="12"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Profile.StreakText}"
+                           FontWeight="SemiBold"
+                           FontSize="13.5"
+                           Foreground="#F59E0B"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+              <Button Grid.Column="3"
+                      Content="统计 ›"
+                      Background="Transparent"
+                      Foreground="#9BA1A5"
+                      FontSize="12"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Command="{Binding OpenStatisticsReviewCommand}" />
+            </Grid>
+
+            <!-- Sync status card. WebDAV sync is NOT implemented yet:
+                 the card says exactly that and links to an explainer —
+                 never a fake connected state or timestamp. -->
+            <Border CornerRadius="12"
+                    Padding="13,12"
+                    BorderBrush="#8A6D2F"
+                    BorderThickness="1">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%"
+                                     EndPoint="100%,100%">
+                  <GradientStop Offset="0"
+                                Color="#3A3F42" />
+                  <GradientStop Offset="1"
+                                Color="#38331F" />
+                </LinearGradientBrush>
+              </Border.Background>
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3"
+                            VerticalAlignment="Center">
+                  <TextBlock Text="WebDAV 同步"
+                             FontSize="13.5"
+                             FontWeight="SemiBold" />
+                  <TextBlock Text="尚未配置 · 将在后续版本提供"
+                             FontSize="10.5"
+                             Foreground="#9BA1A5" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Content="去了解"
+                        Background="#F59E0B"
+                        Foreground="#242729"
+                        FontWeight="SemiBold"
+                        CornerRadius="16"
+                        Padding="14,6"
+                        VerticalAlignment="Center"
+                        Command="{Binding Profile.OpenSyncInfoCommand}" />
+              </Grid>
+            </Border>
+
+            <!-- Shortcut tiles: vault / recycle bin / settings -->
+            <Border Background="#3A3F42"
+                    CornerRadius="12"
+                    Padding="6,12,6,10">
+              <Grid ColumnDefinitions="*,*,*">
+                <Button Classes="tile"
+                        Command="{Binding OpenVaultCommand}">
+                  <StackPanel Spacing="5">
+                    <Path Data="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"
+                          Width="21"
+                          Height="21"
+                          Stretch="Uniform"
+                          Fill="#F59E0B"
+                          HorizontalAlignment="Center" />
+                    <TextBlock Text="密码管理器"
+                               FontSize="11.5"
+                               HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="1"
+                        Classes="tile"
+                        Command="{Binding OpenRecycleBinCommand}">
+                  <StackPanel Spacing="5">
+                    <Path Data="M4,7 L20,7 M9,7 L9,5 A1,1 0 0 1 10,4 L14,4 A1,1 0 0 1 15,5 L15,7 M18,7 L17,20 A1,1 0 0 1 16,21 L8,21 A1,1 0 0 1 7,20 L6,7"
+                          Width="21"
+                          Height="21"
+                          Stretch="Uniform"
+                          Stroke="#EDEFF0"
+                          StrokeThickness="1.7"
+                          StrokeLineCap="Round"
+                          StrokeJoin="Round"
+                          HorizontalAlignment="Center" />
+                    <TextBlock Text="回收站"
+                               FontSize="11.5"
+                               HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="2"
+                        Classes="tile"
+                        Command="{Binding Profile.OpenSettingsCommand}">
+                  <StackPanel Spacing="5">
+                    <Path Data="M8.8,12 A3.2,3.2 0 1 1 15.2,12 A3.2,3.2 0 1 1 8.8,12 M12,2.8 L12,5.8 M12,18.2 L12,21.2 M2.8,12 L5.8,12 M18.2,12 L21.2,12 M5.5,5.5 L7.6,7.6 M16.4,16.4 L18.5,18.5 M18.5,5.5 L16.4,7.6 M7.6,16.4 L5.5,18.5"
+                          Width="21"
+                          Height="21"
+                          Stretch="Uniform"
+                          Stroke="#EDEFF0"
+                          StrokeThickness="1.7"
+                          StrokeLineCap="Round"
+                          HorizontalAlignment="Center" />
+                    <TextBlock Text="设置"
+                               FontSize="11.5"
+                               HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Border>
+
+            <!-- List group 1: book / backup / app lock -->
+            <Border Background="#3A3F42"
+                    CornerRadius="12"
+                    Padding="13,2">
+              <StackPanel>
+                <Button Classes="profile-row"
+                        Command="{Binding Profile.OpenBookCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="日记本管理"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="本地 · 1 个本子 ›"
+                               FontSize="11"
+                               Foreground="#9BA1A5"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+                <Border Height="1"
+                        Background="#45494C" />
+                <Button Classes="profile-row"
+                        Command="{Binding Profile.OpenBackupCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="数据备份与恢复"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="›"
+                               Foreground="#9BA1A5"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+                <Border Height="1"
+                        Background="#45494C" />
+                <Button Classes="profile-row"
+                        Command="{Binding Profile.OpenAppLockCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="应用锁 PIN"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1"
+                                VerticalAlignment="Center">
+                      <TextBlock Text="已开启 ›"
+                                 FontSize="11"
+                                 Foreground="#9BA1A5"
+                                 IsVisible="{Binding AppLock.HasPin}" />
+                      <TextBlock Text="未开启 ›"
+                                 FontSize="11"
+                                 Foreground="#9BA1A5"
+                                 IsVisible="{Binding AppLock.HasNoPin}" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <!-- List group 2: appearance / about -->
+            <Border Background="#3A3F42"
+                    CornerRadius="12"
+                    Padding="13,2">
+              <StackPanel>
+                <Button Classes="profile-row"
+                        Command="{Binding Profile.OpenAppearanceCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="外观"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="深色 ›"
+                               FontSize="11"
+                               Foreground="#9BA1A5"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+                <Border Height="1"
+                        Background="#45494C" />
+                <Button Classes="profile-row"
+                        Command="{Binding Profile.OpenAboutCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="关于时光"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="›"
+                               Foreground="#9BA1A5"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="数据只存于本机与你自己的云盘，安心记录"
+                       FontSize="10.5"
+                       Foreground="#6D7276"
+                       HorizontalAlignment="Center" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Sub-page: 设置 (the existing SettingsViewModel controls) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsSettingsPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="设置"
+                         FontSize="16"
                          FontWeight="SemiBold"
-                         FontSize="16" />
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="10">
               <Grid ColumnDefinitions="110,*"
                     RowDefinitions="Auto,Auto,Auto,Auto"
                     RowSpacing="10">
@@ -783,18 +1029,166 @@
                          Opacity="0.6"
                          FontSize="12" />
             </StackPanel>
-          </Border>
+          </ScrollViewer>
+        </Grid>
 
-          <Border Background="#303436"
-                  CornerRadius="10"
-                  Padding="14">
-            <StackPanel Spacing="10">
-              <TextBlock Text="应用锁"
+        <!-- Sub-page: 日记本管理 (book summary + the existing category management) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsBookPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="日记本管理"
+                         FontSize="16"
                          FontWeight="SemiBold"
-                         FontSize="16" />
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="13">
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding Profile.BookName}"
+                             FontSize="16"
+                             FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Profile.BookEntryCount, StringFormat='共 {0} 篇日记'}"
+                             Foreground="#9BA1A5"
+                             FontSize="13" />
+                  <TextBlock Text="{Binding Profile.BookAgeText}"
+                             Foreground="#9BA1A5"
+                             FontSize="13" />
+                  <TextBlock Text="时光目前只有一个本地日记本，所有日记都保存在这里；用下面的分类整理它们。"
+                             Foreground="#9BA1A5"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="分类管理"
+                             FontWeight="SemiBold"
+                             FontSize="16" />
+                  <ItemsControl ItemsSource="{Binding Categories.Items}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:CategoryItemViewModel">
+                        <Button Classes="list-row"
+                                Background="{Binding Background}"
+                                Command="{Binding $parent[UserControl].DataContext.Categories.SelectCommand}"
+                                CommandParameter="{Binding}">
+                          <TextBlock Text="{Binding DisplayText}"
+                                     Foreground="{Binding Foreground}" />
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox PlaceholderText="分类名称"
+                             Text="{Binding Categories.EditName, Mode=TwoWay}" />
+                    <Button Grid.Column="1"
+                            Margin="8,0,0,0"
+                            Content="添加"
+                            Command="{Binding Categories.AddCommand}" />
+                  </Grid>
+                  <StackPanel Orientation="Horizontal"
+                              Spacing="8">
+                    <Button Content="重命名"
+                            Command="{Binding Categories.RenameCommand}" />
+                    <Button Content="删除"
+                            Command="{Binding Categories.DeleteCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Sub-page: 数据备份与恢复 (export is real; import is honestly marked as future) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsBackupPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="数据备份与恢复"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="12">
+              <TextBlock Text="把全部日记导出为一个 Markdown 备份文件，保存到下载目录的 ShiguangExports 文件夹。你可以再把它存到自己的云盘或电脑上。"
+                         Foreground="#9BA1A5"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Button Content="导出全部日记"
+                      Command="{Binding Profile.ExportBackupCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+              <TextBlock Text="{Binding Profile.BackupStatusText}"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <TextBlock Text="恢复（从备份文件导入）将在后续版本提供，请妥善保管导出的备份文件。"
+                         Foreground="#9BA1A5"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Sub-page: 应用锁 (the existing AppLockViewModel flows; the PIN pad sheet is shell-level) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsAppLockPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="应用锁"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="10">
               <TextBlock Text="{Binding AppLock.StatusMessage}"
                          Opacity="0.7"
-                         FontSize="13" />
+                         FontSize="13"
+                         TextWrapping="Wrap" />
               <Button Content="设置 PIN"
                       HorizontalAlignment="Stretch"
                       IsVisible="{Binding AppLock.HasNoPin}"
@@ -807,15 +1201,275 @@
                 <Button Content="关闭应用锁"
                         Command="{Binding AppLock.BeginDisablePinCommand}" />
               </StackPanel>
+              <TextBlock Text="应用锁只锁屏，不加密日记内容；需要加密保存的账号密码请使用密码管理器。"
+                         Foreground="#9BA1A5"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
             </StackPanel>
-          </Border>
-        </StackPanel>
-      </ScrollViewer>
+          </ScrollViewer>
+        </Grid>
 
-      <!-- Editor page: full-screen overlay hosting the desktop editor view -->
+        <!-- Sub-page: 外观 (dark is the only theme today — stated, not faked) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsAppearancePage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="外观"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="12">
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="13,2">
+                <Grid ColumnDefinitions="*,Auto"
+                      Margin="0,10">
+                  <TextBlock Text="深色"
+                             FontSize="13.5"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="使用中"
+                             FontSize="11"
+                             Foreground="#F59E0B"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+              <TextBlock Text="当前仅提供深色主题；浅色主题与跟随系统将在后续版本提供。"
+                         Foreground="#9BA1A5"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Sub-page: WebDAV 同步说明 (honest explainer for the status card) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsSyncInfoPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="WebDAV 同步"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="12">
+              <TextBlock Text="同步功能将在后续版本提供。届时你可以把日记同步到自己的 WebDAV 云盘，数据始终由你自己保管。"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <TextBlock Text="现在的数据完整保存在本机。想提前留一份备份，可以先导出全部日记，手动存到云盘。"
+                         Foreground="#9BA1A5"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Button Content="去导出备份"
+                      Command="{Binding Profile.OpenBackupCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Sub-page: 编辑昵称 -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsEditNicknamePage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="编辑昵称"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24"
+                        Spacing="12">
+              <TextBox Text="{Binding Profile.EditNicknameText, Mode=TwoWay}"
+                       PlaceholderText="昵称"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <Button Content="保存"
+                      Command="{Binding Profile.SaveNicknameCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Sub-page: 关于时光 -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsAboutPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="关于时光"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="20,16,20,24"
+                        Spacing="10">
+              <TextBlock Text="时光"
+                         FontSize="22"
+                         FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Profile.AboutVersionText}"
+                         Opacity="0.8" />
+              <TextBlock Text="一款本地优先的日记应用。你的日记只保存在你的设备上。"
+                         TextWrapping="Wrap"
+                         Opacity="0.8" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Sub-page: 回收站 (soft-deleted entries: restore or purge) -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding Profile.IsRecycleBinPage}">
+          <Border Padding="8,6"
+                  Background="#3A3F42"
+                  BorderBrush="#242729"
+                  BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Content="&lt; 返回"
+                      Command="{Binding Profile.BackCommand}" />
+              <TextBlock Grid.Column="1"
+                         Text="回收站"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="8,0,0,0" />
+              <Button Grid.Column="2"
+                      Content="{Binding RecycleBin.EmptyButtonText}"
+                      Command="{Binding RecycleBin.EmptyCommand}"
+                      Foreground="#F87171"
+                      Background="Transparent"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding RecycleBin.HasItems}" />
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="12,12,12,24">
+              <TextBlock Text="回收站是空的"
+                         Foreground="#9BA1A5"
+                         FontSize="13"
+                         Margin="2,8"
+                         IsVisible="{Binding RecycleBin.IsEmpty}" />
+              <ItemsControl ItemsSource="{Binding RecycleBin.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RecycleBinItemViewModel">
+                    <Border Background="#3A3F42"
+                            CornerRadius="12"
+                            Padding="13,11"
+                            Margin="0,0,0,10">
+                      <StackPanel Spacing="5">
+                        <TextBlock Text="{Binding Title}"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10">
+                          <TextBlock Text="{Binding DiaryDateText, StringFormat='原日期 {0}'}"
+                                     FontSize="12"
+                                     Foreground="#9BA1A5" />
+                          <TextBlock Text="{Binding DeletedAtText}"
+                                     FontSize="12"
+                                     Foreground="#9BA1A5" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="8"
+                                    Margin="0,3,0,0">
+                          <Button Content="恢复"
+                                  Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).RecycleBin.RestoreCommand}"
+                                  CommandParameter="{Binding}"
+                                  Background="#2E3234"
+                                  Foreground="#F59E0B"
+                                  CornerRadius="8"
+                                  Padding="14,7" />
+                          <Button Content="{Binding DeleteButtonText}"
+                                  Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).RecycleBin.DeleteCommand}"
+                                  CommandParameter="{Binding}"
+                                  Background="#2E3234"
+                                  Foreground="#F87171"
+                                  CornerRadius="8"
+                                  Padding="14,7" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="彻底删除后无法恢复。"
+                         Foreground="#9BA1A5"
+                         FontSize="11"
+                         IsVisible="{Binding RecycleBin.HasItems}" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </Grid>
+
+      <!-- Editor page: full-screen overlay hosting the desktop editor view.
+           Visibility binds ShowEditorPage (not just Editor.IsEditorOpen):
+           while the entry info page is open, this page collapses so the
+           editor's NativeWebView surface leaves composition and cannot
+           punch through the info overlay; it reappears on info close only
+           if the editor session is still open. -->
       <Grid RowDefinitions="Auto,Auto,*,Auto"
             Background="#2B2F31"
-            IsVisible="{Binding Editor.IsEditorOpen}">
+            IsVisible="{Binding ShowEditorPage}">
         <Border Padding="8,6"
                 Background="#3A3F42"
                 BorderBrush="#242729"
@@ -1074,16 +1728,20 @@
         </Border>
       </Grid>
 
-      <!-- Card action sheet: opened by long-pressing a diary / favorites
-           card. Same bottom-sheet chrome as the meta and calendar sheets;
-           tapping the dim area dismisses it. -->
+      <!-- Card action dialog: opened by long-pressing a diary / favorites
+           card. A centered modal in eDiary's long-press form (the six
+           actions below) over the same dim backdrop as the other
+           overlays; tapping the dim area dismisses it. -->
       <Grid Background="#99000000"
             IsVisible="{Binding CardActions.IsCardSheetOpen}"
             PointerPressed="OnCardSheetOverlayPointerPressed">
-        <Border VerticalAlignment="Bottom"
-                Background="#2F3335"
-                CornerRadius="16,16,0,0"
-                Padding="16,14,16,20">
+        <Border HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                MaxWidth="320"
+                Margin="36,0"
+                Background="#3A3F42"
+                CornerRadius="16"
+                Padding="16,14,16,16">
           <StackPanel Spacing="6">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock VerticalAlignment="Center"
@@ -1106,16 +1764,98 @@
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
-                    Command="{Binding OpenCardInfoCommand}">
-              <TextBlock Text="信息"
+                    Command="{Binding CardActions.CopyCardContentCommand}">
+              <TextBlock Text="复制内容"
+                         FontSize="15" />
+            </Button>
+            <Button Classes="sheet-row"
+                    Command="{Binding CardActions.OpenCardTagsCommand}">
+              <TextBlock Text="设置标签"
+                         FontSize="15" />
+            </Button>
+            <Button Classes="sheet-row"
+                    Command="{Binding CardActions.ShareCardCommand}">
+              <TextBlock Text="分享"
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding CardActions.DeleteCardCommand}">
-              <TextBlock Text="删除"
+              <TextBlock Text="移入回收站"
                          FontSize="15"
                          Foreground="#F87171" />
             </Button>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Card tag panel: opened from the card dialog's 设置标签 row (the
+           dialog closes, this centered panel takes its place). Toggle
+           chips for existing tags plus a create-new row; 完成 applies the
+           diff through the tag repository — the same panel flow as the
+           entry info page's tag sheet. -->
+      <Grid Background="#99000000"
+            IsVisible="{Binding CardActions.IsCardTagPanelOpen}"
+            PointerPressed="OnCardTagPanelOverlayPointerPressed">
+        <Border HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                MaxWidth="320"
+                Margin="36,0"
+                Background="#3A3F42"
+                CornerRadius="16"
+                Padding="16,14,16,16">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock VerticalAlignment="Center"
+                         Text="设置标签"
+                         FontWeight="SemiBold"
+                         FontSize="16" />
+              <Button Grid.Column="1"
+                      Content="关闭"
+                      Command="{Binding CardActions.CloseCardTagPanelCommand}" />
+            </Grid>
+            <TextBlock Text="点标签选中或取消，也可以新建标签"
+                       Foreground="#9BA1A5"
+                       FontSize="12" />
+            <ItemsControl ItemsSource="{Binding CardActions.TagOptions}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MobileTagEditOptionViewModel">
+                  <Button Classes="meta-chip"
+                          Margin="0,0,8,8"
+                          Background="{Binding ChipBackground}"
+                          Command="{Binding $parent[UserControl].DataContext.CardActions.ToggleCardTagOptionCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{Binding Name}"
+                                 Foreground="{Binding ChipForeground}" />
+                      <TextBlock Text="{Binding CheckMark}"
+                                 Foreground="{Binding ChipForeground}"
+                                 FontWeight="Bold" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid ColumnDefinitions="*,Auto"
+                  ColumnSpacing="8">
+              <TextBox Text="{Binding CardActions.NewTagName}"
+                       PlaceholderText="新标签名称" />
+              <Button Grid.Column="1"
+                      Content="添加"
+                      Command="{Binding CardActions.AddCardTagCommand}" />
+            </Grid>
+            <Button Content="完成"
+                    Background="#F59E0B"
+                    Foreground="#1F2325"
+                    FontWeight="SemiBold"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="0,10"
+                    Command="{Binding CardActions.SaveCardTagsCommand}" />
           </StackPanel>
         </Border>
       </Grid>
@@ -1224,7 +1964,8 @@
                   BorderBrush="#242729"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button x:Name="EntryInfoBackButton"
+                      Content="&lt; 返回"
                       Command="{Binding CloseEntryInfoCommand}" />
               <TextBlock Grid.Column="1"
                          Margin="10,0,0,0"
@@ -1245,48 +1986,84 @@
                       BorderBrush="#4A4F52"
                       BorderThickness="1"
                       CornerRadius="10"
-                      Padding="14">
-                <StackPanel Spacing="12">
-                  <Grid ColumnDefinitions="*,Auto">
+                      Padding="14,0">
+                <StackPanel>
+                  <Grid ColumnDefinitions="*,Auto"
+                        Margin="0,10">
                     <TextBlock VerticalAlignment="Center"
                                Text="{Binding EntryInfo.TitleText}"
                                FontSize="16"
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" />
+                    <!-- OnContent/OffContent cleared: the Android theme
+                         otherwise renders an "Off"/"On" label beside the
+                         switch; eDiary's reference page shows the bare
+                         switch only. -->
                     <ToggleSwitch Grid.Column="1"
                                   Margin="8,0,0,0"
+                                  VerticalAlignment="Center"
+                                  OnContent=""
+                                  OffContent=""
                                   IsChecked="{Binding EntryInfo.IsPinned, Mode=TwoWay}" />
                   </Grid>
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Border Height="1"
+                          Background="#4A4F52"
+                          Opacity="0.55" />
+                  <Grid ColumnDefinitions="*,Auto"
+                        Margin="0,14">
                     <TextBlock Text="{Binding EntryInfo.DiaryDateText}"
-                               FontSize="14" />
+                               FontSize="15" />
                     <TextBlock Grid.Column="1"
                                Text="日记时间"
                                Foreground="#9BA1A5"
                                FontSize="13" />
                   </Grid>
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Border Height="1"
+                          Background="#4A4F52"
+                          Opacity="0.55" />
+                  <Grid ColumnDefinitions="*,Auto"
+                        Margin="0,14">
                     <TextBlock Text="{Binding EntryInfo.LunarText}"
-                               FontSize="14" />
+                               FontSize="15" />
                     <TextBlock Grid.Column="1"
                                Text="农历"
                                Foreground="#9BA1A5"
                                FontSize="13" />
                   </Grid>
+                  <Border Height="1"
+                          Background="#4A4F52"
+                          Opacity="0.55" />
                   <Button Classes="info-row"
+                          Padding="0,14"
                           Command="{Binding EntryInfo.OpenWeatherSheetCommand}">
                     <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Text="{Binding EntryInfo.WeatherText}"
-                                 FontSize="14" />
+                      <StackPanel Orientation="Horizontal"
+                                  Spacing="8">
+                        <Path Data="M12,6.5 A5.5,5.5 0 1,0 12,17.5 A5.5,5.5 0 1,0 12,6.5 M12,2 L12,4.2 M12,19.8 L12,22 M2,12 L4.2,12 M19.8,12 L22,12 M4.6,4.6 L6.1,6.1 M17.9,17.9 L19.4,19.4 M19.4,4.6 L17.9,6.1 M6.1,17.9 L4.6,19.4"
+                              Width="17"
+                              Height="17"
+                              Stretch="Uniform"
+                              Stroke="#9BA1A5"
+                              StrokeThickness="1.6"
+                              StrokeLineCap="Round"
+                              VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding EntryInfo.WeatherText}"
+                                   FontSize="15"
+                                   VerticalAlignment="Center" />
+                      </StackPanel>
                       <TextBlock Grid.Column="1"
                                  Text="天气 ›"
                                  Foreground="#9BA1A5"
                                  FontSize="13" />
                     </Grid>
                   </Button>
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Border Height="1"
+                          Background="#4A4F52"
+                          Opacity="0.55" />
+                  <Grid ColumnDefinitions="*,Auto"
+                        Margin="0,14">
                     <TextBlock Text="{Binding EntryInfo.UpdatedAtText}"
-                               FontSize="14" />
+                               FontSize="15" />
                     <TextBlock Grid.Column="1"
                                Text="最后修改"
                                Foreground="#9BA1A5"
@@ -1300,7 +2077,7 @@
                       BorderBrush="#4A4F52"
                       BorderThickness="1"
                       CornerRadius="10"
-                      Padding="14">
+                      Padding="14,16">
                 <Grid ColumnDefinitions="*,*,*">
                   <StackPanel Spacing="3">
                     <TextBlock Text="{Binding EntryInfo.WordCountText}"
@@ -1708,6 +2485,654 @@
         </Button>
       </Grid>
     </Border>
+
+    <!-- Password vault: full-screen overlay spanning the whole shell.
+         The shell enables FLAG_SECURE while it is open (see
+         MobileMainViewModel.OnIsVaultOpenChanged). Pages switch inside
+         the Vault view-model; plaintext lives only in that VM and is
+         dropped when the session locks. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="#242729"
+          IsVisible="{Binding IsVaultOpen}">
+      <Grid RowDefinitions="Auto,*">
+        <Grid ColumnDefinitions="Auto,*,Auto"
+              Margin="8,10,8,4">
+          <Button Background="Transparent"
+                  Command="{Binding CloseVaultCommand}"
+                  Padding="8,6">
+            <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
+                  Width="20"
+                  Height="20"
+                  Stretch="Uniform"
+                  Fill="#F5F5F4" />
+          </Button>
+          <TextBlock Grid.Column="1"
+                     Text="密码管理器"
+                     FontSize="17"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Margin="4,0,0,0" />
+          <Button Grid.Column="2"
+                  Content="立即上锁"
+                  Command="{Binding Vault.LockCommand}"
+                  Background="#3A3F42"
+                  Foreground="#F5F5F4"
+                  CornerRadius="8"
+                  Padding="10,6"
+                  VerticalAlignment="Center" />
+        </Grid>
+
+        <Panel Grid.Row="1">
+          <!-- Create vault (first run) -->
+          <ScrollViewer IsVisible="{Binding Vault.IsCreatePage}">
+            <StackPanel Margin="20,16"
+                        Spacing="12">
+              <TextBlock Text="创建保险库"
+                         FontSize="20"
+                         FontWeight="SemiBold" />
+              <TextBlock Text="设置一个主密码。它是打开保险库的唯一钥匙，与应用锁 PIN 完全独立；忘记主密码将无法找回，请务必牢记。"
+                         Foreground="#9BA1A5"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox Text="{Binding Vault.CreatePassword}"
+                         PasswordChar="●"
+                         RevealPassword="{Binding Vault.ShowCreatePassword}"
+                         PlaceholderText="主密码（至少 8 个字符）"
+                         Background="#3A3F42"
+                         CornerRadius="8"
+                         Padding="12,10" />
+                <CheckBox Grid.Column="1"
+                          Content="显示"
+                          IsChecked="{Binding Vault.ShowCreatePassword}"
+                          Margin="10,0,0,0"
+                          VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding Vault.CreatePasswordStrengthText}"
+                         Foreground="#F59E0B"
+                         FontSize="12" />
+              <TextBox Text="{Binding Vault.CreatePasswordConfirm}"
+                       PasswordChar="●"
+                       RevealPassword="{Binding Vault.ShowCreatePassword}"
+                       PlaceholderText="再次输入主密码"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <TextBlock Text="{Binding Vault.ErrorMessage}"
+                         Foreground="#F87171"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Button Content="创建保险库"
+                      Command="{Binding Vault.CreateVaultCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+              <TextBlock Text="建议使用 4 个以上不相关词组成的口令短语：好记，且足够强。"
+                         Foreground="#9BA1A5"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Unlock -->
+          <ScrollViewer IsVisible="{Binding Vault.IsUnlockPage}">
+            <StackPanel Margin="20,16"
+                        Spacing="12">
+              <TextBlock Text="解锁保险库"
+                         FontSize="20"
+                         FontWeight="SemiBold" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox Text="{Binding Vault.UnlockPassword}"
+                         PasswordChar="●"
+                         RevealPassword="{Binding Vault.ShowUnlockPassword}"
+                         PlaceholderText="主密码"
+                         Background="#3A3F42"
+                         CornerRadius="8"
+                         Padding="12,10" />
+                <CheckBox Grid.Column="1"
+                          Content="显示"
+                          IsChecked="{Binding Vault.ShowUnlockPassword}"
+                          Margin="10,0,0,0"
+                          VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding Vault.ErrorMessage}"
+                         Foreground="#F87171"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Vault.UnlockWaitText}"
+                         Foreground="#F59E0B"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Button Content="解锁"
+                      Command="{Binding Vault.UnlockCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+              <TextBlock Text="解锁后 5 分钟无操作将自动上锁；切换到后台超过 1 分钟也会上锁。忘记主密码无法找回——数据以主密码加密保存，没有任何后门。"
+                         Foreground="#9BA1A5"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Entry list -->
+          <Grid RowDefinitions="Auto,Auto,*,Auto"
+                IsVisible="{Binding Vault.IsListPage}">
+            <Border Background="#2E3234"
+                    CornerRadius="999"
+                    Padding="10,4"
+                    Margin="16,8,16,0"
+                    HorizontalAlignment="Left">
+              <TextBlock Text="{Binding Vault.SessionStatusText}"
+                         Foreground="#F59E0B"
+                         FontSize="12" />
+            </Border>
+            <StackPanel Grid.Row="1"
+                        Margin="16,10,16,0"
+                        Spacing="10">
+              <TextBox Text="{Binding Vault.SearchText}"
+                       PlaceholderText="搜索名称或用户名"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,9" />
+              <StackPanel Orientation="Horizontal"
+                          Spacing="8">
+                <Button Content="全部"
+                        Command="{Binding Vault.SetFilterAllCommand}"
+                        Background="{Binding Vault.AllFilterBackground}"
+                        Foreground="{Binding Vault.AllFilterForeground}"
+                        CornerRadius="999"
+                        Padding="14,6" />
+                <Button Content="收藏"
+                        Command="{Binding Vault.SetFilterFavoritesCommand}"
+                        Background="{Binding Vault.FavoritesFilterBackground}"
+                        Foreground="{Binding Vault.FavoritesFilterForeground}"
+                        CornerRadius="999"
+                        Padding="14,6" />
+                <Button Content="最近使用"
+                        Command="{Binding Vault.SetFilterRecentCommand}"
+                        Background="{Binding Vault.RecentFilterBackground}"
+                        Foreground="{Binding Vault.RecentFilterForeground}"
+                        CornerRadius="999"
+                        Padding="14,6" />
+                <Button Content="改主密码"
+                        Command="{Binding Vault.OpenChangePasswordCommand}"
+                        Background="#3A3F42"
+                        Foreground="#9BA1A5"
+                        CornerRadius="999"
+                        Padding="14,6" />
+              </StackPanel>
+            </StackPanel>
+            <ScrollViewer Grid.Row="2"
+                          Margin="0,10,0,0">
+              <StackPanel>
+                <TextBlock Text="还没有条目，点下方「＋ 新建条目」添加第一个账号。"
+                           Foreground="#9BA1A5"
+                           FontSize="13"
+                           Margin="20,8"
+                           TextWrapping="Wrap"
+                           IsVisible="{Binding Vault.IsListEmpty}" />
+                <ItemsControl ItemsSource="{Binding Vault.Entries}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:VaultEntryItemViewModel">
+                      <Border Background="#3A3F42"
+                              CornerRadius="12"
+                              Margin="16,0,16,10"
+                              Padding="12">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Button Background="Transparent"
+                                  Padding="0"
+                                  Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.OpenEntryCommand}"
+                                  CommandParameter="{Binding}">
+                            <Grid ColumnDefinitions="Auto,*">
+                              <Border Width="40"
+                                      Height="40"
+                                      CornerRadius="10"
+                                      Background="#F59E0B">
+                                <TextBlock Text="{Binding Initial}"
+                                           Foreground="#242729"
+                                           FontSize="17"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                              </Border>
+                              <StackPanel Grid.Column="1"
+                                          Margin="12,0,0,0"
+                                          Spacing="2"
+                                          VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="6">
+                                  <TextBlock Text="{Binding Title}"
+                                             FontSize="15"
+                                             FontWeight="SemiBold"
+                                             Foreground="#F5F5F4" />
+                                  <TextBlock Text="★"
+                                             Foreground="#F59E0B"
+                                             FontSize="13"
+                                             VerticalAlignment="Center"
+                                             IsVisible="{Binding IsFavorite}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding MaskedUsername}"
+                                           Foreground="#9BA1A5"
+                                           FontSize="12"
+                                           IsVisible="{Binding HasUsername}" />
+                              </StackPanel>
+                            </Grid>
+                          </Button>
+                          <Button Grid.Column="2"
+                                  Background="#2E3234"
+                                  CornerRadius="8"
+                                  Padding="10,8"
+                                  VerticalAlignment="Center"
+                                  Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.CopyEntryPasswordCommand}"
+                                  CommandParameter="{Binding}">
+                            <Path Data="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"
+                                  Width="17"
+                                  Height="17"
+                                  Stretch="Uniform"
+                                  Fill="#F59E0B" />
+                          </Button>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Row="3"
+                  ColumnDefinitions="*,*"
+                  Margin="16,8,16,14"
+                  ColumnSpacing="10">
+              <Button Content="＋ 新建条目"
+                      Command="{Binding Vault.OpenNewEntryCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+              <Button Grid.Column="1"
+                      Content="生成器"
+                      Command="{Binding Vault.OpenGeneratorFromListCommand}"
+                      Background="#3A3F42"
+                      Foreground="#F5F5F4"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+            </Grid>
+          </Grid>
+
+          <!-- Entry detail -->
+          <ScrollViewer IsVisible="{Binding Vault.IsDetailPage}">
+            <StackPanel Margin="16,10"
+                        Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <Button Background="Transparent"
+                        Padding="0"
+                        HorizontalAlignment="Left"
+                        Command="{Binding Vault.BackToListCommand}">
+                  <TextBlock Text="‹ 返回列表"
+                             Foreground="#F59E0B"
+                             FontSize="14" />
+                </Button>
+                <Button Grid.Column="1"
+                        Background="Transparent"
+                        Padding="6,2"
+                        Command="{Binding Vault.ToggleFavoriteCommand}">
+                  <TextBlock Text="{Binding Vault.DetailFavoriteGlyph}"
+                             Foreground="#F59E0B"
+                             FontSize="22" />
+                </Button>
+              </Grid>
+              <TextBlock Text="{Binding Vault.SelectedEntry.Title}"
+                         FontSize="20"
+                         FontWeight="SemiBold" />
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="用户名"
+                             Foreground="#9BA1A5"
+                             FontSize="12" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Username}"
+                               FontSize="15"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <Button Grid.Column="1"
+                            Content="复制"
+                            Command="{Binding Vault.CopyDetailUsernameCommand}"
+                            Background="#2E3234"
+                            Foreground="#F59E0B"
+                            CornerRadius="8"
+                            Padding="12,7" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="密码"
+                             Foreground="#9BA1A5"
+                             FontSize="12" />
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBlock Text="{Binding Vault.DetailPasswordText}"
+                               FontSize="15"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <Button Grid.Column="1"
+                            Content="显示"
+                            Command="{Binding Vault.ToggleDetailPasswordCommand}"
+                            Background="#2E3234"
+                            Foreground="#F5F5F4"
+                            CornerRadius="8"
+                            Padding="12,7" />
+                    <Button Grid.Column="2"
+                            Content="复制"
+                            Command="{Binding Vault.CopyDetailPasswordCommand}"
+                            Background="#2E3234"
+                            Foreground="#F59E0B"
+                            CornerRadius="8"
+                            Padding="12,7"
+                            Margin="8,0,0,0" />
+                  </Grid>
+                  <TextBlock Text="复制后 30 秒自动从剪贴板清除；显示的密码 30 秒后自动隐藏。"
+                             Foreground="#9BA1A5"
+                             FontSize="11"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="网址"
+                             Foreground="#9BA1A5"
+                             FontSize="12" />
+                  <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Url}"
+                             FontSize="14"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="备注"
+                             Foreground="#9BA1A5"
+                             FontSize="12" />
+                  <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Notes}"
+                             FontSize="14"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <Grid ColumnDefinitions="*,*"
+                    ColumnSpacing="10">
+                <Button Content="编辑"
+                        Command="{Binding Vault.OpenEditEntryCommand}"
+                        Background="#F59E0B"
+                        Foreground="#242729"
+                        FontWeight="SemiBold"
+                        CornerRadius="8"
+                        Padding="0,12"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="{Binding Vault.DeleteButtonText}"
+                        Command="{Binding Vault.DeleteEntryCommand}"
+                        Background="#3A3F42"
+                        Foreground="#F87171"
+                        CornerRadius="8"
+                        Padding="0,12"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Entry edit -->
+          <ScrollViewer IsVisible="{Binding Vault.IsEditPage}">
+            <StackPanel Margin="16,10"
+                        Spacing="10">
+              <TextBox Text="{Binding Vault.EditTitle}"
+                       PlaceholderText="名称（如 招商银行）"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <TextBox Text="{Binding Vault.EditUsername}"
+                       PlaceholderText="用户名 / 账号"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBox Text="{Binding Vault.EditPassword}"
+                         PasswordChar="●"
+                         RevealPassword="{Binding Vault.ShowEditPassword}"
+                         PlaceholderText="密码"
+                         Background="#3A3F42"
+                         CornerRadius="8"
+                         Padding="12,10" />
+                <CheckBox Grid.Column="1"
+                          Content="显示"
+                          IsChecked="{Binding Vault.ShowEditPassword}"
+                          Margin="10,0,0,0"
+                          VerticalAlignment="Center" />
+                <Button Grid.Column="2"
+                        Content="生成"
+                        Command="{Binding Vault.OpenGeneratorFromEditCommand}"
+                        Background="#2E3234"
+                        Foreground="#F59E0B"
+                        CornerRadius="8"
+                        Padding="12,8"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center" />
+              </Grid>
+              <TextBox Text="{Binding Vault.EditUrl}"
+                       PlaceholderText="网址（可选）"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <TextBox Text="{Binding Vault.EditNotes}"
+                       PlaceholderText="备注（可选）"
+                       AcceptsReturn="True"
+                       MinHeight="72"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <CheckBox Content="收藏此条目"
+                        IsChecked="{Binding Vault.EditIsFavorite}" />
+              <TextBlock Text="{Binding Vault.ErrorMessage}"
+                         Foreground="#F87171"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,*"
+                    ColumnSpacing="10">
+                <Button Content="取消"
+                        Command="{Binding Vault.CancelEditCommand}"
+                        Background="#3A3F42"
+                        Foreground="#F5F5F4"
+                        CornerRadius="8"
+                        Padding="0,12"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="保存"
+                        Command="{Binding Vault.SaveEntryCommand}"
+                        Background="#F59E0B"
+                        Foreground="#242729"
+                        FontWeight="SemiBold"
+                        CornerRadius="8"
+                        Padding="0,12"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Generator -->
+          <ScrollViewer IsVisible="{Binding Vault.IsGeneratorPage}">
+            <StackPanel Margin="16,10"
+                        Spacing="12">
+              <Button Background="Transparent"
+                      Padding="0"
+                      HorizontalAlignment="Left"
+                      Command="{Binding Vault.BackFromGeneratorCommand}">
+                <TextBlock Text="‹ 返回"
+                           Foreground="#F59E0B"
+                           FontSize="14" />
+              </Button>
+              <StackPanel Orientation="Horizontal"
+                          Spacing="8">
+                <Button Content="随机密码"
+                        Command="{Binding Vault.SetGeneratorPasswordModeCommand}"
+                        Background="{Binding Vault.PasswordModeBackground}"
+                        Foreground="{Binding Vault.PasswordModeForeground}"
+                        CornerRadius="999"
+                        Padding="16,7" />
+                <Button Content="口令短语"
+                        Command="{Binding Vault.SetGeneratorPassphraseModeCommand}"
+                        Background="{Binding Vault.PassphraseModeBackground}"
+                        Foreground="{Binding Vault.PassphraseModeForeground}"
+                        CornerRadius="999"
+                        Padding="16,7" />
+              </StackPanel>
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="16">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding Vault.GeneratedText}"
+                             FontSize="17"
+                             FontWeight="SemiBold"
+                             TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Vault.GeneratorStrengthText}"
+                             Foreground="#F59E0B"
+                             FontSize="12" />
+                </StackPanel>
+              </Border>
+              <StackPanel Spacing="8"
+                          IsVisible="{Binding !Vault.GeneratorPassphraseMode}">
+                <TextBlock Text="长度"
+                           Foreground="#9BA1A5"
+                           FontSize="12" />
+                <Slider Minimum="8"
+                        Maximum="64"
+                        Value="{Binding Vault.GeneratorLength}" />
+                <WrapPanel>
+                  <CheckBox Content="大写 A-Z"
+                            IsChecked="{Binding Vault.GeneratorUppercase}"
+                            Margin="0,0,14,0" />
+                  <CheckBox Content="小写 a-z"
+                            IsChecked="{Binding Vault.GeneratorLowercase}"
+                            Margin="0,0,14,0" />
+                  <CheckBox Content="数字"
+                            IsChecked="{Binding Vault.GeneratorDigits}"
+                            Margin="0,0,14,0" />
+                  <CheckBox Content="符号"
+                            IsChecked="{Binding Vault.GeneratorSymbols}" />
+                </WrapPanel>
+              </StackPanel>
+              <StackPanel Spacing="8"
+                          IsVisible="{Binding Vault.GeneratorPassphraseMode}">
+                <TextBlock Text="词数"
+                           Foreground="#9BA1A5"
+                           FontSize="12" />
+                <Slider Minimum="3"
+                        Maximum="8"
+                        Value="{Binding Vault.GeneratorWordCount}" />
+                <CheckBox Content="包含一个数字"
+                          IsChecked="{Binding Vault.GeneratorIncludeNumber}" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,*"
+                    ColumnSpacing="10">
+                <Button Content="换一个"
+                        Command="{Binding Vault.RefreshGeneratedCommand}"
+                        Background="#3A3F42"
+                        Foreground="#F5F5F4"
+                        CornerRadius="8"
+                        Padding="0,12"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="使用此密码"
+                        Command="{Binding Vault.UseGeneratedCommand}"
+                        Background="#F59E0B"
+                        Foreground="#242729"
+                        FontWeight="SemiBold"
+                        CornerRadius="8"
+                        Padding="0,12"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Change master password -->
+          <ScrollViewer IsVisible="{Binding Vault.IsChangePasswordPage}">
+            <StackPanel Margin="20,16"
+                        Spacing="12">
+              <Button Background="Transparent"
+                      Padding="0"
+                      HorizontalAlignment="Left"
+                      Command="{Binding Vault.BackToListCommand}">
+                <TextBlock Text="‹ 返回列表"
+                           Foreground="#F59E0B"
+                           FontSize="14" />
+              </Button>
+              <TextBlock Text="修改主密码"
+                         FontSize="20"
+                         FontWeight="SemiBold" />
+              <TextBlock Text="只重新加密保险库钥匙，条目数据不需要逐条重加密，瞬间完成。"
+                         Foreground="#9BA1A5"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+              <TextBox Text="{Binding Vault.ChangeCurrentPassword}"
+                       PasswordChar="●"
+                       PlaceholderText="当前主密码"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <TextBox Text="{Binding Vault.ChangeNewPassword}"
+                       PasswordChar="●"
+                       PlaceholderText="新主密码（至少 8 个字符）"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <TextBox Text="{Binding Vault.ChangeNewPasswordConfirm}"
+                       PasswordChar="●"
+                       PlaceholderText="再次输入新主密码"
+                       Background="#3A3F42"
+                       CornerRadius="8"
+                       Padding="12,10" />
+              <TextBlock Text="{Binding Vault.ErrorMessage}"
+                         Foreground="#F87171"
+                         FontSize="13"
+                         TextWrapping="Wrap" />
+              <Button Content="确认修改"
+                      Command="{Binding Vault.ChangeMasterPasswordCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" />
+            </StackPanel>
+          </ScrollViewer>
+        </Panel>
+      </Grid>
+    </Grid>
 
     <!-- Lock screen: opaque overlay spanning the whole shell (tab bar
          included) whenever a PIN is set and the app has just started.
