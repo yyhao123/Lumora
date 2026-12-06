@@ -1,0 +1,410 @@
+using System.Collections.ObjectModel;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Shiguang.App.Diagnostics;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
+using Shiguang.Core.Repositories;
+
+namespace Shiguang.App.ViewModels;
+
+/// <summary>
+/// The mobile 日记 tab: the month-grouped diary stream, the 目录 archive
+/// segment (year → month index) and the 回顾 review segment (statistics +
+/// on-this-day cards), plus the tag filter that can narrow the stream.
+/// Split out of MobileMainViewModel (architecture review item #1); the
+/// shell owns tab navigation and cross-feature coordination, this class
+/// owns everything the diary tab displays.
+/// </summary>
+public sealed partial class MobileDiaryViewModel : ViewModelBase
+{
+    private const int StreamSegmentIndex = 0;
+    private const int ArchiveSegmentIndex = 1;
+    private const int ReviewSegmentIndex = 2;
+
+    private readonly DiaryListViewModel _diaryList;
+    private readonly TimelinePanelViewModel _timeline;
+    private readonly StatisticsPanelViewModel _statistics;
+    private readonly IDiaryRepository _diaryRepository;
+    private readonly IAttachmentRepository _attachmentRepository;
+    private readonly IDiaryTagRepository _tagRepository;
+
+    [ObservableProperty]
+    private int _diarySegment;
+
+    [ObservableProperty]
+    private bool _isTagSheetOpen;
+
+    public MobileDiaryViewModel(
+        DiaryListViewModel diaryList,
+        TimelinePanelViewModel timeline,
+        StatisticsPanelViewModel statistics,
+        IDiaryRepository diaryRepository,
+        IAttachmentRepository attachmentRepository,
+        IDiaryTagRepository tagRepository)
+    {
+        _diaryList = diaryList;
+        _timeline = timeline;
+        _statistics = statistics;
+        _diaryRepository = diaryRepository;
+        _attachmentRepository = attachmentRepository;
+        _tagRepository = tagRepository;
+    }
+
+    /// <summary>Diary tab stream: month groups (newest month first) of day groups of entry cards.</summary>
+    public ObservableCollection<MobileTimelineMonthViewModel> DiaryMonths { get; } = [];
+
+    /// <summary>目录 segment: year groups with month rows (count per month).</summary>
+    public ObservableCollection<MobileArchiveYearViewModel> ArchiveYears { get; } = [];
+
+    /// <summary>回顾 segment: full cards for the "on this day" memories, built from Statistics data.</summary>
+    public ObservableCollection<MobileEntryCardViewModel> ReviewCards { get; } = [];
+
+    /// <summary>Rows of the tag filter bottom sheet; the first row （全部） clears the filter.</summary>
+    public ObservableCollection<TagItemViewModel> TagOptions { get; } = [];
+
+    /// <summary>Raised when the diary stream should scroll the group of a month into view (archive jump).</summary>
+    public event EventHandler<DateOnly>? ScrollToMonthRequested;
+
+    public bool HasNoDiaryMonths => DiaryMonths.Count == 0;
+
+    public bool HasNoArchiveYears => ArchiveYears.Count == 0;
+
+    public bool HasNoReviewCards => ReviewCards.Count == 0;
+
+    // ---- Segments （日记 / 目录 / 回顾） ----
+
+    public bool IsStreamSegment => DiarySegment == StreamSegmentIndex;
+
+    public bool IsArchiveSegment => DiarySegment == ArchiveSegmentIndex;
+
+    public bool IsReviewSegment => DiarySegment == ReviewSegmentIndex;
+
+    public string StreamSegmentForeground => IsStreamSegment ? "#F59E0B" : "#9BA1A5";
+
+    public string ArchiveSegmentForeground => IsArchiveSegment ? "#F59E0B" : "#9BA1A5";
+
+    public string ReviewSegmentForeground => IsReviewSegment ? "#F59E0B" : "#9BA1A5";
+
+    public FontWeight StreamSegmentWeight => IsStreamSegment ? FontWeight.Bold : FontWeight.Normal;
+
+    public FontWeight ArchiveSegmentWeight => IsArchiveSegment ? FontWeight.Bold : FontWeight.Normal;
+
+    public FontWeight ReviewSegmentWeight => IsReviewSegment ? FontWeight.Bold : FontWeight.Normal;
+
+    partial void OnDiarySegmentChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsStreamSegment));
+        OnPropertyChanged(nameof(IsArchiveSegment));
+        OnPropertyChanged(nameof(IsReviewSegment));
+        OnPropertyChanged(nameof(StreamSegmentForeground));
+        OnPropertyChanged(nameof(ArchiveSegmentForeground));
+        OnPropertyChanged(nameof(ReviewSegmentForeground));
+        OnPropertyChanged(nameof(StreamSegmentWeight));
+        OnPropertyChanged(nameof(ArchiveSegmentWeight));
+        OnPropertyChanged(nameof(ReviewSegmentWeight));
+    }
+
+    /// <summary>Switches to the stream segment without reloading it (the shell's 回到今天).</summary>
+    public void GoToStreamSegment()
+    {
+        DiarySegment = StreamSegmentIndex;
+    }
+
+    [RelayCommand]
+    private async Task ShowStreamSegmentAsync()
+    {
+        DiarySegment = StreamSegmentIndex;
+        await RefreshDiaryAsync();
+    }
+
+    [RelayCommand]
+    private async Task ShowArchiveSegmentAsync()
+    {
+        DiarySegment = ArchiveSegmentIndex;
+        await LoadArchiveAsync();
+    }
+
+    [RelayCommand]
+    private async Task ShowReviewSegmentAsync()
+    {
+        DiarySegment = ReviewSegmentIndex;
+        await LoadReviewAsync();
+    }
+
+    // ---- Diary stream ----
+
+    public async Task RefreshDiaryAsync()
+    {
+        List<MobileTimelineDayViewModel> days;
+        if (TagFilterId is { } tagId)
+        {
+            // Tag-filtered stream: the timeline service has no filter, so go
+            // through the diary list's filter pipeline (same DiaryListFilter
+            // the desktop panels use) and regroup its entries by date.
+            await _diaryList.ApplyFilterAsync(new DiaryListFilter(TagId: tagId));
+            days = _diaryList.Entries
+                .GroupBy(entry => entry.DiaryDate)
+                .OrderByDescending(group => group.Key)
+                .Select(group => new MobileTimelineDayViewModel(
+                    group.Key,
+                    group.OrderByDescending(entry => entry.UpdatedAt)
+                        .Select(entry => new MobileEntryCardViewModel(entry))))
+                .ToList();
+        }
+        else
+        {
+            await _timeline.LoadAsync();
+            days = _timeline.Days.Select(day => new MobileTimelineDayViewModel(day)).ToList();
+        }
+
+        await LoadThumbnailsAsync(days.SelectMany(day => day.Entries));
+
+        DiaryMonths.Clear();
+        foreach (var month in GroupDaysIntoMonths(days))
+        {
+            DiaryMonths.Add(month);
+        }
+
+        OnPropertyChanged(nameof(HasNoDiaryMonths));
+    }
+
+    /// <summary>Groups newest-first day groups into newest-first month groups.</summary>
+    public static List<MobileTimelineMonthViewModel> GroupDaysIntoMonths(List<MobileTimelineDayViewModel> days)
+    {
+        return days
+            .GroupBy(day => (day.Date.Year, day.Date.Month))
+            .OrderByDescending(group => group.Key.Year)
+            .ThenByDescending(group => group.Key.Month)
+            .Select(group => new MobileTimelineMonthViewModel(group.Key.Year, group.Key.Month, group))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Decodes up to three image-attachment thumbnails per card. Attachments
+    /// are the canonical record of inserted / pasted images (the editor's
+    /// image pipeline always creates one), and LocalPath is absolute.
+    /// Broken or missing files are skipped silently — a card without
+    /// thumbnails is the designed fallback.
+    /// </summary>
+    private async Task LoadThumbnailsAsync(IEnumerable<MobileEntryCardViewModel> cards)
+    {
+        foreach (var card in cards)
+        {
+            try
+            {
+                var attachments = await _attachmentRepository.ListByEntryAsync(card.EntryId);
+                var bitmaps = new List<Bitmap>();
+                foreach (var attachment in attachments
+                    .Where(item => item.ContentType.StartsWith("image", StringComparison.OrdinalIgnoreCase))
+                    .Take(3))
+                {
+                    try
+                    {
+                        if (!File.Exists(attachment.LocalPath))
+                        {
+                            continue;
+                        }
+
+                        await using var stream = File.OpenRead(attachment.LocalPath);
+                        bitmaps.Add(Bitmap.DecodeToWidth(stream, 240));
+                    }
+                    catch (Exception ex)
+                    {
+                        CrashLog.Step($"Mobile thumbnail skip '{attachment.LocalPath}': {ex.Message}");
+                    }
+                }
+
+                card.Thumbnails = bitmaps;
+            }
+            catch (Exception ex)
+            {
+                CrashLog.WriteCrash("MobileDiaryViewModel.LoadThumbnailsAsync", ex);
+            }
+        }
+    }
+
+    // ---- 目录 segment (archive: year → month with counts) ----
+
+    private async Task LoadArchiveAsync()
+    {
+        try
+        {
+            // Same grouping the desktop archive service performs, computed
+            // straight from the repository list: cheaper than pulling the
+            // full year/month/day/entry node tree for a month index.
+            var entries = await _diaryRepository.ListAsync();
+            ArchiveYears.Clear();
+            foreach (var yearGroup in entries.GroupBy(entry => entry.DiaryDate.Year).OrderByDescending(group => group.Key))
+            {
+                var months = yearGroup
+                    .GroupBy(entry => entry.DiaryDate.Month)
+                    .OrderByDescending(group => group.Key)
+                    .Select(group => new MobileArchiveMonthViewModel(yearGroup.Key, group.Key, group.Count()));
+                ArchiveYears.Add(new MobileArchiveYearViewModel(yearGroup.Key, months));
+            }
+
+            OnPropertyChanged(nameof(HasNoArchiveYears));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileDiaryViewModel.LoadArchiveAsync", ex);
+        }
+    }
+
+    /// <summary>目录 month tap: jump back to the stream, positioned at that month.</summary>
+    [RelayCommand]
+    private async Task OpenArchiveMonthAsync(MobileArchiveMonthViewModel? month)
+    {
+        if (month is null)
+        {
+            return;
+        }
+
+        DiarySegment = StreamSegmentIndex;
+        if (TagFilterId is not null)
+        {
+            TagFilterId = null;
+            TagFilterName = string.Empty;
+        }
+
+        await RefreshDiaryAsync();
+        ScrollToMonthRequested?.Invoke(this, month.MonthStart);
+    }
+
+    // ---- 回顾 segment (on this day + statistics) ----
+
+    public async Task LoadReviewAsync()
+    {
+        try
+        {
+            await _statistics.LoadAsync();
+            var cards = new List<MobileEntryCardViewModel>();
+            foreach (var item in _statistics.OnThisDayItems)
+            {
+                var entry = await _diaryRepository.GetByIdAsync(item.EntryId);
+                if (entry is not null)
+                {
+                    cards.Add(new MobileEntryCardViewModel(entry));
+                }
+            }
+
+            await LoadThumbnailsAsync(cards);
+            ReviewCards.Clear();
+            foreach (var card in cards)
+            {
+                ReviewCards.Add(card);
+            }
+
+            OnPropertyChanged(nameof(HasNoReviewCards));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileDiaryViewModel.LoadReviewAsync", ex);
+        }
+    }
+
+    // ---- Tag filter (top-bar tag icon → bottom sheet → filtered stream) ----
+
+    private Guid? _tagFilterId;
+
+    private string _tagFilterName = string.Empty;
+
+    public Guid? TagFilterId
+    {
+        get => _tagFilterId;
+        private set
+        {
+            if (SetProperty(ref _tagFilterId, value))
+            {
+                OnPropertyChanged(nameof(HasTagFilter));
+                OnPropertyChanged(nameof(TagFilterText));
+            }
+        }
+    }
+
+    public string TagFilterName
+    {
+        get => _tagFilterName;
+        private set
+        {
+            if (SetProperty(ref _tagFilterName, value))
+            {
+                OnPropertyChanged(nameof(TagFilterText));
+            }
+        }
+    }
+
+    public bool HasTagFilter => TagFilterId is not null;
+
+    public string TagFilterText => $"标签：{TagFilterName}";
+
+    /// <summary>Drops the tag filter without refreshing (callers refresh as part of their own flow).</summary>
+    public void ClearTagFilter()
+    {
+        TagFilterId = null;
+        TagFilterName = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task OpenTagSheetAsync()
+    {
+        try
+        {
+            var tags = await _tagRepository.ListAsync();
+            TagOptions.Clear();
+            // Guid.Empty row = 全部 (clear filter), mirroring the desktop tag panel's "All entries" row.
+            TagOptions.Add(new TagItemViewModel(new DiaryTag { Name = "全部", EntryCount = tags.Sum(tag => tag.EntryCount) }));
+            foreach (var tag in tags)
+            {
+                TagOptions.Add(new TagItemViewModel(tag));
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileDiaryViewModel.OpenTagSheetAsync", ex);
+        }
+
+        IsTagSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseTagSheet()
+    {
+        IsTagSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectTagAsync(TagItemViewModel? tag)
+    {
+        IsTagSheetOpen = false;
+        if (tag is null)
+        {
+            return;
+        }
+
+        if (tag.Id == Guid.Empty)
+        {
+            TagFilterId = null;
+            TagFilterName = string.Empty;
+        }
+        else
+        {
+            TagFilterId = tag.Id;
+            TagFilterName = tag.Name;
+        }
+
+        DiarySegment = StreamSegmentIndex;
+        await RefreshDiaryAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearTagFilterAsync()
+    {
+        TagFilterId = null;
+        TagFilterName = string.Empty;
+        await RefreshDiaryAsync();
+    }
+}

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Shiguang.App.Diagnostics;
 using Shiguang.App.Navigation;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
@@ -41,15 +42,71 @@ public static class AppBootstrapper
         services.AddSingleton<INotificationService, NoopNotificationService>();
         services.AddSingleton<IPlatformInfoService, DefaultPlatformInfoService>();
 
-        services.AddTransient<DiaryListViewModel>();
-        services.AddTransient<DiaryEditorViewModel>();
-        services.AddTransient<CalendarPanelViewModel>();
-        services.AddTransient<TagPanelViewModel>();
-        services.AddTransient<ArchivePanelViewModel>();
-        services.AddTransient<CategoryPanelViewModel>();
-        services.AddTransient<TimelinePanelViewModel>();
-        services.AddTransient<StatisticsPanelViewModel>();
-        services.AddTransient<EditorStatusViewModel>();
+        // Share / export: a platform head may have registered real
+        // implementations through PlatformServiceOverrides before the app
+        // was created (Android: system share sheet + MediaStore exports);
+        // otherwise the shared defaults apply (share unavailable, exports
+        // into the app data directory).
+        var shareIsDefault = PlatformServiceOverrides.ShareService is null;
+        var exportIsDefault = PlatformServiceOverrides.ExportFileService is null;
+        if (PlatformServiceOverrides.ShareService is { } shareService)
+        {
+            services.AddSingleton<IShareService>(shareService);
+        }
+        else
+        {
+            services.AddSingleton<IShareService, NoopShareService>();
+        }
+
+        if (PlatformServiceOverrides.ExportFileService is { } exportFileService)
+        {
+            services.AddSingleton<IExportFileService>(exportFileService);
+        }
+        else
+        {
+            services.AddSingleton<IExportFileService, LocalExportFileService>();
+        }
+
+        // Never degrade silently on mobile (review item #2): if a
+        // single-view platform ends up with the shared defaults, the
+        // platform head forgot (or was too late) to register its
+        // implementations. Record the degradation so the shell can show
+        // it, and leave a line in the startup log.
+        var capabilityWarnings = PlatformCapabilityChecker.Evaluate(
+            isMobilePlatform: OperatingSystem.IsAndroid() || OperatingSystem.IsIOS(),
+            shareIsDefaultImplementation: shareIsDefault,
+            exportIsDefaultImplementation: exportIsDefault);
+        services.AddSingleton(new PlatformCapabilityStatus(capabilityWarnings));
+        foreach (var warning in capabilityWarnings)
+        {
+            CrashLog.Step($"WARNING platform capability degraded: {warning}");
+        }
+
+        // Panel and editor view-models are shell-scoped state holders:
+        // exactly one shell is resolved per app run (desktop or mobile,
+        // never both), and scoped-from-root gives every consumer in that
+        // shell's graph the same instance — the sharing the shells have
+        // always relied on (e.g. the entry info page must act on the very
+        // DiaryEditorViewModel the editor view is bound to). Registering
+        // them scoped makes that sharing explicit instead of depending on
+        // manual construction inside the shells (review items #1/#5).
+        services.AddScoped<DiaryListViewModel>();
+        services.AddScoped<DiaryEditorViewModel>();
+        services.AddScoped<CalendarPanelViewModel>();
+        services.AddScoped<TagPanelViewModel>();
+        services.AddScoped<ArchivePanelViewModel>();
+        services.AddScoped<CategoryPanelViewModel>();
+        services.AddScoped<TimelinePanelViewModel>();
+        services.AddScoped<StatisticsPanelViewModel>();
+        services.AddScoped<EditorStatusViewModel>();
+        services.AddTransient<SettingsViewModel>();
+        services.AddTransient<AppLockViewModel>();
+        services.AddTransient<MobileEntryInfoViewModel>();
+        services.AddTransient<MobileDiaryViewModel>();
+        services.AddTransient<MobileFavoritesViewModel>();
+        services.AddTransient<MobileSearchViewModel>();
+        services.AddTransient<MobileCardActionsViewModel>();
+        services.AddTransient<MobileEditorSessionViewModel>();
         services.AddTransient<MainViewModel>();
         services.AddTransient<MobileMainViewModel>();
 

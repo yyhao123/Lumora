@@ -1,0 +1,37 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Shiguang.Core.Entries;
+
+namespace Shiguang.App.ViewModels;
+
+/// <summary>
+/// The mobile 收藏 tab: the favorites card stream. Split out of
+/// MobileMainViewModel (architecture review item #1); refreshes run
+/// through the same DiaryListFilter pipeline as the desktop panels.
+/// </summary>
+public sealed partial class MobileFavoritesViewModel : ViewModelBase
+{
+    private readonly DiaryListViewModel _diaryList;
+
+    public MobileFavoritesViewModel(DiaryListViewModel diaryList)
+    {
+        _diaryList = diaryList;
+    }
+
+    /// <summary>Favorites tab stream: favorite entry cards, newest activity first.</summary>
+    public ObservableCollection<MobileEntryCardViewModel> FavoriteCards { get; } = [];
+
+    public bool HasNoFavorites => FavoriteCards.Count == 0;
+
+    public async Task RefreshFavoritesAsync()
+    {
+        await _diaryList.ApplyFilterAsync(new DiaryListFilter(FavoritesOnly: true));
+        FavoriteCards.Clear();
+        foreach (var entry in _diaryList.Entries)
+        {
+            FavoriteCards.Add(new MobileEntryCardViewModel(entry));
+        }
+
+        OnPropertyChanged(nameof(HasNoFavorites));
+    }
+}

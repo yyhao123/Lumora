@@ -22,6 +22,9 @@ public static class SettingKeys
     public const string AutoSaveEnabled = "AutoSaveEnabled";
     public const string AutoSaveIntervalSeconds = "AutoSaveIntervalSeconds";
 
+    /// <summary>Salted PBKDF2 record of the mobile app-lock PIN (see AppLockPin); empty/absent = no lock.</summary>
+    public const string AppLockPinHash = "AppLockPinHash";
+
     public const string DefaultEditorFontFamily = "Default";
     public const int DefaultEditorFontSize = 15;
     public const bool DefaultAutoSaveEnabled = true;

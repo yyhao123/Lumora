@@ -23,13 +23,32 @@ namespace Shiguang.Infrastructure.Data;
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
 /// half-migrated database can be migrated again safely.
+///
+/// Adding a schema version: write the step method and append ONE entry to
+/// <see cref="Steps"/> — the dispatch loop and <see cref="CurrentVersion"/>
+/// pick it up automatically; never edit the dispatch itself.
 /// </summary>
 internal static class DatabaseMigrator
 {
-    public const int CurrentVersion = 3;
-
     /// <summary>Name of the FTS5 virtual table created by the v3 migration.</summary>
     public const string SearchIndexTable = "DiaryEntrySearch";
+
+    /// <summary>
+    /// One migration step: brings a database from any older version to
+    /// <paramref name="TargetVersion"/>. Steps run in ascending order and
+    /// only when the database is below their target.
+    /// </summary>
+    private sealed record MigrationStep(int TargetVersion, Func<SqliteConnection, CancellationToken, Task> ApplyAsync);
+
+    /// <summary>The migration registry, in ascending target-version order.</summary>
+    private static readonly MigrationStep[] Steps =
+    [
+        new(2, MigrateToVersion2Async),
+        new(3, MigrateToV3Async),
+    ];
+
+    /// <summary>The schema version a fully migrated database carries.</summary>
+    public static int CurrentVersion => Steps[^1].TargetVersion;
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -50,25 +69,35 @@ internal static class DatabaseMigrator
                 return;
             }
 
-            if (await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+            foreach (var step in Steps)
             {
-                if (version < 2)
+                if (step.TargetVersion > version)
                 {
-                    await MigrateToV2Async(connection, cancellationToken).ConfigureAwait(false);
+                    await step.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
                 }
             }
-            else
-            {
-                await CreateV2SchemaAsync(connection, cancellationToken).ConfigureAwait(false);
-            }
-
-            await MigrateToV3Async(connection, cancellationToken).ConfigureAwait(false);
 
             await ExecuteAsync(connection, $"PRAGMA user_version = {CurrentVersion};", cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// v2 step: a database that already has a DiaryEntries table is upgraded
+    /// in place; a brand-new database gets the v2 schema created directly.
+    /// </summary>
+    private static async Task MigrateToVersion2Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+        {
+            await MigrateToV2Async(connection, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await CreateV2SchemaAsync(connection, cancellationToken).ConfigureAwait(false);
         }
     }
 

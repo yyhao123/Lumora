@@ -19,7 +19,8 @@
   <Grid RowDefinitions="Auto,Auto,Auto,*"
         Background="#2B2F31"
         IsEnabled="{Binding HasSelection}">
-    <Border Grid.Row="0"
+    <Border x:Name="HeaderBar"
+            Grid.Row="0"
             Padding="12,6"
             Background="#3A3F42"
             BorderBrush="#26292B"
@@ -110,7 +111,8 @@
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="2"
+    <Border x:Name="FormatBar"
+            Grid.Row="2"
             Padding="8,4"
             Background="#4A4F52"
             BorderBrush="#313538"

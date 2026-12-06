@@ -187,7 +187,10 @@ public sealed partial class DiaryListViewModel : ViewModelBase
         var entry = new DiaryEntry
         {
             Title = "Untitled",
-            Content = $"# Untitled{Environment.NewLine}{Environment.NewLine}",
+            // Body starts empty: the title lives only in the Title field.
+            // (Previously seeded with a "# Untitled" Markdown literal, which
+            // the editor's legacy-text conversion renders as literal text.)
+            Content = string.Empty,
             DiaryDate = CurrentDate,
             CreatedAt = now,
             UpdatedAt = now

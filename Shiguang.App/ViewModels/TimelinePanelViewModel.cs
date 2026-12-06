@@ -12,6 +12,9 @@ public sealed class TimelineEntryViewModel
         EntryId = entry.EntryId;
         Title = string.IsNullOrWhiteSpace(entry.Title) ? "Untitled" : entry.Title;
         Snippet = entry.Snippet;
+        IsPinned = entry.IsPinned;
+        IsFavorite = entry.IsFavorite;
+        UpdatedAt = entry.UpdatedAt;
 
         var indicators = new List<string>();
         if (entry.IsPinned)
@@ -39,6 +42,13 @@ public sealed class TimelineEntryViewModel
     }
 
     public Guid EntryId { get; }
+
+    public bool IsPinned { get; }
+
+    public bool IsFavorite { get; }
+
+    /// <summary>Last-edit timestamp from the projection; the mobile card footer shows its local time.</summary>
+    public DateTimeOffset UpdatedAt { get; }
 
     public string Title { get; }
 

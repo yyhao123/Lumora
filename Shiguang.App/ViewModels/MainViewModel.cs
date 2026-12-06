@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Views;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Navigation;
@@ -290,13 +291,13 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void Undo()
     {
-        DiaryEditor.RequestEditorCommand("undo");
+        DiaryEditor.RequestEditorCommand(EditorCommands.Undo);
     }
 
     [RelayCommand]
     private void Redo()
     {
-        DiaryEditor.RequestEditorCommand("redo");
+        DiaryEditor.RequestEditorCommand(EditorCommands.Redo);
     }
 
     // ---- View menu ----
