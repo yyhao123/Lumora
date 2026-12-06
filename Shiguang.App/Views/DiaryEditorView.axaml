@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
-             xmlns:web="using:AvaloniaWebView"
+             xmlns:web="using:Avalonia.Controls"
              x:Class="Shiguang.App.Views.DiaryEditorView"
              x:DataType="vm:DiaryEditorViewModel">
   <UserControl.Styles>
@@ -99,7 +99,7 @@
                 Background="#323638"
                 BorderBrush="#2A2D2F"
                 BorderThickness="0,0,0,1">
-          <TextBox Watermark="Title"
+          <TextBox PlaceholderText="Title"
                    FontSize="20"
                    FontWeight="SemiBold"
                    BorderThickness="0"
@@ -113,7 +113,7 @@
                 BorderThickness="1"
                 CornerRadius="2"
                 Background="#2C3032">
-          <web:WebView x:Name="EditorWebView"
+          <web:NativeWebView x:Name="EditorWebView"
                        Background="#2F3335" />
         </Border>
       </Grid>

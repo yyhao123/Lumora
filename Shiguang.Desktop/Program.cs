@@ -1,6 +1,5 @@
 using System;
 using Avalonia;
-using Avalonia.WebView.Desktop;
 
 namespace Shiguang.Desktop;
 
@@ -18,7 +17,6 @@ internal static class Program
         return AppBuilder.Configure<global::Shiguang.App.App>()
             .UsePlatformDetect()
             .WithInterFont()
-            .UseDesktopWebView()
             .LogToTrace();
     }
 }
