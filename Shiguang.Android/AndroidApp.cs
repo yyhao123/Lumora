@@ -27,6 +27,14 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         // runtime startup (MonoRuntimeProvider / Application creation).
         EarlyLog.Mark(this, "app-oncreate-enter");
 
+        // Register the Android platform services (system share sheet,
+        // MediaStore exports into Download/ShiguangExports) before
+        // base.OnCreate builds the Avalonia app and its service provider —
+        // the bootstrapper prefers these overrides over the shared
+        // defaults (same early-registration pattern as PlatformLog below).
+        Shiguang.Core.Platform.PlatformServiceOverrides.ShareService = new AndroidShareService();
+        Shiguang.Core.Platform.PlatformServiceOverrides.ExportFileService = new AndroidExportFileService();
+
         // Point the shared diagnostic logs at the app-specific external
         // files directory (Android/data/com.shiguang.app/files) so the user
         // can retrieve crash.log / startup.log with a file manager or USB

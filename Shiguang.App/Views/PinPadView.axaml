@@ -1,0 +1,70 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             x:Class="Shiguang.App.Views.PinPadView"
+             x:DataType="vm:AppLockViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.pad-key">
+      <Setter Property="Background" Value="#3A3F42" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinHeight" Value="56" />
+      <Setter Property="Margin" Value="4" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- Shared numeric PIN pad: used by the full-screen unlock prompt and by
+       the app-lock settings sheet in the 我的 tab. All state lives in
+       AppLockViewModel; this control is pure layout. -->
+  <StackPanel Spacing="12">
+    <TextBlock Text="{Binding PadTitle}"
+               HorizontalAlignment="Center"
+               FontWeight="SemiBold"
+               FontSize="17" />
+    <TextBlock Text="{Binding PinDots}"
+               HorizontalAlignment="Center"
+               FontSize="24"
+               LetterSpacing="6"
+               Foreground="#F59E0B" />
+    <TextBlock Text="{Binding PadError}"
+               HorizontalAlignment="Center"
+               FontSize="13"
+               Foreground="#F87171"
+               IsVisible="{Binding HasPadError}" />
+    <UniformGrid Columns="3"
+                 Rows="4">
+      <Button Classes="pad-key" Content="1" Command="{Binding PressDigitCommand}" CommandParameter="1" />
+      <Button Classes="pad-key" Content="2" Command="{Binding PressDigitCommand}" CommandParameter="2" />
+      <Button Classes="pad-key" Content="3" Command="{Binding PressDigitCommand}" CommandParameter="3" />
+      <Button Classes="pad-key" Content="4" Command="{Binding PressDigitCommand}" CommandParameter="4" />
+      <Button Classes="pad-key" Content="5" Command="{Binding PressDigitCommand}" CommandParameter="5" />
+      <Button Classes="pad-key" Content="6" Command="{Binding PressDigitCommand}" CommandParameter="6" />
+      <Button Classes="pad-key" Content="7" Command="{Binding PressDigitCommand}" CommandParameter="7" />
+      <Button Classes="pad-key" Content="8" Command="{Binding PressDigitCommand}" CommandParameter="8" />
+      <Button Classes="pad-key" Content="9" Command="{Binding PressDigitCommand}" CommandParameter="9" />
+      <!-- Always rendered so the UniformGrid layout never shifts; in
+           unlock mode the label is blank and CancelPad is a no-op. -->
+      <Button Classes="pad-key"
+              Content="{Binding CancelLabel}"
+              FontSize="15"
+              Command="{Binding CancelPadCommand}" />
+      <Button Classes="pad-key" Content="0" Command="{Binding PressDigitCommand}" CommandParameter="0" />
+      <Button Classes="pad-key" Content="⌫" Command="{Binding PressBackspaceCommand}" />
+    </UniformGrid>
+    <Button Content="确认"
+            MinHeight="50"
+            FontSize="16"
+            FontWeight="SemiBold"
+            Background="#F59E0B"
+            Foreground="#1F2325"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Center"
+            IsEnabled="{Binding CanConfirm}"
+            Command="{Binding ConfirmCommand}" />
+  </StackPanel>
+</UserControl>

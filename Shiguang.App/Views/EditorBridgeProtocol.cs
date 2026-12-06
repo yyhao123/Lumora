@@ -1,0 +1,73 @@
+namespace Shiguang.App.Views;
+
+/// <summary>
+/// The C# ↔ JavaScript contract of the WebView diary editor — the single
+/// canonical definition of every bridge message type and every exec command
+/// name. The editor itself is the HTML/JS shell built by
+/// <see cref="DiaryEditorView.BuildEditorShell"/>; its script carries the
+/// mirror image of these two tables (<c>BridgeMessage</c> /
+/// <c>EditorCommand</c> const objects at the top of the script). The XAML
+/// toolbar buttons in DiaryEditorView.axaml carry the command names in
+/// their <c>Tag</c> attributes — the third surface of the same table.
+///
+/// Rules for changing the protocol:
+/// 1. Add or rename a value here AND in the JS mirror table in the same
+///    change. The two tables are the whole contract; nothing else in the
+///    codebase may hard-code a message type or command name.
+/// 2. Unknown message types arriving from JS are ignored by the C# side;
+///    unknown commands sent to JS are ignored by <c>exec()</c>. Both sides
+///    fail silently by design (a keystroke must never crash the editor),
+///    which is exactly why the names live in one place: a drift between
+///    the tables shows up as a dead button, not an error.
+///
+/// Message flow:
+/// - JS → C#: JSON objects posted through the platform WebView bridge,
+///   discriminated by <c>type</c> (see <see cref="EditorBridgeMessages"/>).
+///   Payload fields: <c>html</c> (content-changed), <c>dataUrl</c> +
+///   <c>mimeType</c> (paste-image / drop-image), <c>selectionState</c>
+///   (selection-state, an object of booleans keyed by command name).
+/// - C# → JS: script invocations on <c>window.shiguang</c> —
+///   <c>setContentFromBase64(base64)</c>, <c>getContent()</c>,
+///   <c>setAppearance(fontFamily, fontSize)</c>, <c>exec(command)</c>
+///   (see <see cref="EditorCommands"/>), <c>insertText(text)</c>,
+///   <c>insertImage(url, alt, storedSource)</c>. Document HTML is only
+///   ever pushed as Base64; command arguments are single-quoted and
+///   escaped by the view.
+/// </summary>
+public static class EditorBridgeMessages
+{
+    /// <summary>The editor shell has loaded and is ready for content.</summary>
+    public const string Ready = "ready";
+
+    /// <summary>The document HTML changed (typing, exec commands, inserts).</summary>
+    public const string ContentChanged = "content-changed";
+
+    /// <summary>An image was pasted; payload carries its data URL.</summary>
+    public const string PasteImage = "paste-image";
+
+    /// <summary>An image file was dropped; payload carries its data URL.</summary>
+    public const string DropImage = "drop-image";
+
+    /// <summary>The caret/selection formatting state changed (toolbar highlighting).</summary>
+    public const string SelectionState = "selection-state";
+}
+
+/// <summary>
+/// Command names accepted by the JS editor's <c>window.shiguang.exec()</c>.
+/// Sent from the desktop menus and toolbar, and from the mobile insert
+/// bar, always through <c>DiaryEditorViewModel.RequestEditorCommand</c>.
+/// </summary>
+public static class EditorCommands
+{
+    public const string Undo = "undo";
+    public const string Redo = "redo";
+    public const string Heading = "heading";
+    public const string Bold = "bold";
+    public const string Italic = "italic";
+    public const string Strike = "strike";
+    public const string Bullet = "bullet";
+    public const string Numbered = "numbered";
+    public const string Quote = "quote";
+    public const string Code = "code";
+    public const string Divider = "divider";
+}

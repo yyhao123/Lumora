@@ -1,6 +1,7 @@
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
+using Android.Views;
 using Avalonia.Android;
 
 namespace Shiguang.Android;
@@ -10,6 +11,10 @@ namespace Shiguang.Android;
     Theme = "@style/MyTheme.NoActionBar",
     Icon = "@drawable/icon",
     MainLauncher = true,
+    // adjustResize (instead of the platform default adjustPan): the window
+    // shrinks when the keyboard opens, so the editor page's bottom insert
+    // bar stays visible directly above the keyboard while writing.
+    WindowSoftInputMode = SoftInput.AdjustResize,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public sealed class MainActivity : AvaloniaMainActivity
 {

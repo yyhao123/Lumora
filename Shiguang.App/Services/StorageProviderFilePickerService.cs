@@ -23,11 +23,52 @@ public sealed class StorageProviderFilePickerService : IFilePickerService
             return [];
         }
 
+        var files = await OpenPickerAsync(storageProvider, request);
+        if (files is null)
+        {
+            return [];
+        }
+
+        return files
+            .Select(file => file.Path.LocalPath)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Cast<string>()
+            .ToArray();
+    }
+
+    public async Task<PickedFileContent?> PickFileContentAsync(FilePickerRequest request, CancellationToken cancellationToken = default)
+    {
+        var storageProvider = TopLevel?.StorageProvider;
+        if (storageProvider is null)
+        {
+            return null;
+        }
+
+        var files = await OpenPickerAsync(storageProvider, request);
+        var file = files?.FirstOrDefault();
+        if (file is null)
+        {
+            // No TopLevel or the user cancelled the picker.
+            return null;
+        }
+
+        // Read through the storage provider: on Android the picked file is a
+        // content:// URI and file.Path.LocalPath is not a real file, so
+        // File.ReadAllBytes on it throws and the insert used to die silently.
+        // Exceptions intentionally propagate — the caller logs them.
+        await using var stream = await file.OpenReadAsync();
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory, cancellationToken);
+        return new PickedFileContent(file.Name, memory.ToArray());
+    }
+
+    private static async Task<IReadOnlyList<IStorageFile>?> OpenPickerAsync(IStorageProvider storageProvider, FilePickerRequest request)
+    {
         var patterns = request.FileTypes.Count > 0
             ? request.FileTypes
             : new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp" };
 
-        var files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        return await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = request.Title,
             AllowMultiple = false,
@@ -36,11 +77,5 @@ public sealed class StorageProviderFilePickerService : IFilePickerService
                 new FilePickerFileType("Images") { Patterns = patterns.ToArray() }
             ]
         });
-
-        return files
-            .Select(file => file.Path.LocalPath)
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Cast<string>()
-            .ToArray();
     }
 }

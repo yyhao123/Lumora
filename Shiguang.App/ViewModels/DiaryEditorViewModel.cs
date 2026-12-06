@@ -114,6 +114,9 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 
     public bool HasEntry => _entry is not null;
 
+    /// <summary>Id of the entry currently loaded in the editor, if any (read-only; used by the mobile entry info page).</summary>
+    public Guid? CurrentEntryId => _entry?.Id;
+
     public event Func<DiaryEntry, Task>? EntrySaved;
 
     /// <summary>Auto-save completed; listeners should refresh quietly without touching the editor.</summary>
@@ -134,6 +137,9 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 
     /// <summary>Raised when an image should be inserted into the WebView editor at the caret.</summary>
     public event EventHandler<EditorImageInsertResult>? ImageInsertRequested;
+
+    /// <summary>Raised when plain text (e.g. the current date/time from the mobile insert bar) should be inserted at the caret.</summary>
+    public event EventHandler<string>? TextInsertRequested;
 
     public void LoadEntry(DiaryEntry? entry)
     {
@@ -276,6 +282,14 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     public void RequestEditorCommand(string command)
     {
         EditorCommandRequested?.Invoke(this, command);
+    }
+
+    public void RequestTextInsert(string text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            TextInsertRequested?.Invoke(this, text);
+        }
     }
 
     public void UpdateEditorHtml(string editorHtml)

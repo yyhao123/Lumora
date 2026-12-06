@@ -1,0 +1,254 @@
+using Shiguang.Core.Attachments;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
+using Shiguang.Core.Platform;
+using Shiguang.Core.Repositories;
+using Shiguang.Core.Services;
+
+namespace Shiguang.Tests;
+
+/// <summary>
+/// Hand-written in-memory fakes for the mobile view-model tests — the
+/// first ViewModel-layer tests in the repo (architecture review item #1
+/// asked for exactly this: the DIP interface layer already made them
+/// possible). List methods mirror the repository contract: soft-deleted
+/// entries are excluded, pinned first, then most recently updated first.
+/// </summary>
+internal sealed class FakeDiaryRepository : IDiaryRepository
+{
+    public List<DiaryEntry> Entries { get; } = [];
+
+    public Task<IReadOnlyList<DiaryEntry>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryEntry>>(Live());
+    }
+
+    public Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryEntry>>(Live().Where(entry => entry.DiaryDate == date).ToList());
+    }
+
+    public Task<IReadOnlyList<DiaryEntry>> ListFilteredAsync(DiaryListFilter filter, CancellationToken cancellationToken = default)
+    {
+        IEnumerable<DiaryEntry> results = Live();
+        if (filter.FavoritesOnly)
+        {
+            results = results.Where(entry => entry.IsFavorite);
+        }
+
+        return Task.FromResult<IReadOnlyList<DiaryEntry>>(results.ToList());
+    }
+
+    public Task<DiaryEntry?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(Entries.FirstOrDefault(entry => entry.Id == id && entry.DeletedAt is null));
+    }
+
+    public Task SaveAsync(DiaryEntry entry, CancellationToken cancellationToken = default)
+    {
+        var index = Entries.FindIndex(existing => existing.Id == entry.Id);
+        if (index >= 0)
+        {
+            Entries[index] = entry;
+        }
+        else
+        {
+            Entries.Add(entry);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var entry = Entries.FirstOrDefault(existing => existing.Id == id);
+        if (entry is not null)
+        {
+            entry.DeletedAt = DateTimeOffset.UtcNow;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private List<DiaryEntry> Live()
+    {
+        return Entries
+            .Where(entry => entry.DeletedAt is null)
+            .OrderByDescending(entry => entry.IsPinned)
+            .ThenByDescending(entry => entry.UpdatedAt)
+            .ToList();
+    }
+}
+
+internal sealed class FakeTimelineService : IDiaryTimelineService
+{
+    public List<DiaryTimelineDay> Days { get; } = [];
+
+    public Task<IReadOnlyList<DiaryTimelineDay>> GetTimelineAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryTimelineDay>>(Days);
+    }
+}
+
+internal sealed class FakeStatisticsService : IDiaryStatisticsService
+{
+    public List<DiaryEntry> OnThisDay { get; } = [];
+
+    public Task<DiaryStatistics> GetStatisticsAsync(DateOnly today, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new DiaryStatistics(0, 0, 0, 0, 0));
+    }
+
+    public Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(DateOnly today, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryEntry>>(OnThisDay);
+    }
+}
+
+internal sealed class FakeAttachmentRepository : IAttachmentRepository
+{
+    public Task<IReadOnlyList<DiaryAttachment>> ListByEntryAsync(Guid entryId, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryAttachment>>([]);
+    }
+
+    public Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeTagRepository : IDiaryTagRepository
+{
+    public List<DiaryTag> Tags { get; } = [];
+
+    public Task<IReadOnlyList<DiaryTag>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryTag>>(Tags);
+    }
+
+    public Task<DiaryTag> GetOrCreateAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var tag = new DiaryTag { Name = name.Trim() };
+        Tags.Add(tag);
+        return Task.FromResult(tag);
+    }
+
+    public Task AssignAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagNamesByEntryAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(new Dictionary<Guid, IReadOnlyList<string>>());
+    }
+}
+
+internal sealed class FakeSearchService : IDiarySearchService
+{
+    public List<DiarySearchResult> Results { get; } = [];
+
+    public string? LastKeyword { get; private set; }
+
+    public Task<IReadOnlyList<DiarySearchResult>> SearchAsync(string keyword, CancellationToken cancellationToken = default)
+    {
+        LastKeyword = keyword;
+        return Task.FromResult<IReadOnlyList<DiarySearchResult>>(Results);
+    }
+
+    public Task<IReadOnlyList<DiarySearchResult>> SearchAsync(DiarySearchQuery query, CancellationToken cancellationToken = default)
+    {
+        LastKeyword = query.Keyword;
+        return Task.FromResult<IReadOnlyList<DiarySearchResult>>(Results);
+    }
+}
+
+/// <summary>Simulates a cancelled picker: every pick returns nothing.</summary>
+internal sealed class FakeFilePickerService : IFilePickerService
+{
+    public Task<IReadOnlyList<string>> PickFilesAsync(FilePickerRequest request, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<string>>([]);
+    }
+
+    public Task<PickedFileContent?> PickFileContentAsync(FilePickerRequest request, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<PickedFileContent?>(null);
+    }
+}
+
+internal sealed class FakeDocumentService : IEditorDocumentService
+{
+    public EditorDocumentStatus GetStatus(string content, bool isDirty)
+    {
+        return new EditorDocumentStatus(content.Length, 0, 1, isDirty, isDirty ? "Draft" : "Saved");
+    }
+
+    public string ToEditableHtml(string storedContent)
+    {
+        return storedContent;
+    }
+
+    public string NormalizeStoredHtml(string editorHtml)
+    {
+        return editorHtml;
+    }
+}
+
+internal sealed class FakeAttachmentStorageService : IAttachmentStorageService
+{
+    public Task<AttachmentSaveResult> SaveImageAsync(Guid entryId, Stream content, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException("Not used by the mobile view-model tests.");
+    }
+}
+
+internal sealed class FakeSettingsService : ISettingsService
+{
+    public event EventHandler<string>? SettingsChanged;
+
+    public Task<T> GetAsync<T>(string key, T defaultValue, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(defaultValue);
+    }
+
+    public Task SetAsync<T>(string key, T value, CancellationToken cancellationToken = default)
+    {
+        SettingsChanged?.Invoke(this, key);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeCategoryRepository : IDiaryCategoryRepository
+{
+    public Task<IReadOnlyList<DiaryCategory>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<DiaryCategory>>([]);
+    }
+
+    public Task<DiaryCategory> CreateAsync(string name, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new DiaryCategory { Name = name });
+    }
+
+    public Task RenameAsync(Guid id, string name, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+}

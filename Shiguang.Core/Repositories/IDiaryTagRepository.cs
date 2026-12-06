@@ -6,6 +6,12 @@ public interface IDiaryTagRepository
 {
     Task<IReadOnlyList<DiaryTag>> ListAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Returns the tag with the given name (trimmed, exact match), creating
+    /// it first when it does not exist yet. Tag names are unique in storage.
+    /// </summary>
+    Task<DiaryTag> GetOrCreateAsync(string name, CancellationToken cancellationToken = default);
+
     Task AssignAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default);
 
     Task RemoveAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default);

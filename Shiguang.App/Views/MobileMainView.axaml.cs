@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
@@ -11,7 +10,11 @@ namespace Shiguang.App.Views;
 
 public partial class MobileMainView : UserControl
 {
+    private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(550);
+
     private MobileMainViewModel? _viewModel;
+    private DispatcherTimer? _longPressTimer;
+    private Button? _longPressCandidate;
 
     public MobileMainView()
     {
@@ -33,15 +36,17 @@ public partial class MobileMainView : UserControl
     {
         if (_viewModel is not null)
         {
-            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            _viewModel.ScrollToDateRequested -= OnScrollToDateRequested;
+            _viewModel.Editor.PropertyChanged -= OnEditorSessionPropertyChanged;
+            _viewModel.ScrollToMonthRequested -= OnScrollToMonthRequested;
+            _viewModel.ScrollToTopRequested -= OnScrollToTopRequested;
         }
 
         _viewModel = DataContext as MobileMainViewModel;
         if (_viewModel is not null)
         {
-            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-            _viewModel.ScrollToDateRequested += OnScrollToDateRequested;
+            _viewModel.Editor.PropertyChanged += OnEditorSessionPropertyChanged;
+            _viewModel.ScrollToMonthRequested += OnScrollToMonthRequested;
+            _viewModel.ScrollToTopRequested += OnScrollToTopRequested;
 
             // The editor page may already be open when a view-model is
             // attached; make sure the editor view exists in that case too.
@@ -49,27 +54,39 @@ public partial class MobileMainView : UserControl
         }
     }
 
-    private void OnScrollToDateRequested(object? sender, DateOnly date)
+    private void OnScrollToMonthRequested(object? sender, DateOnly date)
     {
         if (_viewModel is null)
         {
             return;
         }
 
-        var day = _viewModel.DiaryDays.FirstOrDefault(candidate => candidate.Date == date);
-        if (day is null)
+        var month = _viewModel.Diary.DiaryMonths.FirstOrDefault(
+            candidate => candidate.Year == date.Year && candidate.Month == date.Month);
+        if (month is null)
         {
             return;
         }
 
-        // Post at Loaded priority: the calendar sheet has just closed, so
-        // let the diary tab finish its layout pass before scrolling.
-        Dispatcher.UIThread.Post(() => DiaryListBox.ScrollIntoView(day), DispatcherPriority.Loaded);
+        // Post at Loaded priority: the calendar / archive page has just
+        // closed or switched, so let the diary tab finish its layout pass
+        // before scrolling.
+        Dispatcher.UIThread.Post(() => DiaryListBox.ScrollIntoView(month), DispatcherPriority.Loaded);
     }
 
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnScrollToTopRequested(object? sender, EventArgs e)
     {
-        if (e.PropertyName == nameof(MobileMainViewModel.IsEditorOpen))
+        // The diary stream is newest-first, so "back to today" is the top.
+        if (_viewModel is { Diary.DiaryMonths.Count: > 0 })
+        {
+            var first = _viewModel.Diary.DiaryMonths[0];
+            Dispatcher.UIThread.Post(() => DiaryListBox.ScrollIntoView(first), DispatcherPriority.Loaded);
+        }
+    }
+
+    private void OnEditorSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsEditorOpen))
         {
             EnsureEditorView();
         }
@@ -85,20 +102,17 @@ public partial class MobileMainView : UserControl
         // the DiaryEditorViewModel binding and the auto-save timer (started
         // by the view's constructor) behave exactly as before from the
         // first open onwards.
-        if (_viewModel is { IsEditorOpen: true })
+        if (_viewModel is { Editor.IsEditorOpen: true })
         {
             // ShowMetaBar=false: the desktop-width meta bar is replaced by
             // the mobile chip row + bottom sheets in MobileMainView.
-            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.DiaryEditor, ShowMetaBar = false };
-        }
-    }
-
-    private void OnBackToTodayClick(object? sender, RoutedEventArgs e)
-    {
-        // The diary stream is newest-first, so "back to today" is the top.
-        if (_viewModel is { DiaryDays.Count: > 0 })
-        {
-            DiaryListBox.ScrollIntoView(_viewModel.DiaryDays[0]);
+            // ShowFormatBar=false: the desktop formatting toolbar is hidden
+            // for a clean editing surface; the mobile insert bar at the
+            // bottom of the editor page covers the insert actions.
+            // ShowHeaderBar=false: the editor page top bar already shows
+            // the date and save state; the view's header status row is
+            // desktop chrome (tag hint / editor mode labels).
+            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false };
         }
     }
 
@@ -116,7 +130,117 @@ public partial class MobileMainView : UserControl
     {
         if (e.Source == sender)
         {
-            _viewModel?.CloseMetaSheetCommand.Execute(null);
+            _viewModel?.Editor.CloseMetaSheetCommand.Execute(null);
         }
+    }
+
+    private void OnCardSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.CardActions.CloseCardSheetCommand.Execute(null);
+        }
+    }
+
+    private void OnTagSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.Diary.CloseTagSheetCommand.Execute(null);
+        }
+    }
+
+    private void OnMoreSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.CloseMoreSheetCommand.Execute(null);
+        }
+    }
+
+    private void OnPinSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.AppLock.CancelPadCommand.Execute(null);
+        }
+    }
+
+    private void OnInfoWeatherSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.EntryInfo.CloseWeatherSheetCommand.Execute(null);
+        }
+    }
+
+    private void OnInfoTagSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.EntryInfo.CloseTagSheetCommand.Execute(null);
+        }
+    }
+
+    private void OnInfoAttachmentSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.EntryInfo.CloseAttachmentSheetCommand.Execute(null);
+        }
+    }
+
+    // ---- Entry card long-press (opens the card action sheet) ----
+    // The card is a Button whose click opens the entry, so the long-press
+    // is timed manually: press starts a 550 ms timer, release / capture
+    // loss (list scroll) cancels it. When the timer fires, the view-model
+    // is told to swallow the click that the finger-lift is about to
+    // produce, and the action sheet opens instead.
+
+    private void OnEntryCardPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Button { DataContext: MobileEntryCardViewModel } button)
+        {
+            return;
+        }
+
+        CancelLongPress();
+        _longPressCandidate = button;
+        _longPressTimer = new DispatcherTimer { Interval = LongPressDuration };
+        _longPressTimer.Tick += OnLongPressTimerTick;
+        _longPressTimer.Start();
+    }
+
+    private void OnEntryCardPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        CancelLongPress();
+    }
+
+    private void OnEntryCardPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        CancelLongPress();
+    }
+
+    private void OnLongPressTimerTick(object? sender, EventArgs e)
+    {
+        var button = _longPressCandidate;
+        CancelLongPress();
+        if (button?.DataContext is MobileEntryCardViewModel card && _viewModel is not null)
+        {
+            _viewModel.CardActions.SuppressNextCardOpen(card.EntryId);
+            _viewModel.CardActions.OpenCardActionsCommand.Execute(card);
+        }
+    }
+
+    private void CancelLongPress()
+    {
+        if (_longPressTimer is not null)
+        {
+            _longPressTimer.Stop();
+            _longPressTimer.Tick -= OnLongPressTimerTick;
+            _longPressTimer = null;
+        }
+
+        _longPressCandidate = null;
     }
 }

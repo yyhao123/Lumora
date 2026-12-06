@@ -45,6 +45,26 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
         return tags;
     }
 
+    public async Task<DiaryTag> GetOrCreateAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var trimmed = name.Trim();
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = "INSERT OR IGNORE INTO DiaryTags (Id, Name) VALUES ($id, $name);";
+            insert.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+            insert.Parameters.AddWithValue("$name", trimmed);
+            await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var select = connection.CreateCommand();
+        select.CommandText = "SELECT Id FROM DiaryTags WHERE Name = $name;";
+        select.Parameters.AddWithValue("$name", trimmed);
+        var id = (string?)await select.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return new DiaryTag { Id = Guid.Parse(id!), Name = trimmed };
+    }
+
     public async Task AssignAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);

@@ -28,6 +28,39 @@ public partial class DiaryEditorView : UserControl
         set => SetValue(ShowMetaBarProperty, value);
     }
 
+    /// <summary>
+    /// Whether the desktop formatting toolbar row (font pickers, format
+    /// buttons, Save) is shown. Defaults to true so desktop rendering is
+    /// unchanged; the mobile shell sets it to false for a clean eDiary-style
+    /// editing surface — the mobile insert bar below the editor covers the
+    /// insert actions instead.
+    /// </summary>
+    public static readonly StyledProperty<bool> ShowFormatBarProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(ShowFormatBar), defaultValue: true);
+
+    public bool ShowFormatBar
+    {
+        get => GetValue(ShowFormatBarProperty);
+        set => SetValue(ShowFormatBarProperty, value);
+    }
+
+    /// <summary>
+    /// Whether the header status row (date / meta / tag hint / editor mode,
+    /// the first row of the view) is shown. Defaults to true so desktop
+    /// rendering is unchanged; the mobile shell sets it to false because
+    /// its editor page top bar already shows the date and save state, and
+    /// the row's desktop-oriented hints ("(click to add tags)", "Rich
+    /// text") have no mobile meaning.
+    /// </summary>
+    public static readonly StyledProperty<bool> ShowHeaderBarProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(ShowHeaderBar), defaultValue: true);
+
+    public bool ShowHeaderBar
+    {
+        get => GetValue(ShowHeaderBarProperty);
+        set => SetValue(ShowHeaderBarProperty, value);
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
@@ -61,6 +94,16 @@ public partial class DiaryEditorView : UserControl
         {
             MetaBar.IsVisible = change.GetNewValue<bool>();
         }
+
+        if (change.Property == ShowFormatBarProperty)
+        {
+            FormatBar.IsVisible = change.GetNewValue<bool>();
+        }
+
+        if (change.Property == ShowHeaderBarProperty)
+        {
+            HeaderBar.IsVisible = change.GetNewValue<bool>();
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -72,6 +115,7 @@ public partial class DiaryEditorView : UserControl
             _currentViewModel.SaveRequested -= OnSaveRequested;
             _currentViewModel.EditorCommandRequested -= OnEditorCommandRequested;
             _currentViewModel.ImageInsertRequested -= OnImageInsertRequested;
+            _currentViewModel.TextInsertRequested -= OnTextInsertRequested;
         }
 
         _currentViewModel = DataContext as DiaryEditorViewModel;
@@ -85,6 +129,7 @@ public partial class DiaryEditorView : UserControl
         _currentViewModel.SaveRequested += OnSaveRequested;
         _currentViewModel.EditorCommandRequested += OnEditorCommandRequested;
         _currentViewModel.ImageInsertRequested += OnImageInsertRequested;
+        _currentViewModel.TextInsertRequested += OnTextInsertRequested;
         ApplyAutoSaveSettings();
         _ = ApplyCurrentDocumentAsync();
         _ = ApplyEditorAppearanceAsync();
@@ -103,10 +148,15 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnEditorCommandRequested(object? sender, string command)
     {
-        if (command is "undo" or "redo")
-        {
-            await ExecuteEditorScriptAsync($"window.shiguang.exec('{command}');");
-        }
+        // Forward every command the JS editor understands (undo / redo from
+        // the desktop menus; divider / code from the mobile insert bar). The
+        // JS exec() switch ignores anything it does not know.
+        await ExecuteEditorScriptAsync($"window.shiguang.exec('{EscapeJs(command)}');");
+    }
+
+    private async void OnTextInsertRequested(object? sender, string text)
+    {
+        await ExecuteEditorScriptAsync($"window.shiguang.insertText('{EscapeJs(text)}');");
     }
 
     private async void OnImageInsertRequested(object? sender, Shiguang.Core.Attachments.EditorImageInsertResult result)
@@ -219,13 +269,13 @@ public partial class DiaryEditorView : UserControl
 
         switch (message.Type)
         {
-            case "ready":
+            case EditorBridgeMessages.Ready:
                 _isWebViewReady = true;
                 await ApplyCurrentDocumentAsync();
                 await ApplyEditorAppearanceAsync();
                 break;
 
-            case "content-changed":
+            case EditorBridgeMessages.ContentChanged:
                 if (_isApplyingDocument || string.IsNullOrWhiteSpace(message.Html))
                 {
                     return;
@@ -234,7 +284,7 @@ public partial class DiaryEditorView : UserControl
                 _currentViewModel.UpdateEditorHtml(message.Html);
                 break;
 
-            case "paste-image":
+            case EditorBridgeMessages.PasteImage:
                 if (string.IsNullOrWhiteSpace(message.DataUrl))
                 {
                     _currentViewModel.NotifyPasteState("(no image found on clipboard)");
@@ -253,7 +303,7 @@ public partial class DiaryEditorView : UserControl
                 _currentViewModel.NotifyPasteState("(image pasted)");
                 break;
 
-            case "drop-image":
+            case EditorBridgeMessages.DropImage:
                 if (string.IsNullOrWhiteSpace(message.DataUrl))
                 {
                     _currentViewModel.NotifyDropState("(drop image failed)");
@@ -272,7 +322,7 @@ public partial class DiaryEditorView : UserControl
                 _currentViewModel.NotifyDropState("(image dropped)");
                 break;
 
-            case "selection-state":
+            case EditorBridgeMessages.SelectionState:
                 ApplyToolbarState(message.SelectionState);
                 break;
         }
@@ -355,15 +405,17 @@ public partial class DiaryEditorView : UserControl
 
     private void RegisterToolbarButtons()
     {
-        _toolbarButtons["heading"] = HeadingButton;
-        _toolbarButtons["bold"] = BoldButton;
-        _toolbarButtons["italic"] = ItalicButton;
-        _toolbarButtons["strike"] = StrikeButton;
-        _toolbarButtons["bullet"] = BulletButton;
-        _toolbarButtons["numbered"] = NumberedButton;
-        _toolbarButtons["quote"] = QuoteButton;
-        _toolbarButtons["code"] = CodeButton;
-        _toolbarButtons["divider"] = DividerButton;
+        // Keys are the EditorCommands values; the XAML buttons carry the
+        // same names in their Tag attributes (see EditorBridgeProtocol).
+        _toolbarButtons[EditorCommands.Heading] = HeadingButton;
+        _toolbarButtons[EditorCommands.Bold] = BoldButton;
+        _toolbarButtons[EditorCommands.Italic] = ItalicButton;
+        _toolbarButtons[EditorCommands.Strike] = StrikeButton;
+        _toolbarButtons[EditorCommands.Bullet] = BulletButton;
+        _toolbarButtons[EditorCommands.Numbered] = NumberedButton;
+        _toolbarButtons[EditorCommands.Quote] = QuoteButton;
+        _toolbarButtons[EditorCommands.Code] = CodeButton;
+        _toolbarButtons[EditorCommands.Divider] = DividerButton;
     }
 
     private void ApplyToolbarState(EditorSelectionState? state)
@@ -383,14 +435,14 @@ public partial class DiaryEditorView : UserControl
 
         return command switch
         {
-            "heading" => state.Heading,
-            "bold" => state.Bold,
-            "italic" => state.Italic,
-            "strike" => state.Strike,
-            "bullet" => state.Bullet,
-            "numbered" => state.Numbered,
-            "quote" => state.Quote,
-            "code" => state.Code,
+            EditorCommands.Heading => state.Heading,
+            EditorCommands.Bold => state.Bold,
+            EditorCommands.Italic => state.Italic,
+            EditorCommands.Strike => state.Strike,
+            EditorCommands.Bullet => state.Bullet,
+            EditorCommands.Numbered => state.Numbered,
+            EditorCommands.Quote => state.Quote,
+            EditorCommands.Code => state.Code,
             _ => false
         };
     }
@@ -493,6 +545,32 @@ public partial class DiaryEditorView : UserControl
     (() => {
       const editor = document.getElementById('editor');
 
+      // Bridge protocol: these two tables are the JS mirror of
+      // EditorBridgeProtocol.cs (EditorBridgeMessages / EditorCommands in
+      // Shiguang.App/Views). They are the whole C# <-> JS contract — keep
+      // both sides in sync in the same change; never hard-code a message
+      // type or command name anywhere else.
+      const BridgeMessage = {
+        Ready: 'ready',
+        ContentChanged: 'content-changed',
+        PasteImage: 'paste-image',
+        DropImage: 'drop-image',
+        SelectionState: 'selection-state'
+      };
+      const EditorCommand = {
+        Undo: 'undo',
+        Redo: 'redo',
+        Heading: 'heading',
+        Bold: 'bold',
+        Italic: 'italic',
+        Strike: 'strike',
+        Bullet: 'bullet',
+        Numbered: 'numbered',
+        Quote: 'quote',
+        Code: 'code',
+        Divider: 'divider'
+      };
+
       function postMessage(message) {
         const payload = JSON.stringify(message);
         if (typeof invokeCSharpAction === 'function') {
@@ -520,7 +598,7 @@ public partial class DiaryEditorView : UserControl
 
       function notifyChange() {
         ensureDocumentShape();
-        postMessage({ type: 'content-changed', html: editor.innerHTML });
+        postMessage({ type: BridgeMessage.ContentChanged, html: editor.innerHTML });
       }
 
       function findAncestorTag(node, tags) {
@@ -541,7 +619,7 @@ public partial class DiaryEditorView : UserControl
         const listAncestor = findAncestorTag(anchor, ['ul', 'ol']);
 
         postMessage({
-          type: 'selection-state',
+          type: BridgeMessage.SelectionState,
           selectionState: {
             heading: blockTag === 'h1' || blockTag === 'h2' || blockTag === 'h3',
             bold: document.queryCommandState('bold'),
@@ -577,39 +655,48 @@ public partial class DiaryEditorView : UserControl
         exec(command) {
           editor.focus();
           switch (command) {
-            case 'undo':
+            case EditorCommand.Undo:
               document.execCommand('undo');
               break;
-            case 'redo':
+            case EditorCommand.Redo:
               document.execCommand('redo');
               break;
-            case 'heading':
+            case EditorCommand.Heading:
               document.execCommand('formatBlock', false, 'h2');
               break;
-            case 'bold':
+            case EditorCommand.Bold:
               document.execCommand('bold');
               break;
-            case 'italic':
+            case EditorCommand.Italic:
               document.execCommand('italic');
               break;
-            case 'strike':
+            case EditorCommand.Strike:
               document.execCommand('strikeThrough');
               break;
-            case 'bullet':
+            case EditorCommand.Bullet:
               document.execCommand('insertUnorderedList');
               break;
-            case 'numbered':
+            case EditorCommand.Numbered:
               document.execCommand('insertOrderedList');
               break;
-            case 'quote':
+            case EditorCommand.Quote:
               document.execCommand('formatBlock', false, 'blockquote');
               break;
-            case 'code':
+            case EditorCommand.Code:
               document.execCommand('insertHTML', false, '<pre><code>code</code></pre><p><br></p>');
               break;
-            case 'divider':
+            case EditorCommand.Divider:
               document.execCommand('insertHTML', false, '<hr /><p><br></p>');
               break;
+          }
+          notifyChange();
+          notifySelectionState();
+        },
+        insertText(text) {
+          editor.focus();
+          if (!document.execCommand('insertText', false, text)) {
+            const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            document.execCommand('insertHTML', false, escaped);
           }
           notifyChange();
           notifySelectionState();
@@ -642,12 +729,12 @@ public partial class DiaryEditorView : UserControl
         event.preventDefault();
         const file = imageItem.getAsFile();
         if (!file) {
-          postMessage({ type: 'paste-image' });
+          postMessage({ type: BridgeMessage.PasteImage });
           return;
         }
 
         const reader = new FileReader();
-        reader.onload = () => postMessage({ type: 'paste-image', dataUrl: reader.result, mimeType: file.type });
+        reader.onload = () => postMessage({ type: BridgeMessage.PasteImage, dataUrl: reader.result, mimeType: file.type });
         reader.readAsDataURL(file);
       });
       editor.addEventListener('dragenter', event => {
@@ -673,12 +760,12 @@ public partial class DiaryEditorView : UserControl
         }
 
         const reader = new FileReader();
-        reader.onload = () => postMessage({ type: 'drop-image', dataUrl: reader.result, mimeType: imageFile.type });
+        reader.onload = () => postMessage({ type: BridgeMessage.DropImage, dataUrl: reader.result, mimeType: imageFile.type });
         reader.readAsDataURL(imageFile);
       });
 
       ensureDocumentShape();
-      postMessage({ type: 'ready' });
+      postMessage({ type: BridgeMessage.Ready });
       notifySelectionState();
     })();
   </script>

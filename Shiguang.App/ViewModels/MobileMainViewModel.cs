@@ -1,11 +1,8 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Shiguang.App.Bootstrap;
 using Shiguang.App.Diagnostics;
-using Shiguang.Core.Entries;
-using Shiguang.Core.Repositories;
-using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
@@ -14,9 +11,17 @@ namespace Shiguang.App.ViewModels;
 /// eDiary's Android UI: a bottom tab bar （日记 / 收藏 / 搜索 / 我的）, card
 /// streams instead of the desktop three-pane layout, a floating action
 /// button for new entries, and the desktop editor hosted as a full-screen
-/// page. All business logic is delegated to the same panel view-models and
-/// services the desktop shell uses; this class only coordinates mobile
-/// navigation state (selected tab, editor page open/closed).
+/// page.
+///
+/// Since the architecture-review split (item #1) this class only owns
+/// shell concerns — tab navigation, the sheets that belong to no single
+/// feature (calendar, more), the entry info page's open state, the toast
+/// and the status line — and coordinates the feature view-models:
+/// <see cref="Diary"/> （日记 tab), <see cref="Favorites"/> （收藏 tab),
+/// <see cref="Search"/> （搜索 tab), <see cref="Editor"/> (editor session)
+/// and <see cref="CardActions"/> (card long-press sheet). Cross-feature
+/// refreshes flow through their events, mirroring how this shell has
+/// always reacted to the shared panel/editor events.
 /// </summary>
 public sealed partial class MobileMainViewModel : ViewModelBase
 {
@@ -25,74 +30,97 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private const int SearchTabIndex = 2;
     private const int ProfileTabIndex = 3;
 
-    private readonly DiaryListViewModel _diaryList;
-    private readonly TimelinePanelViewModel _timeline;
-    private readonly IDiaryRepository _diaryRepository;
-    private readonly IDiarySearchService _searchService;
+    private readonly PlatformCapabilityStatus _capabilityStatus;
 
     [ObservableProperty]
     private int _selectedTab;
 
     [ObservableProperty]
-    private bool _isEditorOpen;
-
-    [ObservableProperty]
     private string _statusMessage = "Loading diaries...";
-
-    [ObservableProperty]
-    private string _searchKeyword = string.Empty;
-
-    [ObservableProperty]
-    private bool _hasSearched;
-
-    [ObservableProperty]
-    private string _searchStatusText = string.Empty;
 
     [ObservableProperty]
     private bool _isCalendarOpen;
 
     [ObservableProperty]
-    private bool _isMetaSheetOpen;
+    private bool _isMoreSheetOpen;
 
     [ObservableProperty]
-    private string _metaSheetTitle = string.Empty;
+    private bool _isEntryInfoOpen;
 
-    private string _activeMetaSheet = string.Empty;
+    private bool _infoViaEditor;
+
+    [ObservableProperty]
+    private string _toastMessage = string.Empty;
+
+    private int _toastVersion;
 
     public MobileMainViewModel(
-        DiaryListViewModel diaryList,
-        DiaryEditorViewModel diaryEditor,
-        TimelinePanelViewModel timeline,
+        MobileDiaryViewModel diary,
+        MobileFavoritesViewModel favorites,
+        MobileSearchViewModel search,
+        MobileEditorSessionViewModel editor,
+        MobileCardActionsViewModel cardActions,
         StatisticsPanelViewModel statistics,
         CategoryPanelViewModel categories,
         CalendarPanelViewModel calendar,
         EditorStatusViewModel editorStatus,
-        IDiaryRepository diaryRepository,
-        IDiarySearchService searchService,
-        ISettingsService settingsService)
+        SettingsViewModel settings,
+        AppLockViewModel appLock,
+        MobileEntryInfoViewModel entryInfo,
+        PlatformCapabilityStatus capabilityStatus)
     {
-        _diaryList = diaryList;
-        DiaryEditor = diaryEditor;
-        _timeline = timeline;
+        Diary = diary;
+        Favorites = favorites;
+        Search = search;
+        Editor = editor;
+        CardActions = cardActions;
         Statistics = statistics;
         Categories = categories;
         Calendar = calendar;
         EditorStatus = editorStatus;
-        _diaryRepository = diaryRepository;
-        _searchService = searchService;
-        Settings = new SettingsViewModel(settingsService);
+        Settings = settings;
+        AppLock = appLock;
+        EntryInfo = entryInfo;
+        _capabilityStatus = capabilityStatus;
+
+        EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
+        EntryInfo.Mutated += OnEntryInfoMutated;
+        EntryInfo.Deleted += OnEntryInfoDeleted;
+
+        CardActions.ToastRequested += message => _ = ShowToastAsync(message);
+        CardActions.Mutated += OnCardActionsMutatedAsync;
+        Editor.StatusMessageRequested += message => StatusMessage = message;
+        Editor.Closed += OnEditorClosed;
+        Editor.EntryCreated += OnEditorEntryCreated;
+        Editor.PropertyChanged += OnEditorPropertyChanged;
+        Diary.ScrollToMonthRequested += (_, date) => ScrollToMonthRequested?.Invoke(this, date);
 
         DiaryEditor.EntrySaved += OnEntrySavedAsync;
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;
         DiaryEditor.StatusChanged += OnEditorStatusChanged;
-        DiaryEditor.PropertyChanged += OnDiaryEditorPropertyChanged;
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
         Categories.CategoriesChanged += OnCategoriesChanged;
 
         _ = InitializeAsync();
     }
 
-    public DiaryEditorViewModel DiaryEditor { get; }
+    /// <summary>The 日记 tab (stream / archive / review segments, tag filter).</summary>
+    public MobileDiaryViewModel Diary { get; }
+
+    /// <summary>The 收藏 tab.</summary>
+    public MobileFavoritesViewModel Favorites { get; }
+
+    /// <summary>The 搜索 tab.</summary>
+    public MobileSearchViewModel Search { get; }
+
+    /// <summary>The full-screen editor session (open entry, meta chips, insert bar).</summary>
+    public MobileEditorSessionViewModel Editor { get; }
+
+    /// <summary>The card long-press action sheet.</summary>
+    public MobileCardActionsViewModel CardActions { get; }
+
+    /// <summary>The shared editor view-model behind the editor session (same instance the editor view binds to).</summary>
+    private DiaryEditorViewModel DiaryEditor => Editor.DiaryEditor;
 
     public StatisticsPanelViewModel Statistics { get; }
 
@@ -106,64 +134,28 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// <summary>Inline settings for the 我的 tab; persists through ISettingsService like the desktop dialog.</summary>
     public SettingsViewModel Settings { get; }
 
-    /// <summary>Diary tab stream: day groups (newest date first) of entry cards.</summary>
-    public ObservableCollection<MobileTimelineDayViewModel> DiaryDays { get; } = [];
+    /// <summary>
+    /// App lock (PIN gate at shell startup + its settings in the 我的 tab).
+    /// Only the mobile shell constructs and initializes this; the desktop
+    /// shell never touches it.
+    /// </summary>
+    public AppLockViewModel AppLock { get; }
 
-    /// <summary>Favorites tab stream: favorite entry cards, newest activity first.</summary>
-    public ObservableCollection<MobileEntryCardViewModel> FavoriteCards { get; } = [];
-
-    public ObservableCollection<SearchResultViewModel> SearchResults { get; } = [];
-
-    /// <summary>Rows of the currently open editor meta bottom sheet (category / mood / weather).</summary>
-    public ObservableCollection<MetaSheetOptionViewModel> MetaSheetOptions { get; } = [];
-
-    /// <summary>Raised when the diary stream should scroll a day group into view (calendar date jump).</summary>
-    public event EventHandler<DateOnly>? ScrollToDateRequested;
-
-    // ---- Editor meta chips (mobile replacement for the desktop meta bar) ----
-
-    public string CategoryChipText => DiaryEditor.SelectedCategoryChoice is { IsUncategorized: false } choice
-        ? $"分类：{choice.Name} ▾"
-        : "分类：未分类 ▾";
-
-    public string MoodChipText => $"心情：{DiaryEditor.SelectedMoodOption?.Value ?? "未设置"} ▾";
-
-    public string WeatherChipText => $"天气：{DiaryEditor.SelectedWeatherOption?.Value ?? "未设置"} ▾";
-
-    public string PinChipBackground => DiaryEditor.IsPinned ? "#D97706" : "#3A3F42";
-
-    public string PinChipForeground => DiaryEditor.IsPinned ? "#FFF7ED" : "#E6E8EA";
-
-    public string FavoriteChipBackground => DiaryEditor.IsFavorite ? "#D97706" : "#3A3F42";
-
-    public string FavoriteChipForeground => DiaryEditor.IsFavorite ? "#FFF7ED" : "#E6E8EA";
-
-    private void OnDiaryEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        switch (e.PropertyName)
-        {
-            case nameof(DiaryEditorViewModel.SelectedCategoryChoice):
-                OnPropertyChanged(nameof(CategoryChipText));
-                break;
-            case nameof(DiaryEditorViewModel.SelectedMoodOption):
-                OnPropertyChanged(nameof(MoodChipText));
-                break;
-            case nameof(DiaryEditorViewModel.SelectedWeatherOption):
-                OnPropertyChanged(nameof(WeatherChipText));
-                break;
-            case nameof(DiaryEditorViewModel.IsPinned):
-                OnPropertyChanged(nameof(PinChipBackground));
-                OnPropertyChanged(nameof(PinChipForeground));
-                break;
-            case nameof(DiaryEditorViewModel.IsFavorite):
-                OnPropertyChanged(nameof(FavoriteChipBackground));
-                OnPropertyChanged(nameof(FavoriteChipForeground));
-                break;
-        }
-    }
+    /// <summary>
+    /// The single-entry 信息 page (editor ⋮ menu and card long-press sheet
+    /// both open it). Coordinates its own sheets and actions; the shell only
+    /// owns whether the page itself is open.
+    /// </summary>
+    public MobileEntryInfoViewModel EntryInfo { get; }
 
     /// <summary>Preset auto-save intervals (seconds) offered in the 我的 tab settings.</summary>
     public IReadOnlyList<int> AutoSaveIntervalOptions { get; } = [5, 10, 15, 30, 60, 120];
+
+    /// <summary>Raised when the diary stream should scroll the group of a month into view (calendar jump / archive jump).</summary>
+    public event EventHandler<DateOnly>? ScrollToMonthRequested;
+
+    /// <summary>Raised when the diary stream should scroll back to the very top （回到今天）.</summary>
+    public event EventHandler? ScrollToTopRequested;
 
     public bool IsDiaryTab => SelectedTab == DiaryTabIndex;
 
@@ -173,14 +165,19 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
-    /// <summary>The floating action button shows on the two entry-list tabs, never over the editor page.</summary>
-    public bool ShowFab => !IsEditorOpen && (IsDiaryTab || IsFavoritesTab);
+    /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
+    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && (IsDiaryTab || IsFavoritesTab);
 
-    public bool HasSearchStatus => SearchStatusText.Length > 0;
+    /// <summary>
+    /// The bottom tab bar hides while the editor page is open (eDiary's editor
+    /// is full-screen too). With adjustResize the keyboard would otherwise
+    /// push the tab bar up above itself, stacked under the editor's insert
+    /// bar. It comes back as soon as the editor closes. The entry info page
+    /// is full-screen as well and hides it too.
+    /// </summary>
+    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen;
 
-    public bool HasNoDiaryDays => DiaryDays.Count == 0;
-
-    public bool HasNoFavorites => FavoriteCards.Count == 0;
+    public bool HasToast => ToastMessage.Length > 0;
 
     public string DiaryTabBackground => IsDiaryTab ? "#3A3F42" : "Transparent";
 
@@ -215,14 +212,24 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ProfileTabForeground));
     }
 
-    partial void OnIsEditorOpenChanged(bool value)
+    partial void OnIsEntryInfoOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
     }
 
-    partial void OnSearchStatusTextChanged(string value)
+    partial void OnToastMessageChanged(string value)
     {
-        OnPropertyChanged(nameof(HasSearchStatus));
+        OnPropertyChanged(nameof(HasToast));
+    }
+
+    private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsEditorOpen))
+        {
+            OnPropertyChanged(nameof(ShowFab));
+            OnPropertyChanged(nameof(ShowTabBar));
+        }
     }
 
     private async Task InitializeAsync()
@@ -232,12 +239,24 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         CrashLog.Step("MobileMainViewModel.InitializeAsync begin");
         try
         {
-            await RefreshDiaryAsync();
-            await RefreshFavoritesAsync();
+            // Lock state first: when a PIN is set the lock overlay covers
+            // the shell from the first frame while data loads underneath.
+            await AppLock.InitializeAsync();
+            await Diary.RefreshDiaryAsync();
+            await Favorites.RefreshFavoritesAsync();
+            if (Diary.IsReviewSegment)
+            {
+                await Diary.LoadReviewAsync();
+            }
             await Statistics.LoadAsync();
             await Categories.LoadAsync();
             EditorStatus.Update(DiaryEditor.GetStatus());
-            StatusMessage = "Ready";
+            // A platform capability that degraded at bootstrap (review
+            // item #2) stays visible in the status line instead of
+            // failing silently when the user taps share/export.
+            StatusMessage = _capabilityStatus.HasWarnings
+                ? $"部分功能不可用：{_capabilityStatus.Summary}"
+                : "Ready";
             CrashLog.Step("MobileMainViewModel.InitializeAsync completed");
         }
         catch (Exception ex)
@@ -254,14 +273,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private async Task ShowDiaryTabAsync()
     {
         SelectedTab = DiaryTabIndex;
-        await RefreshDiaryAsync();
+        await Diary.RefreshDiaryAsync();
     }
 
     [RelayCommand]
     private async Task ShowFavoritesTabAsync()
     {
         SelectedTab = FavoritesTabIndex;
-        await RefreshFavoritesAsync();
+        await Favorites.RefreshFavoritesAsync();
     }
 
     [RelayCommand]
@@ -278,72 +297,35 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         await Categories.LoadAsync();
     }
 
-    // ---- Entry lists ----
+    // ---- More sheet (diary top-bar ⋮) ----
 
-    private async Task RefreshDiaryAsync()
-    {
-        await _timeline.LoadAsync();
-        DiaryDays.Clear();
-        foreach (var day in _timeline.Days)
-        {
-            DiaryDays.Add(new MobileTimelineDayViewModel(day));
-        }
-
-        OnPropertyChanged(nameof(HasNoDiaryDays));
-    }
-
-    private async Task RefreshFavoritesAsync()
-    {
-        await _diaryList.ApplyFilterAsync(new DiaryListFilter(FavoritesOnly: true));
-        FavoriteCards.Clear();
-        foreach (var entry in _diaryList.Entries)
-        {
-            FavoriteCards.Add(new MobileEntryCardViewModel(entry));
-        }
-
-        OnPropertyChanged(nameof(HasNoFavorites));
-    }
-
-    // ---- Editor page navigation ----
-
-    /// <summary>FAB: new entry for today.</summary>
     [RelayCommand]
-    private async Task NewEntryAsync()
+    private void OpenMoreSheet()
     {
-        await CreateEntryForDateAsync(DateOnly.FromDateTime(DateTime.Now));
+        IsMoreSheetOpen = true;
     }
 
-    /// <summary>Day-group header "+": another entry for that group's date （补记）.</summary>
     [RelayCommand]
-    private async Task AddEntryForDateAsync(MobileTimelineDayViewModel? day)
+    private void CloseMoreSheet()
     {
-        if (day is not null)
-        {
-            await CreateEntryForDateAsync(day.Date);
-        }
+        IsMoreSheetOpen = false;
     }
 
-    /// <summary>
-    /// Creates a fresh entry for an arbitrary date and opens it in the
-    /// editor. CreateNewEntryAsync always creates for the list's
-    /// CurrentDate, so pin CurrentDate to the target date first — the same
-    /// pattern the FAB path uses for today.
-    /// </summary>
-    private async Task CreateEntryForDateAsync(DateOnly date)
+    /// <summary>回到今天： the stream is newest-first, so this scrolls to the very top.</summary>
+    [RelayCommand]
+    private void BackToToday()
     {
-        try
-        {
-            _diaryList.CurrentDate = date;
-            var entry = await _diaryList.CreateNewEntryAsync();
-            DiaryEditor.LoadEntry(entry);
-            IsEditorOpen = true;
-            await RefreshDiaryAsync();
-        }
-        catch (Exception ex)
-        {
-            CrashLog.WriteCrash("MobileMainViewModel.CreateEntryForDateAsync", ex);
-            StatusMessage = $"Could not create a new entry: {ex.Message}";
-        }
+        IsMoreSheetOpen = false;
+        Diary.GoToStreamSegment();
+        ScrollToTopRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>More-sheet 日历 row: swap the more sheet for the calendar sheet.</summary>
+    [RelayCommand]
+    private async Task OpenCalendarFromMoreAsync()
+    {
+        IsMoreSheetOpen = false;
+        await OpenCalendarAsync();
     }
 
     // ---- Calendar sheet (date jump / 补记） ----
@@ -379,208 +361,164 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IsCalendarOpen = false;
         if (hasEntry)
         {
-            ScrollToDateRequested?.Invoke(this, date);
+            // A tag-filtered stream may not contain the target month at all;
+            // a calendar jump always lands on the full stream.
+            if (Diary.HasTagFilter)
+            {
+                Diary.ClearTagFilter();
+                Diary.GoToStreamSegment();
+                await Diary.RefreshDiaryAsync();
+            }
+
+            ScrollToMonthRequested?.Invoke(this, date);
         }
         else
         {
-            await CreateEntryForDateAsync(date);
+            await Editor.CreateEntryForDateAsync(date);
         }
     }
 
-    // ---- Editor meta sheets ----
+    // ---- Entry info page ----
+    // The editor top bar's ⋮ opens the info page directly for the entry
+    // being edited (mutations route through the editor view-model). The
+    // card action sheet's 信息 row opens the same page for a list entry
+    // (mutations save through the repository).
 
     [RelayCommand]
-    private void OpenCategorySheet()
+    private async Task OpenEntryInfoFromEditorAsync()
     {
-        _activeMetaSheet = "category";
-        MetaSheetTitle = "选择分类";
-        MetaSheetOptions.Clear();
-        foreach (var choice in DiaryEditor.CategoryChoices)
+        if (DiaryEditor.CurrentEntryId is { } entryId)
         {
-            MetaSheetOptions.Add(new MetaSheetOptionViewModel(
-                choice.IsUncategorized ? "未分类" : choice.Name,
-                Equals(choice, DiaryEditor.SelectedCategoryChoice),
-                choice));
+            await OpenEntryInfoAsync(entryId, viaEditor: true);
         }
-
-        IsMetaSheetOpen = true;
     }
 
     [RelayCommand]
-    private void OpenMoodSheet()
+    private async Task OpenCardInfoAsync()
     {
-        _activeMetaSheet = "mood";
-        MetaSheetTitle = "选择心情";
-        MetaSheetOptions.Clear();
-        foreach (var option in DiaryEditor.MoodOptions)
-        {
-            MetaSheetOptions.Add(new MetaSheetOptionViewModel(
-                option.Value ?? "未设置",
-                Equals(option, DiaryEditor.SelectedMoodOption),
-                option));
-        }
-
-        IsMetaSheetOpen = true;
-    }
-
-    [RelayCommand]
-    private void OpenWeatherSheet()
-    {
-        _activeMetaSheet = "weather";
-        MetaSheetTitle = "选择天气";
-        MetaSheetOptions.Clear();
-        foreach (var option in DiaryEditor.WeatherOptions)
-        {
-            MetaSheetOptions.Add(new MetaSheetOptionViewModel(
-                option.Value ?? "未设置",
-                Equals(option, DiaryEditor.SelectedWeatherOption),
-                option));
-        }
-
-        IsMetaSheetOpen = true;
-    }
-
-    /// <summary>
-    /// Applies the tapped sheet row to the editor view-model. Setting the
-    /// Selected*/Is* properties writes onto the open entry and marks it
-    /// dirty, so persistence flows through the existing save / auto-save
-    /// path exactly like the desktop meta bar.
-    /// </summary>
-    [RelayCommand]
-    private void SelectMetaOption(MetaSheetOptionViewModel? option)
-    {
-        if (option is null)
-        {
-            return;
-        }
-
-        switch (_activeMetaSheet)
-        {
-            case "category":
-                DiaryEditor.SelectedCategoryChoice = option.Value as CategoryChoice;
-                break;
-            case "mood":
-                DiaryEditor.SelectedMoodOption = option.Value as EntryMetaOption;
-                break;
-            case "weather":
-                DiaryEditor.SelectedWeatherOption = option.Value as EntryMetaOption;
-                break;
-        }
-
-        IsMetaSheetOpen = false;
-    }
-
-    [RelayCommand]
-    private void CloseMetaSheet()
-    {
-        IsMetaSheetOpen = false;
-    }
-
-    [RelayCommand]
-    private void TogglePin()
-    {
-        DiaryEditor.IsPinned = !DiaryEditor.IsPinned;
-    }
-
-    [RelayCommand]
-    private void ToggleFavorite()
-    {
-        DiaryEditor.IsFavorite = !DiaryEditor.IsFavorite;
-    }
-
-    [RelayCommand]
-    private async Task OpenCardAsync(MobileEntryCardViewModel? card)
-    {
+        var card = CardActions.CurrentCard;
+        CardActions.CloseSheet();
         if (card is not null)
         {
-            await OpenEntryAsync(card.EntryId);
+            await OpenEntryInfoAsync(card.EntryId, viaEditor: false);
+        }
+    }
+
+    private async Task OpenEntryInfoAsync(Guid entryId, bool viaEditor)
+    {
+        _infoViaEditor = viaEditor;
+        await EntryInfo.LoadAsync(entryId, viaEditor);
+        if (EntryInfo.HasEntry)
+        {
+            IsEntryInfoOpen = true;
+        }
+        else
+        {
+            await ShowToastAsync("日记不存在");
         }
     }
 
     [RelayCommand]
-    private async Task OpenSearchResultAsync(SearchResultViewModel? result)
+    private void CloseEntryInfo()
     {
-        if (result is not null)
+        IsEntryInfoOpen = false;
+    }
+
+    private async void OnEntryInfoMutated()
+    {
+        // Quiet refresh only, mirroring editor auto-save handling: the
+        // info page (and possibly the editor) is on top, so rebuilding the
+        // lists underneath cannot disturb anything.
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
+        if (Diary.IsReviewSegment)
         {
-            await OpenEntryAsync(result.EntryId);
+            await Diary.LoadReviewAsync();
         }
     }
 
-    private async Task OpenEntryAsync(Guid entryId)
+    private async void OnEntryInfoDeleted()
     {
-        try
+        IsEntryInfoOpen = false;
+        if (_infoViaEditor)
         {
-            var entry = await _diaryRepository.GetByIdAsync(entryId);
-            if (entry is null)
-            {
-                StatusMessage = "Entry not found";
-                return;
-            }
-
-            DiaryEditor.LoadEntry(entry);
-            IsEditorOpen = true;
+            // The entry the editor was showing no longer exists.
+            Editor.IsEditorOpen = false;
         }
-        catch (Exception ex)
+
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
+        if (Diary.IsReviewSegment)
         {
-            CrashLog.WriteCrash("MobileMainViewModel.OpenEntryAsync", ex);
-            StatusMessage = $"Could not open the entry: {ex.Message}";
+            await Diary.LoadReviewAsync();
+        }
+
+        await Statistics.LoadAsync();
+        await ShowToastAsync("已删除");
+    }
+
+    // ---- Cross-feature coordination ----
+
+    private async Task OnCardActionsMutatedAsync(CardMutatedEventArgs e)
+    {
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
+        if (Diary.IsReviewSegment)
+        {
+            await Diary.LoadReviewAsync();
+        }
+
+        if (e.EntryDeleted)
+        {
+            await Statistics.LoadAsync();
         }
     }
 
-    [RelayCommand]
-    private async Task BackAsync()
+    private async void OnEditorClosed(object? sender, EventArgs e)
     {
-        IsEditorOpen = false;
-
         // The list the user returns to must reflect any edits (including
         // auto-saves that landed while the editor page was open).
         switch (SelectedTab)
         {
             case DiaryTabIndex:
-                await RefreshDiaryAsync();
+                await Diary.RefreshDiaryAsync();
                 break;
             case FavoritesTabIndex:
-                await RefreshFavoritesAsync();
+                await Favorites.RefreshFavoritesAsync();
                 break;
             case ProfileTabIndex:
                 await Statistics.LoadAsync();
                 await Categories.LoadAsync();
                 break;
-            case SearchTabIndex when HasSearched && !string.IsNullOrWhiteSpace(SearchKeyword):
-                await SearchAsync();
+            case SearchTabIndex when Search.HasSearched && !string.IsNullOrWhiteSpace(Search.SearchKeyword):
+                await Search.SearchAsync();
                 break;
         }
     }
 
-    // ---- Search tab ----
-
-    [RelayCommand]
-    private async Task SearchAsync()
+    private async void OnEditorEntryCreated(object? sender, EventArgs e)
     {
-        var keyword = SearchKeyword.Trim();
-        SearchResults.Clear();
-        if (keyword.Length == 0)
-        {
-            HasSearched = false;
-            SearchStatusText = string.Empty;
-            return;
-        }
+        await Diary.RefreshDiaryAsync();
+    }
 
-        var results = await _searchService.SearchAsync(new DiarySearchQuery(keyword));
-        foreach (var result in results)
+    /// <summary>Brief on-screen confirmation for card actions (also mirrored into StatusMessage).</summary>
+    private async Task ShowToastAsync(string message)
+    {
+        StatusMessage = message;
+        var version = ++_toastVersion;
+        ToastMessage = message;
+        await Task.Delay(2500);
+        if (_toastVersion == version)
         {
-            SearchResults.Add(new SearchResultViewModel(result, keyword));
+            ToastMessage = string.Empty;
         }
-
-        HasSearched = true;
-        SearchStatusText = results.Count == 0 ? "没有找到匹配的日记" : $"共 {results.Count} 条结果";
     }
 
     // ---- Shared panel/editor events (mirroring the desktop shell) ----
 
     private async void OnPanelEntryOpenRequested(object? sender, Guid entryId)
     {
-        await OpenEntryAsync(entryId);
+        await Editor.OpenEntryAsync(entryId);
     }
 
     private async void OnCategoriesChanged(object? sender, EventArgs e)
@@ -590,8 +528,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private async Task OnEntrySavedAsync(Core.Entities.DiaryEntry entry)
     {
-        await RefreshDiaryAsync();
-        await RefreshFavoritesAsync();
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
         await Statistics.LoadAsync();
         await Categories.LoadAsync();
         StatusMessage = "Saved";
@@ -601,8 +539,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         // Quiet refresh only: the editor page is on top, so rebuilding the
         // (invisible) lists cannot disturb typing.
-        await RefreshDiaryAsync();
-        await RefreshFavoritesAsync();
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
         await Statistics.LoadAsync();
         await Categories.LoadAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());

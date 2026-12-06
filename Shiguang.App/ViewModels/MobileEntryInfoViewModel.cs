@@ -1,0 +1,637 @@
+using System.Collections.ObjectModel;
+using System.Text;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Shiguang.App.Diagnostics;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Platform;
+using Shiguang.Core.Repositories;
+using Shiguang.Core.Services;
+
+namespace Shiguang.App.ViewModels;
+
+/// <summary>
+/// The mobile entry "信息" page (eDiary's editor ⋮ → info page): one entry's
+/// metadata hub — title + pin switch, diary date, lunar date, weather,
+/// last-modified, word / size / image statistics, tag editing, a read-only
+/// attachment list, and the four square actions （收藏 / 导出 / 分享 / 删除）.
+///
+/// Mutation routing: when the page is opened on the entry the editor
+/// currently has open, pin / weather / favorite changes are applied to the
+/// <see cref="DiaryEditorViewModel"/> so they persist through the editor's
+/// own save / auto-save path and can never be overwritten by a stale editor
+/// copy. Otherwise (opened from a list card) changes are saved straight
+/// through <see cref="IDiaryRepository"/>, the same GetById → mutate →
+/// Save pipeline the card action sheet uses. Tags always go through
+/// <see cref="IDiaryTagRepository"/> immediately — they live outside the
+/// entry row, so there is no editor copy to conflict with.
+/// </summary>
+public sealed partial class MobileEntryInfoViewModel : ViewModelBase
+{
+    private readonly IDiaryRepository _diaryRepository;
+    private readonly IAttachmentRepository _attachmentRepository;
+    private readonly IDiaryTagRepository _tagRepository;
+    private readonly IEditorDocumentService _documentService;
+    private readonly IShareService _shareService;
+    private readonly IExportFileService _exportFileService;
+    private readonly DiaryEditorViewModel _editor;
+
+    private DiaryEntry? _entry;
+    private bool _routeViaEditor;
+    private bool _loading;
+    private List<DiaryTag> _allTags = [];
+    private HashSet<Guid> _assignedTagIds = [];
+
+    public MobileEntryInfoViewModel(
+        IDiaryRepository diaryRepository,
+        IAttachmentRepository attachmentRepository,
+        IDiaryTagRepository tagRepository,
+        IEditorDocumentService documentService,
+        IShareService shareService,
+        IExportFileService exportFileService,
+        DiaryEditorViewModel editor)
+    {
+        _diaryRepository = diaryRepository;
+        _attachmentRepository = attachmentRepository;
+        _tagRepository = tagRepository;
+        _documentService = documentService;
+        _shareService = shareService;
+        _exportFileService = exportFileService;
+        _editor = editor;
+    }
+
+    /// <summary>Raised with a user-facing message the shell should toast.</summary>
+    public event Action<string>? ToastRequested;
+
+    /// <summary>Raised after pin / favorite / weather / tag changes so the shell can refresh its lists quietly.</summary>
+    public event Action? Mutated;
+
+    /// <summary>Raised after the entry was soft-deleted; the shell closes the page (and the editor) and refreshes.</summary>
+    public event Action? Deleted;
+
+    [ObservableProperty]
+    private bool _hasEntry;
+
+    [ObservableProperty]
+    private string _titleText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isPinned;
+
+    [ObservableProperty]
+    private bool _isFavorite;
+
+    [ObservableProperty]
+    private string _diaryDateText = string.Empty;
+
+    [ObservableProperty]
+    private string _lunarText = string.Empty;
+
+    [ObservableProperty]
+    private string _weatherText = "无";
+
+    [ObservableProperty]
+    private string _updatedAtText = string.Empty;
+
+    [ObservableProperty]
+    private string _wordCountText = "0";
+
+    [ObservableProperty]
+    private string _sizeText = "0 B";
+
+    [ObservableProperty]
+    private string _imageCountText = "0";
+
+    [ObservableProperty]
+    private string _tagsText = "无";
+
+    [ObservableProperty]
+    private string _attachmentsHeaderText = "附件（0）";
+
+    [ObservableProperty]
+    private bool _isWeatherSheetOpen;
+
+    [ObservableProperty]
+    private bool _isTagSheetOpen;
+
+    [ObservableProperty]
+    private bool _isAttachmentSheetOpen;
+
+    [ObservableProperty]
+    private string _newTagName = string.Empty;
+
+    public ObservableCollection<MobileInfoAttachmentViewModel> Attachments { get; } = [];
+
+    /// <summary>Rows of the info page's weather picker (same sheet chrome and row type as the editor meta sheets).</summary>
+    public ObservableCollection<MetaSheetOptionViewModel> WeatherOptions { get; } = [];
+
+    /// <summary>Toggle chips of the tag editing sheet.</summary>
+    public ObservableCollection<MobileTagEditOptionViewModel> TagOptions { get; } = [];
+
+    public string FavoriteActionText => IsFavorite ? "取消收藏" : "收藏";
+
+    public string FavoriteStarForeground => IsFavorite ? "#F59E0B" : "#9BA1A5";
+
+    public bool HasNoAttachments => Attachments.Count == 0;
+
+    partial void OnIsFavoriteChanged(bool value)
+    {
+        OnPropertyChanged(nameof(FavoriteActionText));
+        OnPropertyChanged(nameof(FavoriteStarForeground));
+        if (_loading || _entry is null)
+        {
+            return;
+        }
+
+        _ = ApplyFavoriteAsync(value);
+    }
+
+    partial void OnIsPinnedChanged(bool value)
+    {
+        if (_loading || _entry is null)
+        {
+            return;
+        }
+
+        _ = ApplyPinAsync(value);
+    }
+
+    public async Task LoadAsync(Guid entryId, bool routeViaEditor)
+    {
+        _routeViaEditor = routeViaEditor;
+        _loading = true;
+        try
+        {
+            var entry = await _diaryRepository.GetByIdAsync(entryId);
+            _entry = entry;
+            HasEntry = entry is not null;
+            if (entry is null)
+            {
+                return;
+            }
+
+            TitleText = string.IsNullOrWhiteSpace(entry.Title) ? "无标题" : entry.Title;
+            IsPinned = entry.IsPinned;
+            IsFavorite = entry.IsFavorite;
+
+            var weekday = MobileEntryCardViewModel.WeekdayName(entry.DiaryDate.DayOfWeek);
+            DiaryDateText = $"{entry.DiaryDate.Year}年{entry.DiaryDate.Month}月{entry.DiaryDate.Day}日 {weekday}";
+            var lunar = LunarDateText.Format(entry.DiaryDate);
+            LunarText = lunar.Length > 0 ? lunar : "—";
+            WeatherText = string.IsNullOrWhiteSpace(entry.Weather) ? "无" : entry.Weather;
+            UpdatedAtText = $"{entry.UpdatedAt.LocalDateTime:yyyy-MM-dd HH:mm}";
+
+            // Same counting rules as the desktop editor status bar.
+            WordCountText = _documentService.GetStatus(entry.Content, false).WordCount.ToString();
+
+            var attachments = await _attachmentRepository.ListByEntryAsync(entry.Id);
+            Attachments.Clear();
+            long totalBytes = Encoding.UTF8.GetByteCount(entry.Content ?? string.Empty);
+            var imageCount = 0;
+            foreach (var attachment in attachments)
+            {
+                long size = 0;
+                try
+                {
+                    if (File.Exists(attachment.LocalPath))
+                    {
+                        size = new FileInfo(attachment.LocalPath).Length;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Step($"EntryInfo attachment size skip '{attachment.LocalPath}': {ex.Message}");
+                }
+
+                totalBytes += size;
+                if (attachment.ContentType.StartsWith("image", StringComparison.OrdinalIgnoreCase))
+                {
+                    imageCount++;
+                }
+
+                Attachments.Add(new MobileInfoAttachmentViewModel(attachment.FileName, FormatSize(size)));
+            }
+
+            SizeText = FormatSize(totalBytes);
+            ImageCountText = imageCount.ToString();
+            AttachmentsHeaderText = $"附件（{attachments.Count}）";
+            OnPropertyChanged(nameof(HasNoAttachments));
+
+            await LoadTagsAsync(entry.Id);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.LoadAsync", ex);
+            HasEntry = false;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadTagsAsync(Guid entryId)
+    {
+        _allTags = [.. await _tagRepository.ListAsync()];
+        var namesByEntry = await _tagRepository.GetTagNamesByEntryAsync();
+        var names = namesByEntry.TryGetValue(entryId, out var assigned) ? assigned : [];
+        _assignedTagIds = _allTags
+            .Where(tag => names.Contains(tag.Name))
+            .Select(tag => tag.Id)
+            .ToHashSet();
+        TagsText = names.Count > 0 ? string.Join("、", names) : "无";
+    }
+
+    private bool RouteViaEditor => _routeViaEditor && _entry is not null && _editor.CurrentEntryId == _entry.Id;
+
+    private async Task ApplyPinAsync(bool value)
+    {
+        try
+        {
+            if (RouteViaEditor)
+            {
+                _editor.IsPinned = value;
+            }
+            else if (_entry is not null)
+            {
+                _entry.IsPinned = value;
+                await _diaryRepository.SaveAsync(_entry);
+            }
+
+            Mutated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.ApplyPinAsync", ex);
+            ToastRequested?.Invoke("操作失败");
+        }
+    }
+
+    private async Task ApplyFavoriteAsync(bool value)
+    {
+        try
+        {
+            if (RouteViaEditor)
+            {
+                _editor.IsFavorite = value;
+            }
+            else if (_entry is not null)
+            {
+                _entry.IsFavorite = value;
+                await _diaryRepository.SaveAsync(_entry);
+            }
+
+            Mutated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.ApplyFavoriteAsync", ex);
+            ToastRequested?.Invoke("操作失败");
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleFavorite()
+    {
+        IsFavorite = !IsFavorite;
+    }
+
+    // ---- Weather sheet (same options and row type as the editor's weather sheet) ----
+
+    [RelayCommand]
+    private void OpenWeatherSheet()
+    {
+        var current = RouteViaEditor ? _editor.SelectedWeatherOption?.Value : _entry?.Weather;
+        WeatherOptions.Clear();
+        foreach (var option in _editor.WeatherOptions)
+        {
+            WeatherOptions.Add(new MetaSheetOptionViewModel(
+                option.Value ?? "未设置",
+                option.Value == current,
+                option));
+        }
+
+        IsWeatherSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseWeatherSheet()
+    {
+        IsWeatherSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectWeatherAsync(MetaSheetOptionViewModel? row)
+    {
+        IsWeatherSheetOpen = false;
+        if (row?.Value is not EntryMetaOption option || _entry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (RouteViaEditor)
+            {
+                _editor.SelectedWeatherOption = option;
+            }
+            else
+            {
+                _entry.Weather = option.Value;
+                await _diaryRepository.SaveAsync(_entry);
+            }
+
+            WeatherText = string.IsNullOrWhiteSpace(option.Value) ? "无" : option.Value;
+            Mutated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.SelectWeatherAsync", ex);
+            ToastRequested?.Invoke("操作失败");
+        }
+    }
+
+    // ---- Tag editing sheet ----
+
+    [RelayCommand]
+    private void OpenTagSheet()
+    {
+        TagOptions.Clear();
+        foreach (var tag in _allTags)
+        {
+            TagOptions.Add(new MobileTagEditOptionViewModel(tag.Id, tag.Name, _assignedTagIds.Contains(tag.Id), isNew: false));
+        }
+
+        NewTagName = string.Empty;
+        IsTagSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseTagSheet()
+    {
+        IsTagSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private void ToggleTagOption(MobileTagEditOptionViewModel? option)
+    {
+        if (option is not null)
+        {
+            option.IsSelected = !option.IsSelected;
+        }
+    }
+
+    [RelayCommand]
+    private void AddNewTag()
+    {
+        var name = NewTagName.Trim();
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        var existing = TagOptions.FirstOrDefault(option => string.Equals(option.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            existing.IsSelected = true;
+        }
+        else
+        {
+            TagOptions.Add(new MobileTagEditOptionViewModel(null, name, isSelected: true, isNew: true));
+        }
+
+        NewTagName = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task SaveTagsAsync()
+    {
+        if (_entry is null)
+        {
+            IsTagSheetOpen = false;
+            return;
+        }
+
+        try
+        {
+            foreach (var option in TagOptions)
+            {
+                if (option.IsSelected && (option.TagId is null || !_assignedTagIds.Contains(option.TagId.Value)))
+                {
+                    var tag = option.TagId is { } id
+                        ? _allTags.First(candidate => candidate.Id == id)
+                        : await _tagRepository.GetOrCreateAsync(option.Name);
+                    await _tagRepository.AssignAsync(_entry.Id, tag.Id);
+                }
+                else if (!option.IsSelected && option.TagId is { } removedId && _assignedTagIds.Contains(removedId))
+                {
+                    await _tagRepository.RemoveAsync(_entry.Id, removedId);
+                }
+            }
+
+            IsTagSheetOpen = false;
+            await LoadTagsAsync(_entry.Id);
+            Mutated?.Invoke();
+            ToastRequested?.Invoke("标签已保存");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.SaveTagsAsync", ex);
+            ToastRequested?.Invoke("标签保存失败");
+        }
+    }
+
+    // ---- Attachment list sheet (read-only this batch) ----
+
+    [RelayCommand]
+    private void OpenAttachmentSheet()
+    {
+        IsAttachmentSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseAttachmentSheet()
+    {
+        IsAttachmentSheetOpen = false;
+    }
+
+    // ---- Export / share / delete ----
+
+    /// <summary>
+    /// The entry as it should be exported: when the editor has this entry
+    /// open, its in-memory title / content / meta are fresher than the last
+    /// persisted copy (auto-save may not have run yet).
+    /// </summary>
+    private DiaryEntry BuildExportEntry()
+    {
+        var entry = _entry!;
+        if (!RouteViaEditor)
+        {
+            return entry;
+        }
+
+        return new DiaryEntry
+        {
+            Id = entry.Id,
+            Title = _editor.Title,
+            Content = _editor.Content,
+            DiaryDate = entry.DiaryDate,
+            BookId = entry.BookId,
+            CategoryId = entry.CategoryId,
+            Mood = _editor.SelectedMoodOption?.Value,
+            Weather = _editor.SelectedWeatherOption?.Value,
+            IsPinned = _editor.IsPinned,
+            IsFavorite = _editor.IsFavorite,
+            CreatedAt = entry.CreatedAt,
+            UpdatedAt = entry.UpdatedAt
+        };
+    }
+
+    private async Task<string> BuildMarkdownAsync()
+    {
+        var entry = BuildExportEntry();
+        var namesByEntry = await _tagRepository.GetTagNamesByEntryAsync();
+        var tagNames = namesByEntry.TryGetValue(entry.Id, out var names) ? names : [];
+        return EntryMarkdownExporter.Build(entry, tagNames);
+    }
+
+    [RelayCommand]
+    private async Task ExportAsync()
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var markdown = await BuildMarkdownAsync();
+            var title = string.IsNullOrWhiteSpace(_entry.Title) ? "无标题" : _entry.Title.Trim();
+            var fileName = $"{_entry.DiaryDate:yyyy-MM-dd}-{SanitizeFileName(title)}.md";
+            var path = await _exportFileService.SaveTextFileAsync(fileName, markdown);
+            ToastRequested?.Invoke(path is null ? "导出失败" : $"已导出到 {path}");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.ExportAsync", ex);
+            ToastRequested?.Invoke("导出失败");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ShareAsync()
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var markdown = await BuildMarkdownAsync();
+            var title = string.IsNullOrWhiteSpace(_entry.Title) ? "无标题" : _entry.Title.Trim();
+            var shared = await _shareService.ShareTextAsync(title, markdown);
+            if (!shared)
+            {
+                ToastRequested?.Invoke("当前设备不支持分享");
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.ShareAsync", ex);
+            ToastRequested?.Invoke("分享失败");
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteAsync()
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Repository soft delete (sets DeletedAt) — the same call the
+            // card action sheet and the desktop list use.
+            await _diaryRepository.DeleteAsync(_entry.Id);
+            Deleted?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.DeleteAsync", ex);
+            ToastRequested?.Invoke("删除失败");
+        }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        if (cleaned.Length > 40)
+        {
+            cleaned = cleaned[..40].Trim();
+        }
+
+        return cleaned.Length == 0 ? "entry" : cleaned;
+    }
+
+    internal static string FormatSize(long bytes)
+    {
+        return bytes switch
+        {
+            < 1024 => $"{bytes} B",
+            < 1024 * 1024 => $"{bytes / 1024.0:0.00} KB",
+            _ => $"{bytes / 1024.0 / 1024.0:0.00} MB"
+        };
+    }
+}
+
+/// <summary>One row of the info page's attachment list sheet.</summary>
+public sealed class MobileInfoAttachmentViewModel
+{
+    public MobileInfoAttachmentViewModel(string fileName, string sizeText)
+    {
+        FileName = fileName;
+        SizeText = sizeText;
+    }
+
+    public string FileName { get; }
+
+    public string SizeText { get; }
+}
+
+/// <summary>One toggle chip in the tag editing sheet; a null <see cref="TagId"/> is a not-yet-created new tag.</summary>
+public sealed partial class MobileTagEditOptionViewModel : ViewModelBase
+{
+    public MobileTagEditOptionViewModel(Guid? tagId, string name, bool isSelected, bool isNew)
+    {
+        TagId = tagId;
+        Name = name;
+        IsNew = isNew;
+        _isSelected = isSelected;
+    }
+
+    public Guid? TagId { get; }
+
+    public string Name { get; }
+
+    public bool IsNew { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public string ChipBackground => IsSelected ? "#D97706" : "#3A3F42";
+
+    public string ChipForeground => IsSelected ? "#FFF7ED" : "#E6E8EA";
+
+    public string CheckMark => IsSelected ? " ✓" : string.Empty;
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ChipBackground));
+        OnPropertyChanged(nameof(ChipForeground));
+        OnPropertyChanged(nameof(CheckMark));
+    }
+}
