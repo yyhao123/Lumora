@@ -51,6 +51,7 @@ public static class AppBootstrapper
         services.AddTransient<StatisticsPanelViewModel>();
         services.AddTransient<EditorStatusViewModel>();
         services.AddTransient<MainViewModel>();
+        services.AddTransient<MobileMainViewModel>();
 
         return services.BuildServiceProvider();
     }

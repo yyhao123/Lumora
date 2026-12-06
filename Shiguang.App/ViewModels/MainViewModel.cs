@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Shiguang.App.Diagnostics;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Navigation;
@@ -151,17 +152,32 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private async Task InitializeAsync()
     {
-        SelectedSearchMood = SearchMoodOptions[0];
-        await DiaryList.LoadAsync();
-        await Calendar.LoadAsync();
-        await Tags.LoadAsync();
-        await Archive.LoadAsync();
-        await Categories.LoadAsync();
-        await Timeline.LoadAsync();
-        await Statistics.LoadAsync();
-        await RefreshSearchFilterOptionsAsync();
-        EditorStatus.Update(DiaryEditor.GetStatus());
-        StatusMessage = "Ready";
+        // Fire-and-forget from the constructor: a failure here (e.g. the
+        // database layer on a new platform) must be captured in the crash
+        // log and surfaced in the status bar, not vanish into an unobserved
+        // task exception.
+        CrashLog.Step("MainViewModel.InitializeAsync begin");
+        try
+        {
+            SelectedSearchMood = SearchMoodOptions[0];
+            await DiaryList.LoadAsync();
+            await Calendar.LoadAsync();
+            await Tags.LoadAsync();
+            await Archive.LoadAsync();
+            await Categories.LoadAsync();
+            await Timeline.LoadAsync();
+            await Statistics.LoadAsync();
+            await RefreshSearchFilterOptionsAsync();
+            EditorStatus.Update(DiaryEditor.GetStatus());
+            StatusMessage = "Ready";
+            CrashLog.Step("MainViewModel.InitializeAsync completed");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.InitializeAsync", ex);
+            CrashLog.Step("MainViewModel.InitializeAsync FAILED");
+            StatusMessage = $"Failed to load data: {ex.Message}";
+        }
     }
 
     [RelayCommand]
