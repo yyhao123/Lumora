@@ -4,6 +4,11 @@
              xmlns:views="using:Shiguang.App.Views"
              x:Class="Shiguang.App.Views.MainView"
              x:DataType="vm:MainViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Ctrl+N" Command="{Binding NewDiaryCommand}" />
+    <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
+    <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
+  </UserControl.KeyBindings>
   <Grid RowDefinitions="Auto,*,Auto"
         Background="#2B2F31">
     <Border Grid.Row="0"
@@ -24,17 +29,57 @@
         </DockPanel>
         <Menu Grid.Row="1"
               Background="#353A3D">
-          <MenuItem Header="_File" />
-          <MenuItem Header="_Edit" />
-          <MenuItem Header="_View" />
-          <MenuItem Header="_Diary" />
-          <MenuItem Header="_Insert" />
-          <MenuItem Header="_Attachment" />
-          <MenuItem Header="_Format" />
-          <MenuItem Header="_Table" />
-          <MenuItem Header="_Favorites" />
-          <MenuItem Header="_Tools" />
-          <MenuItem Header="_Help" />
+          <MenuItem Header="_File">
+            <MenuItem Header="_New Diary"
+                      Command="{Binding NewDiaryCommand}"
+                      InputGesture="Ctrl+N" />
+            <MenuItem Header="_Save"
+                      Command="{Binding SaveCommand}"
+                      InputGesture="Ctrl+S" />
+            <Separator />
+            <MenuItem Header="E_xit"
+                      Command="{Binding ExitCommand}" />
+          </MenuItem>
+          <MenuItem Header="_Edit">
+            <MenuItem Header="_Undo"
+                      Command="{Binding UndoCommand}" />
+            <MenuItem Header="_Redo"
+                      Command="{Binding RedoCommand}" />
+          </MenuItem>
+          <MenuItem Header="_View">
+            <MenuItem Header="_Focus Search"
+                      Command="{Binding FocusSearchCommand}"
+                      InputGesture="Ctrl+F" />
+            <MenuItem Header="_Go to Today"
+                      Command="{Binding GoToTodayCommand}" />
+          </MenuItem>
+          <MenuItem Header="_Diary">
+            <MenuItem Header="_Write Today's Diary"
+                      Command="{Binding WriteTodaysDiaryCommand}" />
+            <Separator />
+            <MenuItem Header="_Previous Day"
+                      Command="{Binding PreviousDayCommand}" />
+            <MenuItem Header="_Next Day"
+                      Command="{Binding NextDayCommand}" />
+          </MenuItem>
+          <MenuItem Header="_Insert">
+            <MenuItem Header="_Image..."
+                      Command="{Binding InsertImageCommand}" />
+          </MenuItem>
+          <MenuItem Header="F_ormat">
+            <MenuItem Header="Font _Family"
+                      x:Name="FontFamilyMenu" />
+            <MenuItem Header="Font _Size"
+                      x:Name="FontSizeMenu" />
+          </MenuItem>
+          <MenuItem Header="_Tools">
+            <MenuItem Header="_Settings"
+                      Command="{Binding OpenSettingsCommand}" />
+          </MenuItem>
+          <MenuItem Header="_Help">
+            <MenuItem Header="_About"
+                      Command="{Binding AboutCommand}" />
+          </MenuItem>
         </Menu>
       </Grid>
     </Border>
@@ -87,6 +132,7 @@
           <Grid Margin="8"
                 ColumnDefinitions="*,Auto">
             <TextBox Grid.Column="0"
+                     x:Name="SearchTextBox"
                      PlaceholderText="Search"
                      Text="{Binding SearchKeyword, Mode=TwoWay}" />
             <Button Grid.Column="1"

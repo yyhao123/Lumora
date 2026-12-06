@@ -18,7 +18,7 @@ public sealed class DiaryCalendarService : IDiaryCalendarService
     {
         var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
         return entries
-            .Select(entry => DateOnly.FromDateTime(entry.CreatedAt.LocalDateTime))
+            .Select(entry => entry.DiaryDate)
             .Where(date => date.Year == year && date.Month == month)
             .ToHashSet();
     }

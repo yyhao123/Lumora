@@ -1,0 +1,29 @@
+namespace Shiguang.Core.Services;
+
+/// <summary>
+/// Typed key-value application settings. Implementations persist values so
+/// they survive restarts; missing keys return the supplied default.
+/// </summary>
+public interface ISettingsService
+{
+    /// <summary>Raised after a value has been persisted (carries the setting key).</summary>
+    event EventHandler<string>? SettingsChanged;
+
+    Task<T> GetAsync<T>(string key, T defaultValue, CancellationToken cancellationToken = default);
+
+    Task SetAsync<T>(string key, T value, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Well-known setting keys and their defaults for Phase 0.</summary>
+public static class SettingKeys
+{
+    public const string EditorFontFamily = "EditorFontFamily";
+    public const string EditorFontSize = "EditorFontSize";
+    public const string AutoSaveEnabled = "AutoSaveEnabled";
+    public const string AutoSaveIntervalSeconds = "AutoSaveIntervalSeconds";
+
+    public const string DefaultEditorFontFamily = "Default";
+    public const int DefaultEditorFontSize = 15;
+    public const bool DefaultAutoSaveEnabled = true;
+    public const int DefaultAutoSaveIntervalSeconds = 10;
+}

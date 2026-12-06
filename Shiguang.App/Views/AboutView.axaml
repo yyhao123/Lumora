@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Shiguang.App.Views.AboutView">
+  <Border Background="#2B2F31"
+          Padding="24">
+    <StackPanel Spacing="10"
+                Width="300">
+      <TextBlock Text="Shiguang"
+                 FontSize="22"
+                 FontWeight="SemiBold" />
+      <TextBlock x:Name="VersionText"
+                 Opacity="0.8" />
+      <TextBlock Text="A local-first diary. Your entries stay on your device."
+                 TextWrapping="Wrap"
+                 Opacity="0.8" />
+      <Button Content="OK"
+              MinWidth="76"
+              HorizontalAlignment="Right"
+              Margin="0,8,0,0"
+              Click="OkButton_Click" />
+    </StackPanel>
+  </Border>
+</UserControl>
