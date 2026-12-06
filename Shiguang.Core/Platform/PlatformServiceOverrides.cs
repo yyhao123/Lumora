@@ -13,4 +13,10 @@ public static class PlatformServiceOverrides
     public static IShareService? ShareService { get; set; }
 
     public static IExportFileService? ExportFileService { get; set; }
+
+    public static ISoftKeyboardService? SoftKeyboardService { get; set; }
+
+    public static ISecureClipboardService? ClipboardService { get; set; }
+
+    public static IScreenProtectionService? ScreenProtectionService { get; set; }
 }

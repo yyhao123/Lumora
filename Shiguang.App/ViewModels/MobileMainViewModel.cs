@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.Platform;
 
 namespace Shiguang.App.ViewModels;
 
@@ -32,6 +33,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private readonly PlatformCapabilityStatus _capabilityStatus;
 
+    private readonly ISoftKeyboardService _softKeyboardService;
+
+    private readonly IScreenProtectionService _screenProtectionService;
+
     [ObservableProperty]
     private int _selectedTab;
 
@@ -46,6 +51,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isEntryInfoOpen;
+
+    [ObservableProperty]
+    private bool _isVaultOpen;
 
     private bool _infoViaEditor;
 
@@ -67,7 +75,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         SettingsViewModel settings,
         AppLockViewModel appLock,
         MobileEntryInfoViewModel entryInfo,
-        PlatformCapabilityStatus capabilityStatus)
+        VaultViewModel vault,
+        MobileProfileViewModel profile,
+        MobileRecycleBinViewModel recycleBin,
+        PlatformCapabilityStatus capabilityStatus,
+        ISoftKeyboardService softKeyboardService,
+        IScreenProtectionService screenProtectionService)
     {
         Diary = diary;
         Favorites = favorites;
@@ -81,9 +94,19 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Settings = settings;
         AppLock = appLock;
         EntryInfo = entryInfo;
+        Vault = vault;
+        Profile = profile;
+        RecycleBin = recycleBin;
         _capabilityStatus = capabilityStatus;
+        _softKeyboardService = softKeyboardService;
+        _screenProtectionService = screenProtectionService;
 
         EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
+        Vault.ToastRequested += message => _ = ShowToastAsync(message);
+        Profile.ToastRequested += message => _ = ShowToastAsync(message);
+        Profile.PropertyChanged += OnProfilePropertyChanged;
+        RecycleBin.ToastRequested += message => _ = ShowToastAsync(message);
+        RecycleBin.Mutated += OnRecycleBinMutated;
         EntryInfo.Mutated += OnEntryInfoMutated;
         EntryInfo.Deleted += OnEntryInfoDeleted;
 
@@ -148,6 +171,23 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// </summary>
     public MobileEntryInfoViewModel EntryInfo { get; }
 
+    /// <summary>
+    /// The password vault (created / unlocked / browsed in its own
+    /// full-screen overlay from the 我的 tab). Independent of the PIN app
+    /// lock: the vault has its own master password and real encryption.
+    /// </summary>
+    public VaultViewModel Vault { get; }
+
+    /// <summary>
+    /// The redesigned 我的 tab: header statistics, nickname, sub-page
+    /// navigation, book summary and backup export. Its sub-pages reuse the
+    /// shell's other view-models （设置 / 应用锁 / 分类）.
+    /// </summary>
+    public MobileProfileViewModel Profile { get; }
+
+    /// <summary>The recycle bin page, opened from the 我的 tab's shortcut tiles.</summary>
+    public MobileRecycleBinViewModel RecycleBin { get; }
+
     /// <summary>Preset auto-save intervals (seconds) offered in the 我的 tab settings.</summary>
     public IReadOnlyList<int> AutoSaveIntervalOptions { get; } = [5, 10, 15, 30, 60, 120];
 
@@ -166,7 +206,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -175,7 +215,23 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen;
+    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen;
+
+    /// <summary>
+    /// The editor page itself hides while the entry info page is open over
+    /// it. The editor hosts a NativeWebView, whose Android surface is a
+    /// separate native view composited above the shell's single Avalonia
+    /// surface: it punches through every Avalonia overlay inside its own
+    /// bounds, so the info page rendered only above the WebView's top edge
+    /// and the rest was covered by the WebView's dark blank area (seen on
+    /// device). Collapsing the editor page removes the native surface from
+    /// composition — the same mechanism that hides the WebView when the
+    /// editor closes. Because this is a pure function of the two open
+    /// flags, closing the info page restores the editor only when it is
+    /// still open: an info page opened from a card, or a delete flow that
+    /// closed the editor, can never resurrect it.
+    /// </summary>
+    public bool ShowEditorPage => Editor.IsEditorOpen && !IsEntryInfoOpen;
 
     public bool HasToast => ToastMessage.Length > 0;
 
@@ -216,11 +272,50 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(ShowFab));
         OnPropertyChanged(nameof(ShowTabBar));
+        OnPropertyChanged(nameof(ShowEditorPage));
+        if (value)
+        {
+            // The info page opens over the editor, but the soft keyboard
+            // is a native window that floats above every Avalonia overlay
+            // (seen on device: the IME panel covered the lower half of
+            // the info page). Dismiss it natively; the view additionally
+            // moves focus off the editor WebView so it cannot reappear.
+            _softKeyboardService.HideKeyboard();
+        }
     }
 
     partial void OnToastMessageChanged(string value)
     {
         OnPropertyChanged(nameof(HasToast));
+    }
+
+    partial void OnIsVaultOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+        // The vault overlay is the one surface that must never be
+        // screenshotted or caught in the app-switcher thumbnail
+        // (FLAG_SECURE on Android), for exactly as long as it is open.
+        _screenProtectionService.SetProtected(value);
+        if (value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
+    }
+
+    // ---- Password vault overlay ----
+
+    [RelayCommand]
+    private async Task OpenVaultAsync()
+    {
+        await Vault.PrepareAsync();
+        IsVaultOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseVault()
+    {
+        IsVaultOpen = false;
     }
 
     private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -229,6 +324,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(ShowFab));
             OnPropertyChanged(nameof(ShowTabBar));
+            OnPropertyChanged(nameof(ShowEditorPage));
+            if (!Editor.IsEditorOpen)
+            {
+                // Leaving the editor: if the keyboard is still up (the
+                // user never tapped into the text, or a sheet flow closed
+                // the page), it would linger over the list underneath.
+                _softKeyboardService.HideKeyboard();
+            }
         }
     }
 
@@ -250,6 +353,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             }
             await Statistics.LoadAsync();
             await Categories.LoadAsync();
+            await Profile.RefreshAsync();
             EditorStatus.Update(DiaryEditor.GetStatus());
             // A platform capability that degraded at bootstrap (review
             // item #2) stays visible in the status line instead of
@@ -293,8 +397,43 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private async Task ShowProfileTabAsync()
     {
         SelectedTab = ProfileTabIndex;
+        await Profile.RefreshAsync();
         await Statistics.LoadAsync();
         await Categories.LoadAsync();
+    }
+
+    /// <summary>Statistics row 统计 ›: jump to the diary tab's 回顾 segment (statistics + on-this-day).</summary>
+    [RelayCommand]
+    private async Task OpenStatisticsReviewAsync()
+    {
+        SelectedTab = DiaryTabIndex;
+        await Diary.GoToReviewSegmentAsync();
+    }
+
+    /// <summary>Shortcut tile 回收站： open the bin page inside the 我的 tab, freshly loaded.</summary>
+    [RelayCommand]
+    private async Task OpenRecycleBinAsync()
+    {
+        Profile.GoToPage(MobileProfilePage.RecycleBin);
+        await RecycleBin.RefreshAsync();
+    }
+
+    private void OnProfilePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MobileProfileViewModel.IsSubPageOpen))
+        {
+            OnPropertyChanged(nameof(ShowFab));
+        }
+    }
+
+    private async void OnRecycleBinMutated(object? sender, EventArgs e)
+    {
+        // A restore brings an entry back to the lists; a purge changes the
+        // totals. Refresh the same surfaces entry deletions refresh.
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
+        await Statistics.LoadAsync();
+        await Profile.RefreshAsync();
     }
 
     // ---- More sheet (diary top-bar ⋮) ----
@@ -454,6 +593,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
 
         await Statistics.LoadAsync();
+        await Profile.RefreshAsync();
         await ShowToastAsync("已删除");
     }
 
@@ -471,6 +611,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (e.EntryDeleted)
         {
             await Statistics.LoadAsync();
+            await Profile.RefreshAsync();
         }
     }
 
@@ -489,6 +630,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             case ProfileTabIndex:
                 await Statistics.LoadAsync();
                 await Categories.LoadAsync();
+                await Profile.RefreshAsync();
                 break;
             case SearchTabIndex when Search.HasSearched && !string.IsNullOrWhiteSpace(Search.SearchKeyword):
                 await Search.SearchAsync();

@@ -9,7 +9,7 @@ namespace Shiguang.Android;
 [Activity(
     Label = "Shiguang",
     Theme = "@style/MyTheme.NoActionBar",
-    Icon = "@drawable/icon",
+    Icon = "@mipmap/ic_launcher",
     MainLauncher = true,
     // adjustResize (instead of the platform default adjustPan): the window
     // shrinks when the keyboard opens, so the editor page's bottom insert
@@ -27,5 +27,15 @@ public sealed class MainActivity : AvaloniaMainActivity
         EarlyLog.Mark(this, "activity-oncreate-enter");
         base.OnCreate(savedInstanceState);
         EarlyLog.Mark(this, "activity-oncreate-base-done");
+
+        // The soft-keyboard service dismisses the IME through this
+        // activity's window; keep its reference current.
+        AndroidSoftKeyboardService.CurrentActivity = this;
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        AndroidSoftKeyboardService.CurrentActivity = this;
     }
 }

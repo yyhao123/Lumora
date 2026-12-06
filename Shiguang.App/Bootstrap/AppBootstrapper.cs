@@ -36,6 +36,11 @@ public static class AppBootstrapper
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<ISettingsService, SqliteSettingsService>();
 
+        // Password vault: the repository only stores ciphertext; the
+        // session is the single owner of the in-memory vault key.
+        services.AddSingleton<IPasswordVaultRepository, SqlitePasswordVaultRepository>();
+        services.AddSingleton<IVaultSession, VaultSession>();
+
         // The file picker is backed by Avalonia's StorageProvider; the host
         // view registers its TopLevel with the service once attached.
         services.AddSingleton<IFilePickerService, StorageProviderFilePickerService>();
@@ -65,6 +70,54 @@ public static class AppBootstrapper
         else
         {
             services.AddSingleton<IExportFileService, LocalExportFileService>();
+        }
+
+        // Soft keyboard: same override pattern. Unlike share/export this
+        // one is deliberately NOT part of the user-facing capability
+        // warnings below — its no-op fallback is benign (worst case is
+        // the pre-fix behavior, a keyboard that stays up over a page),
+        // and iOS has no implementation yet, so warning on every mobile
+        // platform would be a false alarm there. On Android, where the
+        // head does register an implementation, a missing override is
+        // still worth one diagnosable line in the startup log.
+        var softKeyboardIsDefault = PlatformServiceOverrides.SoftKeyboardService is null;
+        if (PlatformServiceOverrides.SoftKeyboardService is { } softKeyboardService)
+        {
+            services.AddSingleton<ISoftKeyboardService>(softKeyboardService);
+        }
+        else
+        {
+            services.AddSingleton<ISoftKeyboardService, NoopSoftKeyboardService>();
+        }
+
+        if (softKeyboardIsDefault && OperatingSystem.IsAndroid())
+        {
+            CrashLog.Step("WARNING soft keyboard service fell back to the no-op default on Android");
+        }
+
+        // Vault clipboard: same override pattern (Android registers a
+        // native implementation that can mark clips as sensitive at the
+        // OS level). The shared TopLevel default still enforces the
+        // 30-second compare-and-clear, so a missing override degrades
+        // only the OS-level sensitive flag — no capability warning.
+        if (PlatformServiceOverrides.ClipboardService is { } clipboardService)
+        {
+            services.AddSingleton<ISecureClipboardService>(clipboardService);
+        }
+        else
+        {
+            services.AddSingleton<ISecureClipboardService, TopLevelSecureClipboardService>();
+        }
+
+        // Screen protection (FLAG_SECURE on Android) for the vault
+        // overlay; the shared default is a deliberate no-op off-Android.
+        if (PlatformServiceOverrides.ScreenProtectionService is { } screenProtectionService)
+        {
+            services.AddSingleton<IScreenProtectionService>(screenProtectionService);
+        }
+        else
+        {
+            services.AddSingleton<IScreenProtectionService, NoopScreenProtectionService>();
         }
 
         // Never degrade silently on mobile (review item #2): if a
@@ -107,6 +160,9 @@ public static class AppBootstrapper
         services.AddTransient<MobileSearchViewModel>();
         services.AddTransient<MobileCardActionsViewModel>();
         services.AddTransient<MobileEditorSessionViewModel>();
+        services.AddTransient<VaultViewModel>();
+        services.AddTransient<MobileProfileViewModel>();
+        services.AddTransient<MobileRecycleBinViewModel>();
         services.AddTransient<MainViewModel>();
         services.AddTransient<MobileMainViewModel>();
 
