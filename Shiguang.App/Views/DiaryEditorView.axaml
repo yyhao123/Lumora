@@ -16,7 +16,7 @@
       <Setter Property="Foreground" Value="#FFF7ED" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,Auto,*"
+  <Grid RowDefinitions="Auto,Auto,Auto,*"
         Background="#2B2F31"
         IsEnabled="{Binding HasSelection}">
     <Border Grid.Row="0"
@@ -53,6 +53,63 @@
     </Border>
 
     <Border Grid.Row="1"
+            Padding="12,4"
+            Background="#353A3D"
+            BorderBrush="#26292B"
+            BorderThickness="0,0,0,1">
+      <DockPanel LastChildFill="False">
+        <StackPanel DockPanel.Dock="Left"
+                    Orientation="Horizontal"
+                    Spacing="6">
+          <TextBlock VerticalAlignment="Center"
+                     Text="Category"
+                     Opacity="0.72" />
+          <ComboBox Width="130"
+                    ItemsSource="{Binding CategoryChoices}"
+                    SelectedItem="{Binding SelectedCategoryChoice, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:CategoryChoice">
+                <TextBlock Text="{Binding Name}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock VerticalAlignment="Center"
+                     Text="Mood"
+                     Opacity="0.72" />
+          <ComboBox Width="92"
+                    ItemsSource="{Binding MoodOptions}"
+                    SelectedItem="{Binding SelectedMoodOption, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:EntryMetaOption">
+                <TextBlock Text="{Binding Display}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock VerticalAlignment="Center"
+                     Text="Weather"
+                     Opacity="0.72" />
+          <ComboBox Width="92"
+                    ItemsSource="{Binding WeatherOptions}"
+                    SelectedItem="{Binding SelectedWeatherOption, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:EntryMetaOption">
+                <TextBlock Text="{Binding Display}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Right"
+                    Orientation="Horizontal"
+                    Spacing="6">
+          <ToggleButton Content="Pin"
+                        IsChecked="{Binding IsPinned, Mode=TwoWay}" />
+          <ToggleButton Content="★ Favorite"
+                        IsChecked="{Binding IsFavorite, Mode=TwoWay}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="2"
             Padding="8,4"
             Background="#4A4F52"
             BorderBrush="#313538"
@@ -91,7 +148,7 @@
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="2"
+    <Border Grid.Row="3"
             Background="#2F3335">
       <Grid RowDefinitions="Auto,*">
         <Border Grid.Row="0"

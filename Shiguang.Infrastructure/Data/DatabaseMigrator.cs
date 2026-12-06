@@ -13,6 +13,12 @@ namespace Shiguang.Infrastructure.Data;
 /// - v2 (Phase 0): DiaryEntries gains DiaryDate, BookId, CategoryId, Mood,
 ///   Weather, IsPinned, IsFavorite, DeletedAt, WordCount; new tables
 ///   DiaryBooks, DiaryCategories, AppSettings.
+/// - v3 (Phase 1): FTS5 full-text index <c>DiaryEntrySearch</c> over entry
+///   title, plain-text body, tag names and mood (trigram tokenizer so CJK
+///   substring search works), backfilled from all live entries. If the
+///   bundled SQLite lacks FTS5 the table is skipped and search falls back
+///   to LIKE queries; repositories keep the index in sync afterwards (see
+///   <see cref="SearchIndexUpdater"/>).
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -20,7 +26,10 @@ namespace Shiguang.Infrastructure.Data;
 /// </summary>
 internal static class DatabaseMigrator
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
+
+    /// <summary>Name of the FTS5 virtual table created by the v3 migration.</summary>
+    public const string SearchIndexTable = "DiaryEntrySearch";
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -33,20 +42,27 @@ internal static class DatabaseMigrator
             var version = await GetUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
             if (version >= CurrentVersion)
             {
-                // Cheap safety net: aux tables added in v2 might be missing if
-                // the database was created by an early v2 build.
+                // Cheap safety net: aux tables added in v2 (or the FTS index
+                // from v3) might be missing if the database was created by an
+                // early build of the same schema version.
                 await CreateAuxTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+                await CreateSearchIndexTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
             {
-                await MigrateToV2Async(connection, cancellationToken).ConfigureAwait(false);
+                if (version < 2)
+                {
+                    await MigrateToV2Async(connection, cancellationToken).ConfigureAwait(false);
+                }
             }
             else
             {
                 await CreateV2SchemaAsync(connection, cancellationToken).ConfigureAwait(false);
             }
+
+            await MigrateToV3Async(connection, cancellationToken).ConfigureAwait(false);
 
             await ExecuteAsync(connection, $"PRAGMA user_version = {CurrentVersion};", cancellationToken).ConfigureAwait(false);
         }
@@ -227,6 +243,105 @@ internal static class DatabaseMigrator
                 Value TEXT NOT NULL
             );
             """, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v3: creates the FTS5 search index and backfills it from all live
+    /// entries. Idempotent: the backfill rewrites the whole index, so a
+    /// half-finished v3 migration can simply run again.
+    /// </summary>
+    private static async Task MigrateToV3Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (!await CreateSearchIndexTableAsync(connection, cancellationToken).ConfigureAwait(false))
+        {
+            // FTS5 is not compiled into this SQLite build; search falls back
+            // to LIKE queries (see SqliteDiarySearchService).
+            return;
+        }
+
+        await ExecuteAsync(connection, $"DELETE FROM {SearchIndexTable};", cancellationToken).ConfigureAwait(false);
+
+        var tagNamesByEntry = new Dictionary<string, List<string>>();
+        await using (var tagCommand = connection.CreateCommand())
+        {
+            tagCommand.CommandText = """
+                SELECT et.EntryId, t.Name
+                FROM DiaryEntryTags et
+                JOIN DiaryTags t ON t.Id = et.TagId
+                ORDER BY t.Name;
+                """;
+            await using var tagReader = await tagCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await tagReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var entryId = tagReader.GetString(0);
+                if (!tagNamesByEntry.TryGetValue(entryId, out var names))
+                {
+                    names = [];
+                    tagNamesByEntry[entryId] = names;
+                }
+
+                names.Add(tagReader.GetString(1));
+            }
+        }
+
+        var entries = new List<(string Id, string Title, string Content, string? Mood)>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.CommandText = "SELECT Id, Title, Content, Mood FROM DiaryEntries WHERE DeletedAt IS NULL;";
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                entries.Add((
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3)));
+            }
+        }
+
+        foreach (var (id, title, content, mood) in entries)
+        {
+            await using var insert = connection.CreateCommand();
+            insert.CommandText = $"""
+                INSERT INTO {SearchIndexTable} (EntryId, Title, ContentText, TagNames, Mood)
+                VALUES ($entryId, $title, $contentText, $tagNames, $mood);
+                """;
+            insert.Parameters.AddWithValue("$entryId", id);
+            insert.Parameters.AddWithValue("$title", title);
+            insert.Parameters.AddWithValue("$contentText", TextStatistics.ToPlainText(content));
+            insert.Parameters.AddWithValue("$tagNames", tagNamesByEntry.TryGetValue(id, out var names) ? string.Join(" ", names) : string.Empty);
+            insert.Parameters.AddWithValue("$mood", mood ?? string.Empty);
+            await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Creates the FTS5 virtual table when the bundled SQLite supports it.
+    /// Returns false when FTS5 is unavailable (callers then use LIKE search).
+    /// The trigram tokenizer indexes overlapping 3-character grams, which is
+    /// what makes substring search work for Chinese text (the default
+    /// unicode61 tokenizer treats a whole run of Han characters as one token).
+    /// </summary>
+    internal static async Task<bool> CreateSearchIndexTableAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ExecuteAsync(connection, $"""
+                CREATE VIRTUAL TABLE IF NOT EXISTS {SearchIndexTable} USING fts5(
+                    EntryId UNINDEXED,
+                    Title,
+                    ContentText,
+                    TagNames,
+                    Mood,
+                    tokenize = 'trigram'
+                );
+                """, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
     }
 
     private static async Task BackfillWordCountsAsync(SqliteConnection connection, CancellationToken cancellationToken)

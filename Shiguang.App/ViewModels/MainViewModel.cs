@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
 using Shiguang.Core.Navigation;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -23,6 +24,30 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
 
+    [ObservableProperty]
+    private bool _isSearchActive;
+
+    [ObservableProperty]
+    private CategoryChoice? _selectedSearchCategory;
+
+    [ObservableProperty]
+    private TagChoice? _selectedSearchTag;
+
+    [ObservableProperty]
+    private EntryMetaOption? _selectedSearchMood;
+
+    [ObservableProperty]
+    private DateTimeOffset? _searchFromDate;
+
+    [ObservableProperty]
+    private DateTimeOffset? _searchToDate;
+
+    [ObservableProperty]
+    private bool _isArchiveMode = true;
+
+    [ObservableProperty]
+    private bool _isTimelineMode;
+
     public MainViewModel(
         DiaryListViewModel diaryList,
         DiaryEditorViewModel diaryEditor,
@@ -30,6 +55,9 @@ public sealed partial class MainViewModel : ViewModelBase
         TagPanelViewModel tags,
         ArchivePanelViewModel archive,
         EditorStatusViewModel editorStatus,
+        CategoryPanelViewModel categories,
+        TimelinePanelViewModel timeline,
+        StatisticsPanelViewModel statistics,
         IDiaryRepository diaryRepository,
         IDiarySearchService searchService,
         INavigationService navigationService,
@@ -42,6 +70,9 @@ public sealed partial class MainViewModel : ViewModelBase
         Tags = tags;
         Archive = archive;
         EditorStatus = editorStatus;
+        Categories = categories;
+        Timeline = timeline;
+        Statistics = statistics;
         _diaryRepository = diaryRepository;
         _searchService = searchService;
         _navigationService = navigationService;
@@ -53,6 +84,7 @@ public sealed partial class MainViewModel : ViewModelBase
             new("Account", "Account", "A"),
             new("Home", "Home", "H", true),
             new("Diary", "Diary", "D"),
+            new("Favorites", "Favorites", "★"),
             new("Documents", "Documents", "F"),
             new("Calendar", "Calendar", "C"),
             new("Sync", "Sync", "S"),
@@ -67,6 +99,10 @@ public sealed partial class MainViewModel : ViewModelBase
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;
         DiaryEditor.StatusChanged += OnEditorStatusChanged;
         Calendar.DateSelected += OnCalendarDateSelected;
+        Categories.FilterChanged += OnCategoryFilterChanged;
+        Categories.CategoriesChanged += OnCategoriesChanged;
+        Timeline.EntryOpenRequested += OnPanelEntryOpenRequested;
+        Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
         _navigationService.Navigated += OnNavigated;
 
         _ = InitializeAsync();
@@ -86,6 +122,21 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public EditorStatusViewModel EditorStatus { get; }
 
+    public CategoryPanelViewModel Categories { get; }
+
+    public TimelinePanelViewModel Timeline { get; }
+
+    public StatisticsPanelViewModel Statistics { get; }
+
+    public ObservableCollection<SearchResultViewModel> SearchResults { get; } = [];
+
+    public ObservableCollection<CategoryChoice> SearchCategoryOptions { get; } = [];
+
+    public ObservableCollection<TagChoice> SearchTagOptions { get; } = [];
+
+    public IReadOnlyList<EntryMetaOption> SearchMoodOptions { get; } =
+        [new EntryMetaOption(null, "All moods"), .. DiaryMoods.All.Select(mood => new EntryMetaOption(mood, mood))];
+
     /// <summary>View should move keyboard focus to the search box (View menu / Ctrl+F).</summary>
     public event EventHandler? FocusSearchRequested;
 
@@ -100,10 +151,15 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private async Task InitializeAsync()
     {
+        SelectedSearchMood = SearchMoodOptions[0];
         await DiaryList.LoadAsync();
         await Calendar.LoadAsync();
         await Tags.LoadAsync();
         await Archive.LoadAsync();
+        await Categories.LoadAsync();
+        await Timeline.LoadAsync();
+        await Statistics.LoadAsync();
+        await RefreshSearchFilterOptionsAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
         StatusMessage = "Ready";
     }
@@ -111,25 +167,85 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task SearchAsync()
     {
-        if (string.IsNullOrWhiteSpace(SearchKeyword))
+        var query = new DiarySearchQuery(
+            Keyword: SearchKeyword.Trim(),
+            CategoryId: SelectedSearchCategory?.IsUncategorized == true ? null : SelectedSearchCategory?.CategoryId,
+            UncategorizedOnly: SelectedSearchCategory?.IsUncategorized ?? false,
+            TagId: SelectedSearchTag?.TagId,
+            Mood: SelectedSearchMood?.Value,
+            DateFrom: SearchFromDate is { } from ? DateOnly.FromDateTime(from.DateTime) : null,
+            DateTo: SearchToDate is { } to ? DateOnly.FromDateTime(to.DateTime) : null);
+
+        var hasFilters = query.UncategorizedOnly || query.CategoryId is not null || query.TagId is not null
+            || query.Mood is not null || query.DateFrom is not null || query.DateTo is not null;
+        if (query.Keyword.Length == 0 && !hasFilters)
         {
-            await DiaryList.LoadAsync();
-            StatusMessage = "Ready";
+            await ClearSearchAsync();
             return;
         }
 
-        var results = await _searchService.SearchAsync(SearchKeyword);
-        DiaryList.Entries.Clear();
+        var results = await _searchService.SearchAsync(query);
+        SearchResults.Clear();
         foreach (var result in results)
         {
-            var entry = await _diaryRepository.GetByIdAsync(result.EntryId);
-            if (entry is not null)
-            {
-                DiaryList.Entries.Add(entry);
-            }
+            SearchResults.Add(new SearchResultViewModel(result, query.Keyword));
         }
 
+        IsSearchActive = true;
         StatusMessage = $"{results.Count} result(s)";
+    }
+
+    [RelayCommand]
+    private async Task ClearSearchAsync()
+    {
+        SearchKeyword = string.Empty;
+        SearchResults.Clear();
+        IsSearchActive = false;
+        await DiaryList.LoadAsync();
+        StatusMessage = "Ready";
+    }
+
+    [RelayCommand]
+    private async Task OpenSearchResultAsync(SearchResultViewModel? result)
+    {
+        if (result is not null)
+        {
+            await OpenEntryByIdAsync(result.EntryId);
+        }
+    }
+
+    // ---- Favorites ----
+
+    [RelayCommand]
+    private async Task ShowFavoritesAsync()
+    {
+        await DiaryList.ApplyFilterAsync(new DiaryListFilter(FavoritesOnly: true));
+        StatusMessage = DiaryList.Entries.Count == 0
+            ? "No favorite entries yet"
+            : $"Favorites: {DiaryList.Entries.Count} entries";
+    }
+
+    [RelayCommand]
+    private async Task ShowAllEntriesAsync()
+    {
+        await DiaryList.LoadAsync();
+        StatusMessage = "Showing all entries";
+    }
+
+    // ---- Archive / Timeline panel mode ----
+
+    [RelayCommand]
+    private void ShowArchiveMode()
+    {
+        IsArchiveMode = true;
+        IsTimelineMode = false;
+    }
+
+    [RelayCommand]
+    private void ShowTimelineMode()
+    {
+        IsArchiveMode = false;
+        IsTimelineMode = true;
     }
 
     // ---- File menu ----
@@ -301,6 +417,12 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
+        if (item.Route == "Favorites")
+        {
+            await ShowFavoritesAsync();
+            return;
+        }
+
         if (item.Route == "Settings")
         {
             OpenSettings();
@@ -318,6 +440,16 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
+        await OpenEntryByIdAsync(entryId, node.Date);
+    }
+
+    /// <summary>
+    /// Shared "open this entry" path for archive nodes, timeline entries,
+    /// on-this-day items and search results: select the entry's date in the
+    /// calendar and list, then navigate the editor to it.
+    /// </summary>
+    private async Task OpenEntryByIdAsync(Guid entryId, DateOnly? preferredDate = null)
+    {
         var entry = await _diaryRepository.GetByIdAsync(entryId);
         if (entry is null)
         {
@@ -325,7 +457,7 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var entryDate = node.Date ?? entry.DiaryDate;
+        var entryDate = preferredDate ?? entry.DiaryDate;
         await Calendar.LoadAsync(entryDate);
         await DiaryList.LoadByDateAsync(entryDate, entry.Id);
         _navigationService.NavigateTo(NavigationRoutes.DiaryEditor, entry);
@@ -342,7 +474,67 @@ public sealed partial class MainViewModel : ViewModelBase
         await Calendar.LoadAsync();
         await Tags.LoadAsync();
         await Archive.LoadAsync();
+        await Categories.LoadAsync();
+        await Timeline.LoadAsync();
+        await Statistics.LoadAsync();
+        await RefreshSearchFilterOptionsAsync();
         StatusMessage = "Updated";
+    }
+
+    private async void OnCategoryFilterChanged(object? sender, DiaryListFilter? filter)
+    {
+        if (filter is null)
+        {
+            await DiaryList.LoadAsync();
+            StatusMessage = "Showing all entries";
+        }
+        else
+        {
+            await DiaryList.ApplyFilterAsync(filter);
+            StatusMessage = DiaryList.Entries.Count == 0
+                ? "No entries match the selected category"
+                : $"Filtered: {DiaryList.Entries.Count} entries";
+        }
+    }
+
+    private async void OnCategoriesChanged(object? sender, EventArgs e)
+    {
+        await DiaryEditor.RefreshCategoriesAsync();
+        await RefreshSearchFilterOptionsAsync();
+    }
+
+    private async void OnPanelEntryOpenRequested(object? sender, Guid entryId)
+    {
+        await OpenEntryByIdAsync(entryId);
+    }
+
+    private async Task RefreshSearchFilterOptionsAsync()
+    {
+        var selectedCategoryId = SelectedSearchCategory?.CategoryId;
+        var wasUncategorized = SelectedSearchCategory?.IsUncategorized ?? false;
+        SearchCategoryOptions.Clear();
+        SearchCategoryOptions.Add(new CategoryChoice(null, "All categories"));
+        SearchCategoryOptions.Add(new CategoryChoice(null, "Uncategorized", IsUncategorized: true));
+        foreach (var item in Categories.Items.Where(item => item.IsRealCategory))
+        {
+            SearchCategoryOptions.Add(new CategoryChoice(item.CategoryId, item.Name));
+        }
+
+        SelectedSearchCategory = wasUncategorized
+            ? SearchCategoryOptions[1]
+            : SearchCategoryOptions.FirstOrDefault(option => !option.IsUncategorized && option.CategoryId == selectedCategoryId)
+                ?? SearchCategoryOptions[0];
+
+        var selectedTagId = SelectedSearchTag?.TagId;
+        SearchTagOptions.Clear();
+        SearchTagOptions.Add(new TagChoice(null, "All tags"));
+        foreach (var item in Tags.Tags.Skip(1))
+        {
+            SearchTagOptions.Add(new TagChoice(item.Id, item.Name));
+        }
+
+        SelectedSearchTag = SearchTagOptions.FirstOrDefault(option => option.TagId == selectedTagId)
+            ?? SearchTagOptions[0];
     }
 
     private async void OnCalendarDateSelected(object? sender, DateOnly date)
@@ -353,9 +545,12 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private async Task OnEntrySavedAsync(DiaryEntry entry)
     {
-        await DiaryList.LoadAsync(entry.Id);
+        await DiaryList.RefreshAsync(entry.Id);
         await Calendar.LoadAsync(entry.DiaryDate);
         await Archive.LoadAsync();
+        await Categories.LoadAsync();
+        await Timeline.LoadAsync();
+        await Statistics.LoadAsync();
         StatusMessage = "Saved";
     }
 
@@ -364,6 +559,9 @@ public sealed partial class MainViewModel : ViewModelBase
         // Quiet refresh only: never reload the list selection or the editor
         // document, so auto-save cannot disturb typing.
         await DiaryList.UpdateEntryInPlaceAsync(entry.Id);
+        await Categories.LoadAsync();
+        await Timeline.LoadAsync();
+        await Statistics.LoadAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
     }
 

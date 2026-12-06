@@ -2,14 +2,24 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 
 namespace Shiguang.App.ViewModels;
 
 public sealed partial class DiaryListViewModel : ViewModelBase
 {
+    private enum ListMode
+    {
+        All,
+        Date,
+        Filter
+    }
+
     private readonly IDiaryRepository _diaryRepository;
     private bool _suppressEntrySelected;
+    private ListMode _mode = ListMode.All;
+    private DiaryListFilter? _activeFilter;
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
@@ -36,21 +46,18 @@ public sealed partial class DiaryListViewModel : ViewModelBase
 
     public event EventHandler? EntryCreated;
 
+    /// <summary>The structured filter behind the current list, when in filter mode.</summary>
+    public DiaryListFilter? ActiveFilter => _activeFilter;
+
     public async Task LoadAsync(Guid? selectedEntryId = null)
     {
+        _mode = ListMode.All;
+        _activeFilter = null;
         IsBusy = true;
         try
         {
             var entries = await _diaryRepository.ListAsync();
-            Entries.Clear();
-            foreach (var entry in entries)
-            {
-                Entries.Add(entry);
-            }
-
-            SelectedEntry = selectedEntryId is { } id
-                ? Entries.FirstOrDefault(entry => entry.Id == id)
-                : Entries.FirstOrDefault();
+            ReplaceEntries(entries, selectedEntryId);
         }
         finally
         {
@@ -60,25 +67,71 @@ public sealed partial class DiaryListViewModel : ViewModelBase
 
     public async Task LoadByDateAsync(DateOnly date, Guid? selectedEntryId = null)
     {
+        _mode = ListMode.Date;
+        _activeFilter = new DiaryListFilter(Date: date);
         CurrentDate = date;
         IsBusy = true;
         try
         {
             var entries = await _diaryRepository.ListByDateAsync(date);
-            Entries.Clear();
-            foreach (var entry in entries)
-            {
-                Entries.Add(entry);
-            }
-
-            SelectedEntry = selectedEntryId is { } id
-                ? Entries.FirstOrDefault(entry => entry.Id == id)
-                : Entries.FirstOrDefault();
+            ReplaceEntries(entries, selectedEntryId);
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    public async Task ApplyFilterAsync(DiaryListFilter filter, Guid? selectedEntryId = null)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        _mode = ListMode.Filter;
+        _activeFilter = filter;
+        IsBusy = true;
+        try
+        {
+            var entries = await _diaryRepository.ListFilteredAsync(filter);
+            ReplaceEntries(entries, selectedEntryId);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Re-runs whichever load produced the current list (all / by date /
+    /// filtered), so refreshes after saves and deletes respect the mode the
+    /// user is browsing in.
+    /// </summary>
+    public async Task RefreshAsync(Guid? selectedEntryId = null)
+    {
+        var keepId = selectedEntryId ?? SelectedEntry?.Id;
+        switch (_mode)
+        {
+            case ListMode.Date:
+                await LoadByDateAsync(CurrentDate, keepId);
+                break;
+            case ListMode.Filter when _activeFilter is not null:
+                await ApplyFilterAsync(_activeFilter, keepId);
+                break;
+            default:
+                await LoadAsync(keepId);
+                break;
+        }
+    }
+
+    private void ReplaceEntries(IReadOnlyList<DiaryEntry> entries, Guid? selectedEntryId)
+    {
+        Entries.Clear();
+        foreach (var entry in entries)
+        {
+            Entries.Add(entry);
+        }
+
+        SelectedEntry = selectedEntryId is { } id
+            ? Entries.FirstOrDefault(entry => entry.Id == id)
+            : Entries.FirstOrDefault();
     }
 
     /// <summary>
