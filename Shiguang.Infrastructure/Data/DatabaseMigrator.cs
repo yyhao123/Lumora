@@ -23,6 +23,13 @@ namespace Shiguang.Infrastructure.Data;
 ///   parameters, wrapped vault key, verification blob) and
 ///   PasswordEntries (opaque AES-256-GCM cipher blobs only — no plaintext
 ///   content columns, and these tables are never added to the FTS index).
+/// - v5 (SSH MVP B1): PasswordEntries gains an EntryType discriminator
+///   column (structural bookkeeping only — 'login' for every pre-v5 row;
+///   all content still lives inside the cipher blob), and the plaintext
+///   SshKnownHosts table appears (host:port primary key, key type,
+///   SHA256 fingerprint, first/last seen) for TOFU host-key trust. Host
+///   keys are public information, so this table is deliberately NOT part
+///   of the vault; it holds no user credentials.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -50,6 +57,7 @@ internal static class DatabaseMigrator
         new(2, MigrateToVersion2Async),
         new(3, MigrateToV3Async),
         new(4, MigrateToV4Async),
+        new(5, MigrateToV5Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -71,6 +79,7 @@ internal static class DatabaseMigrator
                 // early build of the same schema version.
                 await CreateAuxTablesAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateSearchIndexTableAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureV5ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -373,6 +382,48 @@ internal static class DatabaseMigrator
                 CreatedAt TEXT NOT NULL,
                 UpdatedAt TEXT NOT NULL,
                 DeletedAt TEXT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v5 step (SSH MVP B1): the entry-type discriminator on
+    /// PasswordEntries plus the SshKnownHosts trust table. Both halves
+    /// live in <see cref="EnsureV5ObjectsAsync"/> so the step and the
+    /// already-current safety net share one idempotent implementation.
+    /// </summary>
+    private static async Task MigrateToV5Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureV5ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureV5ObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // The discriminator column only exists once the vault table does
+        // (a diary-only database below v4 reaches v5 through the v4 step
+        // first, so this is a guard, not the normal path).
+        if (await TableExistsAsync(connection, "PasswordEntries", cancellationToken).ConfigureAwait(false))
+        {
+            var columns = await GetColumnNamesAsync(connection, "PasswordEntries", cancellationToken).ConfigureAwait(false);
+            if (!columns.Contains("EntryType"))
+            {
+                // DEFAULT 'login' backfills every existing row: pre-v5
+                // payloads are all login entries by construction.
+                await ExecuteAsync(connection, """
+                    ALTER TABLE PasswordEntries ADD COLUMN EntryType TEXT NOT NULL DEFAULT 'login';
+                    """, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS SshKnownHosts (
+                Host TEXT NOT NULL,
+                Port INTEGER NOT NULL,
+                KeyType TEXT NOT NULL,
+                FingerprintSha256 TEXT NOT NULL,
+                FirstSeenAt TEXT NOT NULL,
+                LastSeenAt TEXT NOT NULL,
+                PRIMARY KEY (Host, Port)
             );
             """, cancellationToken).ConfigureAwait(false);
     }

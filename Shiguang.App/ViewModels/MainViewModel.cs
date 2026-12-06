@@ -64,8 +64,12 @@ public sealed partial class MainViewModel : ViewModelBase
         IDiarySearchService searchService,
         INavigationService navigationService,
         ISettingsService settingsService,
-        IFilePickerService filePickerService)
+        IFilePickerService filePickerService,
+        SshServersViewModel servers,
+        SshTerminalViewModel terminal)
     {
+        Servers = servers;
+        Terminal = terminal;
         DiaryList = diaryList;
         DiaryEditor = diaryEditor;
         Calendar = calendar;
@@ -105,12 +109,32 @@ public sealed partial class MainViewModel : ViewModelBase
         Categories.CategoriesChanged += OnCategoriesChanged;
         Timeline.EntryOpenRequested += OnPanelEntryOpenRequested;
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
+        Servers.ConnectRequested += host => TerminalRequested?.Invoke(this, host);
+        Terminal.CloseRequested += OnTerminalCloseRequested;
+        Terminal.UnlockRequested += OnTerminalCloseRequested;
         _navigationService.Navigated += OnNavigated;
 
         _ = InitializeAsync();
     }
 
     public ObservableCollection<ShellNavigationItemViewModel> NavigationItems { get; }
+
+    /// <summary>
+    /// SSH host management (SSH MVP B2), hosted by the desktop shell in
+    /// a dialog from the Tools menu — the same SshServersViewModel (and
+    /// view) the mobile shell hosts in its overlay (plan D6). Gated on
+    /// the shared vault session like everything vault-shaped.
+    /// </summary>
+    public SshServersViewModel Servers { get; }
+
+    /// <summary>
+    /// The SSH terminal (B3): one view-model for the single-session
+    /// terminal window, shared with the mobile shell (D6). The connect
+    /// request originates in the servers surface; the view opens the
+    /// terminal window (stacked over the servers dialog) and starts
+    /// the connection.
+    /// </summary>
+    public SshTerminalViewModel Terminal { get; }
 
     public DiaryListViewModel DiaryList { get; }
 
@@ -144,6 +168,24 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>View should open the Settings dialog with the supplied view-model.</summary>
     public event EventHandler<SettingsViewModel>? SettingsRequested;
+
+    /// <summary>View should open the Servers (SSH hosts) dialog with the shell's servers view-model.</summary>
+    public event EventHandler<SshServersViewModel>? ServersRequested;
+
+    /// <summary>View should open the SSH terminal window for the given
+    /// host and start connecting. Raised from the servers surface's
+    /// connect action, re-published here so the view can stack the
+    /// terminal window over the servers dialog.</summary>
+    public event EventHandler<SshHostItemViewModel>? TerminalRequested;
+
+    /// <summary>View should close the SSH terminal window (the
+    /// terminal view-model's own Close was invoked).</summary>
+    public event EventHandler? TerminalCloseRequested;
+
+    private void OnTerminalCloseRequested()
+    {
+        TerminalCloseRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>View should show the About dialog.</summary>
     public event EventHandler? AboutRequested;
@@ -405,6 +447,12 @@ public sealed partial class MainViewModel : ViewModelBase
     private void OpenSettings()
     {
         SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService));
+    }
+
+    [RelayCommand]
+    private void OpenServers()
+    {
+        ServersRequested?.Invoke(this, Servers);
     }
 
     // ---- Help menu ----

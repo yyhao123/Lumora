@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
+    <!-- SSH MVP session layer (MIT). Version pinned in Directory.Packages.props. -->
+    <PackageReference Include="SSH.NET" />
   </ItemGroup>
 
 </Project>

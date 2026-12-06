@@ -38,6 +38,11 @@ public sealed class VaultSessionTests
             return Task.FromResult<IReadOnlyList<PasswordEntryRecord>>([]);
         }
 
+        public Task<IReadOnlyList<PasswordEntryRecord>> ListEntriesByTypeAsync(string entryType, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<PasswordEntryRecord>>([]);
+        }
+
         public Task<PasswordEntryRecord?> GetEntryAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult<PasswordEntryRecord?>(null);

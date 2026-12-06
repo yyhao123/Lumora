@@ -381,6 +381,31 @@ public sealed class MobileViewModelTests
     }
 
     [Fact]
+    public async Task EditorSession_InsertImage_PickerRequest_KeepsTheImagesLabel()
+    {
+        // B4 review M2's other half: FilePickerRequest grew a label
+        // so the SSH key import can name its own filter — the image
+        // path must keep presenting as "Images" exactly as before.
+        // A cancelled pick is enough: the request is what is pinned.
+        var editor = CreateEditorViewModel();
+        editor.LoadEntry(Entry("t", 2026, 7, 12));
+        var picker = new FakeFilePickerService(); // PickedContent null = cancelled
+        var repository = new FakeDiaryRepository();
+        var session = new MobileEditorSessionViewModel(
+            editor,
+            new DiaryListViewModel(repository),
+            repository,
+            picker,
+            CreateCardActions(repository));
+
+        await session.InsertImageCommand.ExecuteAsync(null);
+
+        Assert.NotNull(picker.LastContentRequest);
+        Assert.Equal("Images", picker.LastContentRequest.FileTypeLabel);
+        Assert.Equal("Insert Image", picker.LastContentRequest.Title);
+    }
+
+    [Fact]
     public void EditorSession_ChipTexts_DefaultToUnset()
     {
         var session = CreateEditorSession(CreateEditorViewModel());

@@ -7,6 +7,7 @@ using Shiguang.Core.Navigation;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
+using Shiguang.Core.Ssh;
 using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
 using Shiguang.Infrastructure.Platform;
@@ -40,6 +41,16 @@ public static class AppBootstrapper
         // session is the single owner of the in-memory vault key.
         services.AddSingleton<IPasswordVaultRepository, SqlitePasswordVaultRepository>();
         services.AddSingleton<IVaultSession, VaultSession>();
+
+        // SSH host-key trust (TOFU): plaintext public key material, kept
+        // independent of the vault so trust checks work while locked.
+        services.AddSingleton<ISshKnownHostsRepository, SqliteSshKnownHostsRepository>();
+
+        // SSH session layer (B3): the connector owns SSH.NET and the
+        // auth fallback chain; the connection service owns the
+        // credential path out of the vault and the TOFU policy.
+        services.AddSingleton<ISshConnector, SshConnector>();
+        services.AddSingleton<ISshConnectionService, SshConnectionService>();
 
         // The file picker is backed by Avalonia's StorageProvider; the host
         // view registers its TopLevel with the service once attached.
@@ -161,6 +172,8 @@ public static class AppBootstrapper
         services.AddTransient<MobileCardActionsViewModel>();
         services.AddTransient<MobileEditorSessionViewModel>();
         services.AddTransient<VaultViewModel>();
+        services.AddTransient<SshServersViewModel>();
+        services.AddTransient<SshTerminalViewModel>();
         services.AddTransient<MobileProfileViewModel>();
         services.AddTransient<MobileRecycleBinViewModel>();
         services.AddTransient<MainViewModel>();

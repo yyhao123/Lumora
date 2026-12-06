@@ -21,6 +21,13 @@ public interface IPasswordVaultRepository
     /// <summary>All live (not soft-deleted) entry records, newest-updated first. Blobs stay encrypted.</summary>
     Task<IReadOnlyList<PasswordEntryRecord>> ListEntriesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Live entry records of one kind (see <see cref="Vault.VaultEntryTypes"/>),
+    /// newest-updated first. Filtering happens on the plaintext type
+    /// discriminator column — blobs are never decrypted to decide kind.
+    /// </summary>
+    Task<IReadOnlyList<PasswordEntryRecord>> ListEntriesByTypeAsync(string entryType, CancellationToken cancellationToken = default);
+
     /// <summary>One live entry record by id, or null.</summary>
     Task<PasswordEntryRecord?> GetEntryAsync(Guid id, CancellationToken cancellationToken = default);
 

@@ -1,3 +1,5 @@
+using Shiguang.Core.Vault;
+
 namespace Shiguang.Core.Entities;
 
 /// <summary>
@@ -12,6 +14,15 @@ namespace Shiguang.Core.Entities;
 public sealed class PasswordEntryRecord
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>
+    /// Entry kind discriminator (see <see cref="VaultEntryTypes"/>): the
+    /// one plaintext bookkeeping value on the row, present so the
+    /// repository can filter by kind without decrypting. It reveals the
+    /// KIND of an entry, never its content. Rows written before schema
+    /// v5 carry the default, <see cref="VaultEntryTypes.Login"/>.
+    /// </summary>
+    public string EntryType { get; set; } = VaultEntryTypes.Login;
 
     /// <summary>nonce ‖ ciphertext ‖ tag, as produced by VaultCrypto.Encrypt.</summary>
     public byte[] CipherBlob { get; set; } = [];

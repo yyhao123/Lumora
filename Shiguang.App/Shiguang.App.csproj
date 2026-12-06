@@ -22,6 +22,12 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <!-- SSH terminal control, locked at 0.4.7 (plan risk R1). The session
+         layer never sees this API: the only contact point is
+         Services/TerminalPtyAdapter.cs, which is also the documented
+         switch point if the control ever has to be replaced
+         (fallback candidate: VirtualTerminal, Apache-2.0). -->
+    <PackageReference Include="Terminal.Avalonia" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 

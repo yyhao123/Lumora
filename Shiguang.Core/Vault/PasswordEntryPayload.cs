@@ -12,6 +12,17 @@ namespace Shiguang.Core.Vault;
 /// </summary>
 public sealed class PasswordEntryPayload
 {
+    /// <summary>Payload schema version. Bump when fields change meaning; readers must tolerate older versions.</summary>
+    public const int CurrentSchemaVersion = 1;
+
+    /// <summary>
+    /// Schema version this payload was written with. Payloads written
+    /// before versioning existed (all vault entries up to schema v4)
+    /// have no such field in their JSON and deserialize with the
+    /// default below — that default IS version 1's meaning.
+    /// </summary>
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
     public string Title { get; set; } = string.Empty;
 
     public string Username { get; set; } = string.Empty;
