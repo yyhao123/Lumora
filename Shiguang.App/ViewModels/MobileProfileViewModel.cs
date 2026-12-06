@@ -119,16 +119,6 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
 
     public string StreakText => $"{CurrentStreak} 天";
 
-    /// <summary>Version line for the about page, mirroring the desktop About dialog.</summary>
-    public string AboutVersionText
-    {
-        get
-        {
-            var version = typeof(MobileProfileViewModel).Assembly.GetName().Version;
-            return version is null ? "版本 —" : $"版本 {version.ToString(3)}";
-        }
-    }
-
     /// <summary>Raised for brief user feedback, surfaced by the shell as a toast.</summary>
     public event Action<string>? ToastRequested;
 

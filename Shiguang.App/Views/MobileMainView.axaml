@@ -1046,6 +1046,26 @@
               <TextBlock Text="{Binding StatusMessage}"
                          Opacity="0.6"
                          FontSize="12" />
+              <!-- About entry: the plan places the primary 关于时光 entry
+                   at the foot of the settings page (the profile home's
+                   list row leads to the same page). -->
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="13,2"
+                      Margin="0,14,0,0">
+                <Button Classes="profile-row"
+                        Command="{Binding Profile.OpenAboutCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="关于时光"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="›"
+                               Foreground="#9BA1A5"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </Border>
             </StackPanel>
           </ScrollViewer>
         </Grid>
@@ -1375,21 +1395,11 @@
                          Margin="8,0,0,0" />
             </Grid>
           </Border>
-          <ScrollViewer Grid.Row="1"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="20,16,20,24"
-                        Spacing="10">
-              <TextBlock Text="时光"
-                         FontSize="22"
-                         FontWeight="SemiBold" />
-              <TextBlock Text="{Binding Profile.AboutVersionText}"
-                         Opacity="0.8" />
-              <TextBlock Text="一款本地优先的日记应用。你的日记只保存在你的设备上。"
-                         TextWrapping="Wrap"
-                         Opacity="0.8" />
-            </StackPanel>
-          </ScrollViewer>
+          <!-- The full About page (identity, link groups, changelog /
+               FAQ / privacy / licenses, feedback dialog) lives in its
+               own view + view-model, shared with the desktop dialog. -->
+          <views:AboutView Grid.Row="1"
+                           DataContext="{Binding About}" />
         </Grid>
 
         <!-- Sub-page: 回收站 (soft-deleted entries: restore or purge) -->

@@ -37,6 +37,7 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         Shiguang.Core.Platform.PlatformServiceOverrides.SoftKeyboardService = new AndroidSoftKeyboardService();
         Shiguang.Core.Platform.PlatformServiceOverrides.ClipboardService = new AndroidSecureClipboardService(this);
         Shiguang.Core.Platform.PlatformServiceOverrides.ScreenProtectionService = new AndroidScreenProtectionService();
+        Shiguang.Core.Platform.PlatformServiceOverrides.AppVersionService = new AndroidAppVersionService();
 
         // Point the shared diagnostic logs at the app-specific external
         // files directory (Android/data/com.shiguang.app/files) so the user

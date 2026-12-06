@@ -1,0 +1,12 @@
+<Project>
+  <!-- Single version source for the whole solution (About plan §2):
+       the About page reads the version at runtime — Android from the
+       package's versionName, desktop from the assembly informational
+       version — and both trace back to this one property. Android's
+       ApplicationDisplayVersion binds to $(Version) in
+       Shiguang.Android.csproj; every other project's informational
+       version defaults to $(Version) automatically. Bump HERE only. -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>
