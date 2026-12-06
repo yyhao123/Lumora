@@ -1,4 +1,3 @@
-using Avalonia.Threading;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
@@ -120,6 +119,11 @@ public sealed class VaultViewModelTests
             return Task.FromResult<IReadOnlyList<PasswordEntryRecord>>([]);
         }
 
+        public Task<IReadOnlyList<PasswordEntryRecord>> ListEntriesByTypeAsync(string entryType, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<PasswordEntryRecord>>([]);
+        }
+
         public Task<PasswordEntryRecord?> GetEntryAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult<PasswordEntryRecord?>(null);
@@ -198,7 +202,11 @@ public sealed class VaultViewModelTests
         viewModel.ConfirmingDelete = true;
 
         viewModel.LockCommand.Execute(null);
-        Dispatcher.UIThread.RunJobs(); // flush the posted lock cleanup
+        // No queue to flush: since B4/M3 the VM marshals through the
+        // synchronization context captured at construction, which is
+        // null on a test thread, so the lock wipe above already ran
+        // inline. (The old Dispatcher.UIThread.RunJobs() pump was the
+        // thread-affinity flake this migration removed.)
 
         // The session's key-zeroing path is unchanged and was used.
         Assert.Equal(1, session.LockCallCount);

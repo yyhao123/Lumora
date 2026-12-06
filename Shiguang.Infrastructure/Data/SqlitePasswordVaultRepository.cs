@@ -6,7 +6,7 @@ using Shiguang.Infrastructure.Options;
 namespace Shiguang.Infrastructure.Data;
 
 /// <summary>
-/// SQLite backing for the password vault (schema v4). Stores the wrapped
+/// SQLite backing for the password vault (schema v5). Stores the wrapped
 /// key material and per-entry cipher blobs verbatim — this class never
 /// decrypts, logs or indexes entry content.
 /// </summary>
@@ -90,11 +90,36 @@ public sealed class SqlitePasswordVaultRepository : IPasswordVaultRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, CipherBlob, CreatedAt, UpdatedAt, DeletedAt
+            SELECT Id, EntryType, CipherBlob, CreatedAt, UpdatedAt, DeletedAt
             FROM PasswordEntries
             WHERE DeletedAt IS NULL
             ORDER BY UpdatedAt DESC;
             """;
+
+        var entries = new List<PasswordEntryRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            entries.Add(ReadEntry(reader));
+        }
+
+        return entries;
+    }
+
+    public async Task<IReadOnlyList<PasswordEntryRecord>> ListEntriesByTypeAsync(string entryType, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryType);
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, EntryType, CipherBlob, CreatedAt, UpdatedAt, DeletedAt
+            FROM PasswordEntries
+            WHERE DeletedAt IS NULL AND EntryType = $entryType
+            ORDER BY UpdatedAt DESC;
+            """;
+        command.Parameters.AddWithValue("$entryType", entryType);
 
         var entries = new List<PasswordEntryRecord>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -113,7 +138,7 @@ public sealed class SqlitePasswordVaultRepository : IPasswordVaultRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, CipherBlob, CreatedAt, UpdatedAt, DeletedAt
+            SELECT Id, EntryType, CipherBlob, CreatedAt, UpdatedAt, DeletedAt
             FROM PasswordEntries
             WHERE Id = $id AND DeletedAt IS NULL;
             """;
@@ -131,14 +156,16 @@ public sealed class SqlitePasswordVaultRepository : IPasswordVaultRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO PasswordEntries (Id, CipherBlob, CreatedAt, UpdatedAt, DeletedAt)
-            VALUES ($id, $cipherBlob, $createdAt, $updatedAt, $deletedAt)
+            INSERT INTO PasswordEntries (Id, EntryType, CipherBlob, CreatedAt, UpdatedAt, DeletedAt)
+            VALUES ($id, $entryType, $cipherBlob, $createdAt, $updatedAt, $deletedAt)
             ON CONFLICT(Id) DO UPDATE SET
+                EntryType = excluded.EntryType,
                 CipherBlob = excluded.CipherBlob,
                 UpdatedAt = excluded.UpdatedAt,
                 DeletedAt = excluded.DeletedAt;
             """;
         command.Parameters.AddWithValue("$id", entry.Id.ToString());
+        command.Parameters.AddWithValue("$entryType", entry.EntryType);
         command.Parameters.AddWithValue("$cipherBlob", entry.CipherBlob);
         command.Parameters.AddWithValue("$createdAt", entry.CreatedAt.ToString("O"));
         command.Parameters.AddWithValue("$updatedAt", entry.UpdatedAt.ToString("O"));
@@ -167,10 +194,11 @@ public sealed class SqlitePasswordVaultRepository : IPasswordVaultRepository
         return new PasswordEntryRecord
         {
             Id = Guid.Parse(reader.GetString(0)),
-            CipherBlob = (byte[])reader.GetValue(1),
-            CreatedAt = DateTimeOffset.Parse(reader.GetString(2)),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(3)),
-            DeletedAt = reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4)),
+            EntryType = reader.GetString(1),
+            CipherBlob = (byte[])reader.GetValue(2),
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(3)),
+            UpdatedAt = DateTimeOffset.Parse(reader.GetString(4)),
+            DeletedAt = reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5)),
         };
     }
 

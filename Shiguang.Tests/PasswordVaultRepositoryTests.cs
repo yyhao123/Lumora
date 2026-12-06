@@ -15,13 +15,13 @@ namespace Shiguang.Tests;
 public sealed class PasswordVaultRepositoryTests
 {
     [Fact]
-    public async Task FreshDatabase_MigratesToV4_WithVaultTables()
+    public async Task FreshDatabase_MigratesToCurrentVersion_WithVaultTables()
     {
         var databasePath = NewDatabasePath();
         var repository = new SqlitePasswordVaultRepository(new StorageOptions(databasePath));
 
         Assert.Null(await repository.GetMetaAsync());
-        Assert.Equal(4L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(5L, await GetUserVersionAsync(databasePath));
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("PasswordVaultMeta", tables);
@@ -97,7 +97,7 @@ public sealed class PasswordVaultRepositoryTests
         var diaryRepository = new SqliteDiaryRepository(options);
         var entry = new DiaryEntry { Title = "Before vault", Content = "diary body" };
         await diaryRepository.SaveAsync(entry);
-        Assert.Equal(4L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(5L, await GetUserVersionAsync(databasePath));
 
         // Simulate a pre-v4 database: drop the vault tables and rewind
         // the version stamp, as a real v3-era install would look.
@@ -115,7 +115,7 @@ public sealed class PasswordVaultRepositoryTests
 
         var vaultRepository = new SqlitePasswordVaultRepository(options);
         Assert.Null(await vaultRepository.GetMetaAsync());
-        Assert.Equal(4L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(5L, await GetUserVersionAsync(databasePath));
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("PasswordVaultMeta", tables);

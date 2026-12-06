@@ -24,6 +24,49 @@ public sealed class AndroidSoftKeyboardService : ISoftKeyboardService
     /// <summary>The foreground activity, kept current by MainActivity (OnCreate / OnResume).</summary>
     public static Activity? CurrentActivity { get; set; }
 
+    public bool CanShowKeyboard => true;
+
+    /// <summary>
+    /// Forces the IME open for the currently focused view (the SSH
+    /// terminal's input proxy — Avalonia maintains an input connection
+    /// for whichever control holds focus and provides a text-input
+    /// client, so by the time this runs the caller has already focused
+    /// the proxy). Mirrors the spike's proven two-step: ShowSoftInput
+    /// first, ToggleSoftInput(Forced) as the fallback for when the
+    /// input connection is still being established and the first call
+    /// declines. Note the asymmetry with <see cref="HideKeyboard"/>:
+    /// showing must NOT clear focus first — the proxy's focus is the
+    /// whole point.
+    /// </summary>
+    public void ShowKeyboard()
+    {
+        try
+        {
+            var activity = CurrentActivity;
+            if (activity is null)
+            {
+                return;
+            }
+
+            var view = activity.CurrentFocus ?? activity.Window?.DecorView;
+            if (view is null)
+            {
+                return;
+            }
+
+            view.RequestFocus();
+            if (activity.GetSystemService(Context.InputMethodService) is InputMethodManager inputMethodManager
+                && !inputMethodManager.ShowSoftInput(view, ShowFlags.Implicit))
+            {
+                inputMethodManager.ToggleSoftInput(ShowFlags.Forced, HideSoftInputFlags.None);
+            }
+        }
+        catch
+        {
+            // Keyboard handling is best-effort; never break the terminal over it.
+        }
+    }
+
     public void HideKeyboard()
     {
         try

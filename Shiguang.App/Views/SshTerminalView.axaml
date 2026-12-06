@@ -1,0 +1,300 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             x:Class="Shiguang.App.Views.SshTerminalView"
+             x:DataType="vm:SshTerminalViewModel"
+             Background="#242529">
+  <Grid RowDefinitions="Auto,*,Auto,Auto">
+
+    <!-- Header: back, session identity, disconnect. -->
+    <Grid Grid.Row="0"
+          ColumnDefinitions="Auto,*,Auto"
+          Margin="8,10,8,4">
+      <Button Background="Transparent"
+              Command="{Binding CloseCommand}"
+              Padding="8,6">
+        <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
+              Width="20"
+              Height="20"
+              Stretch="Uniform"
+              Fill="#F5F5F4" />
+      </Button>
+      <StackPanel Grid.Column="1"
+                  Margin="4,0,8,0"
+                  VerticalAlignment="Center">
+        <TextBlock Text="{Binding HostName}"
+                   FontSize="15"
+                   FontWeight="SemiBold"
+                   Foreground="#F5F5F4"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding AddressText}"
+                   FontSize="11.5"
+                   Foreground="#9BA1A5"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding SessionMetaText}"
+                   FontSize="11.5"
+                   Foreground="#9BA1A5"
+                   TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <Button Grid.Column="2"
+              Content="断开"
+              Command="{Binding DisconnectCommand}"
+              IsVisible="{Binding IsConnected}"
+              Background="#3A3F42"
+              Foreground="#F5F5F4"
+              CornerRadius="8"
+              Padding="10,6"
+              VerticalAlignment="Center" />
+    </Grid>
+
+    <!-- The TerminalControl is created in code-behind: its PtyFactory is
+         an init-only property, so it can only be supplied through a C#
+         object initializer, not from XAML. The IME proxy TextBox is
+         created there too (see the code-behind for why it exists). -->
+    <Panel x:Name="TermHost"
+           Grid.Row="1" />
+
+    <!-- Modifier / special-key toolbar: Android soft keyboards have no
+         Esc/Ctrl/Alt/arrows, so the keys live here (spike-proven set). -->
+    <ScrollViewer Grid.Row="2"
+                  HorizontalScrollBarVisibility="Auto"
+                  VerticalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="ToolbarPanel"
+                  Orientation="Horizontal"
+                  Spacing="4"
+                  Margin="4" />
+    </ScrollViewer>
+
+    <TextBlock Grid.Row="3"
+               Text="{Binding StatusText}"
+               Margin="10,2,10,6"
+               Foreground="#9BA1A5"
+               FontSize="12" />
+
+    <!-- Connecting veil -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="4"
+          Background="#242529"
+          IsVisible="{Binding IsConnecting}">
+      <StackPanel VerticalAlignment="Center"
+                  HorizontalAlignment="Center"
+                  Spacing="10"
+                  Margin="32,0">
+        <TextBlock Text="正在连接…"
+                   FontSize="17"
+                   FontWeight="SemiBold"
+                   HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding AddressText}"
+                   Foreground="#9BA1A5"
+                   FontSize="13"
+                   HorizontalAlignment="Center" />
+      </StackPanel>
+    </Grid>
+
+    <!-- TOFU, first sighting (plan D2: modal, explicit, no connect
+         before the user decides). -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="4"
+          Background="#242529"
+          IsVisible="{Binding IsTrustRequired}">
+      <ScrollViewer>
+        <StackPanel Margin="24,20"
+                    Spacing="12"
+                    MaxWidth="520"
+                    HorizontalAlignment="Stretch">
+
+          <!-- First sighting -->
+          <StackPanel Spacing="12"
+                      IsVisible="{Binding !ChallengeIsChanged}">
+            <TextBlock Text="首次连接此服务器"
+                       FontSize="19"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="时光第一次见到这台服务器的主机密钥。在信任之前，请通过其他渠道（如服务器控制台）核对下面的指纹与服务器一致。"
+                       Foreground="#9BA1A5"
+                       FontSize="13"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ChallengeHostText}"
+                       FontSize="14"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{Binding ChallengeKeyAlgorithm}"
+                       Foreground="#9BA1A5"
+                       FontSize="12.5" />
+            <TextBlock Text="{Binding ChallengeFingerprint}"
+                       FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                       FontSize="13"
+                       TextWrapping="Wrap"
+                       Foreground="#F59E0B" />
+            <Grid ColumnDefinitions="*,*"
+                  ColumnSpacing="10"
+                  Margin="0,8,0,0">
+              <Button Content="取消"
+                      Command="{Binding RejectTrustCommand}"
+                      Background="#3A3F42"
+                      Foreground="#F5F5F4"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalContentAlignment="Center" />
+              <Button Grid.Column="1"
+                      Content="信任并连接"
+                      Command="{Binding ConfirmTrustCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalContentAlignment="Center" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Changed key: strong warning, blocked by default. The old
+               fingerprint and its FirstSeenAt are the evidence the user
+               judges "server rebuilt" vs "possible MITM" by. -->
+          <StackPanel Spacing="12"
+                      IsVisible="{Binding ChallengeIsChanged}">
+            <TextBlock Text="主机密钥已变更"
+                       FontSize="19"
+                       FontWeight="SemiBold"
+                       Foreground="#F87171" />
+            <TextBlock Text="这台服务器报告的主机密钥与之前信任的不一致。服务器重装或更换会这样，但也可能是有人在冒充这台服务器（中间人攻击）。除非你确认服务器确实重装或更换过密钥，否则请拒绝连接。"
+                       Foreground="#9BA1A5"
+                       FontSize="13"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ChallengeHostText}"
+                       FontSize="14"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="之前信任的密钥"
+                       Foreground="#9BA1A5"
+                       FontSize="12.5"
+                       Margin="0,4,0,0" />
+            <TextBlock Text="{Binding ChallengeOldFingerprint}"
+                       FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                       FontSize="13"
+                       TextWrapping="Wrap" />
+            <TextBlock Foreground="#9BA1A5"
+                       FontSize="12.5">
+              <Run Text="首次信任于 " /><Run Text="{Binding ChallengeOldFirstSeenText}" />
+            </TextBlock>
+            <TextBlock Text="服务器现在报告的密钥"
+                       Foreground="#9BA1A5"
+                       FontSize="12.5"
+                       Margin="0,4,0,0" />
+            <TextBlock Text="{Binding ChallengeKeyAlgorithm}"
+                       Foreground="#9BA1A5"
+                       FontSize="12.5" />
+            <TextBlock Text="{Binding ChallengeFingerprint}"
+                       FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                       FontSize="13"
+                       TextWrapping="Wrap"
+                       Foreground="#F87171" />
+            <Grid ColumnDefinitions="*,*"
+                  ColumnSpacing="10"
+                  Margin="0,8,0,0">
+              <Button Content="拒绝连接"
+                      Command="{Binding RejectTrustCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalContentAlignment="Center" />
+              <Button Grid.Column="1"
+                      Content="接受新密钥并连接"
+                      Command="{Binding ConfirmTrustCommand}"
+                      Background="#3A3F42"
+                      Foreground="#F87171"
+                      CornerRadius="8"
+                      Padding="0,12"
+                      HorizontalContentAlignment="Center" />
+            </Grid>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <!-- End state: disconnected / failed / vault-locked. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="4"
+          Background="#242529"
+          IsVisible="{Binding IsEndState}">
+      <ScrollViewer>
+        <StackPanel Margin="24,20"
+                    Spacing="12"
+                    MaxWidth="520"
+                    HorizontalAlignment="Stretch">
+          <TextBlock Text="{Binding StatusText}"
+                     FontSize="17"
+                     FontWeight="SemiBold"
+                     IsVisible="{Binding IsDisconnected}" />
+          <TextBlock Text="{Binding ErrorHeadline}"
+                     FontSize="15"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding IsFailed}" />
+          <StackPanel Spacing="10"
+                      IsVisible="{Binding IsVaultLockedState}">
+            <TextBlock Text="保险库已锁定"
+                       FontSize="17"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="重连需要从保险库重新取用凭据，请先解锁保险库。"
+                       Foreground="#9BA1A5"
+                       FontSize="13"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <!-- Diagnostics stay available but out of the primary copy:
+               raw exception traces are for support, not for users. -->
+          <ToggleButton Content="诊断详情"
+                        IsChecked="{Binding ShowDiagnostics}"
+                        Background="#3A3F42"
+                        Foreground="#9BA1A5"
+                        CornerRadius="8"
+                        Padding="10,5"
+                        HorizontalAlignment="Left" />
+          <Border Background="#2E3234"
+                  CornerRadius="8"
+                  Padding="10"
+                  IsVisible="{Binding ShowDiagnostics}">
+            <TextBlock Text="{Binding ErrorDetail}"
+                       FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                       FontSize="11"
+                       Foreground="#9BA1A5"
+                       TextWrapping="Wrap" />
+          </Border>
+
+          <Grid ColumnDefinitions="*,*"
+                ColumnSpacing="10"
+                Margin="0,8,0,0">
+            <Button Content="返回"
+                    Command="{Binding CloseCommand}"
+                    Background="#3A3F42"
+                    Foreground="#F5F5F4"
+                    CornerRadius="8"
+                    Padding="0,12"
+                    HorizontalContentAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="重连"
+                    Command="{Binding ReconnectCommand}"
+                    IsVisible="{Binding !IsVaultLockedState}"
+                    Background="#F59E0B"
+                    Foreground="#242729"
+                    FontWeight="SemiBold"
+                    CornerRadius="8"
+                    Padding="0,12"
+                    HorizontalContentAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="前往解锁"
+                    Command="{Binding GoUnlockCommand}"
+                    IsVisible="{Binding IsVaultLockedState}"
+                    Background="#F59E0B"
+                    Foreground="#242729"
+                    FontWeight="SemiBold"
+                    CornerRadius="8"
+                    Padding="0,12"
+                    HorizontalContentAlignment="Center" />
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+  </Grid>
+</UserControl>

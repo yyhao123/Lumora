@@ -15,4 +15,22 @@ public interface ISoftKeyboardService
 {
     /// <summary>Hides the soft keyboard if it is currently shown. Best-effort: never throws.</summary>
     void HideKeyboard();
+
+    /// <summary>
+    /// True when this platform can also raise the soft keyboard on
+    /// demand (Android). The SSH terminal needs this: its control
+    /// provides no text-input client, so focus alone never opens the
+    /// IME — the terminal page focuses its invisible input proxy and
+    /// then forces the keyboard up through here. Platforms that
+    /// cannot (desktop, or the no-op default) report false and the
+    /// terminal falls back to focusing the control itself, which is
+    /// the hardware-keyboard path.
+    /// </summary>
+    bool CanShowKeyboard { get; }
+
+    /// <summary>Forces the soft keyboard open for the currently
+    /// focused view. Call after focusing the input target.
+    /// Best-effort: never throws; a no-op where
+    /// <see cref="CanShowKeyboard"/> is false.</summary>
+    void ShowKeyboard();
 }

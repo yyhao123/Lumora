@@ -271,9 +271,15 @@ internal sealed class FakeSearchService : IDiarySearchService
     }
 }
 
-/// <summary>Simulates a cancelled picker: every pick returns nothing.</summary>
+/// <summary>Simulates a cancelled picker by default (every pick
+/// returns nothing); tests that exercise a successful pick set
+/// <see cref="PickedContent"/>.</summary>
 internal sealed class FakeFilePickerService : IFilePickerService
 {
+    public PickedFileContent? PickedContent { get; set; }
+
+    public FilePickerRequest? LastContentRequest { get; private set; }
+
     public Task<IReadOnlyList<string>> PickFilesAsync(FilePickerRequest request, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<string>>([]);
@@ -281,7 +287,8 @@ internal sealed class FakeFilePickerService : IFilePickerService
 
     public Task<PickedFileContent?> PickFileContentAsync(FilePickerRequest request, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<PickedFileContent?>(null);
+        LastContentRequest = request;
+        return Task.FromResult(PickedContent);
     }
 }
 

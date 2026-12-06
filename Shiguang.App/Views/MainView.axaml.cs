@@ -10,6 +10,7 @@ namespace Shiguang.App.Views;
 public partial class MainView : UserControl
 {
     private MainViewModel? _viewModel;
+    private Window? _terminalWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -32,6 +33,8 @@ public partial class MainView : UserControl
         {
             _viewModel.FocusSearchRequested -= OnFocusSearchRequested;
             _viewModel.SettingsRequested -= OnSettingsRequested;
+            _viewModel.ServersRequested -= OnServersRequested;
+            _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
             _viewModel.ExitRequested -= OnExitRequested;
             _viewModel.DiaryEditor.PropertyChanged -= OnEditorPropertyChanged;
@@ -45,6 +48,8 @@ public partial class MainView : UserControl
 
         _viewModel.FocusSearchRequested += OnFocusSearchRequested;
         _viewModel.SettingsRequested += OnSettingsRequested;
+        _viewModel.ServersRequested += OnServersRequested;
+        _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
@@ -74,6 +79,90 @@ public partial class MainView : UserControl
         };
 
         await window.ShowDialog(owner);
+    }
+
+    private async void OnServersRequested(object? sender, SshServersViewModel serversViewModel)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        // Same prepare contract as the mobile overlay: the surface
+        // decides locked vs. list from the shared vault session.
+        await serversViewModel.PrepareAsync();
+        var window = new Window
+        {
+            Title = "服务器（SSH）",
+            Content = new SshServersView { DataContext = serversViewModel },
+            Width = 560,
+            Height = 680,
+            MinWidth = 420,
+            MinHeight = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        // The terminal window stacks over THIS dialog (its modal
+        // owner), not over the main window, so the z-order matches
+        // the navigation: list → terminal → back to list.
+        void OnTerminalRequested(object? _, SshHostItemViewModel host)
+        {
+            _ = OpenTerminalAsync(window, host);
+        }
+
+        if (_viewModel is not null)
+        {
+            _viewModel.TerminalRequested += OnTerminalRequested;
+        }
+
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            if (_viewModel is not null)
+            {
+                _viewModel.TerminalRequested -= OnTerminalRequested;
+            }
+        }
+    }
+
+    private async Task OpenTerminalAsync(Window owner, SshHostItemViewModel host)
+    {
+        if (_viewModel is null || _terminalWindow is not null)
+        {
+            return;
+        }
+
+        var terminal = _viewModel.Terminal;
+        var window = new Window
+        {
+            Title = $"SSH · {host.Name}",
+            Content = new SshTerminalView { DataContext = terminal },
+            Width = 900,
+            Height = 620,
+            MinWidth = 560,
+            MinHeight = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        _terminalWindow = window;
+        window.Closed += (_, _) =>
+        {
+            _terminalWindow = null;
+            // Closing the window directly (title-bar X) must end the
+            // session like the in-page 断开/返回 does.
+            terminal.CloseCommand.Execute(null);
+        };
+
+        var connect = terminal.ConnectAsync(host);
+        await window.ShowDialog(owner);
+        await connect;
+    }
+
+    private void OnTerminalCloseRequested(object? sender, EventArgs e)
+    {
+        _terminalWindow?.Close();
     }
 
     private async void OnAboutRequested(object? sender, EventArgs e)

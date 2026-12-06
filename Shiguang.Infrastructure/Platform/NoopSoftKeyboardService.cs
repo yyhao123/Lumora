@@ -14,4 +14,10 @@ public sealed class NoopSoftKeyboardService : ISoftKeyboardService
     public void HideKeyboard()
     {
     }
+
+    public bool CanShowKeyboard => false;
+
+    public void ShowKeyboard()
+    {
+    }
 }

@@ -74,7 +74,10 @@ public sealed class StorageProviderFilePickerService : IFilePickerService
             AllowMultiple = false,
             FileTypeFilter =
             [
-                new FilePickerFileType("Images") { Patterns = patterns.ToArray() }
+                // The label comes from the request (B4 review M2):
+                // image picks say "Images", the SSH key import says
+                // "私钥文件" — never a service-side constant again.
+                new FilePickerFileType(request.FileTypeLabel) { Patterns = patterns.ToArray() }
             ]
         });
     }

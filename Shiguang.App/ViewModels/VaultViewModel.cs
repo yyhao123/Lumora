@@ -1,11 +1,11 @@
 using System.Collections.ObjectModel;
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
+using Shiguang.Core.Ssh;
 using Shiguang.Core.Vault;
 
 namespace Shiguang.App.ViewModels;
@@ -38,12 +38,25 @@ public enum VaultListFilter
 /// the ciphertext-only repository, and the password generator. Plaintext
 /// never leaves this layer: nothing here logs, and status text carries
 /// counts and state only.
+///
+/// Threading: session state changes and the auto-lock countdown can be
+/// raised off the UI thread, so their UI work marshals through the
+/// synchronization context captured at construction — in the app that
+/// IS the Avalonia UI context (the shells construct this view-model on
+/// the UI thread), which keeps the posted timing identical to the old
+/// Dispatcher.UIThread.Post calls. The captured-context pattern (shared
+/// with <see cref="SshTerminalViewModel"/>) replaced the Dispatcher in
+/// B4/M3: a Dispatcher belongs to whichever thread first creates it,
+/// which made the lock-wipe tests fail intermittently with thread-
+/// affinity errors; with no context captured (unit tests) the work
+/// simply runs inline and deterministically.
 /// </summary>
 public sealed partial class VaultViewModel : ViewModelBase
 {
     private readonly IVaultSession _session;
     private readonly IPasswordVaultRepository _repository;
     private readonly ISecureClipboardService _clipboard;
+    private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
 
     private readonly List<VaultEntryItemViewModel> _allEntries = [];
     private CancellationTokenSource? _countdownCts;
@@ -181,7 +194,28 @@ public sealed partial class VaultViewModel : ViewModelBase
     /// <summary>Short-lived confirmations (copied / saved / deleted), surfaced by the shell as a toast.</summary>
     public event Action<string>? ToastRequested;
 
+    /// <summary>
+    /// Raised when the user taps 编辑 on an ssh-host entry in the list's
+    /// 服务器 section. The vault presents ssh-host entries by type but
+    /// does not grow a second credential form: the shell routes to the
+    /// servers surface, which owns the one host form (and is the only
+    /// place connections will start, in B3).
+    /// </summary>
+    public event Action<Guid>? SshHostEditRequested;
+
     public ObservableCollection<VaultEntryItemViewModel> Entries { get; } = [];
+
+    /// <summary>
+    /// Decrypted ssh-host entries, shown in their own list section with
+    /// a 服务器 type presentation. Loaded from the same ciphertext table
+    /// as <see cref="Entries"/> but strictly by the ssh-host type filter
+    /// and deserialized as <c>SshHostEntryPayload</c> — an ssh-host blob
+    /// is never rendered as a login entry. Exists only while unlocked;
+    /// dropped by the same lock wipe as everything else.
+    /// </summary>
+    public ObservableCollection<SshHostItemViewModel> SshHostEntries { get; } = [];
+
+    public bool HasSshHostEntries => SshHostEntries.Count > 0;
 
     // ---- 我-page entry card ----
 
@@ -353,6 +387,22 @@ public sealed partial class VaultViewModel : ViewModelBase
         RefreshEntryCard();
     }
 
+    /// <summary>Runs <paramref name="action"/> on the captured UI
+    /// context (posting when called from another thread), or inline
+    /// when no context was captured — the unit-test case, where the
+    /// state change must be observable synchronously.</summary>
+    private void PostToUi(Action action)
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => action(), null);
+        }
+        else
+        {
+            action();
+        }
+    }
+
     private void OnSessionStateChanged(object? sender, EventArgs e)
     {
         if (!_session.IsUnlocked)
@@ -367,10 +417,12 @@ public sealed partial class VaultViewModel : ViewModelBase
             // (director's acceptance condition). Pure UI preferences
             // (list filter chip, generator settings) carry no content
             // and are kept.
-            Dispatcher.UIThread.Post(() =>
+            PostToUi(() =>
             {
                 _allEntries.Clear();
                 Entries.Clear();
+                SshHostEntries.Clear();
+                OnPropertyChanged(nameof(HasSshHostEntries));
                 SelectedEntry = null;
                 ShowDetailPassword = false;
                 ConfirmingDelete = false;
@@ -583,7 +635,12 @@ public sealed partial class VaultViewModel : ViewModelBase
             return;
         }
 
-        var records = await _repository.ListEntriesAsync();
+        // Login entries only in the main list: ssh-host records share
+        // the table (schema v5) but their payloads are a different
+        // shape — they are loaded separately below, strictly by type,
+        // and presented in the 服务器 section. An ssh-host blob must
+        // never be deserialized as a login payload.
+        var records = await _repository.ListEntriesByTypeAsync(VaultEntryTypes.Login);
         foreach (var record in records)
         {
             try
@@ -599,8 +656,39 @@ public sealed partial class VaultViewModel : ViewModelBase
             }
         }
 
+        SshHostEntries.Clear();
+        var hostRecords = await _repository.ListEntriesByTypeAsync(VaultEntryTypes.SshHost);
+        foreach (var record in hostRecords)
+        {
+            try
+            {
+                var payload = SshHostEntryPayload.Deserialize(_session.DecryptPayload(record.CipherBlob));
+                SshHostEntries.Add(new SshHostItemViewModel(record.Id, payload, record.UpdatedAt));
+            }
+            catch (Exception)
+            {
+                // Same skip-on-corruption discipline as the login list.
+            }
+        }
+
+        OnPropertyChanged(nameof(HasSshHostEntries));
         ApplyFilter();
         RefreshEntryCard();
+    }
+
+    /// <summary>
+    /// 编辑 on an ssh-host row: hand the entry to the servers surface
+    /// (the shell closes this overlay and opens that one on the host's
+    /// edit form). No connect action exists here by design — connecting
+    /// is the server page's job (B3).
+    /// </summary>
+    [RelayCommand]
+    private void OpenSshHost(SshHostItemViewModel? item)
+    {
+        if (item is not null)
+        {
+            SshHostEditRequested?.Invoke(item.Id);
+        }
     }
 
     private void ApplyFilter()
@@ -1017,7 +1105,7 @@ public sealed partial class VaultViewModel : ViewModelBase
                 }
 
                 var text = $"已解锁 · {remaining.Minutes:00}:{remaining.Seconds:00} 后自动上锁";
-                Dispatcher.UIThread.Post(() => SessionStatusText = text);
+                PostToUi(() => SessionStatusText = text);
                 await Task.Delay(1000, cancellationToken);
             }
         }

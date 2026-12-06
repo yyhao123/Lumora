@@ -55,6 +55,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isVaultOpen;
 
+    [ObservableProperty]
+    private bool _isServersOpen;
+
+    [ObservableProperty]
+    private bool _isTerminalOpen;
+
     private bool _infoViaEditor;
 
     [ObservableProperty]
@@ -76,6 +82,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         AppLockViewModel appLock,
         MobileEntryInfoViewModel entryInfo,
         VaultViewModel vault,
+        SshServersViewModel servers,
+        SshTerminalViewModel terminal,
         MobileProfileViewModel profile,
         MobileRecycleBinViewModel recycleBin,
         PlatformCapabilityStatus capabilityStatus,
@@ -95,6 +103,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         AppLock = appLock;
         EntryInfo = entryInfo;
         Vault = vault;
+        Servers = servers;
+        Terminal = terminal;
         Profile = profile;
         RecycleBin = recycleBin;
         _capabilityStatus = capabilityStatus;
@@ -103,6 +113,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
         EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
         Vault.ToastRequested += message => _ = ShowToastAsync(message);
+        Vault.SshHostEditRequested += OnVaultSshHostEditRequested;
+        Servers.ToastRequested += message => _ = ShowToastAsync(message);
+        Servers.ConnectRequested += OnServersConnectRequested;
+        Terminal.CloseRequested += () => IsTerminalOpen = false;
+        Terminal.UnlockRequested += () => IsTerminalOpen = false;
         Profile.ToastRequested += message => _ = ShowToastAsync(message);
         Profile.PropertyChanged += OnProfilePropertyChanged;
         RecycleBin.ToastRequested += message => _ = ShowToastAsync(message);
@@ -179,6 +194,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public VaultViewModel Vault { get; }
 
     /// <summary>
+    /// SSH host management (SSH MVP B2): its own full-screen overlay
+    /// from the 我的 tab's 服务器 tile, gated on the same vault session
+    /// as the password manager — locked means no host information at
+    /// all (plan D3). Connecting lands in B3.
+    /// </summary>
+    public SshServersViewModel Servers { get; }
+
+    public SshTerminalViewModel Terminal { get; }
+
+    /// <summary>
     /// The redesigned 我的 tab: header statistics, nickname, sub-page
     /// navigation, book summary and backup export. Its sub-pages reuse the
     /// shell's other view-models （设置 / 应用锁 / 分类）.
@@ -206,7 +231,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -215,7 +240,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen;
+    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -303,6 +328,42 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    partial void OnIsServersOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+        // Same rule as the vault overlay: while unlocked, this surface
+        // shows server addresses and credential forms — FLAG_SECURE
+        // for exactly as long as it is open.
+        _screenProtectionService.SetProtected(value);
+        if (value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
+    }
+
+    partial void OnIsTerminalOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+        // Screen protection is NOT toggled here: the terminal only
+        // ever opens above the servers overlay, which already holds
+        // FLAG_SECURE for the whole stack (and keeps holding it when
+        // the terminal closes back onto the list).
+        if (!value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
+    }
+
+    // ---- SSH terminal overlay (B3) ----
+
+    private void OnServersConnectRequested(SshHostItemViewModel host)
+    {
+        IsTerminalOpen = true;
+        _ = Terminal.ConnectAsync(host);
+    }
+
     // ---- Password vault overlay ----
 
     [RelayCommand]
@@ -316,6 +377,37 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void CloseVault()
     {
         IsVaultOpen = false;
+    }
+
+    // ---- Servers overlay (SSH host management, B2) ----
+
+    [RelayCommand]
+    private async Task OpenServersAsync()
+    {
+        await Servers.PrepareAsync();
+        IsServersOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseServers()
+    {
+        IsServersOpen = false;
+    }
+
+    /// <summary>
+    /// 编辑 on an ssh-host row inside the vault: swap overlays and land
+    /// on that host's edit form in the servers surface — the one place
+    /// host credentials are edited.
+    /// </summary>
+    private async void OnVaultSshHostEditRequested(Guid hostId)
+    {
+        IsVaultOpen = false;
+        await Servers.PrepareAsync();
+        IsServersOpen = true;
+        if (!await Servers.EditHostByIdAsync(hostId))
+        {
+            await ShowToastAsync("主机不存在或保险库已锁定");
+        }
     }
 
     private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
