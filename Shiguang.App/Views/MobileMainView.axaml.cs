@@ -50,6 +50,7 @@ public partial class MobileMainView : UserControl
         // unaffected by the editor view being created lazily below.
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);
+        TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

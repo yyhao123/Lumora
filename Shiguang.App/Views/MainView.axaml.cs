@@ -25,6 +25,7 @@ public partial class MainView : UserControl
     {
         // The file picker service needs a TopLevel to reach the StorageProvider.
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
+        TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -75,6 +76,42 @@ public partial class MainView : UserControl
             Content = new SettingsView { DataContext = settingsViewModel },
             SizeToContent = SizeToContent.WidthAndHeight,
             CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        // The settings dialog's foot row opens the About page stacked
+        // over THIS dialog (same z-order logic as servers → terminal).
+        void OnSettingsAboutRequested(object? _, EventArgs __)
+        {
+            _ = ShowAboutDialogAsync(window);
+        }
+
+        settingsViewModel.AboutRequested += OnSettingsAboutRequested;
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            settingsViewModel.AboutRequested -= OnSettingsAboutRequested;
+        }
+    }
+
+    private async Task ShowAboutDialogAsync(Window owner)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var window = new Window
+        {
+            Title = "关于时光",
+            Content = new AboutView { DataContext = _viewModel.AboutPage },
+            Width = 430,
+            Height = 660,
+            CanResize = false,
+            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31")),
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
 
@@ -172,16 +209,7 @@ public partial class MainView : UserControl
             return;
         }
 
-        var window = new Window
-        {
-            Title = "About Shiguang",
-            Content = new AboutView(),
-            SizeToContent = SizeToContent.WidthAndHeight,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        await window.ShowDialog(owner);
+        await ShowAboutDialogAsync(owner);
     }
 
     private void OnExitRequested(object? sender, EventArgs e)

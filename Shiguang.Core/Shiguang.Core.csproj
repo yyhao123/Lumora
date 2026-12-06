@@ -7,6 +7,19 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- About page content, embedded so the 更新日志 / 开源许可 pages work
+         fully offline. The changelog master lives at the repo root (plan
+         §3 item 3) and is linked in here at build time; licenses.json is
+         generated from the restored NuGet packages by
+         tools/generate-licenses.py (plan §3 item 7) — never hand-edit it. -->
+    <EmbeddedResource Include="..\CHANGELOG.md"
+                      Link="About\CHANGELOG.md"
+                      LogicalName="Shiguang.Core.About.CHANGELOG.md" />
+    <EmbeddedResource Include="About\licenses.json"
+                      LogicalName="Shiguang.Core.About.licenses.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
     <!-- SSH MVP session layer (MIT). Version pinned in Directory.Packages.props. -->
     <PackageReference Include="SSH.NET" />

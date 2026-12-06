@@ -48,6 +48,29 @@
                 MinWidth="76"
                 Command="{Binding SaveCommand}" />
       </StackPanel>
+
+      <!-- About entry at the foot of the settings dialog, mirroring the
+           mobile settings page (plan §2: 双端一致). -->
+      <Border Height="1"
+              Background="#45494C"
+              Margin="0,4,0,0" />
+      <Button Command="{Binding OpenAboutCommand}"
+              Background="Transparent"
+              BorderThickness="0"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Left"
+              Padding="2,6">
+        <StackPanel Orientation="Horizontal"
+                    Spacing="6">
+          <TextBlock Text="关于时光"
+                     FontSize="14"
+                     VerticalAlignment="Center" />
+          <TextBlock Text="›"
+                     FontSize="15"
+                     Foreground="#F59E0B"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
     </StackPanel>
   </Border>
 </UserControl>

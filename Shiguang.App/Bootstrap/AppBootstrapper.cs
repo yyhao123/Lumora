@@ -58,6 +58,26 @@ public static class AppBootstrapper
         services.AddSingleton<INotificationService, NoopNotificationService>();
         services.AddSingleton<IPlatformInfoService, DefaultPlatformInfoService>();
 
+        // About page: the display version comes from the platform's own
+        // version record — Android registers its package-info
+        // implementation through the overrides before the app is built;
+        // everywhere else the app assembly's informational version (from
+        // the single <Version> in Directory.Build.props) is the source.
+        // External links (browser / mail composer) go through the shell
+        // TopLevel's launcher, registered by the shells like the
+        // clipboard service.
+        if (PlatformServiceOverrides.AppVersionService is { } appVersionService)
+        {
+            services.AddSingleton<IAppVersionService>(appVersionService);
+        }
+        else
+        {
+            services.AddSingleton<IAppVersionService>(
+                new AssemblyAppVersionService(typeof(App).Assembly));
+        }
+
+        services.AddSingleton<IExternalLinkService, TopLevelExternalLinkService>();
+
         // Share / export: a platform head may have registered real
         // implementations through PlatformServiceOverrides before the app
         // was created (Android: system share sheet + MediaStore exports);
@@ -176,6 +196,7 @@ public static class AppBootstrapper
         services.AddTransient<SshTerminalViewModel>();
         services.AddTransient<MobileProfileViewModel>();
         services.AddTransient<MobileRecycleBinViewModel>();
+        services.AddTransient<AboutViewModel>();
         services.AddTransient<MainViewModel>();
         services.AddTransient<MobileMainViewModel>();
 

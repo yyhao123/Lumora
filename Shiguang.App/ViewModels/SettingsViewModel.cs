@@ -44,6 +44,20 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>Raised when the dialog should close (saved or cancelled).</summary>
     public event EventHandler? RequestClose;
 
+    /// <summary>
+    /// Raised by the dialog's foot row: the About page entry lives at the
+    /// bottom of the settings dialog (plan §2 — same placement as the
+    /// mobile settings page), and the shell stacks the About window over
+    /// this dialog.
+    /// </summary>
+    public event EventHandler? AboutRequested;
+
+    [RelayCommand]
+    private void OpenAbout()
+    {
+        AboutRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     private async Task LoadAsync()
     {
         try

@@ -66,10 +66,12 @@ public sealed partial class MainViewModel : ViewModelBase
         ISettingsService settingsService,
         IFilePickerService filePickerService,
         SshServersViewModel servers,
-        SshTerminalViewModel terminal)
+        SshTerminalViewModel terminal,
+        AboutViewModel about)
     {
         Servers = servers;
         Terminal = terminal;
+        AboutPage = about;
         DiaryList = diaryList;
         DiaryEditor = diaryEditor;
         Calendar = calendar;
@@ -135,6 +137,9 @@ public sealed partial class MainViewModel : ViewModelBase
     /// the connection.
     /// </summary>
     public SshTerminalViewModel Terminal { get; }
+
+    /// <summary>The About page （关于时光）, hosted by the desktop shell in a dialog window.</summary>
+    public AboutViewModel AboutPage { get; }
 
     public DiaryListViewModel DiaryList { get; }
 

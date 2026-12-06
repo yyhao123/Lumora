@@ -86,6 +86,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         SshTerminalViewModel terminal,
         MobileProfileViewModel profile,
         MobileRecycleBinViewModel recycleBin,
+        AboutViewModel about,
         PlatformCapabilityStatus capabilityStatus,
         ISoftKeyboardService softKeyboardService,
         IScreenProtectionService screenProtectionService)
@@ -107,6 +108,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Terminal = terminal;
         Profile = profile;
         RecycleBin = recycleBin;
+        About = about;
         _capabilityStatus = capabilityStatus;
         _softKeyboardService = softKeyboardService;
         _screenProtectionService = screenProtectionService;
@@ -119,6 +121,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Terminal.CloseRequested += () => IsTerminalOpen = false;
         Terminal.UnlockRequested += () => IsTerminalOpen = false;
         Profile.ToastRequested += message => _ = ShowToastAsync(message);
+        About.ToastRequested += message => _ = ShowToastAsync(message);
         Profile.PropertyChanged += OnProfilePropertyChanged;
         RecycleBin.ToastRequested += message => _ = ShowToastAsync(message);
         RecycleBin.Mutated += OnRecycleBinMutated;
@@ -212,6 +215,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     /// <summary>The recycle bin page, opened from the 我的 tab's shortcut tiles.</summary>
     public MobileRecycleBinViewModel RecycleBin { get; }
+
+    public AboutViewModel About { get; }
 
     /// <summary>Preset auto-save intervals (seconds) offered in the 我的 tab settings.</summary>
     public IReadOnlyList<int> AutoSaveIntervalOptions { get; } = [5, 10, 15, 30, 60, 120];

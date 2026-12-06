@@ -19,4 +19,6 @@ public static class PlatformServiceOverrides
     public static ISecureClipboardService? ClipboardService { get; set; }
 
     public static IScreenProtectionService? ScreenProtectionService { get; set; }
+
+    public static IAppVersionService? AppVersionService { get; set; }
 }

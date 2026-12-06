@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
     <ApplicationId>com.shiguang.app</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <!-- Bound to the single version source in Directory.Build.props:
+         the About page reads this back through the package info. -->
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
   </PropertyGroup>
