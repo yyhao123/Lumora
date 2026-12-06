@@ -20,6 +20,9 @@ public sealed partial class CalendarDayViewModel : ViewModelBase
 
     public bool IsInCurrentMonth { get; }
 
+    /// <summary>True when this cell is today (used by the mobile calendar sheet to outline the cell).</summary>
+    public bool IsToday => Date == DateOnly.FromDateTime(DateTime.Now);
+
     public string Label => Date.Day.ToString();
 
     public string Background => IsSelected

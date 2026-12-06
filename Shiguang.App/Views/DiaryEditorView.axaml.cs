@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -11,6 +12,22 @@ namespace Shiguang.App.Views;
 
 public partial class DiaryEditorView : UserControl
 {
+    /// <summary>
+    /// Whether the built-in desktop meta bar (category / mood / weather
+    /// pickers + pin / favorite toggles, the second row of the view) is
+    /// shown. Defaults to true so desktop rendering is unchanged; the mobile
+    /// shell sets it to false and renders its own chip-based meta UI bound
+    /// to the same view-model properties instead.
+    /// </summary>
+    public static readonly StyledProperty<bool> ShowMetaBarProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(ShowMetaBar), defaultValue: true);
+
+    public bool ShowMetaBar
+    {
+        get => GetValue(ShowMetaBarProperty);
+        set => SetValue(ShowMetaBarProperty, value);
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
@@ -35,6 +52,15 @@ public partial class DiaryEditorView : UserControl
         _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(SettingKeys.DefaultAutoSaveIntervalSeconds) };
         _autoSaveTimer.Tick += OnAutoSaveTimerTick;
         _autoSaveTimer.Start();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ShowMetaBarProperty)
+        {
+            MetaBar.IsVisible = change.GetNewValue<bool>();
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

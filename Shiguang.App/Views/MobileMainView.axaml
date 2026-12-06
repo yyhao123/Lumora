@@ -1,0 +1,694 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:views="using:Shiguang.App.Views"
+             x:Class="Shiguang.App.Views.MobileMainView"
+             x:DataType="vm:MobileMainViewModel">
+  <UserControl.Resources>
+    <!-- eDiary-style entry card, shared by the diary stream and the favorites stream. -->
+    <DataTemplate x:Key="EntryCardTemplate"
+                  x:DataType="vm:MobileEntryCardViewModel">
+      <Button Classes="entry-card"
+              Command="{Binding $parent[UserControl].DataContext.OpenCardCommand}"
+              CommandParameter="{Binding}">
+        <Grid RowDefinitions="Auto,Auto,Auto">
+          <TextBlock Text="{Binding Title}"
+                     FontSize="16"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Row="1"
+                     Margin="0,4,0,0"
+                     Text="{Binding Snippet}"
+                     FontSize="13"
+                     Opacity="0.75"
+                     TextWrapping="Wrap"
+                     MaxLines="2"
+                     TextTrimming="CharacterEllipsis"
+                     IsVisible="{Binding HasSnippet}" />
+          <Grid Grid.Row="2"
+                Margin="0,8,0,0"
+                ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding MetaText}"
+                       FontSize="11"
+                       Foreground="#F59E0B"
+                       TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding HasMeta}" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding DateText}"
+                       FontSize="11"
+                       Opacity="0.6" />
+          </Grid>
+        </Grid>
+      </Button>
+    </DataTemplate>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.entry-card">
+      <Setter Property="Background" Value="#3A3F42" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.list-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Margin" Value="0,1" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="0,14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.fab">
+      <Setter Property="Background" Value="#F59E0B" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="28" />
+      <Setter Property="Width" Value="56" />
+      <Setter Property="Height" Value="56" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <!-- Diary stream is a ListBox (for ScrollIntoView date jumps); strip the
+         default selection / hover chrome so it looks like the old plain list. -->
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.day-add">
+      <Setter Property="Background" Value="#3A3F42" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="Foreground" Value="#F59E0B" />
+    </Style>
+    <Style Selector="Button.meta-chip">
+      <Setter Property="Background" Value="#3A3F42" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="22" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.sheet-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.cal-day">
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="1" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.cal-day.today">
+      <Setter Property="BorderBrush" Value="#F59E0B" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="*,Auto"
+        Background="#2B2F31">
+    <Grid Grid.Row="0">
+      <!-- 日记 tab: app bar + timeline card stream -->
+      <Grid RowDefinitions="Auto,*"
+            IsVisible="{Binding IsDiaryTab}">
+        <Border Padding="14,10"
+                Background="#3A3F42"
+                BorderBrush="#242729"
+                BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock VerticalAlignment="Center"
+                       Text="时光"
+                       FontSize="20"
+                       FontWeight="SemiBold" />
+            <Button Grid.Column="1"
+                    Content="日历"
+                    Command="{Binding OpenCalendarCommand}" />
+            <Button Grid.Column="2"
+                    Margin="8,0,0,0"
+                    Content="回到今天"
+                    Click="OnBackToTodayClick" />
+          </Grid>
+        </Border>
+        <Grid Grid.Row="1">
+          <!-- A ListBox (not a plain ItemsControl) so the calendar sheet can
+               ScrollIntoView a day group for date jumps. Selection chrome is
+               stripped by the ListBoxItem styles above. -->
+          <ListBox x:Name="DiaryListBox"
+                   ItemsSource="{Binding DiaryDays}"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   Padding="12,10,12,84"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:MobileTimelineDayViewModel">
+                <StackPanel Margin="0,0,0,6">
+                  <Grid ColumnDefinitions="*,Auto"
+                        Margin="2,4,0,8">
+                    <TextBlock VerticalAlignment="Center"
+                               Text="{Binding DateText}"
+                               FontWeight="SemiBold"
+                               Foreground="#F59E0B" />
+                    <Button Grid.Column="1"
+                            Classes="day-add"
+                            Content="+"
+                            Command="{Binding $parent[UserControl].DataContext.AddEntryForDateCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding Entries}"
+                                ItemTemplate="{StaticResource EntryCardTemplate}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Text="还没有日记，点右下角的按钮写第一篇"
+                     Margin="14,18"
+                     Opacity="0.6"
+                     VerticalAlignment="Top"
+                     IsVisible="{Binding HasNoDiaryDays}" />
+        </Grid>
+      </Grid>
+
+      <!-- 收藏 tab: favorites card stream -->
+      <Grid RowDefinitions="Auto,*"
+            IsVisible="{Binding IsFavoritesTab}">
+        <Border Padding="14,10"
+                Background="#3A3F42"
+                BorderBrush="#242729"
+                BorderThickness="0,0,0,1">
+          <TextBlock VerticalAlignment="Center"
+                     Text="收藏"
+                     FontSize="20"
+                     FontWeight="SemiBold" />
+        </Border>
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="12,10,12,84">
+            <TextBlock Text="还没有收藏的日记"
+                       Margin="2,8"
+                       Opacity="0.6"
+                       IsVisible="{Binding HasNoFavorites}" />
+            <ItemsControl ItemsSource="{Binding FavoriteCards}"
+                          ItemTemplate="{StaticResource EntryCardTemplate}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- 搜索 tab: keyword search with highlighted result cards -->
+      <Grid RowDefinitions="Auto,*"
+            IsVisible="{Binding IsSearchTab}">
+        <Border Padding="12"
+                Background="#3A3F42"
+                BorderBrush="#242729"
+                BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox PlaceholderText="搜索标题、正文、标签、心情"
+                     Text="{Binding SearchKeyword, Mode=TwoWay}" />
+            <Button Grid.Column="1"
+                    Margin="8,0,0,0"
+                    Content="搜索"
+                    Command="{Binding SearchCommand}" />
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="12,10"
+                      Spacing="4">
+            <TextBlock Text="{Binding SearchStatusText}"
+                       Margin="2,2"
+                       Opacity="0.7"
+                       IsVisible="{Binding HasSearchStatus}" />
+            <ItemsControl ItemsSource="{Binding SearchResults}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SearchResultViewModel">
+                  <Button Classes="entry-card"
+                          Command="{Binding $parent[UserControl].DataContext.OpenSearchResultCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Spacing="3">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding Title}"
+                                   FontWeight="SemiBold"
+                                   FontSize="15"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding DateText}"
+                                   FontSize="11"
+                                   Opacity="0.6" />
+                      </Grid>
+                      <TextBlock Text="{Binding MoodText}"
+                                 FontSize="11"
+                                 Opacity="0.6"
+                                 IsVisible="{Binding HasMood}" />
+                      <ItemsControl ItemsSource="{Binding Segments}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:SnippetSegmentViewModel">
+                            <TextBlock Text="{Binding Text}"
+                                       Foreground="{Binding Foreground}"
+                                       FontWeight="{Binding FontWeight}"
+                                       FontSize="12" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- 我的 tab: statistics, on-this-day, categories, settings -->
+      <ScrollViewer IsVisible="{Binding IsProfileTab}"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12,10"
+                    Spacing="14">
+          <TextBlock Text="我的"
+                     FontSize="20"
+                     FontWeight="SemiBold" />
+          <Border Background="#303436"
+                  CornerRadius="10"
+                  Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="统计"
+                         FontWeight="SemiBold"
+                         FontSize="16" />
+              <Grid ColumnDefinitions="*,*"
+                    RowDefinitions="Auto,Auto,Auto"
+                    RowSpacing="4">
+                <TextBlock Text="{Binding Statistics.TotalEntries, StringFormat='日记篇数： {0}'}" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Statistics.TotalDays, StringFormat='记录天数： {0}'}" />
+                <TextBlock Grid.Row="1"
+                           Text="{Binding Statistics.CurrentStreak, StringFormat='当前连续： {0} 天'}" />
+                <TextBlock Grid.Row="1"
+                           Grid.Column="1"
+                           Text="{Binding Statistics.LongestStreak, StringFormat='最长连续： {0} 天'}" />
+                <TextBlock Grid.Row="2"
+                           Text="{Binding Statistics.TotalWords, StringFormat='总字数： {0}'}" />
+              </Grid>
+              <TextBlock Text="历史上的今天"
+                         FontWeight="SemiBold"
+                         Margin="0,6,0,0"
+                         IsVisible="{Binding Statistics.HasOnThisDay}" />
+              <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}"
+                            IsVisible="{Binding Statistics.HasOnThisDay}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
+                    <Button Classes="list-row"
+                            Command="{Binding $parent[UserControl].DataContext.Statistics.OpenEntryCommand}"
+                            CommandParameter="{Binding}">
+                      <StackPanel Orientation="Horizontal"
+                                  Spacing="8">
+                        <TextBlock Text="{Binding DateText}"
+                                   FontSize="12"
+                                   Opacity="0.6" />
+                        <TextBlock Text="{Binding Title}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Background="#303436"
+                  CornerRadius="10"
+                  Padding="14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="分类管理"
+                         FontWeight="SemiBold"
+                         FontSize="16" />
+              <ItemsControl ItemsSource="{Binding Categories.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CategoryItemViewModel">
+                    <Button Classes="list-row"
+                            Background="{Binding Background}"
+                            Command="{Binding $parent[UserControl].DataContext.Categories.SelectCommand}"
+                            CommandParameter="{Binding}">
+                      <TextBlock Text="{Binding DisplayText}"
+                                 Foreground="{Binding Foreground}" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox PlaceholderText="分类名称"
+                         Text="{Binding Categories.EditName, Mode=TwoWay}" />
+                <Button Grid.Column="1"
+                        Margin="8,0,0,0"
+                        Content="添加"
+                        Command="{Binding Categories.AddCommand}" />
+              </Grid>
+              <StackPanel Orientation="Horizontal"
+                          Spacing="8">
+                <Button Content="重命名"
+                        Command="{Binding Categories.RenameCommand}" />
+                <Button Content="删除"
+                        Command="{Binding Categories.DeleteCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Background="#303436"
+                  CornerRadius="10"
+                  Padding="14">
+            <StackPanel Spacing="10">
+              <TextBlock Text="设置"
+                         FontWeight="SemiBold"
+                         FontSize="16" />
+              <Grid ColumnDefinitions="110,*"
+                    RowDefinitions="Auto,Auto,Auto,Auto"
+                    RowSpacing="10">
+                <TextBlock VerticalAlignment="Center"
+                           Text="编辑器字体" />
+                <ComboBox Grid.Column="1"
+                          HorizontalAlignment="Stretch"
+                          ItemsSource="{Binding Settings.FontFamilies}"
+                          SelectedItem="{Binding Settings.EditorFontFamily, Mode=TwoWay}" />
+                <TextBlock Grid.Row="1"
+                           VerticalAlignment="Center"
+                           Text="字体大小" />
+                <ComboBox Grid.Row="1"
+                          Grid.Column="1"
+                          HorizontalAlignment="Stretch"
+                          ItemsSource="{Binding Settings.FontSizes}"
+                          SelectedItem="{Binding Settings.EditorFontSize, Mode=TwoWay}" />
+                <TextBlock Grid.Row="2"
+                           VerticalAlignment="Center"
+                           Text="自动保存" />
+                <ToggleSwitch Grid.Row="2"
+                              Grid.Column="1"
+                              IsChecked="{Binding Settings.AutoSaveEnabled, Mode=TwoWay}" />
+                <TextBlock Grid.Row="3"
+                           VerticalAlignment="Center"
+                           Text="保存间隔（秒）" />
+                <ComboBox Grid.Row="3"
+                          Grid.Column="1"
+                          HorizontalAlignment="Stretch"
+                          ItemsSource="{Binding AutoSaveIntervalOptions}"
+                          SelectedItem="{Binding Settings.AutoSaveIntervalSeconds, Mode=TwoWay}" />
+              </Grid>
+              <Button Content="保存设置"
+                      HorizontalAlignment="Stretch"
+                      Command="{Binding Settings.SaveCommand}" />
+              <TextBlock Text="{Binding StatusMessage}"
+                         Opacity="0.6"
+                         FontSize="12" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Editor page: full-screen overlay hosting the desktop editor view -->
+      <Grid RowDefinitions="Auto,Auto,*"
+            Background="#2B2F31"
+            IsVisible="{Binding IsEditorOpen}">
+        <Border Padding="8,6"
+                Background="#3A3F42"
+                BorderBrush="#242729"
+                BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Button Content="&lt; 返回"
+                    Command="{Binding BackCommand}" />
+            <StackPanel Grid.Column="1"
+                        Margin="10,0,0,0"
+                        VerticalAlignment="Center">
+              <TextBlock Text="{Binding DiaryEditor.HeaderDateText}"
+                         FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding EditorStatus.SaveState}"
+                         FontSize="11"
+                         Opacity="0.7" />
+            </StackPanel>
+            <TextBlock Grid.Column="2"
+                       VerticalAlignment="Center"
+                       Text="{Binding EditorStatus.WordCount, StringFormat='字数 {0}'}"
+                       Opacity="0.7" />
+          </Grid>
+        </Border>
+        <!-- Mobile meta UI: the editor view's built-in desktop meta bar is
+             hidden on mobile (ShowMetaBar=false); this chip row replaces it,
+             bound to the same DiaryEditorViewModel properties so changes
+             persist through the existing save / auto-save path. -->
+        <ScrollViewer Grid.Row="1"
+                      Background="#353A3D"
+                      VerticalScrollBarVisibility="Disabled"
+                      HorizontalScrollBarVisibility="Auto">
+          <StackPanel Orientation="Horizontal"
+                      Spacing="8"
+                      Margin="10,6">
+            <Button Classes="meta-chip"
+                    Command="{Binding OpenCategorySheetCommand}">
+              <TextBlock Text="{Binding CategoryChipText}" />
+            </Button>
+            <Button Classes="meta-chip"
+                    Command="{Binding OpenMoodSheetCommand}">
+              <TextBlock Text="{Binding MoodChipText}" />
+            </Button>
+            <Button Classes="meta-chip"
+                    Command="{Binding OpenWeatherSheetCommand}">
+              <TextBlock Text="{Binding WeatherChipText}" />
+            </Button>
+            <Button Classes="meta-chip"
+                    Background="{Binding PinChipBackground}"
+                    Command="{Binding TogglePinCommand}">
+              <TextBlock Text="置顶"
+                         Foreground="{Binding PinChipForeground}" />
+            </Button>
+            <Button Classes="meta-chip"
+                    Background="{Binding FavoriteChipBackground}"
+                    Command="{Binding ToggleFavoriteCommand}">
+              <TextBlock Text="收藏"
+                         Foreground="{Binding FavoriteChipForeground}" />
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- The editor view is created lazily in code-behind the first time
+             the editor page opens: DiaryEditorView constructs the platform
+             WebView adapter, which must not happen inside this collapsed
+             (IsVisible=false) overlay during the first frame. -->
+        <ContentControl x:Name="EditorHost"
+                        Grid.Row="2" />
+
+        <!-- Meta bottom sheet: option rows for the category / mood / weather
+             chips. Tapping the dim area outside the panel dismisses it. -->
+        <Grid Grid.Row="0"
+              Grid.RowSpan="3"
+              Background="#99000000"
+              IsVisible="{Binding IsMetaSheetOpen}"
+              PointerPressed="OnMetaSheetOverlayPointerPressed">
+          <Border VerticalAlignment="Bottom"
+                  Background="#2F3335"
+                  CornerRadius="16,16,0,0"
+                  Padding="16,14,16,20">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding MetaSheetTitle}"
+                           FontWeight="SemiBold"
+                           FontSize="16" />
+                <Button Grid.Column="1"
+                        Content="关闭"
+                        Command="{Binding CloseMetaSheetCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding MetaSheetOptions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MetaSheetOptionViewModel">
+                    <Button Classes="sheet-row"
+                            Command="{Binding $parent[UserControl].DataContext.SelectMetaOptionCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{Binding Text}"
+                                   FontSize="15" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding CheckMark}"
+                                   Foreground="#F59E0B"
+                                   FontWeight="Bold"
+                                   FontSize="16" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Grid>
+
+      <!-- Floating action button: new entry for today -->
+      <Button Classes="fab"
+              Command="{Binding NewEntryCommand}"
+              IsVisible="{Binding ShowFab}"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Bottom"
+              Margin="0,0,20,20">
+        <Path Data="M12,5 L12,19 M5,12 L19,12"
+              Width="24"
+              Height="24"
+              Stretch="Uniform"
+              Stroke="#1F2325"
+              StrokeThickness="2.5"
+              StrokeLineCap="Round" />
+      </Button>
+
+      <!-- Calendar bottom sheet: month grid for date jumps. Days with
+           entries carry an amber dot; tapping one scrolls the diary stream
+           to that date, tapping an empty day creates an entry for it （补记）.
+           Tapping the dim area outside the panel dismisses the sheet. -->
+      <Grid Background="#99000000"
+            IsVisible="{Binding IsCalendarOpen}"
+            PointerPressed="OnCalendarOverlayPointerPressed">
+        <Border VerticalAlignment="Bottom"
+                Background="#2F3335"
+                CornerRadius="16,16,0,0"
+                Padding="16,14,16,20">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Content="&lt;"
+                      MinWidth="44"
+                      MinHeight="44"
+                      Command="{Binding Calendar.PreviousMonthCommand}" />
+              <TextBlock Grid.Column="1"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         Text="{Binding Calendar.MonthTitle}"
+                         FontWeight="SemiBold"
+                         FontSize="16" />
+              <Button Grid.Column="2"
+                      Content="&gt;"
+                      MinWidth="44"
+                      MinHeight="44"
+                      Command="{Binding Calendar.NextMonthCommand}" />
+            </Grid>
+            <UniformGrid Columns="7">
+              <TextBlock HorizontalAlignment="Center" Text="日" Opacity="0.55" />
+              <TextBlock HorizontalAlignment="Center" Text="一" Opacity="0.55" />
+              <TextBlock HorizontalAlignment="Center" Text="二" Opacity="0.55" />
+              <TextBlock HorizontalAlignment="Center" Text="三" Opacity="0.55" />
+              <TextBlock HorizontalAlignment="Center" Text="四" Opacity="0.55" />
+              <TextBlock HorizontalAlignment="Center" Text="五" Opacity="0.55" />
+              <TextBlock HorizontalAlignment="Center" Text="六" Opacity="0.55" />
+            </UniformGrid>
+            <ItemsControl ItemsSource="{Binding Calendar.Days}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="7" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CalendarDayViewModel">
+                  <Button Classes="cal-day"
+                          Classes.today="{Binding IsToday}"
+                          Background="{Binding Background}"
+                          Command="{Binding $parent[UserControl].DataContext.CalendarDayTappedCommand}"
+                          CommandParameter="{Binding}">
+                    <Grid RowDefinitions="*,Auto">
+                      <TextBlock HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Text="{Binding Label}"
+                                 Foreground="{Binding Foreground}" />
+                      <Border Grid.Row="1"
+                              Width="5"
+                              Height="5"
+                              Margin="0,0,0,5"
+                              CornerRadius="3"
+                              HorizontalAlignment="Center"
+                              Background="#F59E0B"
+                              Opacity="{Binding MarkerOpacity}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <!-- Bottom tab bar: 日记 / 收藏 / 搜索 / 我的 -->
+    <Border Grid.Row="1"
+            Background="#242729"
+            BorderBrush="#1B1E20"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,*,*,*">
+        <Button Classes="tab"
+                Background="{Binding DiaryTabBackground}"
+                Command="{Binding ShowDiaryTabCommand}">
+          <TextBlock Text="日记"
+                     HorizontalAlignment="Center"
+                     Foreground="{Binding DiaryTabForeground}"
+                     FontSize="15" />
+        </Button>
+        <Button Grid.Column="1"
+                Classes="tab"
+                Background="{Binding FavoritesTabBackground}"
+                Command="{Binding ShowFavoritesTabCommand}">
+          <TextBlock Text="收藏"
+                     HorizontalAlignment="Center"
+                     Foreground="{Binding FavoritesTabForeground}"
+                     FontSize="15" />
+        </Button>
+        <Button Grid.Column="2"
+                Classes="tab"
+                Background="{Binding SearchTabBackground}"
+                Command="{Binding ShowSearchTabCommand}">
+          <TextBlock Text="搜索"
+                     HorizontalAlignment="Center"
+                     Foreground="{Binding SearchTabForeground}"
+                     FontSize="15" />
+        </Button>
+        <Button Grid.Column="3"
+                Classes="tab"
+                Background="{Binding ProfileTabBackground}"
+                Command="{Binding ShowProfileTabCommand}">
+          <TextBlock Text="我的"
+                     HorizontalAlignment="Center"
+                     Foreground="{Binding ProfileTabForeground}"
+                     FontSize="15" />
+        </Button>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

@@ -21,6 +21,10 @@
         <PackageVersion Include="SQLitePCLRaw.bundle_green" Version="2.1.11" />
 
         <PackageVersion Include="Xamarin.AndroidX.Core.SplashScreen" Version="1.2.0.3" />
+        <!-- Align Core.Ktx with the resolved Xamarin.AndroidX.Core 1.19.0.1:
+             the 1.17.0.2 Ktx (transitive from Avalonia.Android) duplicates
+             androidx.core classes now bundled in Core 1.19 and breaks D8. -->
+        <PackageVersion Include="Xamarin.AndroidX.Core.Core.Ktx" Version="1.19.0.1" />
         <PackageVersion Include="coverlet.collector" Version="10.1.1" />
         <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
         <PackageVersion Include="xunit" Version="2.9.3" />

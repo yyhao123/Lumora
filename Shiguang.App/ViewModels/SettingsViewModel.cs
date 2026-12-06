@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Shiguang.App.Diagnostics;
 using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
@@ -45,11 +46,22 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     private async Task LoadAsync()
     {
-        EditorFontFamily = await _settingsService.GetAsync(SettingKeys.EditorFontFamily, SettingKeys.DefaultEditorFontFamily);
-        EditorFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
-        AutoSaveEnabled = await _settingsService.GetAsync(SettingKeys.AutoSaveEnabled, SettingKeys.DefaultAutoSaveEnabled);
-        AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
-        _isLoaded = true;
+        try
+        {
+            EditorFontFamily = await _settingsService.GetAsync(SettingKeys.EditorFontFamily, SettingKeys.DefaultEditorFontFamily);
+            EditorFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
+            AutoSaveEnabled = await _settingsService.GetAsync(SettingKeys.AutoSaveEnabled, SettingKeys.DefaultAutoSaveEnabled);
+            AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
+            _isLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            // LoadAsync is fire-and-forget from the constructor, so a failure
+            // must never surface as an unobserved exception: record it in the
+            // crash log and keep the defaults (SaveAsync stays a no-op until
+            // a load has succeeded).
+            CrashLog.WriteCrash("SettingsViewModel.LoadAsync", ex);
+        }
     }
 
     [RelayCommand]

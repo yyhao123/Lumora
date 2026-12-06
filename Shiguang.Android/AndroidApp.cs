@@ -1,7 +1,9 @@
+using System;
 using Android.App;
 using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
+using Shiguang.App.Diagnostics;
 
 namespace Shiguang.Android;
 
@@ -13,6 +15,60 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
     protected AndroidApp(IntPtr javaReference, JniHandleOwnership transfer)
         : base(javaReference, transfer)
     {
+    }
+
+    public override void OnCreate()
+    {
+        // Earliest possible marker: plain Android APIs, before anything
+        // else — including base.OnCreate(), which is where the Avalonia
+        // platform (and the Shiguang App object, and therefore the v2
+        // CrashLog diagnostics) is initialized. If this marker never
+        // lands, the process died before Application.OnCreate, i.e. in
+        // runtime startup (MonoRuntimeProvider / Application creation).
+        EarlyLog.Mark(this, "app-oncreate-enter");
+
+        // Point the shared diagnostic logs at the app-specific external
+        // files directory (Android/data/com.shiguang.app/files) so the user
+        // can retrieve crash.log / startup.log with a file manager or USB
+        // even when the app cannot start. Falls back to internal storage
+        // (CrashLog's LocalApplicationData default) if this is unavailable.
+        try
+        {
+            var externalFilesDir = GetExternalFilesDir(null)?.AbsolutePath;
+            if (!string.IsNullOrWhiteSpace(externalFilesDir))
+            {
+                PlatformLog.DirectoryOverride = externalFilesDir;
+            }
+        }
+        catch
+        {
+            // Keep the default log location; diagnostics must never block startup.
+        }
+
+        // Last-chance capture: this fires for managed exceptions that escape
+        // to the Android runtime, right before the process is killed. The
+        // write is synchronous so the crash is on disk before we die.
+        AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
+
+        // If a previous run died later in startup and left crash.log /
+        // startup.log in Android/data (not browsable from the phone),
+        // mirror them into Downloads now — this runs before base.OnCreate,
+        // so it completes even if this launch is about to die the same way.
+        EarlyLog.CopyPreviousLogsToDownloads(this);
+
+        base.OnCreate();
+
+        EarlyLog.Mark(this, "app-oncreate-base-done");
+    }
+
+    private void OnUnhandledExceptionRaiser(object? sender, RaiseThrowableEventArgs e)
+    {
+        CrashLog.WriteCrash("AndroidEnvironment.UnhandledExceptionRaiser", e.Exception);
+        CrashLog.Step("fatal: AndroidEnvironment.UnhandledExceptionRaiser fired");
+        // Mirror into early.log + Downloads via plain Android APIs, in case
+        // the managed CrashLog location is not retrievable from the phone.
+        EarlyLog.Mark(this, "fatal: AndroidEnvironment.UnhandledExceptionRaiser fired");
+        EarlyLog.WriteCrashDump(this, "AndroidEnvironment.UnhandledExceptionRaiser", e.Exception);
     }
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)

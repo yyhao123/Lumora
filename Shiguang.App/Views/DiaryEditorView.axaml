@@ -52,7 +52,8 @@
       </Grid>
     </Border>
 
-    <Border Grid.Row="1"
+    <Border x:Name="MetaBar"
+            Grid.Row="1"
             Padding="12,4"
             Background="#353A3D"
             BorderBrush="#26292B"
