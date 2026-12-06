@@ -87,7 +87,7 @@
           <Grid Margin="8"
                 ColumnDefinitions="*,Auto">
             <TextBox Grid.Column="0"
-                     Watermark="Search"
+                     PlaceholderText="Search"
                      Text="{Binding SearchKeyword, Mode=TwoWay}" />
             <Button Grid.Column="1"
                     Margin="6,0,0,0"

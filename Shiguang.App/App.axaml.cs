@@ -1,9 +1,6 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Data.Core;
-using Avalonia.Data.Core.Plugins;
 using Avalonia.Markup.Xaml;
-using AvaloniaWebView;
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.ViewModels;
@@ -17,19 +14,27 @@ public partial class App : Application
 
     public override void Initialize()
     {
-        AvaloniaWebViewBuilder.Initialize(default);
         AvaloniaXamlLoader.Load(this);
     }
 
     public override void OnFrameworkInitializationCompleted()
     {
-        DisableAvaloniaDataAnnotationValidation();
+        // Avalonia 12: data-annotations validation is off by default and binding
+        // plugins are no longer configurable, so the old
+        // DisableAvaloniaDataAnnotationValidation() removal is unnecessary.
         _serviceProvider = AppBootstrapper.BuildServiceProvider();
         var mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow
+            {
+                DataContext = mainViewModel
+            };
+        }
+        else if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
+        {
+            activityLifetime.MainViewFactory = () => new MainView
             {
                 DataContext = mainViewModel
             };
@@ -43,18 +48,5 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
-    }
-
-    private static void DisableAvaloniaDataAnnotationValidation()
-    {
-        // CommunityToolkit.Mvvm can provide validation later; avoid duplicate validators now.
-        var dataValidationPluginsToRemove = BindingPlugins.DataValidators
-            .OfType<DataAnnotationsValidationPlugin>()
-            .ToArray();
-
-        foreach (var plugin in dataValidationPluginsToRemove)
-        {
-            BindingPlugins.DataValidators.Remove(plugin);
-        }
     }
 }

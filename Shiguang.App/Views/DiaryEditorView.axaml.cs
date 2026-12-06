@@ -3,9 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using AvaloniaWebView;
 using Shiguang.App.ViewModels;
-using WebViewCore.Events;
 
 namespace Shiguang.App.Views;
 
@@ -22,9 +20,9 @@ public partial class DiaryEditorView : UserControl
         InitializeComponent();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
+        EditorWebView.AdapterCreated += OnWebViewAdapterCreated;
         EditorWebView.NavigationCompleted += OnWebViewNavigationCompleted;
         EditorWebView.WebMessageReceived += OnWebViewMessageReceived;
-        EditorWebView.HtmlContent = BuildEditorShell();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -47,8 +45,20 @@ public partial class DiaryEditorView : UserControl
         _ = ApplyEditorAppearanceAsync();
     }
 
-    private async void OnWebViewNavigationCompleted(object? sender, WebViewUrlLoadedEventArg e)
+    private void OnWebViewAdapterCreated(object? sender, WebViewAdapterEventArgs e)
     {
+        // NativeWebView has no HtmlContent property; navigate to the editor
+        // shell only once the platform adapter exists.
+        EditorWebView.NavigateToString(BuildEditorShell());
+    }
+
+    private async void OnWebViewNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
+    {
+        if (!e.IsSuccess)
+        {
+            return;
+        }
+
         _isWebViewReady = true;
         await ApplyCurrentDocumentAsync();
         await ApplyEditorAppearanceAsync();
@@ -67,9 +77,9 @@ public partial class DiaryEditorView : UserControl
         }
     }
 
-    private async void OnWebViewMessageReceived(object? sender, WebViewMessageReceivedEventArgs e)
+    private async void OnWebViewMessageReceived(object? sender, WebMessageReceivedEventArgs e)
     {
-        if (_currentViewModel is null)
+        if (_currentViewModel is null || string.IsNullOrWhiteSpace(e.Body))
         {
             return;
         }
@@ -77,7 +87,7 @@ public partial class DiaryEditorView : UserControl
         EditorBridgeMessage? message;
         try
         {
-            message = JsonSerializer.Deserialize<EditorBridgeMessage>(e.Message, JsonOptions);
+            message = JsonSerializer.Deserialize<EditorBridgeMessage>(e.Body, JsonOptions);
         }
         catch
         {
@@ -203,18 +213,26 @@ public partial class DiaryEditorView : UserControl
 
     private async Task<string> GetEditorHtmlAsync()
     {
-        var raw = await EditorWebView.ExecuteScriptAsync("window.shiguang.getContent();");
+        var raw = await EditorWebView.InvokeScript("window.shiguang.getContent();");
         if (string.IsNullOrWhiteSpace(raw))
         {
             return "<p><br></p>";
         }
 
-        return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? "<p><br></p>";
+        try
+        {
+            // Most platforms JSON-encode the script result; some return the raw string.
+            return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? "<p><br></p>";
+        }
+        catch (JsonException)
+        {
+            return raw;
+        }
     }
 
     private Task ExecuteEditorScriptAsync(string script)
     {
-        return EditorWebView.ExecuteScriptAsync(script);
+        return EditorWebView.InvokeScript(script);
     }
 
     private void RegisterToolbarButtons()
@@ -359,6 +377,10 @@ public partial class DiaryEditorView : UserControl
 
       function postMessage(message) {
         const payload = JSON.stringify(message);
+        if (typeof invokeCSharpAction === 'function') {
+          invokeCSharpAction(payload);
+          return;
+        }
         if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
           window.chrome.webview.postMessage(payload);
           return;
