@@ -1,6 +1,8 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Shiguang.Core.Attachments;
 using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 
@@ -12,6 +14,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private readonly IEditorDocumentService _documentService;
     private readonly IAttachmentStorageService _attachmentStorageService;
     private readonly ISettingsService _settingsService;
+    private readonly IDiaryCategoryRepository _categoryRepository;
     private DiaryEntry? _entry;
     private bool _suppressDirtyTracking;
     private bool _isLoadingSettings = true;
@@ -64,23 +67,50 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     [ObservableProperty]
     private string _editorModeText = "Editing";
 
+    [ObservableProperty]
+    private CategoryChoice? _selectedCategoryChoice;
+
+    [ObservableProperty]
+    private EntryMetaOption? _selectedMoodOption;
+
+    [ObservableProperty]
+    private EntryMetaOption? _selectedWeatherOption;
+
+    [ObservableProperty]
+    private bool _isPinned;
+
+    [ObservableProperty]
+    private bool _isFavorite;
+
     public DiaryEditorViewModel(
         IDiaryRepository diaryRepository,
         IEditorDocumentService documentService,
         IAttachmentStorageService attachmentStorageService,
-        ISettingsService settingsService)
+        ISettingsService settingsService,
+        IDiaryCategoryRepository categoryRepository)
     {
         _diaryRepository = diaryRepository;
         _documentService = documentService;
         _attachmentStorageService = attachmentStorageService;
         _settingsService = settingsService;
+        _categoryRepository = categoryRepository;
         _settingsService.SettingsChanged += OnSettingsChanged;
         _ = LoadSettingsAsync();
+        _ = RefreshCategoriesAsync();
     }
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
 
     public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 18, 20];
+
+    /// <summary>Category picker choices; the first entry is always "Uncategorized" (null id).</summary>
+    public ObservableCollection<CategoryChoice> CategoryChoices { get; } = [];
+
+    public IReadOnlyList<EntryMetaOption> MoodOptions { get; } =
+        [new EntryMetaOption(null, "(None)"), .. DiaryMoods.All.Select(mood => new EntryMetaOption(mood, mood))];
+
+    public IReadOnlyList<EntryMetaOption> WeatherOptions { get; } =
+        [new EntryMetaOption(null, "(None)"), .. DiaryWeathers.All.Select(weather => new EntryMetaOption(weather, weather))];
 
     public bool HasEntry => _entry is not null;
 
@@ -124,9 +154,41 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
             : $"{entry.UpdatedAt.LocalDateTime:HH:mm}  {(IsDirty ? "Draft" : "Saved")}";
         TagHintText = "(click to add tags)";
         EditorModeText = "Rich text";
+        SelectedCategoryChoice = FindCategoryChoice(entry?.CategoryId);
+        SelectedMoodOption = MoodOptions.FirstOrDefault(option => option.Value == entry?.Mood) ?? MoodOptions[0];
+        SelectedWeatherOption = WeatherOptions.FirstOrDefault(option => option.Value == entry?.Weather) ?? WeatherOptions[0];
+        IsPinned = entry?.IsPinned ?? false;
+        IsFavorite = entry?.IsFavorite ?? false;
         _suppressDirtyTracking = false;
         StatusChanged?.Invoke(this, EventArgs.Empty);
         EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Reloads the category picker from the repository (after categories are
+    /// managed in the Categories panel) and re-syncs the picker to the open
+    /// entry without marking it dirty.
+    /// </summary>
+    public async Task RefreshCategoriesAsync()
+    {
+        var categories = await _categoryRepository.ListAsync();
+        CategoryChoices.Clear();
+        CategoryChoices.Add(new CategoryChoice(null, "Uncategorized", IsUncategorized: true));
+        foreach (var category in categories)
+        {
+            CategoryChoices.Add(new CategoryChoice(category.Id, category.Name));
+        }
+
+        var wasSuppressing = _suppressDirtyTracking;
+        _suppressDirtyTracking = true;
+        SelectedCategoryChoice = FindCategoryChoice(_entry?.CategoryId);
+        _suppressDirtyTracking = wasSuppressing;
+    }
+
+    private CategoryChoice? FindCategoryChoice(Guid? categoryId)
+    {
+        return CategoryChoices.FirstOrDefault(choice => !choice.IsUncategorized && choice.CategoryId == categoryId)
+            ?? CategoryChoices.FirstOrDefault(choice => choice.IsUncategorized);
     }
 
     public Core.Entries.EditorDocumentStatus GetStatus()
@@ -245,6 +307,66 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     partial void OnSelectedFontSizeChanged(int value)
     {
         PersistFontSettings();
+    }
+
+    // Entry metadata pickers (category / mood / weather / pin / favorite):
+    // changes are written onto the open entry and marked dirty, so they are
+    // persisted by the next manual or automatic save through the exact same
+    // path as title/content edits — no separate save channel to keep in sync.
+
+    partial void OnSelectedCategoryChoiceChanged(CategoryChoice? value)
+    {
+        if (_entry is null || _suppressDirtyTracking)
+        {
+            return;
+        }
+
+        _entry.CategoryId = value?.IsUncategorized == true ? null : value?.CategoryId;
+        MarkDirty();
+    }
+
+    partial void OnSelectedMoodOptionChanged(EntryMetaOption? value)
+    {
+        if (_entry is null || _suppressDirtyTracking)
+        {
+            return;
+        }
+
+        _entry.Mood = value?.Value;
+        MarkDirty();
+    }
+
+    partial void OnSelectedWeatherOptionChanged(EntryMetaOption? value)
+    {
+        if (_entry is null || _suppressDirtyTracking)
+        {
+            return;
+        }
+
+        _entry.Weather = value?.Value;
+        MarkDirty();
+    }
+
+    partial void OnIsPinnedChanged(bool value)
+    {
+        if (_entry is null || _suppressDirtyTracking)
+        {
+            return;
+        }
+
+        _entry.IsPinned = value;
+        MarkDirty();
+    }
+
+    partial void OnIsFavoriteChanged(bool value)
+    {
+        if (_entry is null || _suppressDirtyTracking)
+        {
+            return;
+        }
+
+        _entry.IsFavorite = value;
+        MarkDirty();
     }
 
     private void MarkDirty()

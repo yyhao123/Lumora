@@ -18,12 +18,25 @@ internal static partial class TextStatistics
             return 0;
         }
 
+        var compactText = WhitespaceRegex().Replace(ToPlainText(content), " ").Trim();
+        return compactText.Length == 0 ? 0 : WordRegex().Matches(compactText).Count;
+    }
+
+    /// <summary>
+    /// Converts stored diary content (HTML or legacy plain text) to readable
+    /// plain text: block-level tags become line breaks, all other tags are
+    /// dropped and entities decoded. Used for search indexing and snippets.
+    /// </summary>
+    public static string ToPlainText(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return string.Empty;
+        }
+
         var withLineBreaks = HtmlLineBreakRegex().Replace(content, "\n");
         var plainText = HtmlTagRegex().Replace(withLineBreaks, " ");
-        plainText = WebUtility.HtmlDecode(plainText);
-
-        var compactText = WhitespaceRegex().Replace(plainText, " ").Trim();
-        return compactText.Length == 0 ? 0 : WordRegex().Matches(compactText).Count;
+        return WebUtility.HtmlDecode(plainText);
     }
 
     [GeneratedRegex("<[^>]+>")]

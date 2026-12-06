@@ -1,9 +1,8 @@
 namespace Shiguang.Core.Entities;
 
 /// <summary>
-/// A category inside a diary book. The entity and table land in Phase 0 so
-/// later phases (category management UI, assigning entries) do not need
-/// another DiaryEntry migration; there is intentionally no UI yet.
+/// A category inside a diary book. The entity and table landed in Phase 0;
+/// Phase 1 adds the repository and management UI on top.
 /// </summary>
 public sealed class DiaryCategory
 {
@@ -16,4 +15,7 @@ public sealed class DiaryCategory
     public int SortOrder { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Number of live entries in this category. Not stored; filled in by repository list queries.</summary>
+    public int EntryCount { get; set; }
 }

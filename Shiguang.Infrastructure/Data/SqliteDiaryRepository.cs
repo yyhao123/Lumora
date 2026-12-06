@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 using Shiguang.Infrastructure.Options;
 
@@ -40,7 +41,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
             SELECT {EntryColumns}
             FROM DiaryEntries
             WHERE DeletedAt IS NULL
-            ORDER BY UpdatedAt DESC;
+            ORDER BY IsPinned DESC, UpdatedAt DESC;
             """;
 
         var entries = new List<DiaryEntry>();
@@ -63,9 +64,68 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
             SELECT {EntryColumns}
             FROM DiaryEntries
             WHERE DiaryDate = $date AND DeletedAt IS NULL
-            ORDER BY UpdatedAt DESC;
+            ORDER BY IsPinned DESC, UpdatedAt DESC;
             """;
         command.Parameters.AddWithValue("$date", date.ToString("yyyy-MM-dd"));
+
+        var entries = new List<DiaryEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            entries.Add(ReadEntry(reader));
+        }
+
+        return entries;
+    }
+
+    public async Task<IReadOnlyList<DiaryEntry>> ListFilteredAsync(DiaryListFilter filter, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+
+        var conditions = new List<string> { "DeletedAt IS NULL" };
+        if (filter.Date is { } date)
+        {
+            conditions.Add("DiaryDate = $date");
+            command.Parameters.AddWithValue("$date", date.ToString("yyyy-MM-dd"));
+        }
+
+        if (filter.UncategorizedOnly)
+        {
+            conditions.Add("CategoryId IS NULL");
+        }
+        else if (filter.CategoryId is { } categoryId)
+        {
+            conditions.Add("CategoryId = $categoryId");
+            command.Parameters.AddWithValue("$categoryId", categoryId.ToString());
+        }
+
+        if (filter.TagId is { } tagId)
+        {
+            conditions.Add("EXISTS (SELECT 1 FROM DiaryEntryTags et WHERE et.EntryId = DiaryEntries.Id AND et.TagId = $tagId)");
+            command.Parameters.AddWithValue("$tagId", tagId.ToString());
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Mood))
+        {
+            conditions.Add("Mood = $mood");
+            command.Parameters.AddWithValue("$mood", filter.Mood);
+        }
+
+        if (filter.FavoritesOnly)
+        {
+            conditions.Add("IsFavorite = 1");
+        }
+
+        command.CommandText = $"""
+            SELECT {EntryColumns}
+            FROM DiaryEntries
+            WHERE {string.Join(" AND ", conditions)}
+            ORDER BY IsPinned DESC, UpdatedAt DESC;
+            """;
 
         var entries = new List<DiaryEntry>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -160,6 +220,9 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
         command.Parameters.AddWithValue("$updatedAt", entry.UpdatedAt.ToString("O"));
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // Keep the FTS search index in sync on the same connection.
+        await SearchIndexUpdater.SyncEntryAsync(connection, entry.Id, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -176,6 +239,8 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
         command.Parameters.AddWithValue("$id", id.ToString());
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureSchemaAsync(CancellationToken cancellationToken)

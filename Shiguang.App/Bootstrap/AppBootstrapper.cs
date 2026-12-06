@@ -20,12 +20,15 @@ public static class AppBootstrapper
 
         services.AddSingleton(CreateStorageOptions());
         services.AddSingleton<IDiaryRepository, SqliteDiaryRepository>();
+        services.AddSingleton<IDiaryCategoryRepository, SqliteDiaryCategoryRepository>();
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
         services.AddSingleton<IAttachmentRepository, SqliteAttachmentRepository>();
         services.AddSingleton<IAttachmentStorageService, AttachmentStorageService>();
         services.AddSingleton<IDiarySearchService, SqliteDiarySearchService>();
         services.AddSingleton<IDiaryArchiveService, SqliteDiaryArchiveService>();
         services.AddSingleton<IDiaryCalendarService, DiaryCalendarService>();
+        services.AddSingleton<IDiaryStatisticsService, DiaryStatisticsService>();
+        services.AddSingleton<IDiaryTimelineService, DiaryTimelineService>();
         services.AddSingleton<IEditorDocumentService, EditorDocumentService>();
         services.AddSingleton<IMarkdownRenderService, PlainMarkdownRenderService>();
         services.AddSingleton<ITemplateService, DefaultTemplateService>();
@@ -43,6 +46,9 @@ public static class AppBootstrapper
         services.AddTransient<CalendarPanelViewModel>();
         services.AddTransient<TagPanelViewModel>();
         services.AddTransient<ArchivePanelViewModel>();
+        services.AddTransient<CategoryPanelViewModel>();
+        services.AddTransient<TimelinePanelViewModel>();
+        services.AddTransient<StatisticsPanelViewModel>();
         services.AddTransient<EditorStatusViewModel>();
         services.AddTransient<MainViewModel>();
 

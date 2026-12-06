@@ -18,10 +18,14 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        // EntryCount counts live entries only: the join to DiaryEntries
+        // carries the DeletedAt condition, so tags of soft-deleted entries
+        // do not inflate the count (COUNT(e.Id) ignores the NULL rows).
         command.CommandText = """
-            SELECT t.Id, t.Name, COUNT(et.EntryId) AS EntryCount
+            SELECT t.Id, t.Name, COUNT(e.Id) AS EntryCount
             FROM DiaryTags t
             LEFT JOIN DiaryEntryTags et ON et.TagId = t.Id
+            LEFT JOIN DiaryEntries e ON e.Id = et.EntryId AND e.DeletedAt IS NULL
             GROUP BY t.Id, t.Name
             ORDER BY t.Name;
             """;
@@ -49,6 +53,9 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
         command.Parameters.AddWithValue("$entryId", entryId.ToString());
         command.Parameters.AddWithValue("$tagId", tagId.ToString());
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // Tag names are part of the search index document for the entry.
+        await SearchIndexUpdater.SyncEntryAsync(connection, entryId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RemoveAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
@@ -59,12 +66,44 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
         command.Parameters.AddWithValue("$entryId", entryId.ToString());
         command.Parameters.AddWithValue("$tagId", tagId.ToString());
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await SearchIndexUpdater.SyncEntryAsync(connection, entryId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagNamesByEntryAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT et.EntryId, t.Name
+            FROM DiaryEntryTags et
+            JOIN DiaryTags t ON t.Id = et.TagId
+            JOIN DiaryEntries e ON e.Id = et.EntryId AND e.DeletedAt IS NULL
+            ORDER BY t.Name;
+            """;
+
+        var result = new Dictionary<Guid, List<string>>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var entryId = Guid.Parse(reader.GetString(0));
+            if (!result.TryGetValue(entryId, out var names))
+            {
+                names = [];
+                result[entryId] = names;
+            }
+
+            names.Add(reader.GetString(1));
+        }
+
+        return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value);
     }
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _options.DatabasePath }.ToString());
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken).ConfigureAwait(false);
         return connection;
     }
 }

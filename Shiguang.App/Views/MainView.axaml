@@ -62,6 +62,12 @@
             <MenuItem Header="_Next Day"
                       Command="{Binding NextDayCommand}" />
           </MenuItem>
+          <MenuItem Header="Fa_vorites">
+            <MenuItem Header="Show _Favorites"
+                      Command="{Binding ShowFavoritesCommand}" />
+            <MenuItem Header="Show _All Entries"
+                      Command="{Binding ShowAllEntriesCommand}" />
+          </MenuItem>
           <MenuItem Header="_Insert">
             <MenuItem Header="_Image..."
                       Command="{Binding InsertImageCommand}" />
@@ -128,18 +134,124 @@
               Background="#3A3F42"
               BorderBrush="#242729"
               BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
-          <Grid Margin="8"
-                ColumnDefinitions="*,Auto">
-            <TextBox Grid.Column="0"
-                     x:Name="SearchTextBox"
-                     PlaceholderText="Search"
-                     Text="{Binding SearchKeyword, Mode=TwoWay}" />
-            <Button Grid.Column="1"
-                    Margin="6,0,0,0"
-                    Content="Go"
-                    Command="{Binding SearchCommand}" />
-          </Grid>
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+          <StackPanel Margin="8"
+                      Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Grid.Column="0"
+                       x:Name="SearchTextBox"
+                       PlaceholderText="Search"
+                       Text="{Binding SearchKeyword, Mode=TwoWay}" />
+              <Button Grid.Column="1"
+                      Margin="6,0,0,0"
+                      Content="Go"
+                      Command="{Binding SearchCommand}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*"
+                  ColumnSpacing="6"
+                  RowDefinitions="Auto,Auto,Auto"
+                  RowSpacing="6">
+              <ComboBox Grid.Row="0"
+                        Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding SearchCategoryOptions}"
+                        SelectedItem="{Binding SelectedSearchCategory, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CategoryChoice">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox Grid.Row="0"
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding SearchTagOptions}"
+                        SelectedItem="{Binding SelectedSearchTag, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TagChoice">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox Grid.Row="1"
+                        Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding SearchMoodOptions}"
+                        SelectedItem="{Binding SelectedSearchMood, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:EntryMetaOption">
+                    <TextBlock Text="{Binding Display}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <DatePicker Grid.Row="1"
+                          Grid.Column="1"
+                          HorizontalAlignment="Stretch"
+                          SelectedDate="{Binding SearchFromDate, Mode=TwoWay}" />
+              <DatePicker Grid.Row="2"
+                          Grid.Column="0"
+                          HorizontalAlignment="Stretch"
+                          SelectedDate="{Binding SearchToDate, Mode=TwoWay}" />
+              <Button Grid.Row="2"
+                      Grid.Column="1"
+                      HorizontalAlignment="Stretch"
+                      Content="Clear"
+                      Command="{Binding ClearSearchCommand}" />
+            </Grid>
+            <Border IsVisible="{Binding IsSearchActive}"
+                    Background="#303436"
+                    Padding="6">
+              <ScrollViewer MaxHeight="220"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding SearchResults}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SearchResultViewModel">
+                      <Button Margin="0,1"
+                              Padding="6,4"
+                              HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Left"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              Command="{Binding $parent[ItemsControl].DataContext.OpenSearchResultCommand}"
+                              CommandParameter="{Binding}">
+                        <StackPanel Spacing="2">
+                          <StackPanel Orientation="Horizontal"
+                                      Spacing="6">
+                            <TextBlock Text="{Binding Title}"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding DateText}"
+                                       FontSize="11"
+                                       Opacity="0.6" />
+                            <TextBlock Text="{Binding MoodText}"
+                                       FontSize="11"
+                                       Opacity="0.6"
+                                       IsVisible="{Binding HasMood}" />
+                          </StackPanel>
+                          <ItemsControl ItemsSource="{Binding Segments}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <WrapPanel MaxWidth="248" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:SnippetSegmentViewModel">
+                                <TextBlock Text="{Binding Text}"
+                                           Foreground="{Binding Foreground}"
+                                           FontWeight="{Binding FontWeight}"
+                                           FontSize="11" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
+          </StackPanel>
 
           <Border Grid.Row="1"
                   Margin="8,0,8,8"
@@ -236,6 +348,103 @@
                   Margin="8,0,8,8"
                   Padding="8"
                   Background="#303436">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Statistics"
+                         FontWeight="SemiBold" />
+              <Grid ColumnDefinitions="*,*"
+                    RowDefinitions="Auto,Auto,Auto"
+                    RowSpacing="2">
+                <TextBlock Text="{Binding Statistics.TotalEntries, StringFormat='Entries: {0}'}" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Statistics.TotalDays, StringFormat='Days: {0}'}" />
+                <TextBlock Grid.Row="1"
+                           Text="{Binding Statistics.CurrentStreak, StringFormat='Streak: {0} d'}" />
+                <TextBlock Grid.Row="1"
+                           Grid.Column="1"
+                           Text="{Binding Statistics.LongestStreak, StringFormat='Longest: {0} d'}" />
+                <TextBlock Grid.Row="2"
+                           Text="{Binding Statistics.TotalWords, StringFormat='Words: {0}'}" />
+              </Grid>
+              <TextBlock Text="On this day"
+                         FontWeight="SemiBold"
+                         IsVisible="{Binding Statistics.HasOnThisDay}" />
+              <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}"
+                            IsVisible="{Binding Statistics.HasOnThisDay}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
+                    <Button Margin="0,1"
+                            Padding="4,2"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Command="{Binding $parent[ItemsControl].DataContext.Statistics.OpenEntryCommand}"
+                            CommandParameter="{Binding}">
+                      <StackPanel Orientation="Horizontal"
+                                  Spacing="6">
+                        <TextBlock Text="{Binding DateText}"
+                                   FontSize="11"
+                                   Opacity="0.6" />
+                        <TextBlock Text="{Binding Title}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Row="3"
+                  Margin="8,0,8,8"
+                  Padding="8"
+                  Background="#303436">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Categories"
+                         FontWeight="SemiBold" />
+              <ScrollViewer MaxHeight="120"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Categories.Items}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:CategoryItemViewModel">
+                      <Button Margin="0,1"
+                              Padding="6,3"
+                              HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Left"
+                              Background="{Binding Background}"
+                              BorderThickness="0"
+                              Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
+                              CommandParameter="{Binding}">
+                        <TextBlock Text="{Binding DisplayText}" />
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox Grid.Column="0"
+                         PlaceholderText="Category name"
+                         Text="{Binding Categories.EditName, Mode=TwoWay}" />
+                <Button Grid.Column="1"
+                        Margin="6,0,0,0"
+                        Content="Add"
+                        Command="{Binding Categories.AddCommand}" />
+              </Grid>
+              <StackPanel Orientation="Horizontal"
+                          Spacing="6">
+                <Button Content="Rename"
+                        Command="{Binding Categories.RenameCommand}" />
+                <Button Content="Delete"
+                        Command="{Binding Categories.DeleteCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Row="4"
+                  Margin="8,0,8,8"
+                  Padding="8"
+                  Background="#303436">
             <StackPanel Spacing="8">
               <TextBlock Text="Tags"
                          FontWeight="SemiBold" />
@@ -255,17 +464,75 @@
             </StackPanel>
           </Border>
 
-          <Border Grid.Row="3"
+          <Border Grid.Row="5"
                   Margin="8,0,8,8"
                   Padding="8"
                   Background="#303436">
             <Grid RowDefinitions="Auto,*"
                   RowSpacing="8">
-              <TextBlock Text="Archive"
-                         FontWeight="SemiBold" />
+              <Grid ColumnDefinitions="*,Auto,Auto"
+                    ColumnSpacing="4">
+                <TextBlock VerticalAlignment="Center"
+                           Text="Archive / Timeline"
+                           FontWeight="SemiBold" />
+                <Button Grid.Column="1"
+                        Padding="6,2"
+                        Content="Archive"
+                        Command="{Binding ShowArchiveModeCommand}" />
+                <Button Grid.Column="2"
+                        Padding="6,2"
+                        Content="Timeline"
+                        Command="{Binding ShowTimelineModeCommand}" />
+              </Grid>
               <ScrollViewer Grid.Row="1"
                             VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled">
+                            HorizontalScrollBarVisibility="Disabled"
+                            IsVisible="{Binding IsTimelineMode}">
+                <ItemsControl ItemsSource="{Binding Timeline.Days}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TimelineDayViewModel">
+                      <StackPanel Margin="0,0,0,8"
+                                  Spacing="2">
+                        <TextBlock Text="{Binding DateText}"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F59E0B" />
+                        <ItemsControl ItemsSource="{Binding Entries}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TimelineEntryViewModel">
+                              <Button Margin="0,1"
+                                      Padding="6,3"
+                                      HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Left"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      Command="{Binding $parent[UserControl].DataContext.Timeline.OpenEntryCommand}"
+                                      CommandParameter="{Binding}">
+                                <StackPanel Spacing="1">
+                                  <TextBlock Text="{Binding Title}"
+                                             FontSize="11"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding Snippet}"
+                                             FontSize="10"
+                                             Opacity="0.65"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding MetaText}"
+                                             FontSize="10"
+                                             Foreground="#F59E0B"
+                                             IsVisible="{Binding HasMeta}" />
+                                </StackPanel>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <ScrollViewer Grid.Row="1"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled"
+                            IsVisible="{Binding IsArchiveMode}">
                 <TreeView x:Name="ArchiveTree"
                           ItemsSource="{Binding Archive.Nodes}"
                           DoubleTapped="ArchiveTree_DoubleTapped">
@@ -393,7 +660,7 @@
             </Grid>
           </Border>
 
-          <Button Grid.Row="4"
+          <Button Grid.Row="6"
                   Margin="8"
                   HorizontalAlignment="Stretch"
                   Content="Write today's diary"
