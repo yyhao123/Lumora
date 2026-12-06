@@ -8,6 +8,33 @@ public sealed class DiaryEntry
 
     public string Content { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The calendar date this entry belongs to. Deliberately separate from
+    /// <see cref="CreatedAt"/> so back-dated entries and multiple entries per
+    /// day work: lists and the calendar filter on DiaryDate.
+    /// default(DateOnly) means "unset"; the repository fills it from
+    /// CreatedAt when persisting.
+    /// </summary>
+    public DateOnly DiaryDate { get; set; }
+
+    public Guid BookId { get; set; }
+
+    public Guid? CategoryId { get; set; }
+
+    public string? Mood { get; set; }
+
+    public string? Weather { get; set; }
+
+    public bool IsPinned { get; set; }
+
+    public bool IsFavorite { get; set; }
+
+    /// <summary>Soft-delete marker. Null = live entry; set = recycled (recycle-bin UI arrives in a later phase).</summary>
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>Word count of the plain-text content, maintained by the repository on save.</summary>
+    public int WordCount { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;

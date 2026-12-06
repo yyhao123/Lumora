@@ -11,8 +11,10 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private readonly IDiaryRepository _diaryRepository;
     private readonly IEditorDocumentService _documentService;
     private readonly IAttachmentStorageService _attachmentStorageService;
+    private readonly ISettingsService _settingsService;
     private DiaryEntry? _entry;
     private bool _suppressDirtyTracking;
+    private bool _isLoadingSettings = true;
 
     [ObservableProperty]
     private string _title = string.Empty;
@@ -33,6 +35,18 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private bool _isDirty;
 
     [ObservableProperty]
+    private bool _isSaving;
+
+    [ObservableProperty]
+    private DateTimeOffset? _lastSavedAt;
+
+    [ObservableProperty]
+    private bool _autoSaveEnabled = SettingKeys.DefaultAutoSaveEnabled;
+
+    [ObservableProperty]
+    private int _autoSaveIntervalSeconds = SettingKeys.DefaultAutoSaveIntervalSeconds;
+
+    [ObservableProperty]
     private string _headerDateText = string.Empty;
 
     [ObservableProperty]
@@ -42,10 +56,10 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private string _tagHintText = "(click to add tags)";
 
     [ObservableProperty]
-    private string _selectedFontFamily = "Default";
+    private string _selectedFontFamily = SettingKeys.DefaultEditorFontFamily;
 
     [ObservableProperty]
-    private int _selectedFontSize = 15;
+    private int _selectedFontSize = SettingKeys.DefaultEditorFontSize;
 
     [ObservableProperty]
     private string _editorModeText = "Editing";
@@ -53,22 +67,43 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     public DiaryEditorViewModel(
         IDiaryRepository diaryRepository,
         IEditorDocumentService documentService,
-        IAttachmentStorageService attachmentStorageService)
+        IAttachmentStorageService attachmentStorageService,
+        ISettingsService settingsService)
     {
         _diaryRepository = diaryRepository;
         _documentService = documentService;
         _attachmentStorageService = attachmentStorageService;
+        _settingsService = settingsService;
+        _settingsService.SettingsChanged += OnSettingsChanged;
+        _ = LoadSettingsAsync();
     }
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
 
     public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 18, 20];
 
+    public bool HasEntry => _entry is not null;
+
     public event Func<DiaryEntry, Task>? EntrySaved;
+
+    /// <summary>Auto-save completed; listeners should refresh quietly without touching the editor.</summary>
+    public event Func<DiaryEntry, Task>? EntryAutoSaved;
 
     public event EventHandler? StatusChanged;
 
     public event EventHandler? EditorDocumentReloadRequested;
+
+    /// <summary>
+    /// The view (which owns the WebView) should pull the current HTML and call
+    /// SaveFromEditorAsync. Raised by menu/shortcut save commands.
+    /// </summary>
+    public event EventHandler? SaveRequested;
+
+    /// <summary>Raised for editor commands the view must run in the WebView (e.g. "undo", "redo").</summary>
+    public event EventHandler<string>? EditorCommandRequested;
+
+    /// <summary>Raised when an image should be inserted into the WebView editor at the caret.</summary>
+    public event EventHandler<EditorImageInsertResult>? ImageInsertRequested;
 
     public void LoadEntry(DiaryEntry? entry)
     {
@@ -79,9 +114,11 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         EditorHtml = _documentService.ToEditableHtml(Content);
         HasSelection = entry is not null;
         IsDirty = false;
+        IsSaving = false;
+        LastSavedAt = entry?.UpdatedAt;
         HeaderDateText = entry is null
             ? string.Empty
-            : $"{entry.CreatedAt.LocalDateTime:yyyy-MM-dd dddd}";
+            : $"{entry.DiaryDate.ToDateTime(TimeOnly.MinValue):yyyy-MM-dd dddd}";
         HeaderMetaText = entry is null
             ? string.Empty
             : $"{entry.UpdatedAt.LocalDateTime:HH:mm}  {(IsDirty ? "Draft" : "Saved")}";
@@ -94,10 +131,18 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 
     public Core.Entries.EditorDocumentStatus GetStatus()
     {
-        return _documentService.GetStatus(Content, IsDirty);
+        var status = _documentService.GetStatus(Content, IsDirty);
+        var saveState = IsSaving
+            ? "Saving..."
+            : IsDirty
+                ? "Unsaved"
+                : LastSavedAt is { } savedAt
+                    ? $"Saved {savedAt.LocalDateTime:HH:mm:ss}"
+                    : status.SaveState;
+        return status with { SaveState = saveState };
     }
 
-    public async Task SaveAsync()
+    public async Task SaveAsync(bool isAutoSave = false)
     {
         if (_entry is null)
         {
@@ -105,6 +150,8 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         }
 
         IsBusy = true;
+        IsSaving = true;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
         try
         {
             _entry.Title = string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title.Trim();
@@ -113,24 +160,60 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
 
             await _diaryRepository.SaveAsync(_entry);
             IsDirty = false;
+            LastSavedAt = DateTimeOffset.Now;
             HeaderMetaText = $"{_entry.UpdatedAt.LocalDateTime:HH:mm}  Saved";
             StatusChanged?.Invoke(this, EventArgs.Empty);
 
-            if (EntrySaved is not null)
+            if (isAutoSave)
+            {
+                if (EntryAutoSaved is not null)
+                {
+                    await EntryAutoSaved.Invoke(_entry);
+                }
+            }
+            else if (EntrySaved is not null)
             {
                 await EntrySaved.Invoke(_entry);
             }
         }
         finally
         {
+            IsSaving = false;
             IsBusy = false;
+            StatusChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    public async Task SaveFromEditorAsync(string editorHtml)
+    public async Task SaveFromEditorAsync(string editorHtml, bool isAutoSave = false)
     {
         UpdateEditorHtml(editorHtml);
-        await SaveAsync();
+        await SaveAsync(isAutoSave);
+    }
+
+    /// <summary>
+    /// Asks the hosting view to save using fresh WebView HTML; falls back to a
+    /// direct save when no view is attached.
+    /// </summary>
+    public void RequestSave()
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        if (SaveRequested is not null)
+        {
+            SaveRequested.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            _ = SaveAsync();
+        }
+    }
+
+    public void RequestEditorCommand(string command)
+    {
+        EditorCommandRequested?.Invoke(this, command);
     }
 
     public void UpdateEditorHtml(string editorHtml)
@@ -154,6 +237,16 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         MarkDirty();
     }
 
+    partial void OnSelectedFontFamilyChanged(string value)
+    {
+        PersistFontSettings();
+    }
+
+    partial void OnSelectedFontSizeChanged(int value)
+    {
+        PersistFontSettings();
+    }
+
     private void MarkDirty()
     {
         if (_entry is null || _suppressDirtyTracking)
@@ -164,6 +257,57 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         IsDirty = true;
         HeaderMetaText = $"{_entry.UpdatedAt.LocalDateTime:HH:mm}  Draft";
         StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        try
+        {
+            SelectedFontFamily = await _settingsService.GetAsync(SettingKeys.EditorFontFamily, SettingKeys.DefaultEditorFontFamily);
+            SelectedFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
+            AutoSaveEnabled = await _settingsService.GetAsync(SettingKeys.AutoSaveEnabled, SettingKeys.DefaultAutoSaveEnabled);
+            AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
+        }
+        finally
+        {
+            _isLoadingSettings = false;
+        }
+    }
+
+    private async void OnSettingsChanged(object? sender, string key)
+    {
+        // Font settings are written by this view-model too; reloading the same
+        // values is a no-op because ObservableProperty only fires on change.
+        if (key is SettingKeys.EditorFontFamily or SettingKeys.EditorFontSize
+            or SettingKeys.AutoSaveEnabled or SettingKeys.AutoSaveIntervalSeconds)
+        {
+            var wasLoading = _isLoadingSettings;
+            _isLoadingSettings = true;
+            try
+            {
+                await LoadSettingsAsync();
+            }
+            finally
+            {
+                _isLoadingSettings = wasLoading;
+            }
+        }
+    }
+
+    private void PersistFontSettings()
+    {
+        if (_isLoadingSettings)
+        {
+            return;
+        }
+
+        _ = PersistFontSettingsAsync();
+    }
+
+    private async Task PersistFontSettingsAsync()
+    {
+        await _settingsService.SetAsync(SettingKeys.EditorFontFamily, SelectedFontFamily);
+        await _settingsService.SetAsync(SettingKeys.EditorFontSize, SelectedFontSize);
     }
 
     public async Task<EditorImageInsertResult?> SavePastedImageAsync(string dataUrl, CancellationToken cancellationToken = default)
@@ -186,6 +330,33 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         TagHintText = "(image attached)";
         StatusChanged?.Invoke(this, EventArgs.Empty);
         return new EditorImageInsertResult(dataUrl, result.RelativePath, result.FileName);
+    }
+
+    /// <summary>
+    /// Saves an image picked from disk through the same attachment pipeline as
+    /// pasted images and asks the view to insert it at the caret.
+    /// </summary>
+    public async Task<EditorImageInsertResult?> InsertImageFromFileAsync(byte[] bytes, string fileName, CancellationToken cancellationToken = default)
+    {
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        var mimeType = extension switch
+        {
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".bmp" => "image/bmp",
+            ".svg" => "image/svg+xml",
+            _ => "image/png"
+        };
+
+        var dataUrl = $"data:{mimeType};base64,{Convert.ToBase64String(bytes)}";
+        var result = await SavePastedImageAsync(dataUrl, cancellationToken);
+        if (result is not null)
+        {
+            ImageInsertRequested?.Invoke(this, result);
+        }
+
+        return result;
     }
 
     public void NotifyPasteState(string message)

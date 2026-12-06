@@ -7,6 +7,11 @@ namespace Shiguang.Infrastructure.Data;
 
 public sealed class SqliteDiaryRepository : IDiaryRepository
 {
+    private const string EntryColumns = """
+        Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
+        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt
+        """;
+
     private readonly string _connectionString;
     private readonly SemaphoreSlim _schemaLock = new(1, 1);
     private bool _schemaReady;
@@ -31,9 +36,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, Title, Content, CreatedAt, UpdatedAt
+        command.CommandText = $"""
+            SELECT {EntryColumns}
             FROM DiaryEntries
+            WHERE DeletedAt IS NULL
             ORDER BY UpdatedAt DESC;
             """;
 
@@ -53,10 +59,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, Title, Content, CreatedAt, UpdatedAt
+        command.CommandText = $"""
+            SELECT {EntryColumns}
             FROM DiaryEntries
-            WHERE substr(CreatedAt, 1, 10) = $date
+            WHERE DiaryDate = $date AND DeletedAt IS NULL
             ORDER BY UpdatedAt DESC;
             """;
         command.Parameters.AddWithValue("$date", date.ToString("yyyy-MM-dd"));
@@ -77,10 +83,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, Title, Content, CreatedAt, UpdatedAt
+        command.CommandText = $"""
+            SELECT {EntryColumns}
             FROM DiaryEntries
-            WHERE Id = $id;
+            WHERE Id = $id AND DeletedAt IS NULL;
             """;
         command.Parameters.AddWithValue("$id", id.ToString());
 
@@ -101,19 +107,55 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
 
         entry.UpdatedAt = now;
 
+        if (entry.DiaryDate == default)
+        {
+            entry.DiaryDate = DateOnly.FromDateTime(entry.CreatedAt.LocalDateTime);
+        }
+
+        entry.WordCount = TextStatistics.CountWords(entry.Content);
+
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        if (entry.BookId == Guid.Empty)
+        {
+            var defaultBookId = await DatabaseMigrator.GetOrCreateDefaultBookIdAsync(connection, cancellationToken).ConfigureAwait(false);
+            entry.BookId = Guid.Parse(defaultBookId);
+        }
+
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO DiaryEntries (Id, Title, Content, CreatedAt, UpdatedAt)
-            VALUES ($id, $title, $content, $createdAt, $updatedAt)
+            INSERT INTO DiaryEntries (
+                Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
+                IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt)
+            VALUES (
+                $id, $title, $content, $diaryDate, $bookId, $categoryId, $mood, $weather,
+                $isPinned, $isFavorite, $deletedAt, $wordCount, $createdAt, $updatedAt)
             ON CONFLICT(Id) DO UPDATE SET
                 Title = excluded.Title,
                 Content = excluded.Content,
+                DiaryDate = excluded.DiaryDate,
+                BookId = excluded.BookId,
+                CategoryId = excluded.CategoryId,
+                Mood = excluded.Mood,
+                Weather = excluded.Weather,
+                IsPinned = excluded.IsPinned,
+                IsFavorite = excluded.IsFavorite,
+                DeletedAt = excluded.DeletedAt,
+                WordCount = excluded.WordCount,
                 UpdatedAt = excluded.UpdatedAt;
             """;
         command.Parameters.AddWithValue("$id", entry.Id.ToString());
         command.Parameters.AddWithValue("$title", entry.Title);
         command.Parameters.AddWithValue("$content", entry.Content);
+        command.Parameters.AddWithValue("$diaryDate", entry.DiaryDate.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$bookId", entry.BookId.ToString());
+        command.Parameters.AddWithValue("$categoryId", entry.CategoryId is { } categoryId ? categoryId.ToString() : DBNull.Value);
+        command.Parameters.AddWithValue("$mood", entry.Mood is not null ? entry.Mood : DBNull.Value);
+        command.Parameters.AddWithValue("$weather", entry.Weather is not null ? entry.Weather : DBNull.Value);
+        command.Parameters.AddWithValue("$isPinned", entry.IsPinned ? 1 : 0);
+        command.Parameters.AddWithValue("$isFavorite", entry.IsFavorite ? 1 : 0);
+        command.Parameters.AddWithValue("$deletedAt", entry.DeletedAt is { } deletedAt ? deletedAt.ToString("O") : DBNull.Value);
+        command.Parameters.AddWithValue("$wordCount", entry.WordCount);
         command.Parameters.AddWithValue("$createdAt", entry.CreatedAt.ToString("O"));
         command.Parameters.AddWithValue("$updatedAt", entry.UpdatedAt.ToString("O"));
 
@@ -124,9 +166,13 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
 
+        // Soft delete (Phase 0): the row stays in the database with DeletedAt
+        // set and disappears from all normal lists; the recycle-bin UI that
+        // can restore it arrives in a later phase.
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM DiaryEntries WHERE Id = $id;";
+        command.CommandText = "UPDATE DiaryEntries SET DeletedAt = $deletedAt WHERE Id = $id AND DeletedAt IS NULL;";
+        command.Parameters.AddWithValue("$deletedAt", DateTimeOffset.UtcNow.ToString("O"));
         command.Parameters.AddWithValue("$id", id.ToString());
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -148,38 +194,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
             }
 
             await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.CommandText = """
-                CREATE TABLE IF NOT EXISTS DiaryEntries (
-                    Id TEXT NOT NULL PRIMARY KEY,
-                    Title TEXT NOT NULL,
-                    Content TEXT NOT NULL,
-                    CreatedAt TEXT NOT NULL,
-                    UpdatedAt TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS DiaryTags (
-                    Id TEXT NOT NULL PRIMARY KEY,
-                    Name TEXT NOT NULL UNIQUE
-                );
-
-                CREATE TABLE IF NOT EXISTS DiaryEntryTags (
-                    EntryId TEXT NOT NULL,
-                    TagId TEXT NOT NULL,
-                    PRIMARY KEY (EntryId, TagId)
-                );
-
-                CREATE TABLE IF NOT EXISTS DiaryAttachments (
-                    Id TEXT NOT NULL PRIMARY KEY,
-                    DiaryEntryId TEXT NOT NULL,
-                    FileName TEXT NOT NULL,
-                    LocalPath TEXT NOT NULL,
-                    ContentType TEXT NOT NULL,
-                    CreatedAt TEXT NOT NULL
-                );
-                """;
-
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken).ConfigureAwait(false);
             _schemaReady = true;
         }
         finally
@@ -202,8 +217,17 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
             Id = Guid.Parse(reader.GetString(0)),
             Title = reader.GetString(1),
             Content = reader.GetString(2),
-            CreatedAt = DateTimeOffset.Parse(reader.GetString(3)),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(4))
+            DiaryDate = DateOnly.Parse(reader.GetString(3)),
+            BookId = Guid.Parse(reader.GetString(4)),
+            CategoryId = reader.IsDBNull(5) ? null : Guid.Parse(reader.GetString(5)),
+            Mood = reader.IsDBNull(6) ? null : reader.GetString(6),
+            Weather = reader.IsDBNull(7) ? null : reader.GetString(7),
+            IsPinned = reader.GetInt32(8) != 0,
+            IsFavorite = reader.GetInt32(9) != 0,
+            DeletedAt = reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10)),
+            WordCount = reader.GetInt32(11),
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(12)),
+            UpdatedAt = DateTimeOffset.Parse(reader.GetString(13))
         };
     }
 }

@@ -17,17 +17,17 @@ public sealed class SqliteDiaryArchiveService : IDiaryArchiveService
     {
         var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
         var years = entries
-            .GroupBy(entry => entry.CreatedAt.LocalDateTime.Year)
+            .GroupBy(entry => entry.DiaryDate.Year)
             .OrderByDescending(group => group.Key)
             .Select(yearGroup =>
             {
                 var months = yearGroup
-                    .GroupBy(entry => entry.CreatedAt.LocalDateTime.Month)
+                    .GroupBy(entry => entry.DiaryDate.Month)
                     .OrderByDescending(group => group.Key)
                     .Select(monthGroup =>
                     {
                         var days = monthGroup
-                            .GroupBy(entry => DateOnly.FromDateTime(entry.CreatedAt.LocalDateTime))
+                            .GroupBy(entry => entry.DiaryDate)
                             .OrderByDescending(group => group.Key)
                             .Select(dayGroup =>
                             {
@@ -39,7 +39,7 @@ public sealed class SqliteDiaryArchiveService : IDiaryArchiveService
                                         DiaryArchiveNodeKind.Entry,
                                         1,
                                         entry.Id,
-                                        DateOnly.FromDateTime(entry.CreatedAt.LocalDateTime),
+                                        entry.DiaryDate,
                                         []))
                                     .ToArray();
 

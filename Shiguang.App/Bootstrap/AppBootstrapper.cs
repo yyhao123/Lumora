@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Navigation;
+using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Navigation;
 using Shiguang.Core.Platform;
@@ -29,9 +30,11 @@ public static class AppBootstrapper
         services.AddSingleton<IMarkdownRenderService, PlainMarkdownRenderService>();
         services.AddSingleton<ITemplateService, DefaultTemplateService>();
         services.AddSingleton<INavigationService, NavigationService>();
+        services.AddSingleton<ISettingsService, SqliteSettingsService>();
 
-        // Default platform services are safe fallbacks; startup projects may override them later.
-        services.AddSingleton<IFilePickerService, DefaultFilePickerService>();
+        // The file picker is backed by Avalonia's StorageProvider; the host
+        // view registers its TopLevel with the service once attached.
+        services.AddSingleton<IFilePickerService, StorageProviderFilePickerService>();
         services.AddSingleton<INotificationService, NoopNotificationService>();
         services.AddSingleton<IPlatformInfoService, DefaultPlatformInfoService>();
 

@@ -28,7 +28,7 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
         command.CommandText = """
             SELECT Id, Title, Content, UpdatedAt
             FROM DiaryEntries
-            WHERE Title LIKE $keyword OR Content LIKE $keyword
+            WHERE DeletedAt IS NULL AND (Title LIKE $keyword OR Content LIKE $keyword)
             ORDER BY UpdatedAt DESC
             LIMIT 50;
             """;

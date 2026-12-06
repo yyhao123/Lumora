@@ -9,6 +9,7 @@ namespace Shiguang.App.ViewModels;
 public sealed partial class DiaryListViewModel : ViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
+    private bool _suppressEntrySelected;
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
@@ -18,6 +19,9 @@ public sealed partial class DiaryListViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isBusy;
+
+    [ObservableProperty]
+    private DateOnly _currentDate = DateOnly.FromDateTime(DateTime.Now);
 
     public DiaryListViewModel(IDiaryRepository diaryRepository)
     {
@@ -56,6 +60,7 @@ public sealed partial class DiaryListViewModel : ViewModelBase
 
     public async Task LoadByDateAsync(DateOnly date, Guid? selectedEntryId = null)
     {
+        CurrentDate = date;
         IsBusy = true;
         try
         {
@@ -76,41 +81,68 @@ public sealed partial class DiaryListViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Refreshes one entry inside the current list (used after auto-save)
+    /// without changing the selection or notifying the editor.
+    /// </summary>
+    public async Task UpdateEntryInPlaceAsync(Guid entryId)
+    {
+        var index = -1;
+        for (var i = 0; i < Entries.Count; i++)
+        {
+            if (Entries[i].Id == entryId)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+        {
+            return;
+        }
+
+        var fresh = await _diaryRepository.GetByIdAsync(entryId);
+        if (fresh is null)
+        {
+            return;
+        }
+
+        Entries[index] = fresh;
+        if (SelectedEntry?.Id == entryId)
+        {
+            _suppressEntrySelected = true;
+            SelectedEntry = fresh;
+            _suppressEntrySelected = false;
+        }
+    }
+
     [RelayCommand]
     private async Task NewAsync()
     {
-        var entry = await CreateEntryAsync(DateTimeOffset.Now, "Untitled");
-        await LoadAsync(entry.Id);
-        EntryCreated?.Invoke(this, EventArgs.Empty);
+        await CreateNewEntryAsync();
     }
 
-    public async Task<DiaryEntry> CreateTodayEntryAsync()
+    /// <summary>
+    /// Always creates a NEW entry for <see cref="CurrentDate"/> (one day can
+    /// hold many entries; there is no get-or-create semantics anymore),
+    /// selects it in the date's list and raises <see cref="EntryCreated"/>.
+    /// </summary>
+    public async Task<DiaryEntry> CreateNewEntryAsync()
     {
-        return await CreateEntryAsync(DateTimeOffset.Now, $"Daily note {DateTime.Now:yyyy-MM-dd}");
-    }
-
-    public async Task<DiaryEntry> GetOrCreateTodayEntryAsync()
-    {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        var entries = await _diaryRepository.ListByDateAsync(today);
-        var existingEntry = entries
-            .OrderByDescending(entry => entry.UpdatedAt)
-            .FirstOrDefault();
-
-        return existingEntry ?? await CreateTodayEntryAsync();
-    }
-
-    private async Task<DiaryEntry> CreateEntryAsync(DateTimeOffset createdAt, string title)
-    {
+        var now = DateTimeOffset.Now;
         var entry = new DiaryEntry
         {
-            Title = title,
-            Content = $"# {title}{Environment.NewLine}{Environment.NewLine}",
-            CreatedAt = createdAt,
-            UpdatedAt = createdAt
+            Title = "Untitled",
+            Content = $"# Untitled{Environment.NewLine}{Environment.NewLine}",
+            DiaryDate = CurrentDate,
+            CreatedAt = now,
+            UpdatedAt = now
         };
 
         await _diaryRepository.SaveAsync(entry);
+        await LoadByDateAsync(CurrentDate, entry.Id);
+        EntryCreated?.Invoke(this, EventArgs.Empty);
         return entry;
     }
 
@@ -129,6 +161,11 @@ public sealed partial class DiaryListViewModel : ViewModelBase
 
     partial void OnSelectedEntryChanged(DiaryEntry? value)
     {
+        if (_suppressEntrySelected)
+        {
+            return;
+        }
+
         EntrySelected?.Invoke(this, value);
     }
 }

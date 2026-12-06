@@ -1,0 +1,116 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using Shiguang.Core.Services;
+using Shiguang.Infrastructure.Options;
+
+namespace Shiguang.Infrastructure.Data;
+
+/// <summary>
+/// <see cref="ISettingsService"/> backed by the AppSettings key-value table
+/// in the main Shiguang SQLite database (created by the v2 migration).
+/// Values are stored as invariant-culture strings.
+/// </summary>
+public sealed class SqliteSettingsService : ISettingsService
+{
+    private readonly string _connectionString;
+
+    public SqliteSettingsService(StorageOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var directory = Path.GetDirectoryName(options.DatabasePath);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        SQLitePCL.Batteries_V2.Init();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = options.DatabasePath }.ToString();
+    }
+
+    public event EventHandler<string>? SettingsChanged;
+
+    public async Task<T> GetAsync<T>(string key, T defaultValue, CancellationToken cancellationToken = default)
+    {
+        var raw = await GetRawAsync(key, cancellationToken).ConfigureAwait(false);
+        return raw is null ? defaultValue : (T)ConvertFromString(raw, typeof(T));
+    }
+
+    public async Task SetAsync<T>(string key, T value, CancellationToken cancellationToken = default)
+    {
+        var raw = ConvertToString(value);
+
+        await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO AppSettings (Key, Value)
+            VALUES ($key, $value)
+            ON CONFLICT(Key) DO UPDATE SET Value = excluded.Value;
+            """;
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", raw);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        SettingsChanged?.Invoke(this, key);
+    }
+
+    private async Task<string?> GetRawAsync(string key, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Value FROM AppSettings WHERE Key = $key;";
+        command.Parameters.AddWithValue("$key", key);
+        var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return result as string;
+    }
+
+    private async Task<SqliteConnection> OpenMigratedConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken).ConfigureAwait(false);
+        return connection;
+    }
+
+    private static string ConvertToString<T>(T value)
+    {
+        return value switch
+        {
+            null => string.Empty,
+            string text => text,
+            bool flag => flag.ToString(),
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? string.Empty
+        };
+    }
+
+    private static object ConvertFromString(string raw, Type targetType)
+    {
+        if (targetType == typeof(string))
+        {
+            return raw;
+        }
+
+        if (targetType == typeof(int))
+        {
+            return int.Parse(raw, CultureInfo.InvariantCulture);
+        }
+
+        if (targetType == typeof(bool))
+        {
+            return bool.Parse(raw);
+        }
+
+        if (targetType == typeof(long))
+        {
+            return long.Parse(raw, CultureInfo.InvariantCulture);
+        }
+
+        if (targetType == typeof(double))
+        {
+            return double.Parse(raw, CultureInfo.InvariantCulture);
+        }
+
+        throw new NotSupportedException($"Settings values of type {targetType.Name} are not supported.");
+    }
+}

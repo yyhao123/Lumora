@@ -3,7 +3,9 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Shiguang.App.ViewModels;
+using Shiguang.Core.Services;
 
 namespace Shiguang.App.Views;
 
@@ -11,9 +13,11 @@ public partial class DiaryEditorView : UserControl
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
+    private readonly DispatcherTimer _autoSaveTimer;
     private DiaryEditorViewModel? _currentViewModel;
     private bool _isWebViewReady;
     private bool _isApplyingDocument;
+    private bool _isAutoSaving;
 
     public DiaryEditorView()
     {
@@ -23,6 +27,14 @@ public partial class DiaryEditorView : UserControl
         EditorWebView.AdapterCreated += OnWebViewAdapterCreated;
         EditorWebView.NavigationCompleted += OnWebViewNavigationCompleted;
         EditorWebView.WebMessageReceived += OnWebViewMessageReceived;
+
+        // Auto-save (Phase 0): while the document is dirty, a UI-thread timer
+        // pulls the current HTML from the WebView and saves through the same
+        // path as the Save button. Interval/enabled come from settings via
+        // the view-model and are re-applied whenever they change.
+        _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(SettingKeys.DefaultAutoSaveIntervalSeconds) };
+        _autoSaveTimer.Tick += OnAutoSaveTimerTick;
+        _autoSaveTimer.Start();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -31,6 +43,9 @@ public partial class DiaryEditorView : UserControl
         {
             _currentViewModel.EditorDocumentReloadRequested -= OnEditorDocumentReloadRequested;
             _currentViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _currentViewModel.SaveRequested -= OnSaveRequested;
+            _currentViewModel.EditorCommandRequested -= OnEditorCommandRequested;
+            _currentViewModel.ImageInsertRequested -= OnImageInsertRequested;
         }
 
         _currentViewModel = DataContext as DiaryEditorViewModel;
@@ -41,8 +56,80 @@ public partial class DiaryEditorView : UserControl
 
         _currentViewModel.EditorDocumentReloadRequested += OnEditorDocumentReloadRequested;
         _currentViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _currentViewModel.SaveRequested += OnSaveRequested;
+        _currentViewModel.EditorCommandRequested += OnEditorCommandRequested;
+        _currentViewModel.ImageInsertRequested += OnImageInsertRequested;
+        ApplyAutoSaveSettings();
         _ = ApplyCurrentDocumentAsync();
         _ = ApplyEditorAppearanceAsync();
+    }
+
+    private async void OnSaveRequested(object? sender, EventArgs e)
+    {
+        if (_currentViewModel is null)
+        {
+            return;
+        }
+
+        var html = await GetEditorHtmlAsync();
+        await _currentViewModel.SaveFromEditorAsync(html);
+    }
+
+    private async void OnEditorCommandRequested(object? sender, string command)
+    {
+        if (command is "undo" or "redo")
+        {
+            await ExecuteEditorScriptAsync($"window.shiguang.exec('{command}');");
+        }
+    }
+
+    private async void OnImageInsertRequested(object? sender, Shiguang.Core.Attachments.EditorImageInsertResult result)
+    {
+        await ExecuteEditorScriptAsync(
+            $"window.shiguang.insertImage('{EscapeJs(result.DisplaySource)}', 'image', '{EscapeJs(result.StoredSource)}');");
+    }
+
+    private async void OnAutoSaveTimerTick(object? sender, EventArgs e)
+    {
+        if (_isAutoSaving || _currentViewModel is not { IsDirty: true } viewModel)
+        {
+            return;
+        }
+
+        if (!viewModel.AutoSaveEnabled || !_isWebViewReady || _isApplyingDocument)
+        {
+            return;
+        }
+
+        _isAutoSaving = true;
+        try
+        {
+            var html = await GetEditorHtmlAsync();
+            await viewModel.SaveFromEditorAsync(html, isAutoSave: true);
+        }
+        catch
+        {
+            // Auto-save failures are transient (e.g. WebView mid-navigation);
+            // the document stays dirty and the next tick retries.
+        }
+        finally
+        {
+            _isAutoSaving = false;
+        }
+    }
+
+    private void ApplyAutoSaveSettings()
+    {
+        if (_currentViewModel is null)
+        {
+            return;
+        }
+
+        var interval = TimeSpan.FromSeconds(Math.Clamp(_currentViewModel.AutoSaveIntervalSeconds, 5, 300));
+        if (_autoSaveTimer.Interval != interval)
+        {
+            _autoSaveTimer.Interval = interval;
+        }
     }
 
     private void OnWebViewAdapterCreated(object? sender, WebViewAdapterEventArgs e)
@@ -74,6 +161,11 @@ public partial class DiaryEditorView : UserControl
         if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
         {
             await ApplyEditorAppearanceAsync();
+        }
+
+        if (e.PropertyName is nameof(DiaryEditorViewModel.AutoSaveIntervalSeconds) or nameof(DiaryEditorViewModel.AutoSaveEnabled))
+        {
+            ApplyAutoSaveSettings();
         }
     }
 
@@ -459,6 +551,12 @@ public partial class DiaryEditorView : UserControl
         exec(command) {
           editor.focus();
           switch (command) {
+            case 'undo':
+              document.execCommand('undo');
+              break;
+            case 'redo':
+              document.execCommand('redo');
+              break;
             case 'heading':
               document.execCommand('formatBlock', false, 'h2');
               break;
