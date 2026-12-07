@@ -1,6 +1,19 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="splash_background">#FFFFFF</color>
+  <!-- Splash background: the shell's charcoal (#2B2F31, MobileMainView
+       root), NOT white. In light system mode the old #FFFFFF was a
+       ready-made full-screen white source at the window layer: any
+       frame the Avalonia surface had not supplied yet (e.g. the frame
+       a touch/scroll gesture starts on) composited over this color.
+       Matching the first app frame exactly also makes the
+       splash-to-UI handoff seamless. values-night keeps its own
+       #212121; both are dark charcoals now. -->
+  <color name="splash_background">#2B2F31</color>
+  <!-- Opaque background for the post-splash main window
+       (MyTheme.Main, values-v31): the same shell charcoal, so the
+       window layer beneath the Avalonia surface can never show
+       through as white (or as the launcher) on an unsupplied frame. -->
+  <color name="window_background">#2B2F31</color>
   <!-- Adaptive-icon background: the charcoal sampled from the icon artwork. -->
   <color name="icon_background">#242529</color>
 </resources>
