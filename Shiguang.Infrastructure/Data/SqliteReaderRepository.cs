@@ -168,12 +168,14 @@ public sealed class SqliteReaderRepository : IReaderRepository
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        // Excerpts are NOT in this cascade (user ruling, excerpt-diary
+        // batch): they carry the user's own annotations and live on in
+        // the diary stream as orphans after their book is gone.
         foreach (var sql in new[]
         {
             "DELETE FROM ReaderChapterIndex WHERE BookId = $id;",
             "DELETE FROM ReaderProgress WHERE BookId = $id;",
             "DELETE FROM ReaderBookmarks WHERE BookId = $id;",
-            "DELETE FROM ReaderExcerpts WHERE BookId = $id;",
             "DELETE FROM ReaderBooks WHERE Id = $id;",
         })
         {
@@ -363,14 +365,37 @@ public sealed class SqliteReaderRepository : IReaderRepository
         await ExecuteBookScopedAsync("DELETE FROM ReaderBookmarks WHERE BookId = $bookId;", bookId, cancellationToken).ConfigureAwait(false);
     }
 
+    private const string ExcerptColumns = """
+        Id, BookId, ChapterIndex, StartOffset, EndOffset, ChapterTitle, BookTitle, Text, Note, NoteUpdatedAt, PipelineVersion, CreatedAt
+        """;
+
+    private static ReaderExcerptRecord ReadExcerpt(SqliteDataReader reader)
+    {
+        return new ReaderExcerptRecord
+        {
+            Id = Guid.Parse(reader.GetString(0)),
+            BookId = Guid.Parse(reader.GetString(1)),
+            ChapterIndex = reader.GetInt32(2),
+            StartOffset = reader.GetInt32(3),
+            EndOffset = reader.GetInt32(4),
+            ChapterTitle = reader.GetString(5),
+            BookTitle = reader.GetString(6),
+            Text = reader.GetString(7),
+            Note = reader.IsDBNull(8) ? null : reader.GetString(8),
+            NoteUpdatedAt = reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9)),
+            PipelineVersion = reader.GetInt32(10),
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(11)),
+        };
+    }
+
     public async Task<IReadOnlyList<ReaderExcerptRecord>> ListExcerptsAsync(Guid bookId, CancellationToken cancellationToken = default)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, BookId, ChapterIndex, StartOffset, EndOffset, ChapterTitle, Text, Note, PipelineVersion, CreatedAt
+        command.CommandText = $"""
+            SELECT {ExcerptColumns}
             FROM ReaderExcerpts
             WHERE BookId = $bookId
             ORDER BY CreatedAt DESC, Id DESC;
@@ -381,19 +406,39 @@ public sealed class SqliteReaderRepository : IReaderRepository
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            excerpts.Add(new ReaderExcerptRecord
-            {
-                Id = Guid.Parse(reader.GetString(0)),
-                BookId = Guid.Parse(reader.GetString(1)),
-                ChapterIndex = reader.GetInt32(2),
-                StartOffset = reader.GetInt32(3),
-                EndOffset = reader.GetInt32(4),
-                ChapterTitle = reader.GetString(5),
-                Text = reader.GetString(6),
-                Note = reader.IsDBNull(7) ? null : reader.GetString(7),
-                PipelineVersion = reader.GetInt32(8),
-                CreatedAt = DateTimeOffset.Parse(reader.GetString(9)),
-            });
+            excerpts.Add(ReadExcerpt(reader));
+        }
+
+        return excerpts;
+    }
+
+    public async Task<IReadOnlyList<ReaderExcerptRecord>> ListAllExcerptsAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // The LEFT JOIN computes BookExists: excerpts survive their
+        // book (excerpt-diary batch), so an excerpt whose book row is
+        // gone comes back as an orphan with the flag off. The columns
+        // are table-qualified here — bare names would be ambiguous
+        // against ReaderBooks.
+        command.CommandText = """
+            SELECT e.Id, e.BookId, e.ChapterIndex, e.StartOffset, e.EndOffset, e.ChapterTitle, e.BookTitle,
+                   e.Text, e.Note, e.NoteUpdatedAt, e.PipelineVersion, e.CreatedAt,
+                   CASE WHEN b.Id IS NULL THEN 0 ELSE 1 END
+            FROM ReaderExcerpts e
+            LEFT JOIN ReaderBooks b ON b.Id = e.BookId
+            ORDER BY e.CreatedAt DESC, e.Id DESC;
+            """;
+
+        var excerpts = new List<ReaderExcerptRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var excerpt = ReadExcerpt(reader);
+            excerpt.BookExists = reader.GetInt32(12) != 0;
+            excerpts.Add(excerpt);
         }
 
         return excerpts;
@@ -407,15 +452,17 @@ public sealed class SqliteReaderRepository : IReaderRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO ReaderExcerpts (Id, BookId, ChapterIndex, StartOffset, EndOffset, ChapterTitle, Text, Note, PipelineVersion, CreatedAt)
-            VALUES ($id, $bookId, $chapterIndex, $startOffset, $endOffset, $chapterTitle, $text, $note, $pipelineVersion, $createdAt)
+            INSERT INTO ReaderExcerpts (Id, BookId, ChapterIndex, StartOffset, EndOffset, ChapterTitle, BookTitle, Text, Note, NoteUpdatedAt, PipelineVersion, CreatedAt)
+            VALUES ($id, $bookId, $chapterIndex, $startOffset, $endOffset, $chapterTitle, $bookTitle, $text, $note, $noteUpdatedAt, $pipelineVersion, $createdAt)
             ON CONFLICT(Id) DO UPDATE SET
                 ChapterIndex = excluded.ChapterIndex,
                 StartOffset = excluded.StartOffset,
                 EndOffset = excluded.EndOffset,
                 ChapterTitle = excluded.ChapterTitle,
+                BookTitle = excluded.BookTitle,
                 Text = excluded.Text,
                 Note = excluded.Note,
+                NoteUpdatedAt = excluded.NoteUpdatedAt,
                 PipelineVersion = excluded.PipelineVersion;
             """;
         command.Parameters.AddWithValue("$id", excerpt.Id.ToString());
@@ -424,8 +471,10 @@ public sealed class SqliteReaderRepository : IReaderRepository
         command.Parameters.AddWithValue("$startOffset", excerpt.StartOffset);
         command.Parameters.AddWithValue("$endOffset", excerpt.EndOffset);
         command.Parameters.AddWithValue("$chapterTitle", excerpt.ChapterTitle);
+        command.Parameters.AddWithValue("$bookTitle", excerpt.BookTitle);
         command.Parameters.AddWithValue("$text", excerpt.Text);
         command.Parameters.AddWithValue("$note", (object?)excerpt.Note ?? DBNull.Value);
+        command.Parameters.AddWithValue("$noteUpdatedAt", (object?)excerpt.NoteUpdatedAt?.ToString("O") ?? DBNull.Value);
         command.Parameters.AddWithValue("$pipelineVersion", excerpt.PipelineVersion);
         command.Parameters.AddWithValue("$createdAt", excerpt.CreatedAt.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

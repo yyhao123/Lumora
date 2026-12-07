@@ -1463,6 +1463,7 @@ public sealed class ReaderSessionViewModel : ViewModelBase
             StartOffset = selection.StartOffset,
             EndOffset = selection.EndOffset,
             ChapterTitle = chapterTitle,
+            BookTitle = _book.Title,
             Text = text,
             PipelineVersion = TextPipeline.CurrentVersion,
             CreatedAt = DateTimeOffset.UtcNow,

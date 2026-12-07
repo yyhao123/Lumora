@@ -432,8 +432,84 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:MobileTimelineDayViewModel">
                           <StackPanel>
-                            <ItemsControl ItemsSource="{Binding Entries}"
-                                          ItemTemplate="{StaticResource DiaryCardTemplate}" />
+                            <!-- Entries and excerpt cards interleaved
+                                 by time (excerpt-diary batch): Items is
+                                 the merged list; the two DataTemplates
+                                 pick the card shape by runtime type. -->
+                            <ItemsControl ItemsSource="{Binding Items}">
+                              <ItemsControl.DataTemplates>
+                                <DataTemplate x:DataType="vm:MobileEntryCardViewModel">
+                                  <ContentControl Content="{Binding}"
+                                                  ContentTemplate="{StaticResource DiaryCardTemplate}" />
+                                </DataTemplate>
+                                <DataTemplate x:DataType="vm:MobileExcerptCardViewModel">
+                                  <Grid ColumnDefinitions="54,*"
+                                        Margin="0,0,0,12">
+                                    <StackPanel Margin="0,12,0,0">
+                                      <TextBlock Text="{Binding DayNumberText}"
+                                                 FontSize="28"
+                                                 FontWeight="SemiBold"
+                                                 HorizontalAlignment="Center" />
+                                      <TextBlock Text="{Binding RailMonthText}"
+                                                 FontSize="10"
+                                                 Foreground="#9BA1A5"
+                                                 HorizontalAlignment="Center"
+                                                 Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Classes="diary-card"
+                                            Command="{Binding $parent[UserControl].DataContext.OpenExcerptDetailCommand}"
+                                            CommandParameter="{Binding}">
+                                      <StackPanel>
+                                        <Grid ColumnDefinitions="*,Auto">
+                                          <TextBlock Text="{Binding SourceText}"
+                                                     FontSize="13"
+                                                     Foreground="#9BA1A5"
+                                                     TextTrimming="CharacterEllipsis"
+                                                     VerticalAlignment="Center" />
+                                          <Border Grid.Column="1"
+                                                  Background="#F59E0B"
+                                                  CornerRadius="4"
+                                                  Padding="5,1"
+                                                  Margin="8,0,0,0"
+                                                  VerticalAlignment="Center">
+                                            <TextBlock Text="书摘"
+                                                       FontSize="10"
+                                                       Foreground="#1F2325"
+                                                       FontWeight="SemiBold" />
+                                          </Border>
+                                        </Grid>
+                                        <Grid Margin="0,6,0,0"
+                                              ColumnDefinitions="3,*">
+                                          <Border Background="#F59E0B"
+                                                  CornerRadius="1.5" />
+                                          <TextBlock Grid.Column="1"
+                                                     Margin="8,0,0,0"
+                                                     Text="{Binding QuoteText}"
+                                                     FontSize="14"
+                                                     Opacity="0.9"
+                                                     TextWrapping="Wrap"
+                                                     MaxLines="3"
+                                                     TextTrimming="CharacterEllipsis"
+                                                     IsVisible="{Binding HasQuote}" />
+                                        </Grid>
+                                        <TextBlock Margin="0,6,0,0"
+                                                   Text="{Binding NotePreviewText}"
+                                                   FontSize="12"
+                                                   Foreground="#F59E0B"
+                                                   Opacity="0.85"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   IsVisible="{Binding HasNote}" />
+                                        <TextBlock Margin="0,8,0,0"
+                                                   Text="{Binding FooterText}"
+                                                   FontSize="11"
+                                                   Foreground="#9BA1A5" />
+                                      </StackPanel>
+                                    </Button>
+                                  </Grid>
+                                </DataTemplate>
+                              </ItemsControl.DataTemplates>
+                            </ItemsControl>
                             <Button Classes="day-add"
                                     Content="+"
                                     HorizontalAlignment="Left"
@@ -1830,6 +1906,73 @@
                          FontSize="15"
                          Foreground="#F87171" />
             </Button>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Excerpt card action dialog (excerpt-diary batch): the excerpt
+           cards' own long-press menu — 打开 / 复制引文 / 删除书摘 only
+           (an excerpt is not an entry: no 置顶/收藏/标签）. Delete runs
+           an in-sheet two-step confirm because it deletes the excerpt
+           itself, with no recycle bin to catch it. -->
+      <Grid Background="#99000000"
+            IsVisible="{Binding Diary.ExcerptActions.IsSheetOpen}"
+            PointerPressed="OnExcerptSheetOverlayPointerPressed">
+        <Border HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                MaxWidth="320"
+                Margin="36,0"
+                Background="#3A3F42"
+                CornerRadius="16"
+                Padding="16,14,16,16">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock VerticalAlignment="Center"
+                         Text="{Binding Diary.ExcerptActions.SheetTitle}"
+                         FontWeight="SemiBold"
+                         FontSize="16"
+                         TextTrimming="CharacterEllipsis" />
+              <Button Grid.Column="1"
+                      Content="关闭"
+                      Command="{Binding Diary.ExcerptActions.CloseExcerptSheetCommand}" />
+            </Grid>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding Diary.ExcerptActions.ShowActionRows}">
+              <Button Classes="sheet-row"
+                      Command="{Binding Diary.ExcerptActions.OpenDetailCommand}">
+                <TextBlock Text="打开"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="sheet-row"
+                      Command="{Binding Diary.ExcerptActions.CopyQuoteCommand}">
+                <TextBlock Text="复制引文"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="sheet-row"
+                      Command="{Binding Diary.ExcerptActions.RequestDeleteCommand}">
+                <TextBlock Text="删除书摘"
+                           FontSize="15"
+                           Foreground="#F87171" />
+              </Button>
+            </StackPanel>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding Diary.ExcerptActions.IsConfirmingDelete}">
+              <TextBlock Text="删除这条书摘？删除后不可恢复。"
+                         FontSize="13"
+                         Foreground="#9BA1A5"
+                         TextWrapping="Wrap" />
+              <Button Classes="sheet-row"
+                      Command="{Binding Diary.ExcerptActions.ConfirmDeleteCommand}">
+                <TextBlock Text="确认删除"
+                           FontSize="15"
+                           Foreground="#F87171" />
+              </Button>
+              <Button Classes="sheet-row"
+                      Command="{Binding Diary.ExcerptActions.CancelDeleteCommand}">
+                <TextBlock Text="取消"
+                           FontSize="15" />
+              </Button>
+            </StackPanel>
           </StackPanel>
         </Border>
       </Grid>
@@ -3288,6 +3431,125 @@
         </Grid>
         <views:SshServersView Grid.Row="1"
                               DataContext="{Binding Servers}" />
+      </Grid>
+    </Grid>
+
+    <!-- Excerpt detail page (excerpt-diary batch): full-screen page
+         above the diary stream, below the reader overlays (jumping to
+         the source raises those over it). Source header, the quote as
+         a read-only quote block, then the note editor — the quote is
+         the quotation, the note is the user's text. Closing runs the
+         shell's close command, which flushes the note first. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="#2B2F31"
+          IsVisible="{Binding IsExcerptDetailOpen}">
+      <Grid RowDefinitions="Auto,*">
+        <Border Padding="8,6"
+                Background="#3A3F42"
+                BorderBrush="#242729"
+                BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="Auto,*">
+            <Button Content="&lt; 返回"
+                    Command="{Binding CloseExcerptDetailCommand}" />
+            <TextBlock Grid.Column="1"
+                       Margin="10,0,0,0"
+                       VerticalAlignment="Center"
+                       Text="书摘"
+                       FontSize="16"
+                       FontWeight="SemiBold" />
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="12"
+                      Spacing="12">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding ExcerptDetail.SourceText}"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         TextWrapping="Wrap" />
+              <TextBlock Text="{Binding ExcerptDetail.CreatedText}"
+                         FontSize="12"
+                         Foreground="#9BA1A5" />
+              <TextBlock Text="{Binding ExcerptDetail.NoteUpdatedText}"
+                         FontSize="12"
+                         Foreground="#9BA1A5"
+                         IsVisible="{Binding ExcerptDetail.HasNoteUpdated}" />
+            </StackPanel>
+            <Border Background="#34383A"
+                    BorderBrush="#4A4F52"
+                    BorderThickness="1"
+                    CornerRadius="10">
+              <Grid ColumnDefinitions="3,*">
+                <Border Background="#F59E0B"
+                        CornerRadius="1.5"
+                        Margin="10,12,0,12" />
+                <TextBlock Grid.Column="1"
+                           Margin="12,12,14,12"
+                           Text="{Binding ExcerptDetail.QuoteText}"
+                           FontSize="15"
+                           TextWrapping="Wrap" />
+              </Grid>
+            </Border>
+            <TextBlock Text="批注"
+                       FontSize="14"
+                       FontWeight="SemiBold" />
+            <TextBox Text="{Binding ExcerptDetail.NoteText}"
+                     PlaceholderText="写点批注…"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     MinHeight="120" />
+            <TextBlock Text="{Binding ExcerptDetail.NoteStatusText}"
+                       FontSize="12"
+                       Foreground="#9BA1A5" />
+            <Button Content="跳回原文"
+                    Background="#F59E0B"
+                    Foreground="#1F2325"
+                    FontWeight="SemiBold"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="0,10"
+                    Command="{Binding ExcerptDetail.JumpToSourceCommand}"
+                    IsEnabled="{Binding ExcerptDetail.CanJump}" />
+            <TextBlock Text="原书已删除"
+                       FontSize="12"
+                       Foreground="#9BA1A5"
+                       HorizontalAlignment="Center"
+                       IsVisible="{Binding ExcerptDetail.ShowBookDeleted}" />
+            <Button Classes="sheet-row"
+                    Command="{Binding ExcerptDetail.CopyQuoteCommand}">
+              <TextBlock Text="复制引文"
+                         FontSize="15" />
+            </Button>
+            <Button Classes="sheet-row"
+                    Command="{Binding ExcerptDetail.RequestDeleteCommand}"
+                    IsVisible="{Binding ExcerptDetail.ShowDeleteRow}">
+              <TextBlock Text="删除书摘"
+                         FontSize="15"
+                         Foreground="#F87171" />
+            </Button>
+            <Grid ColumnDefinitions="*,*"
+                  ColumnSpacing="8"
+                  IsVisible="{Binding ExcerptDetail.IsConfirmingDelete}">
+              <Button Content="确认删除"
+                      Background="#7F1D1D"
+                      Foreground="#FECACA"
+                      FontWeight="SemiBold"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Padding="0,10"
+                      Command="{Binding ExcerptDetail.ConfirmDeleteCommand}" />
+              <Button Grid.Column="1"
+                      Content="取消"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Padding="0,10"
+                      Command="{Binding ExcerptDetail.CancelDeleteCommand}" />
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
       </Grid>
     </Grid>
 

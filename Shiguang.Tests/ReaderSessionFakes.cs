@@ -84,6 +84,27 @@ internal sealed class FakeReaderRepository : IReaderRepository
         Task.FromResult<IReadOnlyList<ReaderExcerptRecord>>(
             [.. Excerpts.Where(e => e.BookId == bookId).OrderByDescending(e => e.CreatedAt)]);
 
+    public Task<IReadOnlyList<ReaderExcerptRecord>> ListAllExcerptsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ReaderExcerptRecord>>(
+            [.. Excerpts
+                .OrderByDescending(e => e.CreatedAt)
+                .Select(e => new ReaderExcerptRecord
+                {
+                    Id = e.Id,
+                    BookId = e.BookId,
+                    ChapterIndex = e.ChapterIndex,
+                    StartOffset = e.StartOffset,
+                    EndOffset = e.EndOffset,
+                    ChapterTitle = e.ChapterTitle,
+                    BookTitle = e.BookTitle,
+                    Text = e.Text,
+                    Note = e.Note,
+                    NoteUpdatedAt = e.NoteUpdatedAt,
+                    PipelineVersion = e.PipelineVersion,
+                    CreatedAt = e.CreatedAt,
+                    BookExists = Books.ContainsKey(e.BookId),
+                })]);
+
     public Task SaveExcerptAsync(ReaderExcerptRecord excerpt, CancellationToken cancellationToken = default)
     {
         Excerpts.RemoveAll(e => e.Id == excerpt.Id);

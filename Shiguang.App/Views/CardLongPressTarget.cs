@@ -35,9 +35,26 @@ public static class CardLongPressTarget
     /// </summary>
     public static MobileEntryCardViewModel? FindCard(Visual? hitElement)
     {
+        return Find<MobileEntryCardViewModel>(hitElement);
+    }
+
+    /// <summary>
+    /// The excerpt card whose button contains <paramref name="hitElement"/>,
+    /// or null when the press did not land inside an excerpt card button
+    /// (excerpt-diary batch: excerpt cards share the stream and the
+    /// long-press mechanism, but open their own menu).
+    /// </summary>
+    public static MobileExcerptCardViewModel? FindExcerptCard(Visual? hitElement)
+    {
+        return Find<MobileExcerptCardViewModel>(hitElement);
+    }
+
+    private static T? Find<T>(Visual? hitElement)
+        where T : class
+    {
         for (var current = hitElement; current is not null; current = current.GetVisualParent())
         {
-            if (current is Button { DataContext: MobileEntryCardViewModel card })
+            if (current is Button { DataContext: T card })
             {
                 return card;
             }
@@ -45,7 +62,7 @@ public static class CardLongPressTarget
 
         for (StyledElement? current = hitElement; current is not null; current = current.Parent)
         {
-            if (current is Button { DataContext: MobileEntryCardViewModel card })
+            if (current is Button { DataContext: T card })
             {
                 return card;
             }

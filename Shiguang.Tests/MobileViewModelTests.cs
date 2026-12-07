@@ -463,7 +463,9 @@ public sealed class MobileViewModelTests
             new StatisticsPanelViewModel(statisticsService ?? new FakeStatisticsService()),
             repository,
             new FakeAttachmentRepository(),
-            new FakeTagRepository());
+            new FakeTagRepository(),
+            new FakeReaderRepository(),
+            new RecordingClipboardService());
     }
 
     private static DiaryEditorViewModel CreateEditorViewModel()

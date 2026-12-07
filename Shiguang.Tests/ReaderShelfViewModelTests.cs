@@ -74,6 +74,9 @@ public sealed class ReaderShelfViewModelTests
         public Task<IReadOnlyList<ReaderExcerptRecord>> ListExcerptsAsync(Guid bookId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ReaderExcerptRecord>>([]);
 
+        public Task<IReadOnlyList<ReaderExcerptRecord>> ListAllExcerptsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ReaderExcerptRecord>>([]);
+
         public Task SaveExcerptAsync(ReaderExcerptRecord excerpt, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task DeleteExcerptAsync(Guid excerptId, CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Media;
 using Shiguang.Core.Reader.Layout;
 
@@ -245,6 +246,145 @@ public sealed class ReaderSelectionDragGate
         ReaderScrollMotion.GesturePan => !IsDragging,
         _ => true,
     };
+}
+
+/// <summary>
+/// One press's candidacy for becoming a long-press selection
+/// (B4 fix round 2 — the false-trigger round, user-reported on
+/// device: ordinary reading slides kept turning into selections).
+///
+/// B4's cancellation rule was net displacement only: the candidate
+/// died when the finger ended up more than 10 DIPs from the press
+/// point. Two real reading gestures never trip that rule yet are
+/// never a hold: a slow slide that pauses mid-travel (the finger
+/// creeps a few DIPs, the page follows, then the finger rests the
+/// remaining time to 550 ms), and small back-and-forth rubbing
+/// (the net displacement stays near zero while the finger walks a
+/// long path). And in scroll mode the surface itself testifies
+/// against the press: once the offset moves — the finger's own
+/// pan, or a previous fling's inertia still running when the
+/// finger landed — the press belongs to a scroll, however still
+/// the finger afterwards sits.
+///
+/// The candidacy therefore dies on ANY of:
+///   • net displacement beyond <see cref="MaxNetTravel"/> (the
+///     original B4 rule, unchanged);
+///   • accumulated path length beyond <see cref="MaxPathLength"/>,
+///     summed per move segment with a noise floor — rubbing dies
+///     here even though its net displacement stays tiny;
+///   • an external <see cref="Cancel"/>: the view reports that
+///     the scroll offset changed under the press, that a page-turn
+///     drag started, or that the press ended / lost capture.
+///
+/// Death is final within the press: no later stillness revives
+/// the candidate — the finger must lift and press again. A truly
+/// still hold is untouched: a resting finger's sensor jitter
+/// arrives as sub-floor segments that accumulate nothing, so the
+/// 550 ms tick still fires (via <see cref="TryFire"/>) exactly as
+/// before, and everything after the fire — the handle drag, the
+/// capture steal — is the B4 fix round's machinery, unchanged.
+/// </summary>
+public sealed class ReaderLongPressCandidate
+{
+    /// <summary>Net displacement (DIPs from the press point) beyond which the press is travel, not a hold — B4's original rule.</summary>
+    public const double MaxNetTravel = 10;
+
+    /// <summary>
+    /// Accumulated path (DIPs) beyond which the press is travel
+    /// even when its net displacement stays small. Roughly two and
+    /// a half times the net limit: a genuine hold's few small
+    /// repositioning segments (a handful of DIPs each) never reach
+    /// it, while one rub stroke of ±6 DIPs already spends half of
+    /// it, so rubbing dies within a stroke or two — long before
+    /// the 550 ms tick.
+    /// </summary>
+    public const double MaxPathLength = 24;
+
+    /// <summary>
+    /// Per-segment noise floor (DIPs): a move segment shorter than
+    /// this counts nothing toward the path. A resting finger's
+    /// jitter is sub-2-DIP; without the floor, hundreds of jitter
+    /// segments over 550 ms could sum into a false cancellation of
+    /// a genuine hold.
+    /// </summary>
+    public const double SegmentNoiseFloor = 2;
+
+    private Point _pressPoint;
+    private Point _lastPoint;
+    private double _pathLength;
+
+    /// <summary>True while this press can still become a selection.</summary>
+    public bool IsPending { get; private set; }
+
+    /// <summary>True once the candidate has fired (the tick consumed it).</summary>
+    public bool HasFired { get; private set; }
+
+    /// <summary>The point the live (or fired) press went down at — the selection hit-test point.</summary>
+    public Point PressPoint => _pressPoint;
+
+    /// <summary>Begins the candidacy for a fresh press. Any previous press's state is discarded.</summary>
+    public void Press(Point point)
+    {
+        _pressPoint = point;
+        _lastPoint = point;
+        _pathLength = 0;
+        IsPending = true;
+        HasFired = false;
+    }
+
+    /// <summary>
+    /// Feeds one pointer move. Returns <see cref="IsPending"/>
+    /// after the move: false means the press is dead — it cannot
+    /// fire later in this press, however long the finger now rests.
+    /// Moves fed while not pending are ignored (no resurrection).
+    /// </summary>
+    public bool ObserveMove(Point point)
+    {
+        if (!IsPending)
+        {
+            return false;
+        }
+
+        var segmentX = point.X - _lastPoint.X;
+        var segmentY = point.Y - _lastPoint.Y;
+        var segment = Math.Sqrt(segmentX * segmentX + segmentY * segmentY);
+        if (segment >= SegmentNoiseFloor)
+        {
+            _pathLength += segment;
+        }
+
+        _lastPoint = point;
+
+        var netX = point.X - _pressPoint.X;
+        var netY = point.Y - _pressPoint.Y;
+        if (netX * netX + netY * netY > MaxNetTravel * MaxNetTravel || _pathLength > MaxPathLength)
+        {
+            IsPending = false;
+        }
+
+        return IsPending;
+    }
+
+    /// <summary>
+    /// External kill: the surface scrolled under the press, a
+    /// page-turn drag started, or the press ended / lost capture.
+    /// Final within the press — only a fresh <see cref="Press"/>
+    /// starts a new candidacy.
+    /// </summary>
+    public void Cancel() => IsPending = false;
+
+    /// <summary>The 550 ms tick asks: fires exactly once, and only while still pending.</summary>
+    public bool TryFire()
+    {
+        if (!IsPending)
+        {
+            return false;
+        }
+
+        IsPending = false;
+        HasFired = true;
+        return true;
+    }
 }
 
 /// <summary>

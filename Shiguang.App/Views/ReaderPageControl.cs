@@ -92,6 +92,7 @@ public sealed class ReaderPageControl : Control
     private ReaderSelectionRange? _transientHighlight;
     private IBrush _selectionBrush = Brushes.Transparent;
     private readonly DispatcherTimer _longPressTimer;
+    private readonly ReaderLongPressCandidate _longPress = new();
     private bool _longPressFired;
     private ReaderSelectionHandle? _dragHandle;
     private DispatcherTimer? _edgeFlipTimer;
@@ -410,6 +411,7 @@ public sealed class ReaderPageControl : Control
         _dragTarget = null;
         _prevMoveX = _lastMoveX = _pressPoint.X;
         _prevMoveTime = _lastMoveTime = DateTimeOffset.UtcNow;
+        _longPress.Press(point);
         _longPressTimer.Stop();
         _longPressTimer.Start();
         e.Pointer.Capture(this);
@@ -448,6 +450,15 @@ public sealed class ReaderPageControl : Control
     {
         _longPressTimer.Stop();
         if (!_pressed || _dragging || _layout is null || Bounds.Width <= 0)
+        {
+            return;
+        }
+
+        // The candidate is the tick's authority (B4 fix round 2):
+        // a press that travelled — net or by accumulated path — or
+        // that started a turn drag has already been killed and
+        // must not select, however long the finger has now rested.
+        if (!_longPress.TryFire())
         {
             return;
         }
@@ -494,6 +505,15 @@ public sealed class ReaderPageControl : Control
             return;
         }
 
+        // Feed the long-press candidate (B4 fix round 2): travel
+        // kills it — by net displacement, or by accumulated path,
+        // which is what catches small back-and-forth rubbing whose
+        // net displacement never leaves the old 10 DIP radius.
+        if (_longPress.IsPending && !_longPress.ObserveMove(position))
+        {
+            _longPressTimer.Stop();
+        }
+
         _prevMoveX = _lastMoveX;
         _prevMoveTime = _lastMoveTime;
         _lastMoveX = position.X;
@@ -505,7 +525,11 @@ public sealed class ReaderPageControl : Control
         {
             // Real travel kills the pending long-press: this is a
             // turn drag (or a scroll of the finger), not a hold.
+            // The candidate is cancelled outright, not merely the
+            // timer stopped: a pause later in this same press must
+            // not find the candidacy alive again.
             _longPressTimer.Stop();
+            _longPress.Cancel();
             _dragging = Math.Abs(dx) > 8;
             if (!_dragging)
             {
@@ -637,6 +661,7 @@ public sealed class ReaderPageControl : Control
         }
 
         _longPressTimer.Stop();
+        _longPress.Cancel();
         _pressed = false;
         e.Pointer.Capture(null);
 
@@ -714,6 +739,7 @@ public sealed class ReaderPageControl : Control
     {
         base.OnPointerCaptureLost(e);
         _longPressTimer.Stop();
+        _longPress.Cancel();
         StopEdgeFlipTimer();
         _dragHandle = null;
         _swallowedPress = false;
