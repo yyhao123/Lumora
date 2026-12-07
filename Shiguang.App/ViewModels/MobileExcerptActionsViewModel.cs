@@ -36,8 +36,6 @@ public sealed partial class MobileExcerptActionsViewModel : LocalizedViewModelBa
 
     private Guid _suppressOpenExcerptId;
 
-    private DateTimeOffset _suppressOpenUntil;
-
     public MobileExcerptActionsViewModel(
         IReaderRepository readerRepository,
         ISecureClipboardService clipboardService,
@@ -73,24 +71,38 @@ public sealed partial class MobileExcerptActionsViewModel : LocalizedViewModelBa
     /// card button's click (open detail) still lands when the finger
     /// lifts, so the very next open request for this excerpt is
     /// swallowed instead of opening the detail page over the menu.
-    /// Same contract as the diary card actions' suppression.
+    /// Same contract as the diary card actions' suppression: it
+    /// lives for the menu session — armed here, consumed by the
+    /// release click whenever the lift comes, cleared when the
+    /// sheet closes. (The original one-second wall-clock TTL,
+    /// counted from the tick, expired while the user was still
+    /// holding and reading the menu, and the lift after that pause
+    /// opened the page anyway — the diary card defect, fixed in
+    /// the same round.)
     /// </summary>
     public void SuppressNextOpen(Guid excerptId)
     {
         _suppressOpenExcerptId = excerptId;
-        _suppressOpenUntil = DateTimeOffset.UtcNow.AddSeconds(1);
     }
 
     /// <summary>Consumes a pending open suppression for the excerpt, if one is active.</summary>
     public bool TryConsumeSuppression(Guid excerptId)
     {
-        if (excerptId == _suppressOpenExcerptId && DateTimeOffset.UtcNow < _suppressOpenUntil)
+        if (excerptId == _suppressOpenExcerptId && excerptId != Guid.Empty)
         {
             _suppressOpenExcerptId = Guid.Empty;
             return true;
         }
 
         return false;
+    }
+
+    partial void OnIsSheetOpenChanged(bool value)
+    {
+        if (!value)
+        {
+            _suppressOpenExcerptId = Guid.Empty;
+        }
     }
 
     [RelayCommand]

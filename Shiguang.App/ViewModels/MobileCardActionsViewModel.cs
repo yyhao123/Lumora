@@ -63,8 +63,6 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
 
     private Guid _suppressOpenEntryId;
 
-    private DateTimeOffset _suppressOpenUntil;
-
     public MobileCardActionsViewModel(
         IDiaryRepository diaryRepository,
         IDiaryTagRepository tagRepository,
@@ -105,22 +103,49 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     /// next open request for this entry is swallowed instead of opening
     /// the editor on top of the action menu.
     /// </summary>
+    /// <remarks>
+    /// The suppression lives for the MENU SESSION, not for a
+    /// wall-clock window: it is armed here, consumed by the release
+    /// click whenever that lift comes, and cleared when the sheet
+    /// closes (see <see cref="OnIsCardSheetOpenChanged"/>) in case
+    /// the click never arrived (capture lost to a scroll after the
+    /// menu had already opened). The original one-second TTL —
+    /// counted from the tick — expired while the user was still
+    /// holding the press and reading the menu, so the lift after
+    /// that pause opened the entry on top of the menu (device
+    /// defect, reproduced in LongPressReleaseSuppressionTests).
+    /// While the sheet is open no card click can reach the open
+    /// path anyway (the overlay covers the stream; a backdrop
+    /// press closes the sheet first and clears), so a session-long
+    /// suppression cannot leak into a later genuine tap.
+    /// </remarks>
     public void SuppressNextCardOpen(Guid entryId)
     {
         _suppressOpenEntryId = entryId;
-        _suppressOpenUntil = DateTimeOffset.UtcNow.AddSeconds(1);
     }
 
     /// <summary>Consumes a pending open suppression for the entry, if one is active.</summary>
     public bool TryConsumeSuppression(Guid entryId)
     {
-        if (entryId == _suppressOpenEntryId && DateTimeOffset.UtcNow < _suppressOpenUntil)
+        if (entryId == _suppressOpenEntryId && entryId != Guid.Empty)
         {
             _suppressOpenEntryId = Guid.Empty;
             return true;
         }
 
         return false;
+    }
+
+    partial void OnIsCardSheetOpenChanged(bool value)
+    {
+        if (!value)
+        {
+            // However the sheet went away — a menu row, the backdrop,
+            // the close button — any suppression the release click
+            // never consumed dies with it, so the next genuine tap
+            // on the card opens normally.
+            _suppressOpenEntryId = Guid.Empty;
+        }
     }
 
     [RelayCommand]
