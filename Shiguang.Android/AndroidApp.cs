@@ -38,6 +38,11 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         Shiguang.Core.Platform.PlatformServiceOverrides.ClipboardService = new AndroidSecureClipboardService(this);
         Shiguang.Core.Platform.PlatformServiceOverrides.ScreenProtectionService = new AndroidScreenProtectionService();
         Shiguang.Core.Platform.PlatformServiceOverrides.AppVersionService = new AndroidAppVersionService();
+        // Novel reader B2 window seams (brightness / keep-screen-on /
+        // immersive system bars) — read by AppBootstrapper.
+        Shiguang.Core.Platform.PlatformServiceOverrides.WindowBrightnessService = new AndroidWindowBrightnessService();
+        Shiguang.Core.Platform.PlatformServiceOverrides.KeepScreenOnService = new AndroidKeepScreenOnService();
+        Shiguang.Core.Platform.PlatformServiceOverrides.ImmersiveModeService = new AndroidImmersiveModeService();
 
         // Point the shared diagnostic logs at the app-specific external
         // files directory (Android/data/com.shiguang.app/files) so the user

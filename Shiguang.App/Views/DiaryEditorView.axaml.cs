@@ -64,10 +64,19 @@ public partial class DiaryEditorView : UserControl
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
+
+    // All script access to the WebView goes through this gate: it
+    // tracks whether a page is ACTUALLY loaded right now (the old
+    // one-way _isWebViewReady latch never reset when the platform
+    // adapter was recreated, and the resulting stale "ready" let
+    // InvokeScript throw inside async-void handlers — the
+    // 2026-12-06 device crash) and holds the work owed to the next
+    // loaded page. See EditorWebViewGate for the full contract.
+    private readonly EditorWebViewGate _gate = new();
     private DiaryEditorViewModel? _currentViewModel;
-    private bool _isWebViewReady;
     private bool _isApplyingDocument;
     private bool _isAutoSaving;
+    private bool _isFlushing;
 
     public DiaryEditorView()
     {
@@ -75,7 +84,10 @@ public partial class DiaryEditorView : UserControl
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
         EditorWebView.AdapterCreated += OnWebViewAdapterCreated;
+        EditorWebView.AdapterDestroyed += OnWebViewAdapterDestroyed;
+        EditorWebView.NavigationStarted += OnWebViewNavigationStarted;
         EditorWebView.NavigationCompleted += OnWebViewNavigationCompleted;
+        EditorWebView.ProcessTerminated += OnWebViewProcessTerminated;
         EditorWebView.WebMessageReceived += OnWebViewMessageReceived;
 
         // Auto-save (Phase 0): while the document is dirty, a UI-thread timer
@@ -119,6 +131,13 @@ public partial class DiaryEditorView : UserControl
         }
 
         _currentViewModel = DataContext as DiaryEditorViewModel;
+
+        // One-shot scripts queued against the previous view-model
+        // (inserts composed for the previous entry) must never land
+        // in the new one. The owed document/appearance applies stay:
+        // their payloads are read from the NEW view-model when the
+        // flush executes.
+        _gate.DropQueuedScripts();
         if (_currentViewModel is null)
         {
             return;
@@ -172,7 +191,7 @@ public partial class DiaryEditorView : UserControl
             return;
         }
 
-        if (!viewModel.AutoSaveEnabled || !_isWebViewReady || _isApplyingDocument)
+        if (!viewModel.AutoSaveEnabled || !_gate.IsPageReady || _isApplyingDocument)
         {
             return;
         }
@@ -210,19 +229,48 @@ public partial class DiaryEditorView : UserControl
 
     private void OnWebViewAdapterCreated(object? sender, WebViewAdapterEventArgs e)
     {
+        // A (re)created adapter means a brand-new navigation: until it
+        // completes there is NO page to script, however ready a
+        // previous adapter's page once was. This reset is the exact
+        // step the old one-way readiness latch was missing — on
+        // mobile the editor page collapses while the entry-info page
+        // is open and the adapter is recreated when it reappears, so
+        // a LoadEntry landing in that window used to call
+        // InvokeScript against a page-less WebView and crash.
+        _gate.MarkPageGone();
+
         // NativeWebView has no HtmlContent property; navigate to the editor
         // shell only once the platform adapter exists.
         EditorWebView.NavigateToString(BuildEditorShell());
+    }
+
+    private void OnWebViewAdapterDestroyed(object? sender, WebViewAdapterEventArgs e)
+    {
+        _gate.MarkPageGone();
+    }
+
+    private void OnWebViewNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
+    {
+        _gate.MarkPageGone();
+    }
+
+    private void OnWebViewProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
+    {
+        // The WebView process died (e.g. the Android renderer was
+        // reclaimed): the page is gone even if no navigation event
+        // ever announces the reload that follows.
+        _gate.MarkPageGone();
     }
 
     private async void OnWebViewNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
     {
         if (!e.IsSuccess)
         {
+            _gate.MarkPageGone();
             return;
         }
 
-        _isWebViewReady = true;
+        _gate.MarkPageReady();
         await ApplyCurrentDocumentAsync();
         await ApplyEditorAppearanceAsync();
     }
@@ -270,7 +318,7 @@ public partial class DiaryEditorView : UserControl
         switch (message.Type)
         {
             case EditorBridgeMessages.Ready:
-                _isWebViewReady = true;
+                _gate.MarkPageReady();
                 await ApplyCurrentDocumentAsync();
                 await ApplyEditorAppearanceAsync();
                 break;
@@ -349,39 +397,57 @@ public partial class DiaryEditorView : UserControl
         await _currentViewModel.SaveFromEditorAsync(html);
     }
 
-    private async Task ApplyCurrentDocumentAsync()
+    private Task ApplyCurrentDocumentAsync()
     {
-        if (!_isWebViewReady || _currentViewModel is null)
-        {
-            return;
-        }
-
-        _isApplyingDocument = true;
-        try
-        {
-            var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_currentViewModel.EditorHtml));
-            await ExecuteEditorScriptAsync($"window.shiguang.setContentFromBase64('{payload}');");
-        }
-        finally
-        {
-            _isApplyingDocument = false;
-        }
+        // Never call InvokeScript from here: record the request with
+        // the gate (coalesced — repeated reload requests while the
+        // page is loading still produce ONE apply, of the latest
+        // document) and let the flush run it when a page is actually
+        // loaded. This handler used to be the crash site: it trusted
+        // the stale readiness latch and called InvokeScript against
+        // a page-less WebView.
+        _gate.RequestDocumentApply();
+        return FlushGateAsync();
     }
 
-    private async Task ApplyEditorAppearanceAsync()
+    private Task ApplyEditorAppearanceAsync()
     {
-        if (!_isWebViewReady || _currentViewModel is null)
-        {
-            return;
-        }
-
-        await ExecuteEditorScriptAsync(
-            $"window.shiguang.setAppearance('{EscapeJs(_currentViewModel.SelectedFontFamily)}', {_currentViewModel.SelectedFontSize});");
+        _gate.RequestAppearanceApply();
+        return FlushGateAsync();
     }
 
     private async Task<string> GetEditorHtmlAsync()
     {
-        var raw = await EditorWebView.InvokeScript("window.shiguang.getContent();");
+        if (!_gate.IsPageReady || _currentViewModel is null)
+        {
+            // No page loaded, so the page holds no edits the
+            // view-model does not already have (a loaded page syncs
+            // every edit back via ContentChanged). Saving now saves
+            // the view-model's document; the old code called
+            // InvokeScript here unguarded and hit the same
+            // page-not-loaded exception as the reload path.
+            return FallbackEditorHtml();
+        }
+
+        string? raw;
+        try
+        {
+            raw = await EditorWebView.InvokeScript("window.shiguang.getContent();");
+        }
+        catch (InvalidOperationException)
+        {
+            // Last-resort net (the guards in the gate are the
+            // mechanism; this only keeps a state lie from crashing a
+            // save): the page died without an event reaching us.
+            // Believe the exception, re-pend the applies so the next
+            // loaded page is restored, and save what the view-model
+            // holds.
+            _gate.MarkPageGone();
+            _gate.RequestDocumentApply();
+            _gate.RequestAppearanceApply();
+            return FallbackEditorHtml();
+        }
+
         if (string.IsNullOrWhiteSpace(raw))
         {
             return "<p><br></p>";
@@ -394,13 +460,131 @@ public partial class DiaryEditorView : UserControl
         }
         catch (JsonException)
         {
-            return raw;
+            // raw is known non-null here: the whitespace check above
+            // already returned for null/empty results.
+            return raw!;
         }
+    }
+
+    private string FallbackEditorHtml()
+    {
+        var html = _currentViewModel?.EditorHtml;
+        return string.IsNullOrWhiteSpace(html) ? "<p><br></p>" : html;
     }
 
     private Task ExecuteEditorScriptAsync(string script)
     {
-        return EditorWebView.InvokeScript(script);
+        // One-shot scripts (format commands, text/image inserts,
+        // toolbar buttons) queue behind the owed document/appearance
+        // applies when no page is loaded — the mobile insert bar is
+        // tappable the moment the editor page opens, well before the
+        // WebView's first navigation completes — and run immediately
+        // when a page is ready.
+        _gate.EnqueueScript(script);
+        return FlushGateAsync();
+    }
+
+    /// <summary>
+    /// The only place InvokeScript is called for queued work. Drains
+    /// the gate while it reports a loaded page; work requested
+    /// mid-flush is picked up by the next loop iteration, and work
+    /// requested after the drain empties starts a fresh flush (the
+    /// segment between the final drain and clearing
+    /// <see cref="_isFlushing"/> contains no await, so no request can
+    /// be lost between the two on the UI thread).
+    /// </summary>
+    private async Task FlushGateAsync()
+    {
+        if (_isFlushing)
+        {
+            return;
+        }
+
+        _isFlushing = true;
+        try
+        {
+            while (_gate.IsPageReady)
+            {
+                var work = _gate.DrainWork();
+                if (work.Count == 0)
+                {
+                    break;
+                }
+
+                for (var i = 0; i < work.Count; i++)
+                {
+                    try
+                    {
+                        await ExecuteWorkItemAsync(work[i]);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Last-resort net: Avalonia says the page is
+                        // gone although the gate believed it ready
+                        // (e.g. a renderer death no event announced).
+                        // Re-pend the failed item and everything
+                        // after it; the next ready transition retries
+                        // instead of the exception escaping into an
+                        // async-void handler and killing the process.
+                        var remaining = new List<EditorWorkItem>(work.Count - i);
+                        for (var j = i; j < work.Count; j++)
+                        {
+                            remaining.Add(work[j]);
+                        }
+
+                        _gate.AbortWork(remaining);
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _isFlushing = false;
+        }
+    }
+
+    private async Task ExecuteWorkItemAsync(EditorWorkItem item)
+    {
+        switch (item.Kind)
+        {
+            case EditorWorkKind.Document:
+                if (_currentViewModel is null)
+                {
+                    return;
+                }
+
+                _isApplyingDocument = true;
+                try
+                {
+                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_currentViewModel.EditorHtml));
+                    await EditorWebView.InvokeScript($"window.shiguang.setContentFromBase64('{payload}');");
+                }
+                finally
+                {
+                    _isApplyingDocument = false;
+                }
+
+                break;
+
+            case EditorWorkKind.Appearance:
+                if (_currentViewModel is null)
+                {
+                    return;
+                }
+
+                await EditorWebView.InvokeScript(
+                    $"window.shiguang.setAppearance('{EscapeJs(_currentViewModel.SelectedFontFamily)}', {_currentViewModel.SelectedFontSize});");
+                break;
+
+            case EditorWorkKind.Script:
+                if (item.Script is not null)
+                {
+                    await EditorWebView.InvokeScript(item.Script);
+                }
+
+                break;
+        }
     }
 
     private void RegisterToolbarButtons()

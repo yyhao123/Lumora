@@ -20,9 +20,29 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Novel reader B2 layout engine (Reader/Layout): the pagination
+         engine measures and shapes text, so Core references the Avalonia
+         base package — the SAME 12.2.1 the App pins (central version in
+         Directory.Packages.props). Review ruling (B2 rendering review,
+         item 1): engine code may use ONLY Avalonia.Media /
+         Avalonia.Media.TextFormatting and base geometry — never
+         Avalonia.Controls, themes or XAML. The constraint is pinned by
+         an executable check in the test suite
+         (ReaderLayoutReferenceSurfaceTests asserts the compiled Core
+         assembly carries no Controls/Markup assembly reference). -->
+    <PackageReference Include="Avalonia" />
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
     <!-- SSH MVP session layer (MIT). Version pinned in Directory.Packages.props. -->
     <PackageReference Include="SSH.NET" />
+    <!-- Novel reader B1 text pipeline: EPUB parsing (VersOne.Epub,
+         Unlicense) + XHTML text extraction (AngleSharp, MIT) + legacy
+         code pages (GBK) for TXT books. -->
+    <PackageReference Include="VersOne.Epub" />
+    <PackageReference Include="AngleSharp" />
+    <!-- System.Text.Encoding.CodePages ships inside the shared
+         framework (net10.0 and the Android runtime pack); an explicit
+         PackageReference only earns NU1510. CodePagesEncodingProvider
+         is registered by ReaderTextNormalizer's static constructor. -->
   </ItemGroup>
 
 </Project>

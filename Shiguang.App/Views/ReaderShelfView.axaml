@@ -1,0 +1,346 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             x:Class="Shiguang.App.Views.ReaderShelfView"
+             x:DataType="vm:ReaderShelfViewModel">
+  <Panel>
+    <!-- Bookshelf -->
+    <Grid RowDefinitions="Auto,*,Auto"
+          IsVisible="{Binding IsShelfPage}">
+      <Grid Grid.Row="0"
+            ColumnDefinitions="*,Auto"
+            Margin="16,12,16,0">
+        <TextBlock Text="小说阅读"
+                   FontSize="20"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                Content="导入书籍"
+                Command="{Binding ImportBookCommand}"
+                Background="#F59E0B"
+                Foreground="#242729"
+                FontWeight="SemiBold"
+                CornerRadius="8"
+                Padding="14,8" />
+      </Grid>
+
+      <ScrollViewer Grid.Row="1"
+                    Margin="0,8,0,0">
+        <StackPanel Margin="16,4,16,16"
+                    Spacing="10">
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="#F87171"
+                     FontSize="13"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding StatusMessage}"
+                     Foreground="#9BA1A5"
+                     FontSize="13"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="书架还是空的。点右上角「导入书籍」，从本地文件导入 TXT 或 EPUB 小说。"
+                     Foreground="#9BA1A5"
+                     FontSize="13"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding IsEmpty}" />
+          <ItemsControl ItemsSource="{Binding Books}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ReaderBookItemViewModel">
+                <Button Command="{Binding $parent[ItemsControl].((vm:ReaderShelfViewModel)DataContext).OpenBookCommand}"
+                        CommandParameter="{Binding}"
+                        Background="#3A3F42"
+                        CornerRadius="10"
+                        Padding="12"
+                        Margin="0,0,0,10"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch">
+                  <Grid ColumnDefinitions="Auto,*"
+                        ColumnSpacing="12">
+                    <!-- Generated text cover; real cover design is B3. -->
+                    <Border Width="44"
+                            Height="58"
+                            CornerRadius="6"
+                            Background="#F59E0B">
+                      <TextBlock Text="{Binding CoverGlyph}"
+                                 FontSize="20"
+                                 FontWeight="SemiBold"
+                                 Foreground="#242729"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1"
+                                Spacing="3"
+                                VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}"
+                                 FontSize="15"
+                                 FontWeight="SemiBold"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Author}"
+                                 FontSize="12"
+                                 Foreground="#9BA1A5"
+                                 IsVisible="{Binding HasAuthor}"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding MetaLine}"
+                                 FontSize="12"
+                                 Foreground="#9BA1A5" />
+                      <TextBlock Text="{Binding ProgressText}"
+                                 FontSize="12"
+                                 Foreground="#F59E0B" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+
+      <ProgressBar Grid.Row="2"
+                   IsIndeterminate="True"
+                   IsVisible="{Binding IsBusy}"
+                   Margin="16,0,16,10" />
+    </Grid>
+
+    <!-- Import confirmation (review condition 5): recognition result
+         first, encoding + merge switch adjustable, re-analyze before
+         confirming. -->
+    <ScrollViewer IsVisible="{Binding IsImportPage}">
+      <StackPanel Margin="20,16"
+                  Spacing="12">
+        <TextBlock Text="导入书籍"
+                   FontSize="20"
+                   FontWeight="SemiBold" />
+        <TextBlock Text="{Binding ImportFileName}"
+                   Foreground="#9BA1A5"
+                   FontSize="13"
+                   TextWrapping="Wrap" />
+        <Border Background="#3A3F42"
+                CornerRadius="10"
+                Padding="14">
+          <TextBlock Text="{Binding ImportPreviewSummary}"
+                     FontSize="14"
+                     TextWrapping="Wrap" />
+        </Border>
+        <ItemsControl ItemsSource="{Binding ImportWarnings}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding}"
+                         Foreground="#FBBF24"
+                         FontSize="13"
+                         TextWrapping="Wrap"
+                         Margin="0,0,0,4" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Spacing="8"
+                    IsVisible="{Binding IsTxtImport}">
+          <TextBlock Text="编码"
+                     FontSize="13"
+                     Foreground="#9BA1A5" />
+          <ComboBox ItemsSource="{Binding ImportEncodingLabels}"
+                    SelectedItem="{Binding SelectedEncodingLabel}"
+                    HorizontalAlignment="Stretch" />
+          <CheckBox Content="合并硬换行段落（网文常见的逐行断行）"
+                    IsChecked="{Binding MergeHardLineBreaks}" />
+          <TextBlock Text="改了编码或段落合并后，先点「重新识别」看章节数对不对，再确认导入。"
+                     Foreground="#9BA1A5"
+                     FontSize="12"
+                     TextWrapping="Wrap" />
+          <Button Content="重新识别"
+                  Command="{Binding ReanalyzeCommand}"
+                  CornerRadius="8"
+                  Padding="0,10"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" />
+        </StackPanel>
+
+        <TextBlock Text="{Binding ErrorMessage}"
+                   Foreground="#F87171"
+                   FontSize="13"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <Button Content="确认导入"
+                Command="{Binding ConfirmImportCommand}"
+                Background="#F59E0B"
+                Foreground="#242729"
+                FontWeight="SemiBold"
+                CornerRadius="8"
+                Padding="0,12"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" />
+        <Button Content="取消"
+                Command="{Binding CancelImportCommand}"
+                CornerRadius="8"
+                Padding="0,10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" />
+        <ProgressBar IsIndeterminate="True"
+                     IsVisible="{Binding IsBusy}" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Book detail: metadata + maintenance. The reading page is B2;
+         this page says so instead of pretending. -->
+    <ScrollViewer IsVisible="{Binding IsDetailPage}">
+      <StackPanel Margin="20,16"
+                  Spacing="12">
+        <Button Content="‹ 返回书架"
+                Command="{Binding BackToShelfCommand}"
+                HorizontalAlignment="Left"
+                Padding="4,2" />
+        <Grid ColumnDefinitions="Auto,*"
+              ColumnSpacing="14">
+          <Border Width="56"
+                  Height="74"
+                  CornerRadius="6"
+                  Background="#F59E0B">
+            <TextBlock Text="{Binding SelectedBook.CoverGlyph}"
+                       FontSize="26"
+                       FontWeight="SemiBold"
+                       Foreground="#242729"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+          <StackPanel Grid.Column="1"
+                      Spacing="4"
+                      VerticalAlignment="Center">
+            <TextBlock Text="{Binding SelectedBook.Title}"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding SelectedBook.Author}"
+                       FontSize="13"
+                       Foreground="#9BA1A5"
+                       IsVisible="{Binding SelectedBook.HasAuthor}" />
+            <TextBlock Text="{Binding SelectedBook.DetailMetaLine}"
+                       FontSize="12"
+                       Foreground="#9BA1A5"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding SelectedBook.ProgressText}"
+                       FontSize="12"
+                       Foreground="#F59E0B" />
+          </StackPanel>
+        </Grid>
+
+        <TextBlock Text="本书文件疑似损坏：导入时字节对账未通过，部分内容可能缺失或乱码。"
+                   Foreground="#FBBF24"
+                   FontSize="13"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding SelectedBook.HasDamageWarning}" />
+
+        <Button Content="开始阅读"
+                Command="{Binding StartReadingCommand}"
+                Background="#F59E0B"
+                Foreground="#242729"
+                FontWeight="SemiBold"
+                CornerRadius="8"
+                Padding="0,12"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" />
+
+        <Button Content="按当前管道重新处理"
+                Command="{Binding ReprocessCommand}"
+                CornerRadius="8"
+                Padding="0,10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" />
+
+        <!-- Re-identify encoding (TXT only). Ruling 4.2: progress and
+             bookmarks reset; the copy says so before confirming. -->
+        <StackPanel Spacing="8"
+                    IsVisible="{Binding IsSelectedBookTxt}">
+          <TextBlock Text="重新识别编码（TXT）"
+                     FontSize="14"
+                     FontWeight="SemiBold" />
+          <TextBlock Text="如果这本书打开是乱码，多半是编码认错了。换一个编码重新识别；注意：重新识别会重置这本书的阅读进度和书签。"
+                     Foreground="#9BA1A5"
+                     FontSize="12"
+                     TextWrapping="Wrap" />
+          <ComboBox ItemsSource="{Binding ReidentifyEncodingLabels}"
+                    SelectedItem="{Binding SelectedReidentifyLabel}"
+                    HorizontalAlignment="Stretch" />
+          <Button Content="重新识别…"
+                  Command="{Binding RequestReidentifyCommand}"
+                  IsVisible="{Binding !PendingReidentify}"
+                  CornerRadius="8"
+                  Padding="0,10"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" />
+          <StackPanel Spacing="8"
+                      IsVisible="{Binding PendingReidentify}">
+            <TextBlock Text="确认重新识别？这本书的阅读进度和书签将被清空。"
+                       Foreground="#FBBF24"
+                       FontSize="13"
+                       TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,*"
+                  ColumnSpacing="10">
+              <Button Content="取消"
+                      Command="{Binding CancelReidentifyCommand}"
+                      CornerRadius="8"
+                      Padding="0,10"
+                      HorizontalContentAlignment="Center" />
+              <Button Grid.Column="1"
+                      Content="确认重新识别"
+                      Command="{Binding ConfirmReidentifyCommand}"
+                      Background="#F59E0B"
+                      Foreground="#242729"
+                      FontWeight="SemiBold"
+                      CornerRadius="8"
+                      Padding="0,10"
+                      HorizontalContentAlignment="Center" />
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+
+        <TextBlock Text="{Binding ErrorMessage}"
+                   Foreground="#F87171"
+                   FontSize="13"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Text="{Binding StatusMessage}"
+                   Foreground="#9BA1A5"
+                   FontSize="13"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <!-- Delete: direct delete + second confirmation, no recycle
+             bin (plan ruling). -->
+        <Button Content="删除这本书…"
+                Command="{Binding RequestDeleteCommand}"
+                IsVisible="{Binding !PendingDelete}"
+                Foreground="#F87171"
+                CornerRadius="8"
+                Padding="0,10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" />
+        <StackPanel Spacing="8"
+                    IsVisible="{Binding PendingDelete}">
+          <TextBlock Text="确认删除？书籍文件与阅读进度将一并删除，不进回收站，无法恢复。"
+                     Foreground="#FBBF24"
+                     FontSize="13"
+                     TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,*"
+                ColumnSpacing="10">
+            <Button Content="取消"
+                    Command="{Binding CancelDeleteCommand}"
+                    CornerRadius="8"
+                    Padding="0,10"
+                    HorizontalContentAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="确认删除"
+                    Command="{Binding ConfirmDeleteCommand}"
+                    Background="#DC2626"
+                    Foreground="White"
+                    FontWeight="SemiBold"
+                    CornerRadius="8"
+                    Padding="0,10"
+                    HorizontalContentAlignment="Center" />
+          </Grid>
+        </StackPanel>
+        <ProgressBar IsIndeterminate="True"
+                     IsVisible="{Binding IsBusy}" />
+      </StackPanel>
+    </ScrollViewer>
+  </Panel>
+</UserControl>

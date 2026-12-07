@@ -10,6 +10,7 @@ using Shiguang.Core.Services;
 using Shiguang.Core.Ssh;
 using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
+using Shiguang.Infrastructure.Reader;
 using Shiguang.Infrastructure.Platform;
 
 namespace Shiguang.App.Bootstrap;
@@ -52,6 +53,11 @@ public static class AppBootstrapper
         services.AddSingleton<ISshConnector, SshConnector>();
         services.AddSingleton<ISshConnectionService, SshConnectionService>();
 
+        // Novel reader (B1): metadata repository + the file-owning
+        // library service (per-book directories under the data folder).
+        services.AddSingleton<IReaderRepository, SqliteReaderRepository>();
+        services.AddSingleton<IReaderLibraryService, ReaderLibraryService>();
+
         // The file picker is backed by Avalonia's StorageProvider; the host
         // view registers its TopLevel with the service once attached.
         services.AddSingleton<IFilePickerService, StorageProviderFilePickerService>();
@@ -77,6 +83,40 @@ public static class AppBootstrapper
         }
 
         services.AddSingleton<IExternalLinkService, TopLevelExternalLinkService>();
+
+        // Novel reader B2 platform seams (brightness / keep-screen-on /
+        // immersion, design §6.4): Android registers real
+        // implementations through PlatformServiceOverrides before the
+        // app is built; the shared defaults are the honest desktop
+        // states (brightness: permanently follow-system, slider
+        // greyed; keep-screen-on: OS policy; immersion: the App-layer
+        // window-fullscreen implementation).
+        if (PlatformServiceOverrides.WindowBrightnessService is { } brightnessService)
+        {
+            services.AddSingleton<IWindowBrightnessService>(brightnessService);
+        }
+        else
+        {
+            services.AddSingleton<IWindowBrightnessService, NoopWindowBrightnessService>();
+        }
+
+        if (PlatformServiceOverrides.KeepScreenOnService is { } keepScreenOnService)
+        {
+            services.AddSingleton<IKeepScreenOnService>(keepScreenOnService);
+        }
+        else
+        {
+            services.AddSingleton<IKeepScreenOnService, NoopKeepScreenOnService>();
+        }
+
+        if (PlatformServiceOverrides.ImmersiveModeService is { } immersiveModeService)
+        {
+            services.AddSingleton<IImmersiveModeService>(immersiveModeService);
+        }
+        else
+        {
+            services.AddSingleton<IImmersiveModeService, DesktopImmersiveModeService>();
+        }
 
         // Share / export: a platform head may have registered real
         // implementations through PlatformServiceOverrides before the app
@@ -197,6 +237,12 @@ public static class AppBootstrapper
         services.AddTransient<MobileProfileViewModel>();
         services.AddTransient<MobileRecycleBinViewModel>();
         services.AddTransient<AboutViewModel>();
+        services.AddTransient<ReaderShelfViewModel>();
+        // Novel reader B2: the reading session is SCOPED (not
+        // transient) so the mobile shell, the desktop shell and the
+        // app-level backgrounding hook all share one session per
+        // provider scope — one open book, one progress writer.
+        services.AddScoped<ReaderSessionViewModel>();
         services.AddTransient<MainViewModel>();
         services.AddTransient<MobileMainViewModel>();
 

@@ -812,11 +812,11 @@
               </Grid>
             </Border>
 
-            <!-- Shortcut tiles: vault / servers / recycle bin / settings -->
+            <!-- Shortcut tiles: vault / servers / recycle bin / settings / reader -->
             <Border Background="#3A3F42"
                     CornerRadius="12"
                     Padding="6,12,6,10">
-              <Grid ColumnDefinitions="*,*,*,*">
+              <Grid ColumnDefinitions="*,*,*,*,*">
                 <Button Classes="tile"
                         Command="{Binding OpenVaultCommand}">
                   <StackPanel Spacing="5">
@@ -880,6 +880,24 @@
                           StrokeLineCap="Round"
                           HorizontalAlignment="Center" />
                     <TextBlock Text="设置"
+                               FontSize="11.5"
+                               HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="4"
+                        Classes="tile"
+                        Command="{Binding OpenReaderCommand}">
+                  <StackPanel Spacing="5">
+                    <Path Data="M12,5.2 C9.6,3.7 6.2,3.4 3.6,3.8 L3.6,19.2 C6.2,18.8 9.6,19.1 12,20.6 C14.4,19.1 17.8,18.8 20.4,19.2 L20.4,3.8 C17.8,3.4 14.4,3.7 12,5.2 Z M12,5.2 L12,20.6"
+                          Width="21"
+                          Height="21"
+                          Stretch="Uniform"
+                          Stroke="#EDEFF0"
+                          StrokeThickness="1.7"
+                          StrokeLineCap="Round"
+                          StrokeJoin="Round"
+                          HorizontalAlignment="Center" />
+                    <TextBlock Text="小说阅读"
                                FontSize="11.5"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -3271,6 +3289,49 @@
         <views:SshServersView Grid.Row="1"
                               DataContext="{Binding Servers}" />
       </Grid>
+    </Grid>
+
+    <!-- Reader (novel reader B1): full-screen overlay on the same
+         terms as the other profile-tile surfaces, minus screen
+         protection — books are not secrets (plan D5). The shared
+         ReaderShelfView also serves the desktop shell's dialog (D6). -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="#242729"
+          IsVisible="{Binding IsReaderOpen}">
+      <Grid RowDefinitions="Auto,*">
+        <Grid ColumnDefinitions="Auto,*"
+              Margin="8,10,8,4">
+          <Button Background="Transparent"
+                  Command="{Binding CloseReaderCommand}"
+                  Padding="8,6">
+            <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
+                  Width="20"
+                  Height="20"
+                  Stretch="Uniform"
+                  Fill="#F5F5F4" />
+          </Button>
+          <TextBlock Grid.Column="1"
+                     Text="小说阅读"
+                     FontSize="17"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Margin="4,0,0,0" />
+        </Grid>
+        <views:ReaderShelfView Grid.Row="1"
+                               DataContext="{Binding Reader}" />
+      </Grid>
+    </Grid>
+
+    <!-- Reading page (novel reader B2): full-screen overlay ABOVE
+         the bookshelf overlay — it only ever opens from there. The
+         shared ReaderView also serves the desktop reading window
+         (D6); the session view-model is scoped, so this instance and
+         the app-level backgrounding hook share one session. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          IsVisible="{Binding IsReadingOpen}">
+      <views:ReaderView DataContext="{Binding ReaderSession}" />
     </Grid>
 
     <!-- SSH terminal (B3): full-screen overlay ABOVE the servers

@@ -21,4 +21,10 @@ public static class PlatformServiceOverrides
     public static IScreenProtectionService? ScreenProtectionService { get; set; }
 
     public static IAppVersionService? AppVersionService { get; set; }
+
+    public static IWindowBrightnessService? WindowBrightnessService { get; set; }
+
+    public static IKeepScreenOnService? KeepScreenOnService { get; set; }
+
+    public static IImmersiveModeService? ImmersiveModeService { get; set; }
 }
