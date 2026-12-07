@@ -8,29 +8,29 @@
           Padding="20">
     <StackPanel Spacing="14"
                 Width="340">
-      <TextBlock Text="Settings"
+      <TextBlock Text="{localize:Loc Settings.Title}"
                  FontSize="18"
                  FontWeight="SemiBold" />
 
       <StackPanel Spacing="4">
-        <TextBlock Text="Editor font family" Opacity="0.8" />
+        <TextBlock Text="{localize:Loc Settings.EditorFontFamily}" Opacity="0.8" />
         <ComboBox HorizontalAlignment="Stretch"
                   ItemsSource="{Binding FontFamilies}"
                   SelectedItem="{Binding EditorFontFamily}" />
       </StackPanel>
 
       <StackPanel Spacing="4">
-        <TextBlock Text="Editor font size" Opacity="0.8" />
+        <TextBlock Text="{localize:Loc Settings.EditorFontSize}" Opacity="0.8" />
         <ComboBox HorizontalAlignment="Stretch"
                   ItemsSource="{Binding FontSizes}"
                   SelectedItem="{Binding EditorFontSize}" />
       </StackPanel>
 
-      <CheckBox Content="Auto-save while editing"
+      <CheckBox Content="{localize:Loc Settings.AutoSave}"
                 IsChecked="{Binding AutoSaveEnabled}" />
 
       <StackPanel Spacing="4">
-        <TextBlock Text="Auto-save interval (seconds, 5-300)" Opacity="0.8" />
+        <TextBlock Text="{localize:Loc Settings.AutoSaveInterval}" Opacity="0.8" />
         <NumericUpDown HorizontalAlignment="Stretch"
                        Minimum="5"
                        Maximum="300"
@@ -58,10 +58,10 @@
                   HorizontalAlignment="Right"
                   Spacing="8"
                   Margin="0,6,0,0">
-        <Button Content="Cancel"
+        <Button Content="{localize:Loc Common.Cancel}"
                 MinWidth="76"
                 Command="{Binding CancelCommand}" />
-        <Button Content="Save"
+        <Button Content="{localize:Loc Common.Save}"
                 MinWidth="76"
                 Command="{Binding SaveCommand}" />
       </StackPanel>
@@ -79,7 +79,7 @@
               Padding="2,6">
         <StackPanel Orientation="Horizontal"
                     Spacing="6">
-          <TextBlock Text="关于时光"
+          <TextBlock Text="{localize:Loc Settings.About}"
                      FontSize="14"
                      VerticalAlignment="Center" />
           <TextBlock Text="›"

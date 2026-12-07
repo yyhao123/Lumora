@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
 
@@ -76,7 +77,7 @@ public partial class MainView : UserControl
 
         var window = new Window
         {
-            Title = "Settings",
+            Title = LocalizationService.Instance.GetString("Settings.Title"),
             Content = new SettingsView { DataContext = settingsViewModel },
             SizeToContent = SizeToContent.WidthAndHeight,
             CanResize = false,
@@ -111,7 +112,7 @@ public partial class MainView : UserControl
 
         var window = new Window
         {
-            Title = "关于时光",
+            Title = LocalizationService.Instance.GetString("Window.About"),
             Content = new AboutView { DataContext = _viewModel.AboutPage },
             Width = 430,
             Height = 660,
@@ -132,7 +133,7 @@ public partial class MainView : UserControl
 
         var window = new Window
         {
-            Title = "小说阅读",
+            Title = LocalizationService.Instance.GetString("Window.ReaderShelf"),
             Content = new ReaderShelfView { DataContext = readerViewModel },
             Width = 560,
             Height = 680,
@@ -178,7 +179,7 @@ public partial class MainView : UserControl
         var readerView = new ReaderView { DataContext = session };
         var window = new Window
         {
-            Title = "阅读",
+            Title = LocalizationService.Instance.GetString("Window.Reader"),
             Content = readerView,
             Width = 600,
             Height = 800,
@@ -217,7 +218,7 @@ public partial class MainView : UserControl
         await serversViewModel.PrepareAsync();
         var window = new Window
         {
-            Title = "服务器（SSH）",
+            Title = LocalizationService.Instance.GetString("Window.Servers"),
             Content = new SshServersView { DataContext = serversViewModel },
             Width = 560,
             Height = 680,
@@ -262,7 +263,7 @@ public partial class MainView : UserControl
         var terminal = _viewModel.Terminal;
         var window = new Window
         {
-            Title = $"SSH · {host.Name}",
+            Title = LocalizationService.Instance.GetFormatString("Window.Terminal", host.Name),
             Content = new SshTerminalView { DataContext = terminal },
             Width = 900,
             Height = 620,

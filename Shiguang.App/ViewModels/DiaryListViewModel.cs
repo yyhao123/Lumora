@@ -1,13 +1,15 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 
 namespace Shiguang.App.ViewModels;
 
-public sealed partial class DiaryListViewModel : ViewModelBase
+public sealed partial class DiaryListViewModel : LocalizedViewModelBase
 {
     private enum ListMode
     {
@@ -33,7 +35,8 @@ public sealed partial class DiaryListViewModel : ViewModelBase
     [ObservableProperty]
     private DateOnly _currentDate = DateOnly.FromDateTime(DateTime.Now);
 
-    public DiaryListViewModel(IDiaryRepository diaryRepository)
+    public DiaryListViewModel(IDiaryRepository diaryRepository, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
     }
@@ -186,7 +189,10 @@ public sealed partial class DiaryListViewModel : ViewModelBase
         var now = DateTimeOffset.Now;
         var entry = new DiaryEntry
         {
-            Title = "Untitled",
+            // Stored sentinel, not the translated label. Mobile treats this
+            // exact value as "no title", and the desktop list maps it when
+            // drawing the card.
+            Title = UiFormat.UntitledSentinel,
             // Body starts empty: the title lives only in the Title field.
             // (Previously seeded with a "# Untitled" Markdown literal, which
             // the editor's legacy-text conversion renders as literal text.)
@@ -223,5 +229,24 @@ public sealed partial class DiaryListViewModel : ViewModelBase
         }
 
         EntrySelected?.Invoke(this, value);
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        // Rebuild the visible rows so the title/timestamp converters run again.
+        var selectedId = SelectedEntry?.Id;
+        var snapshot = Entries.ToList();
+        _suppressEntrySelected = true;
+        Entries.Clear();
+        foreach (var entry in snapshot)
+        {
+            Entries.Add(entry);
+        }
+
+        SelectedEntry = selectedId is { } id
+            ? Entries.FirstOrDefault(entry => entry.Id == id)
+            : Entries.FirstOrDefault();
+        _suppressEntrySelected = false;
+        base.OnLanguageChanged();
     }
 }

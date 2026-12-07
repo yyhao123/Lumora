@@ -1,21 +1,26 @@
 using System.Collections.ObjectModel;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entries;
 
 namespace Shiguang.App.ViewModels;
 
 public sealed class ArchiveNodeViewModel : ViewModelBase
 {
-    public ArchiveNodeViewModel(DiaryArchiveNode node, int level = 0)
+    public ArchiveNodeViewModel(DiaryArchiveNode node, IFuXLocalizer localizer, int level = 0)
     {
         Id = node.Id;
         Level = level;
         Kind = node.Kind;
-        Title = node.Title;
+        Title = node.Kind == DiaryArchiveNodeKind.Entry
+            ? UiFormat.Title(localizer, node.Title)
+            : node.Title;
         Count = node.Count;
         EntryId = node.EntryId;
         Date = node.Date;
         GuideLevels = [.. Enumerable.Range(0, level)];
-        Children = new ObservableCollection<ArchiveNodeViewModel>(node.Children.Select(child => new ArchiveNodeViewModel(child, level + 1)));
+        Children = new ObservableCollection<ArchiveNodeViewModel>(
+            node.Children.Select(child => new ArchiveNodeViewModel(child, localizer, level + 1)));
     }
 
     public string Id { get; }

@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
              xmlns:web="using:Avalonia.Controls"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.DiaryEditorView"
              x:DataType="vm:DiaryEditorViewModel">
   <UserControl.Styles>
@@ -64,7 +65,7 @@
                     Orientation="Horizontal"
                     Spacing="6">
           <TextBlock VerticalAlignment="Center"
-                     Text="Category"
+                     Text="{localize:Loc Diary.Editor.Category}"
                      Opacity="0.72" />
           <ComboBox Width="130"
                     ItemsSource="{Binding CategoryChoices}"
@@ -76,7 +77,7 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <TextBlock VerticalAlignment="Center"
-                     Text="Mood"
+                     Text="{localize:Loc Diary.Editor.Mood}"
                      Opacity="0.72" />
           <ComboBox Width="92"
                     ItemsSource="{Binding MoodOptions}"
@@ -88,7 +89,7 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <TextBlock VerticalAlignment="Center"
-                     Text="Weather"
+                     Text="{localize:Loc Diary.Editor.Weather}"
                      Opacity="0.72" />
           <ComboBox Width="92"
                     ItemsSource="{Binding WeatherOptions}"
@@ -103,9 +104,9 @@
         <StackPanel DockPanel.Dock="Right"
                     Orientation="Horizontal"
                     Spacing="6">
-          <ToggleButton Content="Pin"
+          <ToggleButton Content="{localize:Loc Diary.Editor.Pin}"
                         IsChecked="{Binding IsPinned, Mode=TwoWay}" />
-          <ToggleButton Content="★ Favorite"
+          <ToggleButton Content="{localize:Loc Diary.Editor.Favorite}"
                         IsChecked="{Binding IsFavorite, Mode=TwoWay}" />
         </StackPanel>
       </DockPanel>
@@ -132,21 +133,21 @@
         <StackPanel Orientation="Horizontal"
                     HorizontalAlignment="Left"
                     Spacing="4">
-          <Button x:Name="HeadingButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="H" Tag="heading" Click="ToolbarButton_Click" />
-          <Button x:Name="BoldButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="B" FontWeight="Bold" Tag="bold" Click="ToolbarButton_Click" />
-          <Button x:Name="ItalicButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="I" FontStyle="Italic" Tag="italic" Click="ToolbarButton_Click" />
-          <Button x:Name="StrikeButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="~S" Tag="strike" Click="ToolbarButton_Click" />
-          <Button x:Name="BulletButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="o" Tag="bullet" Click="ToolbarButton_Click" />
-          <Button x:Name="NumberedButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="1." Tag="numbered" Click="ToolbarButton_Click" />
-          <Button x:Name="QuoteButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="&gt;" Tag="quote" Click="ToolbarButton_Click" />
-          <Button x:Name="CodeButton" Classes="editor-tool" MinWidth="34" Padding="6,2" Content="{}" Tag="code" Click="ToolbarButton_Click" />
-          <Button x:Name="DividerButton" Classes="editor-tool" MinWidth="34" Padding="6,2" Content="---" Tag="divider" Click="ToolbarButton_Click" />
+          <Button x:Name="HeadingButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="H" Tag="heading" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Heading}" Click="ToolbarButton_Click" />
+          <Button x:Name="BoldButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="B" FontWeight="Bold" Tag="bold" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bold}" Click="ToolbarButton_Click" />
+          <Button x:Name="ItalicButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="I" FontStyle="Italic" Tag="italic" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Italic}" Click="ToolbarButton_Click" />
+          <Button x:Name="StrikeButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="~S" Tag="strike" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Strike}" Click="ToolbarButton_Click" />
+          <Button x:Name="BulletButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="o" Tag="bullet" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bullet}" Click="ToolbarButton_Click" />
+          <Button x:Name="NumberedButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="1." Tag="numbered" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Numbered}" Click="ToolbarButton_Click" />
+          <Button x:Name="QuoteButton" Classes="editor-tool" MinWidth="28" Padding="6,2" Content="&gt;" Tag="quote" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Quote}" Click="ToolbarButton_Click" />
+          <Button x:Name="CodeButton" Classes="editor-tool" MinWidth="34" Padding="6,2" Content="{}" Tag="code" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Code}" Click="ToolbarButton_Click" />
+          <Button x:Name="DividerButton" Classes="editor-tool" MinWidth="34" Padding="6,2" Content="---" Tag="divider" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Divider}" Click="ToolbarButton_Click" />
         </StackPanel>
 
         <Button DockPanel.Dock="Right"
                 MinWidth="58"
                 Margin="10,0,0,0"
-                Content="Save"
+                Content="{localize:Loc Common.Save}"
                 Click="SaveButton_Click" />
       </DockPanel>
     </Border>
@@ -159,7 +160,7 @@
                 Background="#323638"
                 BorderBrush="#2A2D2F"
                 BorderThickness="0,0,0,1">
-          <TextBox PlaceholderText="Title"
+          <TextBox PlaceholderText="{localize:Loc Diary.Editor.Title}"
                    FontSize="20"
                    FontWeight="SemiBold"
                    BorderThickness="0"

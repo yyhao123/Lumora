@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Services;
 
@@ -8,11 +10,11 @@ namespace Shiguang.App.ViewModels;
 
 public sealed class OnThisDayItemViewModel
 {
-    public OnThisDayItemViewModel(DiaryEntry entry)
+    public OnThisDayItemViewModel(DiaryEntry entry, IFuXLocalizer localizer)
     {
         EntryId = entry.Id;
-        Title = string.IsNullOrWhiteSpace(entry.Title) ? "Untitled" : entry.Title;
-        DateText = $"{entry.DiaryDate:yyyy-MM-dd}";
+        Title = UiFormat.Title(localizer, entry.Title);
+        DateText = UiFormat.Date(localizer, entry.DiaryDate);
     }
 
     public Guid EntryId { get; }
@@ -26,7 +28,7 @@ public sealed class OnThisDayItemViewModel
 /// Statistics card: totals/streaks from <see cref="IDiaryStatisticsService"/>
 /// plus the "On this day" memories from earlier years.
 /// </summary>
-public sealed partial class StatisticsPanelViewModel : ViewModelBase
+public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryStatisticsService _statisticsService;
 
@@ -45,10 +47,31 @@ public sealed partial class StatisticsPanelViewModel : ViewModelBase
     [ObservableProperty]
     private int _totalWords;
 
-    public StatisticsPanelViewModel(IDiaryStatisticsService statisticsService)
+    public StatisticsPanelViewModel(IDiaryStatisticsService statisticsService, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _statisticsService = statisticsService;
     }
+
+    public string EntriesText => Localizer.GetFormatString("Format.Entries", TotalEntries);
+
+    public string DaysText => Localizer.GetFormatString("Format.Days", TotalDays);
+
+    public string StreakText => Localizer.GetFormatString("Format.Streak", CurrentStreak);
+
+    public string LongestText => Localizer.GetFormatString("Format.Longest", LongestStreak);
+
+    public string WordsText => Localizer.GetFormatString("Format.Words", TotalWords);
+
+    partial void OnTotalEntriesChanged(int value) => OnPropertyChanged(nameof(EntriesText));
+
+    partial void OnTotalDaysChanged(int value) => OnPropertyChanged(nameof(DaysText));
+
+    partial void OnCurrentStreakChanged(int value) => OnPropertyChanged(nameof(StreakText));
+
+    partial void OnLongestStreakChanged(int value) => OnPropertyChanged(nameof(LongestText));
+
+    partial void OnTotalWordsChanged(int value) => OnPropertyChanged(nameof(WordsText));
 
     public ObservableCollection<OnThisDayItemViewModel> OnThisDayItems { get; } = [];
 
@@ -70,10 +93,16 @@ public sealed partial class StatisticsPanelViewModel : ViewModelBase
         OnThisDayItems.Clear();
         foreach (var entry in onThisDay)
         {
-            OnThisDayItems.Add(new OnThisDayItemViewModel(entry));
+            OnThisDayItems.Add(new OnThisDayItemViewModel(entry, Localizer));
         }
 
         OnPropertyChanged(nameof(HasOnThisDay));
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        _ = LoadAsync();
+        base.OnLanguageChanged();
     }
 
     [RelayCommand]

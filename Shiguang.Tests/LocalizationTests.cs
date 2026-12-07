@@ -48,6 +48,7 @@ public sealed class LocalizationTests : IDisposable
 
     public LocalizationTests()
     {
+        LocalizationTestHost.ReleaseUiObservers();
         LocalizationService.Instance.SetLanguage(LanguageType.zh);
     }
 

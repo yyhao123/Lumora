@@ -23,4 +23,17 @@ internal static class LocalizationTestHost
             CultureInfo.GetCultureInfo("zh-CN"));
         localizer.SetLanguage(LanguageType.zh);
     }
+
+    /// <summary>
+    /// Loc bindings subscribe to the process-wide localizer. A view created
+    /// by an earlier test can still be reachable until a collection, and
+    /// updating it from another thread throws. Collect before a language
+    /// switch so those bindings are gone.
+    /// </summary>
+    internal static void ReleaseUiObservers()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
 }

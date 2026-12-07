@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
              xmlns:views="using:Shiguang.App.Views"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.MainView"
              x:DataType="vm:MainViewModel">
   <UserControl.KeyBindings>
@@ -20,7 +21,7 @@
                    Margin="8,0">
           <TextBlock DockPanel.Dock="Left"
                      VerticalAlignment="Center"
-                     Text="Shiguang - Local diary library"
+                     Text="{localize:Loc App.Banner}"
                      FontWeight="SemiBold" />
           <TextBlock DockPanel.Dock="Right"
                      VerticalAlignment="Center"
@@ -29,65 +30,65 @@
         </DockPanel>
         <Menu Grid.Row="1"
               Background="#353A3D">
-          <MenuItem Header="_File">
-            <MenuItem Header="_New Diary"
+          <MenuItem Header="{localize:Loc Desktop.Menu.File}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.NewDiary}"
                       Command="{Binding NewDiaryCommand}"
                       InputGesture="Ctrl+N" />
-            <MenuItem Header="_Save"
+            <MenuItem Header="{localize:Loc Desktop.Menu.Save}"
                       Command="{Binding SaveCommand}"
                       InputGesture="Ctrl+S" />
             <Separator />
-            <MenuItem Header="E_xit"
+            <MenuItem Header="{localize:Loc Desktop.Menu.Exit}"
                       Command="{Binding ExitCommand}" />
           </MenuItem>
-          <MenuItem Header="_Edit">
-            <MenuItem Header="_Undo"
+          <MenuItem Header="{localize:Loc Desktop.Menu.Edit}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.Undo}"
                       Command="{Binding UndoCommand}" />
-            <MenuItem Header="_Redo"
+            <MenuItem Header="{localize:Loc Desktop.Menu.Redo}"
                       Command="{Binding RedoCommand}" />
           </MenuItem>
-          <MenuItem Header="_View">
-            <MenuItem Header="_Focus Search"
+          <MenuItem Header="{localize:Loc Desktop.Menu.View}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.FocusSearch}"
                       Command="{Binding FocusSearchCommand}"
                       InputGesture="Ctrl+F" />
-            <MenuItem Header="_Go to Today"
+            <MenuItem Header="{localize:Loc Desktop.Menu.GoToToday}"
                       Command="{Binding GoToTodayCommand}" />
           </MenuItem>
-          <MenuItem Header="_Diary">
-            <MenuItem Header="_Write Today's Diary"
+          <MenuItem Header="{localize:Loc Desktop.Menu.Diary}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.WriteToday}"
                       Command="{Binding WriteTodaysDiaryCommand}" />
             <Separator />
-            <MenuItem Header="_Previous Day"
+            <MenuItem Header="{localize:Loc Desktop.Menu.PreviousDay}"
                       Command="{Binding PreviousDayCommand}" />
-            <MenuItem Header="_Next Day"
+            <MenuItem Header="{localize:Loc Desktop.Menu.NextDay}"
                       Command="{Binding NextDayCommand}" />
           </MenuItem>
-          <MenuItem Header="Fa_vorites">
-            <MenuItem Header="Show _Favorites"
+          <MenuItem Header="{localize:Loc Desktop.Menu.Favorites}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.ShowFavorites}"
                       Command="{Binding ShowFavoritesCommand}" />
-            <MenuItem Header="Show _All Entries"
+            <MenuItem Header="{localize:Loc Desktop.Menu.ShowAll}"
                       Command="{Binding ShowAllEntriesCommand}" />
           </MenuItem>
-          <MenuItem Header="_Insert">
-            <MenuItem Header="_Image..."
+          <MenuItem Header="{localize:Loc Desktop.Menu.Insert}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.Image}"
                       Command="{Binding InsertImageCommand}" />
           </MenuItem>
-          <MenuItem Header="F_ormat">
-            <MenuItem Header="Font _Family"
+          <MenuItem Header="{localize:Loc Desktop.Menu.Format}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.FontFamily}"
                       x:Name="FontFamilyMenu" />
-            <MenuItem Header="Font _Size"
+            <MenuItem Header="{localize:Loc Desktop.Menu.FontSize}"
                       x:Name="FontSizeMenu" />
           </MenuItem>
-          <MenuItem Header="_Tools">
-            <MenuItem Header="_Settings"
+          <MenuItem Header="{localize:Loc Desktop.Menu.Tools}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.Settings}"
                       Command="{Binding OpenSettingsCommand}" />
-            <MenuItem Header="S_ervers (SSH)…"
+            <MenuItem Header="{localize:Loc Desktop.Menu.Servers}"
                       Command="{Binding OpenServersCommand}" />
-            <MenuItem Header="小说阅读…"
+            <MenuItem Header="{localize:Loc Desktop.Menu.Reader}"
                       Command="{Binding OpenReaderCommand}" />
           </MenuItem>
-          <MenuItem Header="_Help">
-            <MenuItem Header="_About"
+          <MenuItem Header="{localize:Loc Desktop.Menu.Help}">
+            <MenuItem Header="{localize:Loc Desktop.Menu.About}"
                       Command="{Binding AboutCommand}" />
           </MenuItem>
         </Menu>
@@ -144,11 +145,11 @@
             <Grid ColumnDefinitions="*,Auto">
               <TextBox Grid.Column="0"
                        x:Name="SearchTextBox"
-                       PlaceholderText="Search"
+                       PlaceholderText="{localize:Loc Search.Placeholder}"
                        Text="{Binding SearchKeyword, Mode=TwoWay}" />
               <Button Grid.Column="1"
                       Margin="6,0,0,0"
-                      Content="Go"
+                      Content="{localize:Loc Search.Go}"
                       Command="{Binding SearchCommand}" />
             </Grid>
             <Grid ColumnDefinitions="*,*"
@@ -199,7 +200,7 @@
               <Button Grid.Row="2"
                       Grid.Column="1"
                       HorizontalAlignment="Stretch"
-                      Content="Clear"
+                      Content="{localize:Loc Search.Clear}"
                       Command="{Binding ClearSearchCommand}" />
             </Grid>
             <Border IsVisible="{Binding IsSearchActive}"
@@ -280,30 +281,21 @@
               <Border BorderBrush="#4A4F52"
                       BorderThickness="1,1,0,0">
                 <Grid RowDefinitions="24,*">
-                  <UniformGrid Grid.Row="0"
-                               Columns="7">
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="S" Opacity="0.55" />
-                    </Border>
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="M" Opacity="0.55" />
-                    </Border>
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="T" Opacity="0.55" />
-                    </Border>
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="W" Opacity="0.55" />
-                    </Border>
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="T" Opacity="0.55" />
-                    </Border>
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="F" Opacity="0.55" />
-                    </Border>
-                    <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
-                      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="S" Opacity="0.55" />
-                    </Border>
-                  </UniformGrid>
+                  <ItemsControl Grid.Row="0"
+                                ItemsSource="{Binding Calendar.WeekdayHeaders}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Columns="7" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                          <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding}" Opacity="0.55" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                   <ItemsControl Grid.Row="1"
                                 ItemsSource="{Binding Calendar.Days}">
                     <ItemsControl.ItemsPanel>
@@ -353,23 +345,23 @@
                   Padding="8"
                   Background="#303436">
             <StackPanel Spacing="6">
-              <TextBlock Text="Statistics"
+              <TextBlock Text="{localize:Loc Panel.Statistics}"
                          FontWeight="SemiBold" />
               <Grid ColumnDefinitions="*,*"
                     RowDefinitions="Auto,Auto,Auto"
                     RowSpacing="2">
-                <TextBlock Text="{Binding Statistics.TotalEntries, StringFormat='Entries: {0}'}" />
+                <TextBlock Text="{Binding Statistics.EntriesText}" />
                 <TextBlock Grid.Column="1"
-                           Text="{Binding Statistics.TotalDays, StringFormat='Days: {0}'}" />
+                           Text="{Binding Statistics.DaysText}" />
                 <TextBlock Grid.Row="1"
-                           Text="{Binding Statistics.CurrentStreak, StringFormat='Streak: {0} d'}" />
+                           Text="{Binding Statistics.StreakText}" />
                 <TextBlock Grid.Row="1"
                            Grid.Column="1"
-                           Text="{Binding Statistics.LongestStreak, StringFormat='Longest: {0} d'}" />
+                           Text="{Binding Statistics.LongestText}" />
                 <TextBlock Grid.Row="2"
-                           Text="{Binding Statistics.TotalWords, StringFormat='Words: {0}'}" />
+                           Text="{Binding Statistics.WordsText}" />
               </Grid>
-              <TextBlock Text="On this day"
+              <TextBlock Text="{localize:Loc Panel.OnThisDay}"
                          FontWeight="SemiBold"
                          IsVisible="{Binding Statistics.HasOnThisDay}" />
               <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}"
@@ -404,7 +396,7 @@
                   Padding="8"
                   Background="#303436">
             <StackPanel Spacing="8">
-              <TextBlock Text="Categories"
+              <TextBlock Text="{localize:Loc Panel.Categories}"
                          FontWeight="SemiBold" />
               <ScrollViewer MaxHeight="120"
                             VerticalScrollBarVisibility="Auto"
@@ -428,18 +420,18 @@
               </ScrollViewer>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBox Grid.Column="0"
-                         PlaceholderText="Category name"
+                         PlaceholderText="{localize:Loc Panel.CategoryName}"
                          Text="{Binding Categories.EditName, Mode=TwoWay}" />
                 <Button Grid.Column="1"
                         Margin="6,0,0,0"
-                        Content="Add"
+                        Content="{localize:Loc Common.Add}"
                         Command="{Binding Categories.AddCommand}" />
               </Grid>
               <StackPanel Orientation="Horizontal"
                           Spacing="6">
-                <Button Content="Rename"
+                <Button Content="{localize:Loc Panel.Rename}"
                         Command="{Binding Categories.RenameCommand}" />
-                <Button Content="Delete"
+                <Button Content="{localize:Loc Common.Delete}"
                         Command="{Binding Categories.DeleteCommand}" />
               </StackPanel>
             </StackPanel>
@@ -450,7 +442,7 @@
                   Padding="8"
                   Background="#303436">
             <StackPanel Spacing="8">
-              <TextBlock Text="Tags"
+              <TextBlock Text="{localize:Loc Panel.Tags}"
                          FontWeight="SemiBold" />
               <ScrollViewer MaxHeight="96"
                             VerticalScrollBarVisibility="Auto"
@@ -477,15 +469,15 @@
               <Grid ColumnDefinitions="*,Auto,Auto"
                     ColumnSpacing="4">
                 <TextBlock VerticalAlignment="Center"
-                           Text="Archive / Timeline"
+                           Text="{localize:Loc Panel.ArchiveTimeline}"
                            FontWeight="SemiBold" />
                 <Button Grid.Column="1"
                         Padding="6,2"
-                        Content="Archive"
+                        Content="{localize:Loc Panel.Archive}"
                         Command="{Binding ShowArchiveModeCommand}" />
                 <Button Grid.Column="2"
                         Padding="6,2"
-                        Content="Timeline"
+                        Content="{localize:Loc Panel.Timeline}"
                         Command="{Binding ShowTimelineModeCommand}" />
               </Grid>
               <ScrollViewer Grid.Row="1"
@@ -667,7 +659,7 @@
           <Button Grid.Row="6"
                   Margin="8"
                   HorizontalAlignment="Stretch"
-                  Content="Write today's diary"
+                  Content="{localize:Loc Panel.WriteToday}"
                   Command="{Binding DiaryList.NewCommand}" />
         </Grid>
       </Border>
@@ -683,15 +675,15 @@
             Padding="10,4">
       <DockPanel>
         <TextBlock DockPanel.Dock="Left"
-                   Text="Rich text editor" />
+                   Text="{localize:Loc Diary.Editor.StatusBar}" />
         <StackPanel DockPanel.Dock="Right"
                     Orientation="Horizontal"
                     Spacing="18">
           <TextBlock Text="{Binding EditorStatus.SaveState}" />
-          <TextBlock Text="{Binding EditorStatus.WordCount, StringFormat='Words: {0}'}" />
-          <TextBlock Text="{Binding EditorStatus.LineCount, StringFormat='Lines: {0}'}" />
-          <TextBlock Text="{Binding EditorStatus.AttachmentCount, StringFormat='Attachments: {0}'}" />
-          <TextBlock Text="{Binding EditorStatus.TagCount, StringFormat='Tags: {0}'}" />
+          <TextBlock Text="{Binding EditorStatus.WordCountText}" />
+          <TextBlock Text="{Binding EditorStatus.LineCountText}" />
+          <TextBlock Text="{Binding EditorStatus.AttachmentCountText}" />
+          <TextBlock Text="{Binding EditorStatus.TagCountText}" />
         </StackPanel>
       </DockPanel>
     </Border>

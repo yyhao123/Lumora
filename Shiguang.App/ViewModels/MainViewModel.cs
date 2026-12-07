@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Localization;
 using Shiguang.App.Views;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
@@ -13,7 +14,7 @@ using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
-public sealed partial class MainViewModel : ViewModelBase
+public sealed partial class MainViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
     private readonly IDiarySearchService _searchService;
@@ -23,7 +24,9 @@ public sealed partial class MainViewModel : ViewModelBase
     private readonly IFilePickerService _filePickerService;
 
     [ObservableProperty]
-    private string _statusMessage = "Loading diaries...";
+    private string _statusMessage = string.Empty;
+    private string _statusKey = "Shell.Status.Loading";
+    private object?[] _statusArgs = [];
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
@@ -73,6 +76,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ReaderShelfViewModel reader,
         ReaderSessionViewModel readerSession,
         IFuXLocalizer localizer)
+        : base(localizer)
     {
         Servers = servers;
         Reader = reader;
@@ -98,16 +102,23 @@ public sealed partial class MainViewModel : ViewModelBase
 
         NavigationItems =
         [
-            new("Account", "Account", "A"),
-            new("Home", "Home", "H", true),
-            new("Diary", "Diary", "D"),
-            new("Favorites", "Favorites", "★"),
-            new("Documents", "Documents", "F"),
-            new("Calendar", "Calendar", "C"),
-            new("Sync", "Sync", "S"),
-            new("Settings", "Settings", "G"),
-            new("More", "More", "M")
+            new("Nav.Account", "Account", "A"),
+            new("Nav.Home", "Home", "H", true),
+            new("Nav.Diary", "Diary", "D"),
+            new("Nav.Favorites", "Favorites", "★"),
+            new("Nav.Documents", "Documents", "F"),
+            new("Nav.Calendar", "Calendar", "C"),
+            new("Nav.Sync", "Sync", "S"),
+            new("Nav.Settings", "Settings", "G"),
+            new("Nav.More", "More", "M")
         ];
+        foreach (var item in NavigationItems)
+        {
+            item.ApplyTitle(Localizer.GetString(item.TitleKey));
+        }
+
+        RebuildSearchMoodOptions();
+        SetStatus("Shell.Status.Loading");
 
         DiaryList.EntrySelected += OnEntrySelected;
         DiaryList.EntryDeleted += OnEntriesChanged;
@@ -191,8 +202,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public ObservableCollection<TagChoice> SearchTagOptions { get; } = [];
 
-    public IReadOnlyList<EntryMetaOption> SearchMoodOptions { get; } =
-        [new EntryMetaOption(null, "All moods"), .. DiaryMoods.All.Select(mood => new EntryMetaOption(mood, mood))];
+    public IReadOnlyList<EntryMetaOption> SearchMoodOptions { get; private set; } = [];
 
     /// <summary>View should move keyboard focus to the search box (View menu / Ctrl+F).</summary>
     public event EventHandler? FocusSearchRequested;
@@ -255,14 +265,14 @@ public sealed partial class MainViewModel : ViewModelBase
             await Statistics.LoadAsync();
             await RefreshSearchFilterOptionsAsync();
             EditorStatus.Update(DiaryEditor.GetStatus());
-            StatusMessage = "Ready";
+            SetStatus("Shell.Status.Ready");
             CrashLog.Step("MainViewModel.InitializeAsync completed");
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MainViewModel.InitializeAsync", ex);
             CrashLog.Step("MainViewModel.InitializeAsync FAILED");
-            StatusMessage = $"Failed to load data: {ex.Message}";
+            SetStatus("Shell.Status.LoadFailed", ex.Message);
         }
     }
 
@@ -290,11 +300,11 @@ public sealed partial class MainViewModel : ViewModelBase
         SearchResults.Clear();
         foreach (var result in results)
         {
-            SearchResults.Add(new SearchResultViewModel(result, query.Keyword));
+            SearchResults.Add(new SearchResultViewModel(result, query.Keyword, Localizer));
         }
 
         IsSearchActive = true;
-        StatusMessage = $"{results.Count} result(s)";
+        SetStatus("Shell.Status.SearchResults", results.Count);
     }
 
     [RelayCommand]
@@ -304,7 +314,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SearchResults.Clear();
         IsSearchActive = false;
         await DiaryList.LoadAsync();
-        StatusMessage = "Ready";
+        SetStatus("Shell.Status.Ready");
     }
 
     [RelayCommand]
@@ -322,16 +332,21 @@ public sealed partial class MainViewModel : ViewModelBase
     private async Task ShowFavoritesAsync()
     {
         await DiaryList.ApplyFilterAsync(new DiaryListFilter(FavoritesOnly: true));
-        StatusMessage = DiaryList.Entries.Count == 0
-            ? "No favorite entries yet"
-            : $"Favorites: {DiaryList.Entries.Count} entries";
+        if (DiaryList.Entries.Count == 0)
+        {
+            SetStatus("Shell.Status.NoFavorites");
+        }
+        else
+        {
+            SetStatus("Shell.Status.Favorites", DiaryList.Entries.Count);
+        }
     }
 
     [RelayCommand]
     private async Task ShowAllEntriesAsync()
     {
         await DiaryList.LoadAsync();
-        StatusMessage = "Showing all entries";
+        SetStatus("Shell.Status.ShowingAll");
     }
 
     // ---- Archive / Timeline panel mode ----
@@ -356,7 +371,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private async Task NewDiaryAsync()
     {
         var entry = await DiaryList.CreateNewEntryAsync();
-        StatusMessage = $"New diary for {entry.DiaryDate:yyyy-MM-dd}";
+        SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
     [RelayCommand]
@@ -399,7 +414,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var today = DateOnly.FromDateTime(DateTime.Now);
         await Calendar.LoadAsync(today);
         await DiaryList.LoadByDateAsync(today);
-        StatusMessage = $"Selected {today:yyyy-MM-dd}";
+        SetStatus("Shell.Status.SelectedDate", UiFormat.Date(Localizer, today));
     }
 
     // ---- Diary menu ----
@@ -411,7 +426,7 @@ public sealed partial class MainViewModel : ViewModelBase
         await Calendar.LoadAsync(today);
         DiaryList.CurrentDate = today;
         var entry = await DiaryList.CreateNewEntryAsync();
-        StatusMessage = $"New diary for {entry.DiaryDate:yyyy-MM-dd}";
+        SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
     [RelayCommand]
@@ -430,7 +445,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         await Calendar.LoadAsync(date);
         await DiaryList.LoadByDateAsync(date);
-        StatusMessage = $"Selected {date:yyyy-MM-dd}";
+        SetStatus("Shell.Status.SelectedDate", UiFormat.Date(Localizer, date));
     }
 
     // ---- Insert menu ----
@@ -440,12 +455,12 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (!DiaryEditor.HasEntry)
         {
-            StatusMessage = "Open a diary entry first";
+            SetStatus("Shell.Status.OpenEntryFirst");
             return;
         }
 
         var files = await _filePickerService.PickFilesAsync(
-            new FilePickerRequest("Insert Image", ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"]));
+            new FilePickerRequest(Localizer.GetString("Dialog.InsertImage"), ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"]));
         var path = files.FirstOrDefault();
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -456,11 +471,11 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             var bytes = await File.ReadAllBytesAsync(path);
             var result = await DiaryEditor.InsertImageFromFileAsync(bytes, Path.GetFileName(path));
-            StatusMessage = result is null ? "Insert image failed" : "Image inserted";
+            SetStatus(result is null ? "Shell.Status.InsertFailed" : "Shell.Status.ImageInserted");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Insert image failed: {ex.Message}";
+            SetStatus("Shell.Status.InsertFailedDetail", ex.Message);
         }
     }
 
@@ -543,7 +558,7 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = $"{item.Title} is not implemented yet";
+        SetStatus("Shell.Status.NotImplemented", item.Title);
     }
 
     [RelayCommand]
@@ -567,7 +582,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var entry = await _diaryRepository.GetByIdAsync(entryId);
         if (entry is null)
         {
-            StatusMessage = "Entry not found";
+            SetStatus("Shell.Status.EntryNotFound");
             return;
         }
 
@@ -575,7 +590,7 @@ public sealed partial class MainViewModel : ViewModelBase
         await Calendar.LoadAsync(entryDate);
         await DiaryList.LoadByDateAsync(entryDate, entry.Id);
         _navigationService.NavigateTo(NavigationRoutes.DiaryEditor, entry);
-        StatusMessage = $"Opened {entry.Title}";
+        SetStatus("Shell.Status.Opened", UiFormat.Title(Localizer, entry.Title));
     }
 
     private void OnEntrySelected(object? sender, DiaryEntry? entry)
@@ -592,7 +607,7 @@ public sealed partial class MainViewModel : ViewModelBase
         await Timeline.LoadAsync();
         await Statistics.LoadAsync();
         await RefreshSearchFilterOptionsAsync();
-        StatusMessage = "Updated";
+        SetStatus("Shell.Status.Updated");
     }
 
     private async void OnCategoryFilterChanged(object? sender, DiaryListFilter? filter)
@@ -600,14 +615,19 @@ public sealed partial class MainViewModel : ViewModelBase
         if (filter is null)
         {
             await DiaryList.LoadAsync();
-            StatusMessage = "Showing all entries";
+            SetStatus("Shell.Status.ShowingAll");
         }
         else
         {
             await DiaryList.ApplyFilterAsync(filter);
-            StatusMessage = DiaryList.Entries.Count == 0
-                ? "No entries match the selected category"
-                : $"Filtered: {DiaryList.Entries.Count} entries";
+            if (DiaryList.Entries.Count == 0)
+            {
+                SetStatus("Shell.Status.NoCategoryMatch");
+            }
+            else
+            {
+                SetStatus("Shell.Status.Filtered", DiaryList.Entries.Count);
+            }
         }
     }
 
@@ -627,8 +647,8 @@ public sealed partial class MainViewModel : ViewModelBase
         var selectedCategoryId = SelectedSearchCategory?.CategoryId;
         var wasUncategorized = SelectedSearchCategory?.IsUncategorized ?? false;
         SearchCategoryOptions.Clear();
-        SearchCategoryOptions.Add(new CategoryChoice(null, "All categories"));
-        SearchCategoryOptions.Add(new CategoryChoice(null, "Uncategorized", IsUncategorized: true));
+        SearchCategoryOptions.Add(new CategoryChoice(null, Localizer.GetString("Search.AllCategories")));
+        SearchCategoryOptions.Add(new CategoryChoice(null, Localizer.GetString("Search.Uncategorized"), IsUncategorized: true));
         foreach (var item in Categories.Items.Where(item => item.IsRealCategory))
         {
             SearchCategoryOptions.Add(new CategoryChoice(item.CategoryId, item.Name));
@@ -641,7 +661,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         var selectedTagId = SelectedSearchTag?.TagId;
         SearchTagOptions.Clear();
-        SearchTagOptions.Add(new TagChoice(null, "All tags"));
+        SearchTagOptions.Add(new TagChoice(null, Localizer.GetString("Search.AllTags")));
         foreach (var item in Tags.Tags.Skip(1))
         {
             SearchTagOptions.Add(new TagChoice(item.Id, item.Name));
@@ -654,7 +674,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private async void OnCalendarDateSelected(object? sender, DateOnly date)
     {
         await DiaryList.LoadByDateAsync(date);
-        StatusMessage = $"Selected {date:yyyy-MM-dd}";
+        SetStatus("Shell.Status.SelectedDate", UiFormat.Date(Localizer, date));
     }
 
     private async Task OnEntrySavedAsync(DiaryEntry entry)
@@ -665,7 +685,7 @@ public sealed partial class MainViewModel : ViewModelBase
         await Categories.LoadAsync();
         await Timeline.LoadAsync();
         await Statistics.LoadAsync();
-        StatusMessage = "Saved";
+        SetStatus("Shell.Status.Saved");
     }
 
     private async Task OnEntryAutoSavedAsync(DiaryEntry entry)
@@ -690,5 +710,42 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             DiaryEditor.LoadEntry(request.Parameter as DiaryEntry);
         }
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        SetStatus(_statusKey, _statusArgs);
+        foreach (var item in NavigationItems)
+        {
+            item.ApplyTitle(Localizer.GetString(item.TitleKey));
+        }
+
+        RebuildSearchMoodOptions();
+        foreach (var result in SearchResults)
+        {
+            result.ApplyLanguage();
+        }
+
+        _ = RefreshSearchFilterOptionsAsync();
+        base.OnLanguageChanged();
+    }
+
+    private void SetStatus(string key, params object?[] args)
+    {
+        _statusKey = key;
+        _statusArgs = args;
+        StatusMessage = args.Length == 0 ? Localizer.GetString(key) : Localizer.GetFormatString(key, args);
+    }
+
+    private void RebuildSearchMoodOptions()
+    {
+        var selected = SelectedSearchMood?.Value;
+        SearchMoodOptions =
+        [
+            new EntryMetaOption(null, Localizer.GetString("Search.AllMoods")),
+            .. DiaryMoods.All.Select(mood => new EntryMetaOption(mood, UiFormat.Mood(Localizer, mood))),
+        ];
+        OnPropertyChanged(nameof(SearchMoodOptions));
+        SelectedSearchMood = SearchMoodOptions.FirstOrDefault(option => option.Value == selected) ?? SearchMoodOptions[0];
     }
 }

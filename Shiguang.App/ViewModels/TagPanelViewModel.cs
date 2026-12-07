@@ -1,14 +1,16 @@
 using System.Collections.ObjectModel;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 
 namespace Shiguang.App.ViewModels;
 
-public sealed class TagPanelViewModel : ViewModelBase
+public sealed class TagPanelViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryTagRepository _tagRepository;
 
-    public TagPanelViewModel(IDiaryTagRepository tagRepository)
+    public TagPanelViewModel(IDiaryTagRepository tagRepository, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _tagRepository = tagRepository;
     }
@@ -19,10 +21,20 @@ public sealed class TagPanelViewModel : ViewModelBase
     {
         var tags = await _tagRepository.ListAsync();
         Tags.Clear();
-        Tags.Add(new TagItemViewModel(new DiaryTag { Name = "All entries", EntryCount = tags.Sum(tag => tag.EntryCount) }));
+        Tags.Add(new TagItemViewModel(new DiaryTag
+        {
+            Name = Localizer.GetString("Panel.AllEntries"),
+            EntryCount = tags.Sum(tag => tag.EntryCount),
+        }));
         foreach (var tag in tags)
         {
             Tags.Add(new TagItemViewModel(tag));
         }
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        _ = LoadAsync();
+        base.OnLanguageChanged();
     }
 }

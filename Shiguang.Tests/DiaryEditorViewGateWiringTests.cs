@@ -35,31 +35,45 @@ public sealed class DiaryEditorViewGateWiringTests
     public void EditorRequestsBeforeAnyPageLoad_NeverTouchInvokeScript()
     {
         var editor = CreateEditorViewModel();
-        var view = new DiaryEditorView { DataContext = editor };
+        DiaryEditorView? view = new DiaryEditorView { DataContext = editor };
+        DiaryEditorViewModel? next = null;
+        try
+        {
+            // The crash path: LoadEntry raises
+            // EditorDocumentReloadRequested. Twice, as an entry switch
+            // during adapter recreation would.
+            editor.LoadEntry(Entry("第一篇", 2026, 12, 6));
+            editor.LoadEntry(Entry("第二篇", 2026, 12, 6));
 
-        // The crash path: LoadEntry raises
-        // EditorDocumentReloadRequested. Twice, as an entry switch
-        // during adapter recreation would.
-        editor.LoadEntry(Entry("第一篇", 2026, 12, 6));
-        editor.LoadEntry(Entry("第二篇", 2026, 12, 6));
+            // Previously unguarded one-shot paths (mobile insert bar /
+            // menu commands, tappable before the first navigation
+            // completes on device).
+            editor.RequestEditorCommand("divider");
+            editor.RequestTextInsert("2026-12-06");
 
-        // Previously unguarded one-shot paths (mobile insert bar /
-        // menu commands, tappable before the first navigation
-        // completes on device).
-        editor.RequestEditorCommand("divider");
-        editor.RequestTextInsert("2026-12-06");
+            // View-model switch: queued inserts for the old entry are
+            // dropped by the wiring, the new entry's load is owed.
+            next = CreateEditorViewModel();
+            view.DataContext = next;
+            next.LoadEntry(Entry("第三篇", 2026, 12, 7));
+            next.RequestEditorCommand("bold");
 
-        // View-model switch: queued inserts for the old entry are
-        // dropped by the wiring, the new entry's load is owed.
-        var next = CreateEditorViewModel();
-        view.DataContext = next;
-        next.LoadEntry(Entry("第三篇", 2026, 12, 7));
-        next.RequestEditorCommand("bold");
-
-        // Reaching here without an exception IS the assertion: any
-        // InvokeScript call would have thrown InvalidOperationException
-        // synchronously out of the (non-async) gate entry points the
-        // handlers call first.
+            // Reaching here without an exception IS the assertion: any
+            // InvokeScript call would have thrown InvalidOperationException
+            // synchronously out of the (non-async) gate entry points the
+            // handlers call first.
+        }
+        finally
+        {
+            // The editor view's {localize:Loc} bindings observe the
+            // process-wide localizer. Drop them before a later test
+            // switches language on another thread.
+            view.DataContext = null;
+            editor.Dispose();
+            next?.Dispose();
+            view = null;
+            LocalizationTestHost.ReleaseUiObservers();
+        }
     }
 
     private static DiaryEditorViewModel CreateEditorViewModel()
