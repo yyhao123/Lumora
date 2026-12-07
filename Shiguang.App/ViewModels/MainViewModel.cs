@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Views;
 using Shiguang.Core.Entities;
@@ -18,6 +19,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private readonly IDiarySearchService _searchService;
     private readonly INavigationService _navigationService;
     private readonly ISettingsService _settingsService;
+    private readonly IFuXLocalizer _localizer;
     private readonly IFilePickerService _filePickerService;
 
     [ObservableProperty]
@@ -69,7 +71,8 @@ public sealed partial class MainViewModel : ViewModelBase
         SshTerminalViewModel terminal,
         AboutViewModel about,
         ReaderShelfViewModel reader,
-        ReaderSessionViewModel readerSession)
+        ReaderSessionViewModel readerSession,
+        IFuXLocalizer localizer)
     {
         Servers = servers;
         Reader = reader;
@@ -90,6 +93,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _searchService = searchService;
         _navigationService = navigationService;
         _settingsService = settingsService;
+        _localizer = localizer;
         _filePickerService = filePickerService;
 
         NavigationItems =
@@ -485,7 +489,7 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void OpenSettings()
     {
-        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService));
+        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer));
     }
 
     [RelayCommand]

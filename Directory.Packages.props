@@ -41,6 +41,7 @@
         <PackageVersion Include="Terminal.Pty" Version="0.4.7" />
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
         <PackageVersion Include="SQLitePCLRaw.bundle_green" Version="2.1.11" />
 
         <PackageVersion Include="Xamarin.AndroidX.Core.SplashScreen" Version="1.2.0.3" />

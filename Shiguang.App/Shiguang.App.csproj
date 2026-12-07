@@ -34,5 +34,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Shiguang.Core\Shiguang.Core.csproj" />
     <ProjectReference Include="..\Shiguang.Infrastructure\Shiguang.Infrastructure.csproj" />
+    <ProjectReference Include="..\Shiguang.Localization\Shiguang.Localization.csproj" />
   </ItemGroup>
 </Project>

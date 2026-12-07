@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Navigation;
@@ -21,7 +22,26 @@ public static class AppBootstrapper
     {
         var services = new ServiceCollection();
 
-        services.AddSingleton(CreateStorageOptions());
+        // First registration. AddFuXLocalization initializes
+        // LocalizationService.Instance immediately (default zh-CN, no
+        // system-language detection) so every view created from this
+        // provider can bind {localize:Loc}. The preference file is
+        // language.json beside the database. FuXLocalizationOptions.PreferencePath
+        // is set from Lumora; the copied FUXGen2 sources are not modified.
+        // LocalApplicationData/Shiguang is writable on desktop, Android, and iOS.
+        var storage = CreateStorageOptions();
+        var dataDirectory = Path.GetDirectoryName(storage.DatabasePath)
+            ?? throw new InvalidOperationException("The Shiguang data directory could not be resolved.");
+        services.AddFuXLocalization<App>(options =>
+        {
+            options.Source = "Shiguang.App.Localization.Resources";
+            options.Dictionary = "AppTranslations";
+            options.DefaultLanguage = LanguageType.zh;
+            options.NeutralCultureName = "zh-CN";
+            options.PreferencePath = Path.Combine(dataDirectory, "language.json");
+        });
+
+        services.AddSingleton(storage);
         services.AddSingleton<IDiaryRepository, SqliteDiaryRepository>();
         services.AddSingleton<IDiaryCategoryRepository, SqliteDiaryCategoryRepository>();
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
