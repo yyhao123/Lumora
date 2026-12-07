@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Entities;
@@ -547,7 +548,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         if (!excerpt.BookExists)
         {
-            await ShowToastAsync("原书已删除");
+            await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Excerpt.BookGone"));
             return;
         }
 
@@ -568,7 +569,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileMainViewModel.OpenExcerptInReaderAsync", ex);
-            await ShowToastAsync("打开原文失败");
+            await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Excerpt.OpenFailed"));
         }
     }
 
@@ -911,7 +912,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
         else
         {
-            await ShowToastAsync("日记不存在");
+            await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Card.Missing"));
         }
     }
 
@@ -952,7 +953,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
         await Statistics.LoadAsync();
         await Profile.RefreshAsync();
-        await ShowToastAsync("已删除");
+        await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Card.Deleted"));
     }
 
     // ---- Cross-feature coordination ----

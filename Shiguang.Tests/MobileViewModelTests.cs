@@ -386,7 +386,8 @@ public sealed class MobileViewModelTests
         // B4 review M2's other half: FilePickerRequest grew a label
         // so the SSH key import can name its own filter — the image
         // path must keep presenting as "Images" exactly as before.
-        // A cancelled pick is enough: the request is what is pinned.
+        // The dialog title follows the current language. A cancelled
+        // pick is enough: the request is what is pinned.
         var editor = CreateEditorViewModel();
         editor.LoadEntry(Entry("t", 2026, 7, 12));
         var picker = new FakeFilePickerService(); // PickedContent null = cancelled
@@ -402,7 +403,7 @@ public sealed class MobileViewModelTests
 
         Assert.NotNull(picker.LastContentRequest);
         Assert.Equal("Images", picker.LastContentRequest.FileTypeLabel);
-        Assert.Equal("Insert Image", picker.LastContentRequest.Title);
+        Assert.Equal("插入图片", picker.LastContentRequest.Title);
     }
 
     [Fact]

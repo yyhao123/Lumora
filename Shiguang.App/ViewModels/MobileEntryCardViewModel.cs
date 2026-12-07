@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Net;
 using System.Text.RegularExpressions;
 using Avalonia.Media.Imaging;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 
 namespace Shiguang.App.ViewModels;
@@ -17,8 +19,6 @@ namespace Shiguang.App.ViewModels;
 public sealed class MobileEntryCardViewModel
 {
     private const int SnippetLength = 90;
-
-    private static readonly string[] WeekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
     public MobileEntryCardViewModel(TimelineEntryViewModel entry, DateOnly date)
     {
@@ -47,24 +47,25 @@ public sealed class MobileEntryCardViewModel
         IsFavorite = entry.IsFavorite;
 
         var indicators = new List<string>();
+        var localizer = LocalizationService.Instance;
         if (entry.IsPinned)
         {
-            indicators.Add("Pinned");
+            indicators.Add(localizer.GetString("Diary.Pinned"));
         }
 
         if (entry.IsFavorite)
         {
-            indicators.Add("★ Favorite");
+            indicators.Add(localizer.GetString("Diary.Editor.Favorite"));
         }
 
         if (!string.IsNullOrWhiteSpace(entry.Mood))
         {
-            indicators.Add(entry.Mood);
+            indicators.Add(UiFormat.Mood(localizer, entry.Mood));
         }
 
         if (!string.IsNullOrWhiteSpace(entry.Weather))
         {
-            indicators.Add(entry.Weather);
+            indicators.Add(UiFormat.Weather(localizer, entry.Weather));
         }
 
         MetaText = string.Join(" · ", indicators);
@@ -104,7 +105,7 @@ public sealed class MobileEntryCardViewModel
     public string DayNumberText => Date.Day.ToString();
 
     /// <summary>Small year-month caption under the rail's day number ("2026年7月").</summary>
-    public string RailMonthText => $"{Date.Year}年{Date.Month}月";
+    public string RailMonthText => MobileDiaryText.Month(LocalizationService.Instance, Date.Year, Date.Month);
 
     /// <summary>Card footer: weekday of the diary date + last-edit time ("周日 19:54").</summary>
     public string FooterText { get; }
@@ -123,16 +124,15 @@ public sealed class MobileEntryCardViewModel
 
     public bool HasThumbnails => Thumbnails.Count > 0;
 
-    /// <summary>Chinese weekday name （周日 … 周六） for a day of the week.</summary>
+    /// <summary>Weekday name in the current language （周日 / Sun）.</summary>
     public static string WeekdayName(DayOfWeek dayOfWeek)
     {
-        return WeekdayNames[(int)dayOfWeek];
+        return MobileDiaryText.Weekday(LocalizationService.Instance, dayOfWeek);
     }
 
     private static string BuildFooterText(DateOnly date, DateTimeOffset updatedAt)
     {
-        var weekday = WeekdayNames[(int)date.DayOfWeek];
-        return $"{weekday} {updatedAt.LocalDateTime:HH:mm}";
+        return MobileDiaryText.Footer(LocalizationService.Instance, date, updatedAt);
     }
 
     /// <summary>
@@ -155,7 +155,7 @@ public sealed class MobileEntryCardViewModel
             return firstLine.Length <= 24 ? firstLine : firstLine[..24] + "…";
         }
 
-        return "无标题";
+        return UiFormat.Title(LocalizationService.Instance, null);
     }
 
     private static string BuildSnippet(string content)
@@ -252,8 +252,8 @@ public sealed class MobileTimelineMonthViewModel
     public int ExcerptCount { get; }
 
     public string HeaderText => ExcerptCount > 0
-        ? $"{Year}年{Month}月（{EntryCount}篇 · {ExcerptCount}条书摘）"
-        : $"{Year}年{Month}月（{EntryCount}篇）";
+        ? MobileDiaryText.MonthWithExcerpts(LocalizationService.Instance, Year, Month, EntryCount, ExcerptCount)
+        : MobileDiaryText.MonthEntries(LocalizationService.Instance, Year, Month, EntryCount);
 
     public ObservableCollection<MobileTimelineDayViewModel> Days { get; }
 }
@@ -274,9 +274,9 @@ public sealed class MobileArchiveMonthViewModel
 
     public int Count { get; }
 
-    public string MonthText => $"{Month}月";
+    public string MonthText => MobileDiaryText.MonthNumber(LocalizationService.Instance, Year, Month);
 
-    public string CountText => $"{Count}篇";
+    public string CountText => MobileDiaryText.PieceCount(LocalizationService.Instance, Count);
 
     /// <summary>First day of the month, used as the stream scroll target.</summary>
     public DateOnly MonthStart => new(Year, Month, 1);
@@ -293,7 +293,7 @@ public sealed class MobileArchiveYearViewModel
 
     public int Year { get; }
 
-    public string YearText => $"{Year}年";
+    public string YearText => MobileDiaryText.Year(LocalizationService.Instance, Year);
 
     public ObservableCollection<MobileArchiveMonthViewModel> Months { get; }
 }

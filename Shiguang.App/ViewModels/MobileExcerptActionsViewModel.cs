@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -17,7 +18,7 @@ namespace Shiguang.App.ViewModels;
 /// shell's job, raised through <see cref="Mutated"/> and
 /// <see cref="ToastRequested"/>, mirroring the diary card actions.
 /// </summary>
-public sealed partial class MobileExcerptActionsViewModel : ViewModelBase
+public sealed partial class MobileExcerptActionsViewModel : LocalizedViewModelBase
 {
     private readonly IReaderRepository _readerRepository;
     private readonly ISecureClipboardService _clipboardService;
@@ -39,7 +40,9 @@ public sealed partial class MobileExcerptActionsViewModel : ViewModelBase
 
     public MobileExcerptActionsViewModel(
         IReaderRepository readerRepository,
-        ISecureClipboardService clipboardService)
+        ISecureClipboardService clipboardService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _readerRepository = readerRepository;
         _clipboardService = clipboardService;
@@ -142,12 +145,12 @@ public sealed partial class MobileExcerptActionsViewModel : ViewModelBase
         try
         {
             await _clipboardService.CopyTextAsync(card.Excerpt.Text);
-            ToastRequested?.Invoke("已复制引文");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Excerpt.Copied"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileExcerptActionsViewModel.CopyQuoteAsync", ex);
-            ToastRequested?.Invoke("复制失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.CopyFailed"));
         }
     }
 
@@ -181,12 +184,12 @@ public sealed partial class MobileExcerptActionsViewModel : ViewModelBase
                 await handler();
             }
 
-            ToastRequested?.Invoke("已删除书摘");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Excerpt.Deleted"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileExcerptActionsViewModel.ConfirmDeleteAsync", ex);
-            ToastRequested?.Invoke("删除失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.DeleteFailed"));
         }
     }
 }

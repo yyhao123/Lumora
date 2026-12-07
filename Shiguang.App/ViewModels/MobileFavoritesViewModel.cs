@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entries;
 
 namespace Shiguang.App.ViewModels;
@@ -9,11 +10,12 @@ namespace Shiguang.App.ViewModels;
 /// MobileMainViewModel (architecture review item #1); refreshes run
 /// through the same DiaryListFilter pipeline as the desktop panels.
 /// </summary>
-public sealed partial class MobileFavoritesViewModel : ViewModelBase
+public sealed partial class MobileFavoritesViewModel : LocalizedViewModelBase
 {
     private readonly DiaryListViewModel _diaryList;
 
-    public MobileFavoritesViewModel(DiaryListViewModel diaryList)
+    public MobileFavoritesViewModel(DiaryListViewModel diaryList, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryList = diaryList;
     }
@@ -33,5 +35,11 @@ public sealed partial class MobileFavoritesViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(HasNoFavorites));
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        _ = RefreshFavoritesAsync();
+        base.OnLanguageChanged();
     }
 }

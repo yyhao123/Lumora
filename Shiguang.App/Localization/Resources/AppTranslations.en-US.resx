@@ -559,4 +559,328 @@
   <data name="Window.Terminal" xml:space="preserve">
     <value>SSH · {0}</value>
   </data>
+  <data name="Mobile.Card.Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Mobile.Card.Copy" xml:space="preserve">
+    <value>Copy text</value>
+  </data>
+  <data name="Mobile.Card.CopyFailed" xml:space="preserve">
+    <value>Couldn't copy</value>
+  </data>
+  <data name="Mobile.Card.DeleteFailed" xml:space="preserve">
+    <value>Couldn't delete</value>
+  </data>
+  <data name="Mobile.Card.Deleted" xml:space="preserve">
+    <value>Deleted</value>
+  </data>
+  <data name="Mobile.Card.Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Mobile.Card.EditTags" xml:space="preserve">
+    <value>Edit tags</value>
+  </data>
+  <data name="Mobile.Card.Failed" xml:space="preserve">
+    <value>Something went wrong</value>
+  </data>
+  <data name="Mobile.Card.Favorited" xml:space="preserve">
+    <value>Added to favorites</value>
+  </data>
+  <data name="Mobile.Card.FilterTags" xml:space="preserve">
+    <value>Filter by tag</value>
+  </data>
+  <data name="Mobile.Card.GoToday" xml:space="preserve">
+    <value>Back to today</value>
+  </data>
+  <data name="Mobile.Card.Missing" xml:space="preserve">
+    <value>Diary not found</value>
+  </data>
+  <data name="Mobile.Card.More" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Mobile.Card.NewTag" xml:space="preserve">
+    <value>New tag name</value>
+  </data>
+  <data name="Mobile.Card.Pinned" xml:space="preserve">
+    <value>Pinned</value>
+  </data>
+  <data name="Mobile.Card.Recycle" xml:space="preserve">
+    <value>Move to recycle bin</value>
+  </data>
+  <data name="Mobile.Card.Recycled" xml:space="preserve">
+    <value>Moved to the recycle bin. You can restore it there.</value>
+  </data>
+  <data name="Mobile.Card.Share" xml:space="preserve">
+    <value>Share</value>
+  </data>
+  <data name="Mobile.Card.ShareFailed" xml:space="preserve">
+    <value>Couldn't share</value>
+  </data>
+  <data name="Mobile.Card.ShareUnavailable" xml:space="preserve">
+    <value>Sharing isn't available on this device</value>
+  </data>
+  <data name="Mobile.Card.TagHint" xml:space="preserve">
+    <value>Tap a tag to toggle it, or create a new one</value>
+  </data>
+  <data name="Mobile.Card.TagsFailed" xml:space="preserve">
+    <value>Couldn't save tags</value>
+  </data>
+  <data name="Mobile.Card.TagsLoadFailed" xml:space="preserve">
+    <value>Couldn't load tags</value>
+  </data>
+  <data name="Mobile.Card.TagsSaved" xml:space="preserve">
+    <value>Tags saved</value>
+  </data>
+  <data name="Mobile.Card.Unfavorite" xml:space="preserve">
+    <value>Remove from favorites</value>
+  </data>
+  <data name="Mobile.Card.Unfavorited" xml:space="preserve">
+    <value>Removed from favorites</value>
+  </data>
+  <data name="Mobile.Card.Unpin" xml:space="preserve">
+    <value>Unpin</value>
+  </data>
+  <data name="Mobile.Card.Unpinned" xml:space="preserve">
+    <value>Unpinned</value>
+  </data>
+  <data name="Mobile.Diary.AllTags" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Mobile.Diary.Empty" xml:space="preserve">
+    <value>No diaries yet</value>
+  </data>
+  <data name="Mobile.Diary.EmptyPrompt" xml:space="preserve">
+    <value>No diaries yet. Tap the button to write the first one.</value>
+  </data>
+  <data name="Mobile.Diary.Footer" xml:space="preserve">
+    <value>{0} {1:HH:mm}</value>
+  </data>
+  <data name="Mobile.Diary.Index" xml:space="preserve">
+    <value>Index</value>
+  </data>
+  <data name="Mobile.Diary.MonthEntries" xml:space="preserve">
+    <value>{0} ({1} entries)</value>
+  </data>
+  <data name="Mobile.Diary.MonthNumber" xml:space="preserve">
+    <value>{0:MMMM}</value>
+  </data>
+  <data name="Mobile.Diary.MonthWithExcerpts" xml:space="preserve">
+    <value>{0} ({1} entries · {2} excerpts)</value>
+  </data>
+  <data name="Mobile.Diary.PieceCount" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Mobile.Diary.Review" xml:space="preserve">
+    <value>Review</value>
+  </data>
+  <data name="Mobile.Diary.TagFilter" xml:space="preserve">
+    <value>Tag: {0}</value>
+  </data>
+  <data name="Mobile.Diary.Year" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Mobile.Editor.CategoryChip" xml:space="preserve">
+    <value>Category: {0} ▾</value>
+  </data>
+  <data name="Mobile.Editor.ChooseCategory" xml:space="preserve">
+    <value>Choose category</value>
+  </data>
+  <data name="Mobile.Editor.ChooseMood" xml:space="preserve">
+    <value>Choose mood</value>
+  </data>
+  <data name="Mobile.Editor.ChooseWeather" xml:space="preserve">
+    <value>Choose weather</value>
+  </data>
+  <data name="Mobile.Editor.Code" xml:space="preserve">
+    <value>Code block</value>
+  </data>
+  <data name="Mobile.Editor.CreateFailed" xml:space="preserve">
+    <value>Could not create a new entry: {0}</value>
+  </data>
+  <data name="Mobile.Editor.Divider" xml:space="preserve">
+    <value>Divider</value>
+  </data>
+  <data name="Mobile.Editor.Favorite" xml:space="preserve">
+    <value>Favorite</value>
+  </data>
+  <data name="Mobile.Editor.Image" xml:space="preserve">
+    <value>Image</value>
+  </data>
+  <data name="Mobile.Editor.InsertDate" xml:space="preserve">
+    <value>Date</value>
+  </data>
+  <data name="Mobile.Editor.InsertTime" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="Mobile.Editor.MoodChip" xml:space="preserve">
+    <value>Mood: {0} ▾</value>
+  </data>
+  <data name="Mobile.Editor.Unset" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="Mobile.Editor.WeatherChip" xml:space="preserve">
+    <value>Weather: {0} ▾</value>
+  </data>
+  <data name="Mobile.Editor.WordCount" xml:space="preserve">
+    <value>Words {0}</value>
+  </data>
+  <data name="Mobile.Excerpt.Badge" xml:space="preserve">
+    <value>Excerpt</value>
+  </data>
+  <data name="Mobile.Excerpt.BookGone" xml:space="preserve">
+    <value>The book was deleted</value>
+  </data>
+  <data name="Mobile.Excerpt.Chapter" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Mobile.Excerpt.Created" xml:space="preserve">
+    <value>Excerpted {0:MMM d, yyyy HH:mm}</value>
+  </data>
+  <data name="Mobile.Excerpt.Confirm" xml:space="preserve">
+    <value>Delete this excerpt? This cannot be undone.</value>
+  </data>
+  <data name="Mobile.Excerpt.ConfirmDelete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Mobile.Excerpt.Copied" xml:space="preserve">
+    <value>Quote copied</value>
+  </data>
+  <data name="Mobile.Excerpt.CopyQuote" xml:space="preserve">
+    <value>Copy quote</value>
+  </data>
+  <data name="Mobile.Excerpt.Delete" xml:space="preserve">
+    <value>Delete excerpt</value>
+  </data>
+  <data name="Mobile.Excerpt.Deleted" xml:space="preserve">
+    <value>Excerpt deleted</value>
+  </data>
+  <data name="Mobile.Excerpt.Note" xml:space="preserve">
+    <value>Note: {0}</value>
+  </data>
+  <data name="Mobile.Excerpt.Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Mobile.Excerpt.OpenFailed" xml:space="preserve">
+    <value>Couldn't open the book</value>
+  </data>
+  <data name="Mobile.Excerpt.TitleOnly" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Mobile.Excerpt.UnknownBook" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="Mobile.Favorites.Empty" xml:space="preserve">
+    <value>No favorite diaries yet</value>
+  </data>
+  <data name="Mobile.Info.AttachmentSheet" xml:space="preserve">
+    <value>Attachments</value>
+  </data>
+  <data name="Mobile.Info.Attachments" xml:space="preserve">
+    <value>Attachments ({0})</value>
+  </data>
+  <data name="Mobile.Info.Date" xml:space="preserve">
+    <value>{0:MMMM d, yyyy} {1}</value>
+  </data>
+  <data name="Mobile.Info.DiaryTime" xml:space="preserve">
+    <value>Diary time</value>
+  </data>
+  <data name="Mobile.Info.Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="Mobile.Info.ExportFailed" xml:space="preserve">
+    <value>Couldn't export</value>
+  </data>
+  <data name="Mobile.Info.Exported" xml:space="preserve">
+    <value>Exported to {0}</value>
+  </data>
+  <data name="Mobile.Info.Images" xml:space="preserve">
+    <value>Images</value>
+  </data>
+  <data name="Mobile.Info.Lunar" xml:space="preserve">
+    <value>Lunar date</value>
+  </data>
+  <data name="Mobile.Info.NoAttachments" xml:space="preserve">
+    <value>No attachments</value>
+  </data>
+  <data name="Mobile.Info.None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Mobile.Info.Size" xml:space="preserve">
+    <value>Space used</value>
+  </data>
+  <data name="Mobile.Info.Tags" xml:space="preserve">
+    <value>Edit tags ›</value>
+  </data>
+  <data name="Mobile.Info.Title" xml:space="preserve">
+    <value>Info</value>
+  </data>
+  <data name="Mobile.Info.Updated" xml:space="preserve">
+    <value>Last edited</value>
+  </data>
+  <data name="Mobile.Info.Weather" xml:space="preserve">
+    <value>Weather ›</value>
+  </data>
+  <data name="Mobile.Info.Words" xml:space="preserve">
+    <value>Word count</value>
+  </data>
+  <data name="Mobile.Nav.Back" xml:space="preserve">
+    <value>&lt; Back</value>
+  </data>
+  <data name="Mobile.Review.Empty" xml:space="preserve">
+    <value>Nothing from this day in earlier years</value>
+  </data>
+  <data name="Mobile.Search.Count" xml:space="preserve">
+    <value>{0} results</value>
+  </data>
+  <data name="Mobile.Search.None" xml:space="preserve">
+    <value>No matching diaries</value>
+  </data>
+  <data name="Mobile.Search.Placeholder" xml:space="preserve">
+    <value>Search titles, text, tags, and moods</value>
+  </data>
+  <data name="Mobile.Stats.Days" xml:space="preserve">
+    <value>Days recorded: {0}</value>
+  </data>
+  <data name="Mobile.Stats.Entries" xml:space="preserve">
+    <value>Entries: {0}</value>
+  </data>
+  <data name="Mobile.Stats.Longest" xml:space="preserve">
+    <value>Longest streak: {0} d</value>
+  </data>
+  <data name="Mobile.Stats.Streak" xml:space="preserve">
+    <value>Current streak: {0} d</value>
+  </data>
+  <data name="Mobile.Stats.Words" xml:space="preserve">
+    <value>Total words: {0}</value>
+  </data>
+  <data name="Mobile.Tab.Diary" xml:space="preserve">
+    <value>Diary</value>
+  </data>
+  <data name="Mobile.Tab.Favorites" xml:space="preserve">
+    <value>Favorites</value>
+  </data>
+  <data name="Mobile.Tab.Search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Mobile.Excerpt.Jump" xml:space="preserve">
+    <value>Open in book</value>
+  </data>
+  <data name="Mobile.Excerpt.NoteLabel" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="Mobile.Excerpt.NotePlaceholder" xml:space="preserve">
+    <value>Write a note…</value>
+  </data>
+  <data name="Mobile.Excerpt.Noted" xml:space="preserve">
+    <value>Noted {0:MMM d, yyyy HH:mm}</value>
+  </data>
+  <data name="Mobile.Excerpt.SaveFailed" xml:space="preserve">
+    <value>Couldn't save the note</value>
+  </data>
+  <data name="Mobile.Excerpt.Saved" xml:space="preserve">
+    <value>Note saved</value>
+  </data>
+  <data name="Mobile.Excerpt.Truncated" xml:space="preserve">
+    <value>The note was cut at {0} characters</value>
+  </data>
 </root>

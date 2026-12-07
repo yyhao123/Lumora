@@ -1,3 +1,5 @@
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 
 namespace Shiguang.App.ViewModels;
@@ -24,7 +26,7 @@ public sealed class MobileExcerptCardViewModel
         SortTimestamp = excerpt.CreatedAt;
         QuoteText = BuildQuoteText(excerpt.Text);
         NotePreview = BuildNotePreview(excerpt.Note);
-        FooterText = $"{MobileEntryCardViewModel.WeekdayName(Date.DayOfWeek)} {excerpt.CreatedAt.LocalDateTime:HH:mm}";
+        FooterText = MobileDiaryText.Footer(LocalizationService.Instance, Date, excerpt.CreatedAt);
     }
 
     /// <summary>The excerpt record this card renders (also the detail page's and the jump's input).</summary>
@@ -47,10 +49,13 @@ public sealed class MobileExcerptCardViewModel
     {
         get
         {
-            var title = string.IsNullOrWhiteSpace(Excerpt.BookTitle) ? "佚名" : Excerpt.BookTitle.Trim();
+            var localizer = LocalizationService.Instance;
+            var title = string.IsNullOrWhiteSpace(Excerpt.BookTitle)
+                ? localizer.GetString("Mobile.Excerpt.UnknownBook")
+                : Excerpt.BookTitle.Trim();
             return string.IsNullOrWhiteSpace(Excerpt.ChapterTitle)
-                ? $"《{title}》"
-                : $"《{title}》 · {Excerpt.ChapterTitle.Trim()}";
+                ? localizer.GetFormatString("Mobile.Excerpt.TitleOnly", title)
+                : localizer.GetFormatString("Mobile.Excerpt.Chapter", title, Excerpt.ChapterTitle.Trim());
         }
     }
 
@@ -64,7 +69,7 @@ public sealed class MobileExcerptCardViewModel
 
     public bool HasNote => NotePreview.Length > 0;
 
-    public string NotePreviewText => $"批注：{NotePreview}";
+    public string NotePreviewText => LocalizationService.Instance.GetFormatString("Mobile.Excerpt.Note", NotePreview);
 
     /// <summary>True when the source book still exists; false greys the card's jump affordance semantics.</summary>
     public bool BookExists => Excerpt.BookExists;
@@ -73,7 +78,7 @@ public sealed class MobileExcerptCardViewModel
     public string DayNumberText => Date.Day.ToString();
 
     /// <summary>Small year-month caption under the rail's day number ("2026年7月").</summary>
-    public string RailMonthText => $"{Date.Year}年{Date.Month}月";
+    public string RailMonthText => MobileDiaryText.Month(LocalizationService.Instance, Date.Year, Date.Month);
 
     /// <summary>Card footer: weekday of the excerpt day + creation time ("周日 19:54").</summary>
     public string FooterText { get; }

@@ -116,11 +116,11 @@
               <StackPanel Grid.Column="1"
                           Orientation="Horizontal"
                           Spacing="8">
-                <TextBlock Text="置顶"
+                <TextBlock Text="{localize:Loc Diary.Editor.Pin}"
                            FontSize="11"
                            Foreground="#F59E0B"
                            IsVisible="{Binding ShowPinMarker}" />
-                <TextBlock Text="★ 收藏"
+                <TextBlock Text="{localize:Loc Diary.Editor.Favorite}"
                            FontSize="11"
                            Foreground="#F59E0B"
                            IsVisible="{Binding ShowFavoriteMarker}" />
@@ -337,21 +337,21 @@
                         VerticalAlignment="Center">
               <Button Classes="segment"
                       Command="{Binding Diary.ShowStreamSegmentCommand}">
-                <TextBlock Text="日记"
+                <TextBlock Text="{localize:Loc Mobile.Tab.Diary}"
                            FontSize="17"
                            Foreground="{Binding Diary.StreamSegmentForeground}"
                            FontWeight="{Binding Diary.StreamSegmentWeight}" />
               </Button>
               <Button Classes="segment"
                       Command="{Binding Diary.ShowArchiveSegmentCommand}">
-                <TextBlock Text="目录"
+                <TextBlock Text="{localize:Loc Mobile.Diary.Index}"
                            FontSize="17"
                            Foreground="{Binding Diary.ArchiveSegmentForeground}"
                            FontWeight="{Binding Diary.ArchiveSegmentWeight}" />
               </Button>
               <Button Classes="segment"
                       Command="{Binding Diary.ShowReviewSegmentCommand}">
-                <TextBlock Text="回顾"
+                <TextBlock Text="{localize:Loc Mobile.Diary.Review}"
                            FontSize="17"
                            Foreground="{Binding Diary.ReviewSegmentForeground}"
                            FontWeight="{Binding Diary.ReviewSegmentWeight}" />
@@ -405,7 +405,7 @@
                          Foreground="#F59E0B"
                          FontSize="14" />
               <Button Grid.Column="1"
-                      Content="清除"
+                      Content="{localize:Loc Search.Clear}"
                       Command="{Binding Diary.ClearTagFilterCommand}" />
             </Grid>
           </Border>
@@ -474,7 +474,7 @@
                                                   Padding="5,1"
                                                   Margin="8,0,0,0"
                                                   VerticalAlignment="Center">
-                                            <TextBlock Text="书摘"
+                                            <TextBlock Text="{localize:Loc Mobile.Excerpt.Badge}"
                                                        FontSize="10"
                                                        Foreground="#1F2325"
                                                        FontWeight="SemiBold" />
@@ -525,7 +525,7 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-            <TextBlock Text="还没有日记，点右下角的按钮写第一篇"
+            <TextBlock Text="{localize:Loc Mobile.Diary.EmptyPrompt}"
                        Margin="14,18"
                        Foreground="#9BA1A5"
                        VerticalAlignment="Top"
@@ -540,7 +540,7 @@
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="12,10,12,84">
-            <TextBlock Text="还没有日记"
+            <TextBlock Text="{localize:Loc Mobile.Diary.Empty}"
                        Margin="2,8"
                        Foreground="#9BA1A5"
                        IsVisible="{Binding Diary.HasNoArchiveYears}" />
@@ -598,7 +598,7 @@
                     BorderThickness="1"
                     Padding="14">
               <StackPanel Spacing="8">
-                <TextBlock Text="统计"
+                <TextBlock Text="{localize:Loc Panel.Statistics}"
                            FontWeight="SemiBold"
                            FontSize="16"
                            />
@@ -606,29 +606,29 @@
                       RowDefinitions="Auto,Auto,Auto"
                       RowSpacing="4">
                   <TextBlock
-                             Text="{Binding Statistics.TotalEntries, StringFormat='日记篇数： {0}'}" />
+                             Text="{Binding Statistics.MobileEntriesText}" />
                   <TextBlock Grid.Column="1"
                             
-                             Text="{Binding Statistics.TotalDays, StringFormat='记录天数： {0}'}" />
+                             Text="{Binding Statistics.MobileDaysText}" />
                   <TextBlock Grid.Row="1"
                             
-                             Text="{Binding Statistics.CurrentStreak, StringFormat='当前连续： {0} 天'}" />
+                             Text="{Binding Statistics.MobileStreakText}" />
                   <TextBlock Grid.Row="1"
                              Grid.Column="1"
                             
-                             Text="{Binding Statistics.LongestStreak, StringFormat='最长连续： {0} 天'}" />
+                             Text="{Binding Statistics.MobileLongestText}" />
                   <TextBlock Grid.Row="2"
                             
-                             Text="{Binding Statistics.TotalWords, StringFormat='总字数： {0}'}" />
+                             Text="{Binding Statistics.MobileWordsText}" />
                 </Grid>
               </StackPanel>
             </Border>
-            <TextBlock Text="往年今日"
+            <TextBlock Text="{localize:Loc Panel.OnThisDay}"
                        FontWeight="SemiBold"
                        FontSize="16"
                       
                        Margin="2,2,0,0" />
-            <TextBlock Text="今天还没有往年回忆"
+            <TextBlock Text="{localize:Loc Mobile.Review.Empty}"
                        Foreground="#9BA1A5"
                        IsVisible="{Binding Diary.HasNoReviewCards}" />
             <ItemsControl ItemsSource="{Binding Diary.ReviewCards}"
@@ -645,7 +645,7 @@
                 BorderBrush="#242729"
                 BorderThickness="0,0,0,1">
           <TextBlock VerticalAlignment="Center"
-                     Text="收藏"
+                     Text="{localize:Loc Mobile.Tab.Favorites}"
                      FontSize="20"
                      FontWeight="SemiBold" />
         </Border>
@@ -653,7 +653,7 @@
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="12,10,12,84">
-            <TextBlock Text="还没有收藏的日记"
+            <TextBlock Text="{localize:Loc Mobile.Favorites.Empty}"
                        Margin="2,8"
                        Opacity="0.6"
                        IsVisible="{Binding Favorites.HasNoFavorites}" />
@@ -671,11 +671,11 @@
                 BorderBrush="#242729"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="*,Auto">
-            <TextBox PlaceholderText="搜索标题、正文、标签、心情"
+            <TextBox PlaceholderText="{localize:Loc Mobile.Search.Placeholder}"
                      Text="{Binding Search.SearchKeyword, Mode=TwoWay}" />
             <Button Grid.Column="1"
                     Margin="8,0,0,0"
-                    Content="搜索"
+                    Content="{localize:Loc Common.Search}"
                     Command="{Binding Search.SearchCommand}" />
           </Grid>
         </Border>
@@ -1618,7 +1618,7 @@
                 BorderBrush="#242729"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-            <Button Content="&lt; 返回"
+            <Button Content="{localize:Loc Mobile.Nav.Back}"
                     Command="{Binding Editor.BackCommand}" />
             <StackPanel Grid.Column="1"
                         Margin="10,0,0,0"
@@ -1632,7 +1632,7 @@
             </StackPanel>
             <TextBlock Grid.Column="2"
                        VerticalAlignment="Center"
-                       Text="{Binding EditorStatus.WordCount, StringFormat='字数 {0}'}"
+                       Text="{Binding EditorStatus.MobileWordCountText}"
                        Opacity="0.7" />
             <Button Grid.Column="3"
                     Content="⋮"
@@ -1667,13 +1667,13 @@
             <Button Classes="meta-chip"
                     Background="{Binding Editor.PinChipBackground}"
                     Command="{Binding Editor.TogglePinCommand}">
-              <TextBlock Text="置顶"
+              <TextBlock Text="{localize:Loc Diary.Editor.Pin}"
                          Foreground="{Binding Editor.PinChipForeground}" />
             </Button>
             <Button Classes="meta-chip"
                     Background="{Binding Editor.FavoriteChipBackground}"
                     Command="{Binding Editor.ToggleFavoriteCommand}">
-              <TextBlock Text="收藏"
+              <TextBlock Text="{localize:Loc Mobile.Editor.Favorite}"
                          Foreground="{Binding Editor.FavoriteChipForeground}" />
             </Button>
           </StackPanel>
@@ -1698,35 +1698,35 @@
           <Grid ColumnDefinitions="*,*,*,*,*">
             <Button Classes="insert-tool"
                     Command="{Binding Editor.InsertImageCommand}">
-              <TextBlock Text="图片"
+              <TextBlock Text="{localize:Loc Mobile.Editor.Image}"
                          HorizontalAlignment="Center"
                          FontSize="14" />
             </Button>
             <Button Grid.Column="1"
                     Classes="insert-tool"
                     Command="{Binding Editor.InsertDividerCommand}">
-              <TextBlock Text="分割线"
+              <TextBlock Text="{localize:Loc Mobile.Editor.Divider}"
                          HorizontalAlignment="Center"
                          FontSize="14" />
             </Button>
             <Button Grid.Column="2"
                     Classes="insert-tool"
                     Command="{Binding Editor.InsertCodeBlockCommand}">
-              <TextBlock Text="代码块"
+              <TextBlock Text="{localize:Loc Mobile.Editor.Code}"
                          HorizontalAlignment="Center"
                          FontSize="14" />
             </Button>
             <Button Grid.Column="3"
                     Classes="insert-tool"
                     Command="{Binding Editor.InsertDateCommand}">
-              <TextBlock Text="日期"
+              <TextBlock Text="{localize:Loc Mobile.Editor.InsertDate}"
                          HorizontalAlignment="Center"
                          FontSize="14" />
             </Button>
             <Button Grid.Column="4"
                     Classes="insert-tool"
                     Command="{Binding Editor.InsertTimeCommand}">
-              <TextBlock Text="时间"
+              <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
                          HorizontalAlignment="Center"
                          FontSize="14" />
             </Button>
@@ -1751,7 +1751,7 @@
                            FontWeight="SemiBold"
                            FontSize="16" />
                 <Button Grid.Column="1"
-                        Content="关闭"
+                        Content="{localize:Loc Common.Close}"
                         Command="{Binding Editor.CloseMetaSheetCommand}" />
               </Grid>
               <ItemsControl ItemsSource="{Binding Editor.MetaSheetOptions}">
@@ -1827,15 +1827,18 @@
                       MinHeight="44"
                       Command="{Binding Calendar.NextMonthCommand}" />
             </Grid>
-            <UniformGrid Columns="7">
-              <TextBlock HorizontalAlignment="Center" Text="日" Opacity="0.55" />
-              <TextBlock HorizontalAlignment="Center" Text="一" Opacity="0.55" />
-              <TextBlock HorizontalAlignment="Center" Text="二" Opacity="0.55" />
-              <TextBlock HorizontalAlignment="Center" Text="三" Opacity="0.55" />
-              <TextBlock HorizontalAlignment="Center" Text="四" Opacity="0.55" />
-              <TextBlock HorizontalAlignment="Center" Text="五" Opacity="0.55" />
-              <TextBlock HorizontalAlignment="Center" Text="六" Opacity="0.55" />
-            </UniformGrid>
+            <ItemsControl ItemsSource="{Binding Calendar.WeekdayHeaders}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="7" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock HorizontalAlignment="Center" Text="{Binding}" Opacity="0.55" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <ItemsControl ItemsSource="{Binding Calendar.Days}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -1893,7 +1896,7 @@
                          FontSize="16"
                          TextTrimming="CharacterEllipsis" />
               <Button Grid.Column="1"
-                      Content="关闭"
+                      Content="{localize:Loc Common.Close}"
                       Command="{Binding CardActions.CloseCardSheetCommand}" />
             </Grid>
             <Button Classes="sheet-row"
@@ -1908,22 +1911,22 @@
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding CardActions.CopyCardContentCommand}">
-              <TextBlock Text="复制内容"
+              <TextBlock Text="{localize:Loc Mobile.Card.Copy}"
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding CardActions.OpenCardTagsCommand}">
-              <TextBlock Text="设置标签"
+              <TextBlock Text="{localize:Loc Mobile.Card.EditTags}"
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding CardActions.ShareCardCommand}">
-              <TextBlock Text="分享"
+              <TextBlock Text="{localize:Loc Mobile.Card.Share}"
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding CardActions.DeleteCardCommand}">
-              <TextBlock Text="移入回收站"
+              <TextBlock Text="{localize:Loc Mobile.Card.Recycle}"
                          FontSize="15"
                          Foreground="#F87171" />
             </Button>
@@ -1954,43 +1957,43 @@
                          FontSize="16"
                          TextTrimming="CharacterEllipsis" />
               <Button Grid.Column="1"
-                      Content="关闭"
+                      Content="{localize:Loc Common.Close}"
                       Command="{Binding Diary.ExcerptActions.CloseExcerptSheetCommand}" />
             </Grid>
             <StackPanel Spacing="6"
                         IsVisible="{Binding Diary.ExcerptActions.ShowActionRows}">
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.OpenDetailCommand}">
-                <TextBlock Text="打开"
+                <TextBlock Text="{localize:Loc Mobile.Excerpt.Open}"
                            FontSize="15" />
               </Button>
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.CopyQuoteCommand}">
-                <TextBlock Text="复制引文"
+                <TextBlock Text="{localize:Loc Mobile.Excerpt.CopyQuote}"
                            FontSize="15" />
               </Button>
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.RequestDeleteCommand}">
-                <TextBlock Text="删除书摘"
+                <TextBlock Text="{localize:Loc Mobile.Excerpt.Delete}"
                            FontSize="15"
                            Foreground="#F87171" />
               </Button>
             </StackPanel>
             <StackPanel Spacing="6"
                         IsVisible="{Binding Diary.ExcerptActions.IsConfirmingDelete}">
-              <TextBlock Text="删除这条书摘？删除后不可恢复。"
+              <TextBlock Text="{localize:Loc Mobile.Excerpt.Confirm}"
                          FontSize="13"
                          Foreground="#9BA1A5"
                          TextWrapping="Wrap" />
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.ConfirmDeleteCommand}">
-                <TextBlock Text="确认删除"
+                <TextBlock Text="{localize:Loc Mobile.Excerpt.ConfirmDelete}"
                            FontSize="15"
                            Foreground="#F87171" />
               </Button>
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.CancelDeleteCommand}">
-                <TextBlock Text="取消"
+                <TextBlock Text="{localize:Loc Common.Cancel}"
                            FontSize="15" />
               </Button>
             </StackPanel>
@@ -2016,14 +2019,14 @@
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock VerticalAlignment="Center"
-                         Text="设置标签"
+                         Text="{localize:Loc Mobile.Card.EditTags}"
                          FontWeight="SemiBold"
                          FontSize="16" />
               <Button Grid.Column="1"
-                      Content="关闭"
+                      Content="{localize:Loc Common.Close}"
                       Command="{Binding CardActions.CloseCardTagPanelCommand}" />
             </Grid>
-            <TextBlock Text="点标签选中或取消，也可以新建标签"
+            <TextBlock Text="{localize:Loc Mobile.Card.TagHint}"
                        Foreground="#9BA1A5"
                        FontSize="12" />
             <ItemsControl ItemsSource="{Binding CardActions.TagOptions}">
@@ -2053,12 +2056,12 @@
             <Grid ColumnDefinitions="*,Auto"
                   ColumnSpacing="8">
               <TextBox Text="{Binding CardActions.NewTagName}"
-                       PlaceholderText="新标签名称" />
+                       PlaceholderText="{localize:Loc Mobile.Card.NewTag}" />
               <Button Grid.Column="1"
-                      Content="添加"
+                      Content="{localize:Loc Common.Add}"
                       Command="{Binding CardActions.AddCardTagCommand}" />
             </Grid>
-            <Button Content="完成"
+            <Button Content="{localize:Loc Mobile.Card.Done}"
                     Background="#F59E0B"
                     Foreground="#1F2325"
                     FontWeight="SemiBold"
@@ -2083,11 +2086,11 @@
           <StackPanel Spacing="6">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock VerticalAlignment="Center"
-                         Text="按标签筛选"
+                         Text="{localize:Loc Mobile.Card.FilterTags}"
                          FontWeight="SemiBold"
                          FontSize="16" />
               <Button Grid.Column="1"
-                      Content="关闭"
+                      Content="{localize:Loc Common.Close}"
                       Command="{Binding Diary.CloseTagSheetCommand}" />
             </Grid>
             <ItemsControl ItemsSource="{Binding Diary.TagOptions}">
@@ -2126,21 +2129,21 @@
           <StackPanel Spacing="6">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock VerticalAlignment="Center"
-                         Text="更多"
+                         Text="{localize:Loc Mobile.Card.More}"
                          FontWeight="SemiBold"
                          FontSize="16" />
               <Button Grid.Column="1"
-                      Content="关闭"
+                      Content="{localize:Loc Common.Close}"
                       Command="{Binding CloseMoreSheetCommand}" />
             </Grid>
             <Button Classes="sheet-row"
                     Command="{Binding OpenCalendarFromMoreCommand}">
-              <TextBlock Text="日历"
+              <TextBlock Text="{localize:Loc Nav.Calendar}"
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding BackToTodayCommand}">
-              <TextBlock Text="回到今天"
+              <TextBlock Text="{localize:Loc Mobile.Card.GoToday}"
                          FontSize="15" />
             </Button>
           </StackPanel>
@@ -2175,12 +2178,12 @@
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button x:Name="EntryInfoBackButton"
-                      Content="&lt; 返回"
+                      Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding CloseEntryInfoCommand}" />
               <TextBlock Grid.Column="1"
                          Margin="10,0,0,0"
                          VerticalAlignment="Center"
-                         Text="信息"
+                         Text="{localize:Loc Mobile.Info.Title}"
                          FontSize="16"
                          FontWeight="SemiBold" />
             </Grid>
@@ -2224,7 +2227,7 @@
                     <TextBlock Text="{Binding EntryInfo.DiaryDateText}"
                                FontSize="15" />
                     <TextBlock Grid.Column="1"
-                               Text="日记时间"
+                               Text="{localize:Loc Mobile.Info.DiaryTime}"
                                Foreground="#9BA1A5"
                                FontSize="13" />
                   </Grid>
@@ -2232,17 +2235,19 @@
                           Background="#4A4F52"
                           Opacity="0.55" />
                   <Grid ColumnDefinitions="*,Auto"
-                        Margin="0,14">
+                        Margin="0,14"
+                        IsVisible="{Binding EntryInfo.ShowLunar}">
                     <TextBlock Text="{Binding EntryInfo.LunarText}"
                                FontSize="15" />
                     <TextBlock Grid.Column="1"
-                               Text="农历"
+                               Text="{localize:Loc Mobile.Info.Lunar}"
                                Foreground="#9BA1A5"
                                FontSize="13" />
                   </Grid>
                   <Border Height="1"
                           Background="#4A4F52"
-                          Opacity="0.55" />
+                          Opacity="0.55"
+                          IsVisible="{Binding EntryInfo.ShowLunar}" />
                   <Button Classes="info-row"
                           Padding="0,14"
                           Command="{Binding EntryInfo.OpenWeatherSheetCommand}">
@@ -2262,7 +2267,7 @@
                                    VerticalAlignment="Center" />
                       </StackPanel>
                       <TextBlock Grid.Column="1"
-                                 Text="天气 ›"
+                                 Text="{localize:Loc Mobile.Info.Weather}"
                                  Foreground="#9BA1A5"
                                  FontSize="13" />
                     </Grid>
@@ -2275,7 +2280,7 @@
                     <TextBlock Text="{Binding EntryInfo.UpdatedAtText}"
                                FontSize="15" />
                     <TextBlock Grid.Column="1"
-                               Text="最后修改"
+                               Text="{localize:Loc Mobile.Info.Updated}"
                                Foreground="#9BA1A5"
                                FontSize="13" />
                   </Grid>
@@ -2294,7 +2299,7 @@
                                FontSize="17"
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="文章字数"
+                    <TextBlock Text="{localize:Loc Mobile.Info.Words}"
                                Foreground="#9BA1A5"
                                FontSize="12"
                                HorizontalAlignment="Center" />
@@ -2305,7 +2310,7 @@
                                FontSize="17"
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="占用空间"
+                    <TextBlock Text="{localize:Loc Mobile.Info.Size}"
                                Foreground="#9BA1A5"
                                FontSize="12"
                                HorizontalAlignment="Center" />
@@ -2316,7 +2321,7 @@
                                FontSize="17"
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="图片数量"
+                    <TextBlock Text="{localize:Loc Mobile.Info.Images}"
                                Foreground="#9BA1A5"
                                FontSize="12"
                                HorizontalAlignment="Center" />
@@ -2332,7 +2337,7 @@
                              FontSize="14"
                              TextTrimming="CharacterEllipsis" />
                   <TextBlock Grid.Column="1"
-                             Text="设置标签 ›"
+                             Text="{localize:Loc Mobile.Info.Tags}"
                              Foreground="#9BA1A5"
                              FontSize="13" />
                 </Grid>
@@ -2379,7 +2384,7 @@
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="导出"
+                    <TextBlock Text="{localize:Loc Mobile.Info.Export}"
                                FontSize="13"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -2414,7 +2419,7 @@
                                VerticalAlignment="Top"
                                Margin="0,14,0,0" />
                     </Grid>
-                    <TextBlock Text="分享"
+                    <TextBlock Text="{localize:Loc Mobile.Card.Share}"
                                FontSize="13"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -2432,7 +2437,7 @@
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="删除"
+                    <TextBlock Text="{localize:Loc Common.Delete}"
                                FontSize="13"
                                Foreground="#F87171"
                                HorizontalAlignment="Center" />
@@ -2455,11 +2460,11 @@
             <StackPanel Spacing="6">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock VerticalAlignment="Center"
-                           Text="选择天气"
+                           Text="{localize:Loc Mobile.Editor.ChooseWeather}"
                            FontWeight="SemiBold"
                            FontSize="16" />
                 <Button Grid.Column="1"
-                        Content="关闭"
+                        Content="{localize:Loc Common.Close}"
                         Command="{Binding EntryInfo.CloseWeatherSheetCommand}" />
               </Grid>
               <ItemsControl ItemsSource="{Binding EntryInfo.WeatherOptions}">
@@ -2500,14 +2505,14 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock VerticalAlignment="Center"
-                           Text="设置标签"
+                           Text="{localize:Loc Mobile.Card.EditTags}"
                            FontWeight="SemiBold"
                            FontSize="16" />
                 <Button Grid.Column="1"
-                        Content="关闭"
+                        Content="{localize:Loc Common.Close}"
                         Command="{Binding EntryInfo.CloseTagSheetCommand}" />
               </Grid>
-              <TextBlock Text="点标签选中或取消，也可以新建标签"
+              <TextBlock Text="{localize:Loc Mobile.Card.TagHint}"
                          Foreground="#9BA1A5"
                          FontSize="12" />
               <ItemsControl ItemsSource="{Binding EntryInfo.TagOptions}">
@@ -2537,12 +2542,12 @@
               <Grid ColumnDefinitions="*,Auto"
                     ColumnSpacing="8">
                 <TextBox Text="{Binding EntryInfo.NewTagName}"
-                         PlaceholderText="新标签名称" />
+                         PlaceholderText="{localize:Loc Mobile.Card.NewTag}" />
                 <Button Grid.Column="1"
-                        Content="添加"
+                        Content="{localize:Loc Common.Add}"
                         Command="{Binding EntryInfo.AddNewTagCommand}" />
               </Grid>
-              <Button Content="完成"
+              <Button Content="{localize:Loc Mobile.Card.Done}"
                       Background="#F59E0B"
                       Foreground="#1F2325"
                       FontWeight="SemiBold"
@@ -2565,14 +2570,14 @@
             <StackPanel Spacing="6">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock VerticalAlignment="Center"
-                           Text="附件"
+                           Text="{localize:Loc Mobile.Info.AttachmentSheet}"
                            FontWeight="SemiBold"
                            FontSize="16" />
                 <Button Grid.Column="1"
-                        Content="关闭"
+                        Content="{localize:Loc Common.Close}"
                         Command="{Binding EntryInfo.CloseAttachmentSheetCommand}" />
               </Grid>
-              <TextBlock Text="没有附件"
+              <TextBlock Text="{localize:Loc Mobile.Info.NoAttachments}"
                          Foreground="#9BA1A5"
                          FontSize="13"
                          IsVisible="{Binding EntryInfo.HasNoAttachments}" />
@@ -2630,7 +2635,7 @@
                   Stroke="{Binding DiaryTabForeground}"
                   StrokeThickness="1.8"
                   StrokeJoin="Round" />
-            <TextBlock Text="日记"
+            <TextBlock Text="{localize:Loc Mobile.Tab.Diary}"
                        HorizontalAlignment="Center"
                        Foreground="{Binding DiaryTabForeground}"
                        FontSize="12" />
@@ -2649,7 +2654,7 @@
                   Stroke="{Binding FavoritesTabForeground}"
                   StrokeThickness="1.8"
                   StrokeJoin="Round" />
-            <TextBlock Text="收藏"
+            <TextBlock Text="{localize:Loc Mobile.Tab.Favorites}"
                        HorizontalAlignment="Center"
                        Foreground="{Binding FavoritesTabForeground}"
                        FontSize="12" />
@@ -2668,7 +2673,7 @@
                   Stroke="{Binding SearchTabForeground}"
                   StrokeThickness="1.8"
                   StrokeLineCap="Round" />
-            <TextBlock Text="搜索"
+            <TextBlock Text="{localize:Loc Mobile.Tab.Search}"
                        HorizontalAlignment="Center"
                        Foreground="{Binding SearchTabForeground}"
                        FontSize="12" />
@@ -3471,12 +3476,12 @@
                 BorderBrush="#242729"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="Auto,*">
-            <Button Content="&lt; 返回"
+            <Button Content="{localize:Loc Mobile.Nav.Back}"
                     Command="{Binding CloseExcerptDetailCommand}" />
             <TextBlock Grid.Column="1"
                        Margin="10,0,0,0"
                        VerticalAlignment="Center"
-                       Text="书摘"
+                       Text="{localize:Loc Mobile.Excerpt.Badge}"
                        FontSize="16"
                        FontWeight="SemiBold" />
           </Grid>
@@ -3514,18 +3519,18 @@
                            TextWrapping="Wrap" />
               </Grid>
             </Border>
-            <TextBlock Text="批注"
+            <TextBlock Text="{localize:Loc Mobile.Excerpt.NoteLabel}"
                        FontSize="14"
                        FontWeight="SemiBold" />
             <TextBox Text="{Binding ExcerptDetail.NoteText}"
-                     PlaceholderText="写点批注…"
+                     PlaceholderText="{localize:Loc Mobile.Excerpt.NotePlaceholder}"
                      AcceptsReturn="True"
                      TextWrapping="Wrap"
                      MinHeight="120" />
             <TextBlock Text="{Binding ExcerptDetail.NoteStatusText}"
                        FontSize="12"
                        Foreground="#9BA1A5" />
-            <Button Content="跳回原文"
+            <Button Content="{localize:Loc Mobile.Excerpt.Jump}"
                     Background="#F59E0B"
                     Foreground="#1F2325"
                     FontWeight="SemiBold"
@@ -3534,27 +3539,27 @@
                     Padding="0,10"
                     Command="{Binding ExcerptDetail.JumpToSourceCommand}"
                     IsEnabled="{Binding ExcerptDetail.CanJump}" />
-            <TextBlock Text="原书已删除"
+            <TextBlock Text="{localize:Loc Mobile.Excerpt.BookGone}"
                        FontSize="12"
                        Foreground="#9BA1A5"
                        HorizontalAlignment="Center"
                        IsVisible="{Binding ExcerptDetail.ShowBookDeleted}" />
             <Button Classes="sheet-row"
                     Command="{Binding ExcerptDetail.CopyQuoteCommand}">
-              <TextBlock Text="复制引文"
+              <TextBlock Text="{localize:Loc Mobile.Excerpt.CopyQuote}"
                          FontSize="15" />
             </Button>
             <Button Classes="sheet-row"
                     Command="{Binding ExcerptDetail.RequestDeleteCommand}"
                     IsVisible="{Binding ExcerptDetail.ShowDeleteRow}">
-              <TextBlock Text="删除书摘"
+              <TextBlock Text="{localize:Loc Mobile.Excerpt.Delete}"
                          FontSize="15"
                          Foreground="#F87171" />
             </Button>
             <Grid ColumnDefinitions="*,*"
                   ColumnSpacing="8"
                   IsVisible="{Binding ExcerptDetail.IsConfirmingDelete}">
-              <Button Content="确认删除"
+              <Button Content="{localize:Loc Mobile.Excerpt.ConfirmDelete}"
                       Background="#7F1D1D"
                       Foreground="#FECACA"
                       FontWeight="SemiBold"
@@ -3563,7 +3568,7 @@
                       Padding="0,10"
                       Command="{Binding ExcerptDetail.ConfirmDeleteCommand}" />
               <Button Grid.Column="1"
-                      Content="取消"
+                      Content="{localize:Loc Common.Cancel}"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center"
                       Padding="0,10"

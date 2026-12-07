@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
 
@@ -12,7 +13,7 @@ namespace Shiguang.App.ViewModels;
 /// Opening a result is the editor session's job; the shell routes the
 /// tapped card there.
 /// </summary>
-public sealed partial class MobileSearchViewModel : ViewModelBase
+public sealed partial class MobileSearchViewModel : LocalizedViewModelBase
 {
     private readonly IDiarySearchService _searchService;
 
@@ -25,7 +26,8 @@ public sealed partial class MobileSearchViewModel : ViewModelBase
     [ObservableProperty]
     private string _searchStatusText = string.Empty;
 
-    public MobileSearchViewModel(IDiarySearchService searchService)
+    public MobileSearchViewModel(IDiarySearchService searchService, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _searchService = searchService;
     }
@@ -55,10 +57,22 @@ public sealed partial class MobileSearchViewModel : ViewModelBase
         var results = await _searchService.SearchAsync(new DiarySearchQuery(keyword));
         foreach (var result in results)
         {
-            SearchResults.Add(new SearchResultViewModel(result, keyword));
+            SearchResults.Add(new SearchResultViewModel(result, keyword, Localizer));
         }
 
         HasSearched = true;
-        SearchStatusText = results.Count == 0 ? "没有找到匹配的日记" : $"共 {results.Count} 条结果";
+        SearchStatusText = results.Count == 0
+            ? Localizer.GetString("Mobile.Search.None")
+            : Localizer.GetFormatString("Mobile.Search.Count", results.Count);
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        if (HasSearched && SearchKeyword.Trim().Length > 0)
+        {
+            _ = SearchAsync();
+        }
+
+        base.OnLanguageChanged();
     }
 }
