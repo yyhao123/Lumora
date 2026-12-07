@@ -74,7 +74,8 @@ internal sealed class MobileShellFixture
         var vaultSession = new StubVaultSession();
         var shell = new MobileMainViewModel(
             new MobileDiaryViewModel(
-                diaryList, timeline, statistics, diaryRepository, attachmentRepository, tagRepository),
+                diaryList, timeline, statistics, diaryRepository, attachmentRepository, tagRepository,
+                readerRepository, clipboardService),
             new MobileFavoritesViewModel(diaryList),
             new MobileSearchViewModel(new FakeSearchService()),
             new MobileEditorSessionViewModel(
@@ -97,6 +98,7 @@ internal sealed class MobileShellFixture
             new AboutViewModel(new StubAppVersionService(), new StubExternalLinkService(), clipboardService),
             shelf,
             session,
+            new MobileExcerptDetailViewModel(readerRepository, clipboardService),
             new PlatformCapabilityStatus([]),
             new StubSoftKeyboardService(),
             new StubScreenProtectionService());

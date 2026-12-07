@@ -245,13 +245,13 @@ public sealed class ReaderB4SelectionTests
     }
 
     [Fact]
-    public async Task Migration_FreshDatabaseLandsOnV7WithExcerptTable()
+    public async Task Migration_FreshDatabaseLandsOnCurrentVersionWithExcerptTable()
     {
         var databasePath = NewDatabasePath();
         var repository = new SqliteReaderRepository(new StorageOptions(databasePath));
 
         Assert.Empty(await repository.ListBooksAsync());
-        Assert.Equal(7L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(8L, await GetUserVersionAsync(databasePath));
         Assert.Contains("ReaderExcerpts", await GetTableNamesAsync(databasePath));
     }
 
@@ -293,8 +293,12 @@ public sealed class ReaderB4SelectionTests
     }
 
     [Fact]
-    public async Task Repository_DeletingABookCascadesToItsExcerpts()
+    public async Task Repository_DeletingABookKeepsItsExcerptsAsOrphans()
     {
+        // Re-ruled by the excerpt-diary batch (user ruling 1): B4's
+        // cascade deleted excerpts with their book; once excerpts
+        // live in the diary stream carrying the user's own notes,
+        // deleting a book must keep them as orphans instead.
         var databasePath = NewDatabasePath();
         var repository = new SqliteReaderRepository(new StorageOptions(databasePath));
         var bookId = Guid.NewGuid();
@@ -304,12 +308,21 @@ public sealed class ReaderB4SelectionTests
         await repository.SaveExcerptAsync(new ReaderExcerptRecord
         {
             Id = Guid.NewGuid(), BookId = bookId, ChapterIndex = 0, StartOffset = 0, EndOffset = 5,
-            ChapterTitle = "第一章", Text = "凡人畏惧火", PipelineVersion = TextPipeline.CurrentVersion,
+            ChapterTitle = "第一章", BookTitle = "摘之书", Text = "凡人畏惧火", Note = "我的批注",
+            PipelineVersion = TextPipeline.CurrentVersion,
         });
         Assert.Single(await repository.ListExcerptsAsync(bookId));
 
         await repository.DeleteBookAsync(bookId);
-        Assert.Empty(await repository.ListExcerptsAsync(bookId));
+
+        var orphans = await repository.ListAllExcerptsAsync();
+        var orphan = Assert.Single(orphans);
+        Assert.False(orphan.BookExists);
+        Assert.Equal("我的批注", orphan.Note);
+        Assert.Equal("摘之书", orphan.BookTitle);
+        // Progress and bookmarks still cascade — only excerpts were re-ruled.
+        Assert.Empty(await repository.ListBookmarksAsync(bookId));
+        Assert.Null(await repository.GetProgressAsync(bookId));
     }
 
     // ------------------------------------------------------------ session VM flow

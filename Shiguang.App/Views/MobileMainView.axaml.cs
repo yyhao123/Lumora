@@ -20,6 +20,7 @@ public partial class MobileMainView : UserControl
     private MobileMainViewModel? _viewModel;
     private DispatcherTimer? _longPressTimer;
     private MobileEntryCardViewModel? _longPressCandidate;
+    private MobileExcerptCardViewModel? _longPressExcerptCandidate;
     private Point _longPressPoint;
 
     public MobileMainView()
@@ -213,6 +214,14 @@ public partial class MobileMainView : UserControl
         }
     }
 
+    private void OnExcerptSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.Diary.ExcerptActions.CloseExcerptSheetCommand.Execute(null);
+        }
+    }
+
     private void OnCardTagPanelOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.Source == sender)
@@ -287,13 +296,15 @@ public partial class MobileMainView : UserControl
         }
 
         var card = CardLongPressTarget.FindCard(e.Source as Visual);
-        if (card is null)
+        var excerptCard = card is null ? CardLongPressTarget.FindExcerptCard(e.Source as Visual) : null;
+        if (card is null && excerptCard is null)
         {
             return;
         }
 
         CancelLongPress();
         _longPressCandidate = card;
+        _longPressExcerptCandidate = excerptCard;
         _longPressPoint = e.GetPosition(this);
         _longPressTimer = new DispatcherTimer { Interval = LongPressDuration };
         _longPressTimer.Tick += OnLongPressTimerTick;
@@ -302,7 +313,7 @@ public partial class MobileMainView : UserControl
 
     private void OnShellPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_longPressCandidate is null)
+        if (_longPressCandidate is null && _longPressExcerptCandidate is null)
         {
             return;
         }
@@ -328,11 +339,22 @@ public partial class MobileMainView : UserControl
     private void OnLongPressTimerTick(object? sender, EventArgs e)
     {
         var card = _longPressCandidate;
+        var excerptCard = _longPressExcerptCandidate;
         CancelLongPress();
-        if (card is not null && _viewModel is not null)
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        if (card is not null)
         {
             _viewModel.CardActions.SuppressNextCardOpen(card.EntryId);
             _viewModel.CardActions.OpenCardActionsCommand.Execute(card);
+        }
+        else if (excerptCard is not null)
+        {
+            _viewModel.Diary.ExcerptActions.SuppressNextOpen(excerptCard.ExcerptId);
+            _viewModel.Diary.ExcerptActions.OpenSheetCommand.Execute(excerptCard);
         }
     }
 
@@ -346,5 +368,6 @@ public partial class MobileMainView : UserControl
         }
 
         _longPressCandidate = null;
+        _longPressExcerptCandidate = null;
     }
 }

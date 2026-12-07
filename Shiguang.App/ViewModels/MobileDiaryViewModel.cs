@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 
 namespace Shiguang.App.ViewModels;
@@ -30,6 +31,7 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
     private readonly IDiaryRepository _diaryRepository;
     private readonly IAttachmentRepository _attachmentRepository;
     private readonly IDiaryTagRepository _tagRepository;
+    private readonly IReaderRepository _readerRepository;
 
     [ObservableProperty]
     private int _diarySegment;
@@ -43,7 +45,9 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
         StatisticsPanelViewModel statistics,
         IDiaryRepository diaryRepository,
         IAttachmentRepository attachmentRepository,
-        IDiaryTagRepository tagRepository)
+        IDiaryTagRepository tagRepository,
+        IReaderRepository readerRepository,
+        ISecureClipboardService clipboardService)
     {
         _diaryList = diaryList;
         _timeline = timeline;
@@ -51,7 +55,17 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
         _diaryRepository = diaryRepository;
         _attachmentRepository = attachmentRepository;
         _tagRepository = tagRepository;
+        _readerRepository = readerRepository;
+        ExcerptActions = new MobileExcerptActionsViewModel(readerRepository, clipboardService);
     }
+
+    /// <summary>
+    /// The excerpt cards' long-press menu (excerpt-diary batch). It
+    /// lives on the diary view-model because excerpt cards only exist
+    /// in this stream; the shell wires its events (open detail /
+    /// refresh / toast) once at construction.
+    /// </summary>
+    public MobileExcerptActionsViewModel ExcerptActions { get; }
 
     /// <summary>Diary tab stream: month groups (newest month first) of day groups of entry cards.</summary>
     public ObservableCollection<MobileTimelineMonthViewModel> DiaryMonths { get; } = [];
@@ -164,6 +178,25 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
         {
             await _timeline.LoadAsync();
             days = _timeline.Days.Select(day => new MobileTimelineDayViewModel(day)).ToList();
+
+            // Excerpt-diary batch: saved excerpts （书摘） join the
+            // stream on their creation day, interleaved by time.
+            // Excerpts stay their own entity — the merge is a pure
+            // presentation-layer fold (DiaryStreamMerger), statistics
+            // and the archive keep counting diary entries only, and
+            // the tag-filtered stream above never sees excerpts
+            // (excerpts have no tags).
+            try
+            {
+                var excerpts = await _readerRepository.ListAllExcerptsAsync();
+                days = DiaryStreamMerger.Merge(days, excerpts);
+            }
+            catch (Exception ex)
+            {
+                // A reader-store failure must not blank the diary
+                // stream: the diary days stand on their own.
+                CrashLog.WriteCrash("MobileDiaryViewModel.RefreshDiaryAsync excerpts", ex);
+            }
         }
 
         await LoadThumbnailsAsync(days.SelectMany(day => day.Entries));

@@ -63,7 +63,7 @@ public partial class ReaderView : UserControl
     private readonly DispatcherTimer _highlightTimer;
     private ReaderSelectionRange? _shownHighlight;
     private readonly DispatcherTimer _scrollLongPressTimer;
-    private Point? _selPressPoint;
+    private readonly ReaderLongPressCandidate _scrollLongPress = new();
     private IPointer? _selPointer;
     private ReaderSelectionHandle? _scrollDragHandle;
     private Point _scrollDragPoint;
@@ -353,6 +353,7 @@ public partial class ReaderView : UserControl
         _autoPlayTimer.Stop();
         _autoScrollFrameLoop = false;
         _scrollLongPressTimer.Stop();
+        _scrollLongPress.Cancel();
         EndScrollSelectionDrag();
         _toastTimer.Stop();
         _highlightTimer.Stop();
@@ -1303,10 +1304,21 @@ public partial class ReaderView : UserControl
     {
         _scrollLongPressTimer.Stop();
         var vm = _vm;
-        if (_selPressPoint is not { } press || vm is null || vm.PageMode != ReaderPageMode.Scroll || !vm.IsBookOpen)
+        if (vm is null || vm.PageMode != ReaderPageMode.Scroll || !vm.IsBookOpen)
         {
             return;
         }
+
+        // The candidate is the tick's authority (B4 fix round 2):
+        // a press that travelled — net or by accumulated path — or
+        // whose page scrolled under it has already been killed and
+        // must not select, however long the finger has now rested.
+        if (!_scrollLongPress.TryFire())
+        {
+            return;
+        }
+
+        var press = _scrollLongPress.PressPoint;
 
         if (ScrollHitTest(press) is not { } hit)
         {
@@ -1830,6 +1842,21 @@ public partial class ReaderView : UserControl
                 return;
             }
 
+            // A held press whose page moves is a scroll, never a
+            // hold (B4 fix round 2): any offset change while a
+            // long-press candidate is pending — the finger's own
+            // pan, or a previous fling's inertia still running when
+            // the finger landed — kills the candidate for the rest
+            // of this press. (After the candidate has fired, this
+            // is a no-op: the handle drag's own edge auto-scroll
+            // changes the offset too, and by then the candidacy is
+            // already consumed.)
+            if (_scrollLongPress.IsPending)
+            {
+                _scrollLongPress.Cancel();
+                _scrollLongPressTimer.Stop();
+            }
+
             UpdateStreamWindows();
             vm.NotifyScrolled(ChapterScroller.Offset.Y);
             _scrollIdleTimer.Stop();
@@ -1852,7 +1879,7 @@ public partial class ReaderView : UserControl
         ChapterScroller.AddHandler(PointerPressedEvent, (_, e) =>
         {
             _scrollPressPoint = null;
-            _selPressPoint = null;
+            _scrollLongPress.Cancel();
             _selPointer = null;
             _scrollLongPressTimer.Stop();
             if (_vm is not { } vm || vm.PageMode != ReaderPageMode.Scroll || !vm.IsBookOpen)
@@ -1899,10 +1926,14 @@ public partial class ReaderView : UserControl
 
             _scrollPressPoint = point;
             _scrollPressTime = DateTimeOffset.UtcNow;
-            // The long-press candidate (B4): the same press the tap
-            // observer records. Travel cancels it (PointerMoved);
-            // at 550 ms it becomes a selection.
-            _selPressPoint = point;
+            // The long-press candidate (B4; fix round 2 rules in
+            // ReaderLongPressCandidate): the same press the tap
+            // observer records. Travel — net displacement or
+            // accumulated path — cancels it (PointerMoved), any
+            // scroll of the page under it cancels it
+            // (ScrollChanged), and at 550 ms, if it is still
+            // pending, it becomes a selection.
+            _scrollLongPress.Press(point);
             _scrollLongPressTimer.Start();
         }, RoutingStrategies.Tunnel);
         ChapterScroller.AddHandler(PointerMovedEvent, (_, e) =>
@@ -1922,21 +1953,19 @@ public partial class ReaderView : UserControl
                 return;
             }
 
-            if (_selPressPoint is { } press)
+            if (_scrollLongPress.IsPending && !_scrollLongPress.ObserveMove(point))
             {
-                var dx = point.X - press.X;
-                var dy = point.Y - press.Y;
-                if (dx * dx + dy * dy > 100)
-                {
-                    _selPressPoint = null;
-                    _scrollLongPressTimer.Stop();
-                }
+                // Travel killed the candidate (net displacement or
+                // accumulated path — the rubbing case B4's net-only
+                // rule let through). Stop the timer now; the tick
+                // would refuse anyway.
+                _scrollLongPressTimer.Stop();
             }
         }, RoutingStrategies.Tunnel);
         ChapterScroller.AddHandler(PointerReleasedEvent, (_, e) =>
         {
             _scrollLongPressTimer.Stop();
-            _selPressPoint = null;
+            _scrollLongPress.Cancel();
             _selPointer = null;
             if (_scrollDragHandle is not null)
             {
@@ -1985,7 +2014,7 @@ public partial class ReaderView : UserControl
         ChapterScroller.AddHandler(PointerCaptureLostEvent, (_, _) =>
         {
             _scrollPressPoint = null;
-            _selPressPoint = null;
+            _scrollLongPress.Cancel();
             _selPointer = null;
             _scrollLongPressTimer.Stop();
             EndScrollSelectionDrag();

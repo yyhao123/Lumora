@@ -43,7 +43,15 @@ namespace Shiguang.Infrastructure.Data;
 ///   the same anchor system as progress/bookmarks, a verbatim
 ///   snapshot of the selected text, a reserved nullable Note column
 ///   (no note UI yet), the pipeline version and the creation time.
-///   Deleted with their book, like bookmarks.
+///   Deleted with their book, like bookmarks (v8 reverses this).
+/// - v8 (excerpt-diary batch): ReaderExcerpts gains BookTitle (a
+///   snapshot of the book's title, backfilled from ReaderBooks for
+///   rows whose book still exists) and NoteUpdatedAt (when the
+///   excerpt's note was last edited). The batch shows excerpts in
+///   the diary stream with user annotations, and — by the user's
+///   ruling — excerpts now OUTLIVE their book: deleting a book keeps
+///   its excerpts as orphans whose jump-to-source is disabled, so
+///   the stored title snapshot is what an orphan displays.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -74,6 +82,7 @@ internal static class DatabaseMigrator
         new(5, MigrateToV5Async),
         new(6, MigrateToV6Async),
         new(7, MigrateToV7Async),
+        new(8, MigrateToV8Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -98,6 +107,7 @@ internal static class DatabaseMigrator
                 await EnsureV5ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateReaderTablesAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateReaderExcerptTableAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureV8ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -435,6 +445,58 @@ internal static class DatabaseMigrator
         await CreateReaderExcerptTableAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// v8 step (excerpt-diary batch): the excerpt table's BookTitle
+    /// snapshot + NoteUpdatedAt columns and the BookTitle backfill.
+    /// Like the v5 step, the work lives in <see cref="EnsureV8ObjectsAsync"/>
+    /// so the step and the already-current safety net share one
+    /// idempotent implementation.
+    /// </summary>
+    private static async Task MigrateToV8Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureV8ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureV8ObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // The excerpt table only exists once the v7 step ran (a
+        // diary-only database below v7 reaches v8 through v7 first,
+        // so this is a guard, not the normal path).
+        if (!await TableExistsAsync(connection, "ReaderExcerpts", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var columns = await GetColumnNamesAsync(connection, "ReaderExcerpts", cancellationToken).ConfigureAwait(false);
+        if (!columns.Contains("BookTitle"))
+        {
+            // DEFAULT '' backfills every existing row; the UPDATE below
+            // then fills in the real titles for books that still exist.
+            await ExecuteAsync(connection, """
+                ALTER TABLE ReaderExcerpts ADD COLUMN BookTitle TEXT NOT NULL DEFAULT '';
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!columns.Contains("NoteUpdatedAt"))
+        {
+            await ExecuteAsync(connection, """
+                ALTER TABLE ReaderExcerpts ADD COLUMN NoteUpdatedAt TEXT NULL;
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Backfill the title snapshot for rows whose book still exists.
+        // Rows whose book is already gone keep '' — the excerpt is an
+        // orphan and the UI renders the empty title as 《佚名》. The
+        // BookTitle = '' predicate keeps the statement idempotent and
+        // never overwrites a snapshot taken at excerpt time.
+        await ExecuteAsync(connection, """
+            UPDATE ReaderExcerpts
+            SET BookTitle = (SELECT Title FROM ReaderBooks WHERE ReaderBooks.Id = ReaderExcerpts.BookId)
+            WHERE BookTitle = ''
+              AND EXISTS (SELECT 1 FROM ReaderBooks WHERE ReaderBooks.Id = ReaderExcerpts.BookId);
+            """, cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task CreateReaderExcerptTableAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await ExecuteAsync(connection, """
@@ -445,8 +507,10 @@ internal static class DatabaseMigrator
                 StartOffset INTEGER NOT NULL,
                 EndOffset INTEGER NOT NULL,
                 ChapterTitle TEXT NOT NULL,
+                BookTitle TEXT NOT NULL DEFAULT '',
                 Text TEXT NOT NULL,
                 Note TEXT NULL,
+                NoteUpdatedAt TEXT NULL,
                 PipelineVersion INTEGER NOT NULL,
                 CreatedAt TEXT NOT NULL
             );

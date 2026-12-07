@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 
 namespace Shiguang.App.ViewModels;
@@ -64,6 +65,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isReaderOpen;
 
+    /// <summary>Excerpt-diary batch: the excerpt detail page （书摘详情） above the diary stream.</summary>
+    [ObservableProperty]
+    private bool _isExcerptDetailOpen;
+
     /// <summary>Novel reader B2: the full-screen reading page above the bookshelf overlay.</summary>
     [ObservableProperty]
     private bool _isReadingOpen;
@@ -96,6 +101,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         AboutViewModel about,
         ReaderShelfViewModel reader,
         ReaderSessionViewModel readerSession,
+        MobileExcerptDetailViewModel excerptDetail,
         PlatformCapabilityStatus capabilityStatus,
         ISoftKeyboardService softKeyboardService,
         IScreenProtectionService screenProtectionService)
@@ -120,6 +126,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         About = about;
         Reader = reader;
         ReaderSession = readerSession;
+        ExcerptDetail = excerptDetail;
         _capabilityStatus = capabilityStatus;
         _softKeyboardService = softKeyboardService;
         _screenProtectionService = screenProtectionService;
@@ -142,6 +149,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         };
         RecycleBin.ToastRequested += message => _ = ShowToastAsync(message);
         RecycleBin.Mutated += OnRecycleBinMutated;
+        Diary.ExcerptActions.ToastRequested += message => _ = ShowToastAsync(message);
+        Diary.ExcerptActions.Mutated += async () => await Diary.RefreshDiaryAsync();
+        Diary.ExcerptActions.OpenRequested += card => OpenExcerptDetailPage(card);
+        ExcerptDetail.ToastRequested += message => _ = ShowToastAsync(message);
+        ExcerptDetail.Deleted += OnExcerptDetailDeletedAsync;
+        ExcerptDetail.JumpRequested += excerpt => _ = OpenExcerptInReaderAsync(excerpt);
         EntryInfo.Mutated += OnEntryInfoMutated;
         EntryInfo.Deleted += OnEntryInfoDeleted;
 
@@ -249,6 +262,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// </summary>
     public ReaderSessionViewModel ReaderSession { get; }
 
+    /// <summary>
+    /// The excerpt detail page's view-model (excerpt-diary batch):
+    /// quote block + note editor + jump coordination source. The
+    /// shell owns whether the page is open, like the entry info page.
+    /// </summary>
+    public MobileExcerptDetailViewModel ExcerptDetail { get; }
+
     private void OnReadRequested(Guid bookId)
     {
         IsReadingOpen = true;
@@ -273,7 +293,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -282,7 +302,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
+    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -390,6 +410,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowTabBar));
     }
 
+    partial void OnIsExcerptDetailOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+        if (value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
+    }
+
     partial void OnIsTerminalOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowFab));
@@ -455,6 +485,91 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void CloseReader()
     {
         IsReaderOpen = false;
+    }
+
+    // ---- Excerpt detail page (excerpt-diary batch) ----
+    // Opened by tapping an excerpt card in the diary stream or from
+    // the excerpt card menu's 打开 row. Closing flushes the note
+    // (the detail view-model's 离页 flush) and refreshes the stream
+    // so the card's note preview is current.
+
+    /// <summary>Excerpt card tap: open the detail page, unless the tap is the tail of a long-press (menu open).</summary>
+    [RelayCommand]
+    private void OpenExcerptDetail(MobileExcerptCardViewModel? card)
+    {
+        if (card is null || Diary.ExcerptActions.TryConsumeSuppression(card.ExcerptId))
+        {
+            return;
+        }
+
+        OpenExcerptDetailPage(card);
+    }
+
+    private void OpenExcerptDetailPage(MobileExcerptCardViewModel card)
+    {
+        ExcerptDetail.Load(card.Excerpt);
+        IsExcerptDetailOpen = true;
+    }
+
+    [RelayCommand]
+    private async Task CloseExcerptDetailAsync()
+    {
+        await CloseExcerptDetailCoreAsync();
+        await Diary.RefreshDiaryAsync();
+    }
+
+    private async Task CloseExcerptDetailCoreAsync()
+    {
+        await ExcerptDetail.FlushNoteAsync();
+        IsExcerptDetailOpen = false;
+    }
+
+    private async Task OnExcerptDetailDeletedAsync()
+    {
+        IsExcerptDetailOpen = false;
+        await Diary.RefreshDiaryAsync();
+    }
+
+    /// <summary>
+    /// 跳回原文 coordination (excerpt-diary batch): the one place
+    /// that holds both the diary side and the reader session. The
+    /// note is flushed and the detail page closed first; an already
+    /// open book is closed through the session's own exit chain
+    /// (progress flush included) before the excerpt's book opens;
+    /// then the B4 jump (drift search + transient highlight) runs
+    /// unchanged. The bookshelf overlay is raised under the reading
+    /// page so the reader's existing close chain lands exactly
+    /// where a shelf-opened book lands. Orphan excerpts never reach
+    /// here — the detail page disables the action — but the guard
+    /// stands in case a book disappears while the page is open.
+    /// </summary>
+    private async Task OpenExcerptInReaderAsync(ReaderExcerptRecord excerpt)
+    {
+        if (!excerpt.BookExists)
+        {
+            await ShowToastAsync("原书已删除");
+            return;
+        }
+
+        try
+        {
+            await CloseExcerptDetailCoreAsync();
+            if (ReaderSession.IsBookOpen)
+            {
+                await ReaderSession.CloseBookAsync();
+            }
+
+            IsReaderOpen = true;
+            IsReadingOpen = true;
+            await ReaderSession.OpenBookAsync(excerpt.BookId);
+            await ReaderSession.JumpToExcerptAsync(excerpt);
+            await Diary.RefreshDiaryAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.OpenExcerptInReaderAsync", ex);
+            await ShowToastAsync("打开原文失败");
+        }
     }
 
     /// <summary>
@@ -524,6 +639,15 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (IsVaultOpen)
         {
             CloseVault();
+            return true;
+        }
+
+        if (IsExcerptDetailOpen)
+        {
+            // Same close path as the page's own 返回 button (note
+            // flush included), fired and forgotten like the reader's
+            // CloseBookAsync branch above.
+            _ = CloseExcerptDetailAsync();
             return true;
         }
 

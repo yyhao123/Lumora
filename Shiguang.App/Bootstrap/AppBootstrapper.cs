@@ -230,6 +230,7 @@ public static class AppBootstrapper
         services.AddTransient<MobileFavoritesViewModel>();
         services.AddTransient<MobileSearchViewModel>();
         services.AddTransient<MobileCardActionsViewModel>();
+        services.AddTransient<MobileExcerptDetailViewModel>();
         services.AddTransient<MobileEditorSessionViewModel>();
         services.AddTransient<VaultViewModel>();
         services.AddTransient<SshServersViewModel>();

@@ -24,6 +24,7 @@ public sealed class MobileEntryCardViewModel
     {
         EntryId = entry.EntryId;
         Date = date;
+        SortTimestamp = entry.UpdatedAt;
         Snippet = entry.Snippet;
         Title = ResolveTitle(entry.Title, entry.Snippet);
         MetaText = entry.MetaText;
@@ -37,6 +38,7 @@ public sealed class MobileEntryCardViewModel
     {
         EntryId = entry.Id;
         Date = entry.DiaryDate;
+        SortTimestamp = entry.UpdatedAt;
         Snippet = BuildSnippet(entry.Content);
         Title = ResolveTitle(entry.Title, Snippet);
         DateText = $"{entry.DiaryDate:yyyy-MM-dd}";
@@ -72,6 +74,13 @@ public sealed class MobileEntryCardViewModel
 
     /// <summary>The diary date this entry belongs to (drives the date rail and footer weekday).</summary>
     public DateOnly Date { get; }
+
+    /// <summary>
+    /// The timestamp the diary stream sorts a day's cards by (the
+    /// entry's last edit). Excerpt cards sort by their creation time;
+    /// the two interleave inside a day group (excerpt-diary batch).
+    /// </summary>
+    public DateTimeOffset SortTimestamp { get; }
 
     /// <summary>Current pin state, so the long-press action sheet can offer 置顶 vs 取消置顶.</summary>
     public bool IsPinned { get; }
@@ -175,10 +184,33 @@ public sealed class MobileTimelineDayViewModel
     }
 
     public MobileTimelineDayViewModel(DateOnly date, IEnumerable<MobileEntryCardViewModel> entries)
+        : this(date, entries, [])
+    {
+    }
+
+    public MobileTimelineDayViewModel(
+        DateOnly date,
+        IEnumerable<MobileEntryCardViewModel> entries,
+        IEnumerable<MobileExcerptCardViewModel> excerpts)
     {
         Date = date;
         DateText = $"{date:yyyy-MM-dd}";
         Entries = new ObservableCollection<MobileEntryCardViewModel>(entries);
+        Excerpts = new ObservableCollection<MobileExcerptCardViewModel>(excerpts);
+
+        // The stream renders ONE interleaved list: entry cards and
+        // excerpt cards merged by timestamp, newest first (entries by
+        // last edit, excerpts by creation — excerpt-diary batch). The
+        // typed collections stay for counting and thumbnail loading.
+        Items = new ObservableCollection<object>(
+            Entries.Cast<object>()
+                .Concat(Excerpts)
+                .OrderByDescending(item => item switch
+                {
+                    MobileEntryCardViewModel card => card.SortTimestamp,
+                    MobileExcerptCardViewModel excerpt => excerpt.SortTimestamp,
+                    _ => DateTimeOffset.MinValue,
+                }));
     }
 
     public DateOnly Date { get; }
@@ -186,6 +218,12 @@ public sealed class MobileTimelineDayViewModel
     public string DateText { get; }
 
     public ObservableCollection<MobileEntryCardViewModel> Entries { get; }
+
+    /// <summary>The day's excerpt cards （书摘）, in stream order.</summary>
+    public ObservableCollection<MobileExcerptCardViewModel> Excerpts { get; }
+
+    /// <summary>Entries and excerpts interleaved by timestamp, newest first — what the stream binds.</summary>
+    public ObservableCollection<object> Items { get; }
 }
 
 /// <summary>
@@ -200,15 +238,22 @@ public sealed class MobileTimelineMonthViewModel
         Month = month;
         Days = new ObservableCollection<MobileTimelineDayViewModel>(days);
         EntryCount = Days.Sum(day => day.Entries.Count);
+        ExcerptCount = Days.Sum(day => day.Excerpts.Count);
     }
 
     public int Year { get; }
 
     public int Month { get; }
 
+    /// <summary>Diary entries only — excerpts never count as 篇 (user ruling: statistics stay diary-only).</summary>
     public int EntryCount { get; }
 
-    public string HeaderText => $"{Year}年{Month}月（{EntryCount}篇）";
+    /// <summary>Excerpt cards in this month, counted separately and shown alongside （条）, never merged into 篇.</summary>
+    public int ExcerptCount { get; }
+
+    public string HeaderText => ExcerptCount > 0
+        ? $"{Year}年{Month}月（{EntryCount}篇 · {ExcerptCount}条书摘）"
+        : $"{Year}年{Month}月（{EntryCount}篇）";
 
     public ObservableCollection<MobileTimelineDayViewModel> Days { get; }
 }
