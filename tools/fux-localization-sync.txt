@@ -1,0 +1,31 @@
+# Verbatim copies of the FUXGen2 localization sources, checked into
+# Shiguang.Localization. Do not edit those C# files. Lumora-specific
+# behavior (resource names, preference path, view-models, tests) lives
+# in Shiguang-owned projects.
+#
+# Repository: https://github.com/yyhao123/FUXGen2 (private)
+# This script and note never write into that repository.
+#
+# Commit: 6e06c68ff0015d806c94f8b11bb7a39da1134d7c
+# Subject: 布局计算服务
+# Date: 2026-12-04
+#
+# The i18n plan counted 9 files. At this commit the localization
+# implementation is these 8 C# files. LanguageJsonContext is the partial
+# class at the bottom of LanguageHandler.cs, not its own file. There is
+# no ninth localization source under FuX.Core.Aot.
+#
+# Paths are relative to FuX.Core.Aot/ in FUXGen2 and to
+# Shiguang.Localization/ here. The hash is the git blob SHA-1 of the
+# file bytes (UTF-8; UseLanguageModel.cs includes its original BOM;
+# LocExtension.cs has no trailing newline).
+#
+commit 6e06c68ff0015d806c94f8b11bb7a39da1134d7c
+611023e2ac5a1616ac8d0d2accf72012bc5d6e48  Data/UseLanguageModel.cs
+a3f1a4dd51fef2703751a998e9e00585ab119cca  LanguageHandler.cs
+e881c44f25a492e66a382f4e3772f9ee08e54a18  Localization/FuXLocalizationOptions.cs
+374c4caf80ab59ad03695ee2a37b8c13cada00c9  Localization/FuXLocalizationServiceCollectionExtensions.cs
+e6f22c9d6a79bc26d7ebe7af14116f859c6c1521  Localization/IFuXLocalizer.cs
+7f8bbebb269740f2ae085f383152975d0f2ce646  Localization/LanguageModel.cs
+29e6d4100f6c8104ae632a29b6a474c06011605b  Localization/LocExtension.cs
+5025d7ca5f72a950fec5002d84076574adb3fa2a  Localization/LocalizationService.cs

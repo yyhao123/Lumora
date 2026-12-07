@@ -70,6 +70,7 @@ public partial class MainView : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not Window owner)
         {
+            settingsViewModel.Dispose();
             return;
         }
 
@@ -97,6 +98,7 @@ public partial class MainView : UserControl
         finally
         {
             settingsViewModel.AboutRequested -= OnSettingsAboutRequested;
+            settingsViewModel.Dispose();
         }
     }
 

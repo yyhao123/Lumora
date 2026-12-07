@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <Border Background="#2B2F31"
@@ -35,6 +36,22 @@
                        Maximum="300"
                        Increment="1"
                        Value="{Binding AutoSaveIntervalSeconds}" />
+      </StackPanel>
+
+      <StackPanel Spacing="4">
+        <TextBlock Text="{localize:Loc Settings.Language}" Opacity="0.8" />
+        <ComboBox HorizontalAlignment="Stretch"
+                  ItemsSource="{Binding LanguageOptions}"
+                  SelectedItem="{Binding SelectedLanguageOption}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:LanguageOption">
+              <TextBlock Text="{Binding DisplayName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Text="{localize:Loc Settings.Language.Hint}"
+                   Opacity="0.6"
+                   FontSize="12" />
       </StackPanel>
 
       <StackPanel Orientation="Horizontal"

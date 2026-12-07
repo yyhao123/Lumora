@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <!-- The C# sources in this project are verbatim copies of FUXGen2
+         FuX.Core.Aot localization files (see tools/fux-localization-sync.txt).
+         Do not edit them. Lumora-specific behavior belongs in Shiguang.App. -->
+    <Description>Verbatim FUXGen2 localization sources (FuX.Core.Aot.Localization) hosted for Lumora.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+</Project>

@@ -27,6 +27,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Shiguang.Core\Shiguang.Core.csproj" />
     <ProjectReference Include="..\Shiguang.Infrastructure\Shiguang.Infrastructure.csproj" />
+    <ProjectReference Include="..\Shiguang.Localization\Shiguang.Localization.csproj" />
     <ProjectReference Include="..\Shiguang.App\Shiguang.App.csproj" />
   </ItemGroup>
 

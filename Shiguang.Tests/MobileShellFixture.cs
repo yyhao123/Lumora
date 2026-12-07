@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Entities;
@@ -85,7 +86,7 @@ internal sealed class MobileShellFixture
             new CategoryPanelViewModel(categoryRepository, diaryRepository),
             new CalendarPanelViewModel(new StubCalendarService()),
             new EditorStatusViewModel(),
-            new SettingsViewModel(settingsService),
+            new SettingsViewModel(settingsService, LocalizationService.Instance),
             new AppLockViewModel(settingsService),
             new MobileEntryInfoViewModel(
                 diaryRepository, attachmentRepository, tagRepository,
