@@ -17,13 +17,19 @@ public sealed partial class EditorStatusViewModel : LocalizedViewModelBase
 
     public string WordCountText => Localizer.GetFormatString("Format.Words", WordCount);
 
+    public string MobileWordCountText => Localizer.GetFormatString("Mobile.Editor.WordCount", WordCount);
+
     public string LineCountText => Localizer.GetFormatString("Format.Lines", LineCount);
 
     public string AttachmentCountText => Localizer.GetFormatString("Format.Attachments", AttachmentCount);
 
     public string TagCountText => Localizer.GetFormatString("Format.Tags", TagCount);
 
-    partial void OnWordCountChanged(int value) => OnPropertyChanged(nameof(WordCountText));
+    partial void OnWordCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(WordCountText));
+        OnPropertyChanged(nameof(MobileWordCountText));
+    }
 
     partial void OnLineCountChanged(int value) => OnPropertyChanged(nameof(LineCountText));
 

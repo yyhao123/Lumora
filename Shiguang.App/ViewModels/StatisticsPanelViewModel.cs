@@ -63,15 +63,45 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
 
     public string WordsText => Localizer.GetFormatString("Format.Words", TotalWords);
 
-    partial void OnTotalEntriesChanged(int value) => OnPropertyChanged(nameof(EntriesText));
+    public string MobileEntriesText => Localizer.GetFormatString("Mobile.Stats.Entries", TotalEntries);
 
-    partial void OnTotalDaysChanged(int value) => OnPropertyChanged(nameof(DaysText));
+    public string MobileDaysText => Localizer.GetFormatString("Mobile.Stats.Days", TotalDays);
 
-    partial void OnCurrentStreakChanged(int value) => OnPropertyChanged(nameof(StreakText));
+    public string MobileStreakText => Localizer.GetFormatString("Mobile.Stats.Streak", CurrentStreak);
 
-    partial void OnLongestStreakChanged(int value) => OnPropertyChanged(nameof(LongestText));
+    public string MobileLongestText => Localizer.GetFormatString("Mobile.Stats.Longest", LongestStreak);
 
-    partial void OnTotalWordsChanged(int value) => OnPropertyChanged(nameof(WordsText));
+    public string MobileWordsText => Localizer.GetFormatString("Mobile.Stats.Words", TotalWords);
+
+    partial void OnTotalEntriesChanged(int value)
+    {
+        OnPropertyChanged(nameof(EntriesText));
+        OnPropertyChanged(nameof(MobileEntriesText));
+    }
+
+    partial void OnTotalDaysChanged(int value)
+    {
+        OnPropertyChanged(nameof(DaysText));
+        OnPropertyChanged(nameof(MobileDaysText));
+    }
+
+    partial void OnCurrentStreakChanged(int value)
+    {
+        OnPropertyChanged(nameof(StreakText));
+        OnPropertyChanged(nameof(MobileStreakText));
+    }
+
+    partial void OnLongestStreakChanged(int value)
+    {
+        OnPropertyChanged(nameof(LongestText));
+        OnPropertyChanged(nameof(MobileLongestText));
+    }
+
+    partial void OnTotalWordsChanged(int value)
+    {
+        OnPropertyChanged(nameof(WordsText));
+        OnPropertyChanged(nameof(MobileWordsText));
+    }
 
     public ObservableCollection<OnThisDayItemViewModel> OnThisDayItems { get; } = [];
 

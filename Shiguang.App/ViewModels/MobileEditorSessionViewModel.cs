@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Localization;
 using Shiguang.App.Views;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -17,7 +19,7 @@ namespace Shiguang.App.ViewModels;
 /// that spans features (list refreshes after close / create, shell status
 /// text) is raised as events for the shell to handle.
 /// </summary>
-public sealed partial class MobileEditorSessionViewModel : ViewModelBase
+public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBase
 {
     private readonly DiaryListViewModel _diaryList;
     private readonly IDiaryRepository _diaryRepository;
@@ -40,7 +42,9 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
         DiaryListViewModel diaryList,
         IDiaryRepository diaryRepository,
         IFilePickerService filePickerService,
-        MobileCardActionsViewModel cardActions)
+        MobileCardActionsViewModel cardActions,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         DiaryEditor = diaryEditor;
         _diaryList = diaryList;
@@ -66,13 +70,29 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
 
     // ---- Editor meta chips (mobile replacement for the desktop meta bar) ----
 
-    public string CategoryChipText => DiaryEditor.SelectedCategoryChoice is { IsUncategorized: false } choice
-        ? $"分类：{choice.Name} ▾"
-        : "分类：未分类 ▾";
+    public string CategoryChipText
+    {
+        get
+        {
+            var choice = DiaryEditor.SelectedCategoryChoice;
+            var name = choice is { IsUncategorized: false }
+                ? choice.Name
+                : Localizer.GetString("Search.Uncategorized");
+            return Localizer.GetFormatString("Mobile.Editor.CategoryChip", name);
+        }
+    }
 
-    public string MoodChipText => $"心情：{DiaryEditor.SelectedMoodOption?.Value ?? "未设置"} ▾";
+    public string MoodChipText => Localizer.GetFormatString(
+        "Mobile.Editor.MoodChip",
+        DiaryEditor.SelectedMoodOption?.Value is null
+            ? Localizer.GetString("Mobile.Editor.Unset")
+            : DiaryEditor.SelectedMoodOption.Display);
 
-    public string WeatherChipText => $"天气：{DiaryEditor.SelectedWeatherOption?.Value ?? "未设置"} ▾";
+    public string WeatherChipText => Localizer.GetFormatString(
+        "Mobile.Editor.WeatherChip",
+        DiaryEditor.SelectedWeatherOption?.Value is null
+            ? Localizer.GetString("Mobile.Editor.Unset")
+            : DiaryEditor.SelectedWeatherOption.Display);
 
     public string PinChipBackground => DiaryEditor.IsPinned ? "#D97706" : "#3A3F42";
 
@@ -201,7 +221,7 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEditorSessionViewModel.CreateEntryForDateAsync", ex);
-            StatusMessageRequested?.Invoke($"Could not create a new entry: {ex.Message}");
+            StatusMessageRequested?.Invoke(Localizer.GetFormatString("Mobile.Editor.CreateFailed", ex.Message));
         }
     }
 
@@ -211,12 +231,12 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
     private void OpenCategorySheet()
     {
         _activeMetaSheet = "category";
-        MetaSheetTitle = "选择分类";
+        MetaSheetTitle = Localizer.GetString("Mobile.Editor.ChooseCategory");
         MetaSheetOptions.Clear();
         foreach (var choice in DiaryEditor.CategoryChoices)
         {
             MetaSheetOptions.Add(new MetaSheetOptionViewModel(
-                choice.IsUncategorized ? "未分类" : choice.Name,
+                choice.IsUncategorized ? Localizer.GetString("Search.Uncategorized") : choice.Name,
                 Equals(choice, DiaryEditor.SelectedCategoryChoice),
                 choice));
         }
@@ -228,12 +248,12 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
     private void OpenMoodSheet()
     {
         _activeMetaSheet = "mood";
-        MetaSheetTitle = "选择心情";
+        MetaSheetTitle = Localizer.GetString("Mobile.Editor.ChooseMood");
         MetaSheetOptions.Clear();
         foreach (var option in DiaryEditor.MoodOptions)
         {
             MetaSheetOptions.Add(new MetaSheetOptionViewModel(
-                option.Value ?? "未设置",
+                option.Value is null ? Localizer.GetString("Mobile.Editor.Unset") : option.Display,
                 Equals(option, DiaryEditor.SelectedMoodOption),
                 option));
         }
@@ -245,12 +265,12 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
     private void OpenWeatherSheet()
     {
         _activeMetaSheet = "weather";
-        MetaSheetTitle = "选择天气";
+        MetaSheetTitle = Localizer.GetString("Mobile.Editor.ChooseWeather");
         MetaSheetOptions.Clear();
         foreach (var option in DiaryEditor.WeatherOptions)
         {
             MetaSheetOptions.Add(new MetaSheetOptionViewModel(
-                option.Value ?? "未设置",
+                option.Value is null ? Localizer.GetString("Mobile.Editor.Unset") : option.Display,
                 Equals(option, DiaryEditor.SelectedWeatherOption),
                 option));
         }
@@ -331,7 +351,7 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
             // shows — a silent no-op. Reading through IStorageFile instead
             // works on every platform.
             var picked = await _filePickerService.PickFileContentAsync(
-                new FilePickerRequest("Insert Image", ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"]));
+                new FilePickerRequest(Localizer.GetString("Dialog.InsertImage"), ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"]));
             if (picked is null)
             {
                 // Picker cancelled: stay silent.
@@ -342,17 +362,17 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
             if (result is null)
             {
                 CrashLog.Step($"Mobile insert image: no result for '{picked.FileName}' ({picked.Bytes.Length} bytes)");
-                StatusMessageRequested?.Invoke("Insert image failed");
+                StatusMessageRequested?.Invoke(Localizer.GetString("Shell.Status.InsertFailed"));
             }
             else
             {
-                StatusMessageRequested?.Invoke("Image inserted");
+                StatusMessageRequested?.Invoke(Localizer.GetString("Shell.Status.ImageInserted"));
             }
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEditorSessionViewModel.InsertImageAsync", ex);
-            StatusMessageRequested?.Invoke($"Insert image failed: {ex.Message}");
+            StatusMessageRequested?.Invoke(Localizer.GetFormatString("Shell.Status.InsertFailedDetail", ex.Message));
         }
     }
 
@@ -371,12 +391,36 @@ public sealed partial class MobileEditorSessionViewModel : ViewModelBase
     [RelayCommand]
     private void InsertDate()
     {
-        DiaryEditor.RequestTextInsert(DateTime.Now.ToString("yyyy年M月d日"));
+        DiaryEditor.RequestTextInsert(Localizer.GetFormatString("Format.Date", DateTime.Now));
     }
 
     [RelayCommand]
     private void InsertTime()
     {
         DiaryEditor.RequestTextInsert(DateTime.Now.ToString("HH:mm"));
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(CategoryChipText));
+        OnPropertyChanged(nameof(MoodChipText));
+        OnPropertyChanged(nameof(WeatherChipText));
+        if (IsMetaSheetOpen)
+        {
+            switch (_activeMetaSheet)
+            {
+                case "category":
+                    OpenCategorySheet();
+                    break;
+                case "mood":
+                    OpenMoodSheet();
+                    break;
+                case "weather":
+                    OpenWeatherSheet();
+                    break;
+            }
+        }
+
+        base.OnLanguageChanged();
     }
 }

@@ -559,4 +559,328 @@
   <data name="Window.Terminal" xml:space="preserve">
     <value>SSH · {0}</value>
   </data>
+  <data name="Mobile.Card.Copied" xml:space="preserve">
+    <value>已复制内容</value>
+  </data>
+  <data name="Mobile.Card.Copy" xml:space="preserve">
+    <value>复制内容</value>
+  </data>
+  <data name="Mobile.Card.CopyFailed" xml:space="preserve">
+    <value>复制失败</value>
+  </data>
+  <data name="Mobile.Card.DeleteFailed" xml:space="preserve">
+    <value>删除失败</value>
+  </data>
+  <data name="Mobile.Card.Deleted" xml:space="preserve">
+    <value>已删除</value>
+  </data>
+  <data name="Mobile.Card.Done" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="Mobile.Card.EditTags" xml:space="preserve">
+    <value>设置标签</value>
+  </data>
+  <data name="Mobile.Card.Failed" xml:space="preserve">
+    <value>操作失败</value>
+  </data>
+  <data name="Mobile.Card.Favorited" xml:space="preserve">
+    <value>已收藏</value>
+  </data>
+  <data name="Mobile.Card.FilterTags" xml:space="preserve">
+    <value>按标签筛选</value>
+  </data>
+  <data name="Mobile.Card.GoToday" xml:space="preserve">
+    <value>回到今天</value>
+  </data>
+  <data name="Mobile.Card.Missing" xml:space="preserve">
+    <value>日记不存在</value>
+  </data>
+  <data name="Mobile.Card.More" xml:space="preserve">
+    <value>更多</value>
+  </data>
+  <data name="Mobile.Card.NewTag" xml:space="preserve">
+    <value>新标签名称</value>
+  </data>
+  <data name="Mobile.Card.Pinned" xml:space="preserve">
+    <value>已置顶</value>
+  </data>
+  <data name="Mobile.Card.Recycle" xml:space="preserve">
+    <value>移入回收站</value>
+  </data>
+  <data name="Mobile.Card.Recycled" xml:space="preserve">
+    <value>已移入回收站，可在回收站恢复</value>
+  </data>
+  <data name="Mobile.Card.Share" xml:space="preserve">
+    <value>分享</value>
+  </data>
+  <data name="Mobile.Card.ShareFailed" xml:space="preserve">
+    <value>分享失败</value>
+  </data>
+  <data name="Mobile.Card.ShareUnavailable" xml:space="preserve">
+    <value>当前设备不支持分享</value>
+  </data>
+  <data name="Mobile.Card.TagHint" xml:space="preserve">
+    <value>点标签选中或取消，也可以新建标签</value>
+  </data>
+  <data name="Mobile.Card.TagsFailed" xml:space="preserve">
+    <value>标签保存失败</value>
+  </data>
+  <data name="Mobile.Card.TagsLoadFailed" xml:space="preserve">
+    <value>标签加载失败</value>
+  </data>
+  <data name="Mobile.Card.TagsSaved" xml:space="preserve">
+    <value>标签已保存</value>
+  </data>
+  <data name="Mobile.Card.Unfavorite" xml:space="preserve">
+    <value>取消收藏</value>
+  </data>
+  <data name="Mobile.Card.Unfavorited" xml:space="preserve">
+    <value>已取消收藏</value>
+  </data>
+  <data name="Mobile.Card.Unpin" xml:space="preserve">
+    <value>取消置顶</value>
+  </data>
+  <data name="Mobile.Card.Unpinned" xml:space="preserve">
+    <value>已取消置顶</value>
+  </data>
+  <data name="Mobile.Diary.AllTags" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="Mobile.Diary.Empty" xml:space="preserve">
+    <value>还没有日记</value>
+  </data>
+  <data name="Mobile.Diary.EmptyPrompt" xml:space="preserve">
+    <value>还没有日记，点右下角的按钮写第一篇</value>
+  </data>
+  <data name="Mobile.Diary.Footer" xml:space="preserve">
+    <value>{0} {1:HH:mm}</value>
+  </data>
+  <data name="Mobile.Diary.Index" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="Mobile.Diary.MonthEntries" xml:space="preserve">
+    <value>{0}（{1}篇）</value>
+  </data>
+  <data name="Mobile.Diary.MonthNumber" xml:space="preserve">
+    <value>{0:M月}</value>
+  </data>
+  <data name="Mobile.Diary.MonthWithExcerpts" xml:space="preserve">
+    <value>{0}（{1}篇 · {2}条书摘）</value>
+  </data>
+  <data name="Mobile.Diary.PieceCount" xml:space="preserve">
+    <value>{0}篇</value>
+  </data>
+  <data name="Mobile.Diary.Review" xml:space="preserve">
+    <value>回顾</value>
+  </data>
+  <data name="Mobile.Diary.TagFilter" xml:space="preserve">
+    <value>标签：{0}</value>
+  </data>
+  <data name="Mobile.Diary.Year" xml:space="preserve">
+    <value>{0}年</value>
+  </data>
+  <data name="Mobile.Editor.CategoryChip" xml:space="preserve">
+    <value>分类：{0} ▾</value>
+  </data>
+  <data name="Mobile.Editor.ChooseCategory" xml:space="preserve">
+    <value>选择分类</value>
+  </data>
+  <data name="Mobile.Editor.ChooseMood" xml:space="preserve">
+    <value>选择心情</value>
+  </data>
+  <data name="Mobile.Editor.ChooseWeather" xml:space="preserve">
+    <value>选择天气</value>
+  </data>
+  <data name="Mobile.Editor.Code" xml:space="preserve">
+    <value>代码块</value>
+  </data>
+  <data name="Mobile.Editor.CreateFailed" xml:space="preserve">
+    <value>无法新建日记：{0}</value>
+  </data>
+  <data name="Mobile.Editor.Divider" xml:space="preserve">
+    <value>分割线</value>
+  </data>
+  <data name="Mobile.Editor.Favorite" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="Mobile.Editor.Image" xml:space="preserve">
+    <value>图片</value>
+  </data>
+  <data name="Mobile.Editor.InsertDate" xml:space="preserve">
+    <value>日期</value>
+  </data>
+  <data name="Mobile.Editor.InsertTime" xml:space="preserve">
+    <value>时间</value>
+  </data>
+  <data name="Mobile.Editor.MoodChip" xml:space="preserve">
+    <value>心情：{0} ▾</value>
+  </data>
+  <data name="Mobile.Editor.Unset" xml:space="preserve">
+    <value>未设置</value>
+  </data>
+  <data name="Mobile.Editor.WeatherChip" xml:space="preserve">
+    <value>天气：{0} ▾</value>
+  </data>
+  <data name="Mobile.Editor.WordCount" xml:space="preserve">
+    <value>字数 {0}</value>
+  </data>
+  <data name="Mobile.Excerpt.Badge" xml:space="preserve">
+    <value>书摘</value>
+  </data>
+  <data name="Mobile.Excerpt.BookGone" xml:space="preserve">
+    <value>原书已删除</value>
+  </data>
+  <data name="Mobile.Excerpt.Chapter" xml:space="preserve">
+    <value>《{0}》 · {1}</value>
+  </data>
+  <data name="Mobile.Excerpt.Created" xml:space="preserve">
+    <value>摘录于 {0:yyyy-MM-dd HH:mm}</value>
+  </data>
+  <data name="Mobile.Excerpt.Confirm" xml:space="preserve">
+    <value>删除这条书摘？删除后不可恢复。</value>
+  </data>
+  <data name="Mobile.Excerpt.ConfirmDelete" xml:space="preserve">
+    <value>确认删除</value>
+  </data>
+  <data name="Mobile.Excerpt.Copied" xml:space="preserve">
+    <value>已复制引文</value>
+  </data>
+  <data name="Mobile.Excerpt.CopyQuote" xml:space="preserve">
+    <value>复制引文</value>
+  </data>
+  <data name="Mobile.Excerpt.Delete" xml:space="preserve">
+    <value>删除书摘</value>
+  </data>
+  <data name="Mobile.Excerpt.Deleted" xml:space="preserve">
+    <value>已删除书摘</value>
+  </data>
+  <data name="Mobile.Excerpt.Note" xml:space="preserve">
+    <value>批注：{0}</value>
+  </data>
+  <data name="Mobile.Excerpt.Open" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="Mobile.Excerpt.OpenFailed" xml:space="preserve">
+    <value>打开原文失败</value>
+  </data>
+  <data name="Mobile.Excerpt.TitleOnly" xml:space="preserve">
+    <value>《{0}》</value>
+  </data>
+  <data name="Mobile.Excerpt.UnknownBook" xml:space="preserve">
+    <value>佚名</value>
+  </data>
+  <data name="Mobile.Favorites.Empty" xml:space="preserve">
+    <value>还没有收藏的日记</value>
+  </data>
+  <data name="Mobile.Info.AttachmentSheet" xml:space="preserve">
+    <value>附件</value>
+  </data>
+  <data name="Mobile.Info.Attachments" xml:space="preserve">
+    <value>附件（{0}）</value>
+  </data>
+  <data name="Mobile.Info.Date" xml:space="preserve">
+    <value>{0:yyyy年M月d日} {1}</value>
+  </data>
+  <data name="Mobile.Info.DiaryTime" xml:space="preserve">
+    <value>日记时间</value>
+  </data>
+  <data name="Mobile.Info.Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="Mobile.Info.ExportFailed" xml:space="preserve">
+    <value>导出失败</value>
+  </data>
+  <data name="Mobile.Info.Exported" xml:space="preserve">
+    <value>已导出到 {0}</value>
+  </data>
+  <data name="Mobile.Info.Images" xml:space="preserve">
+    <value>图片数量</value>
+  </data>
+  <data name="Mobile.Info.Lunar" xml:space="preserve">
+    <value>农历</value>
+  </data>
+  <data name="Mobile.Info.NoAttachments" xml:space="preserve">
+    <value>没有附件</value>
+  </data>
+  <data name="Mobile.Info.None" xml:space="preserve">
+    <value>无</value>
+  </data>
+  <data name="Mobile.Info.Size" xml:space="preserve">
+    <value>占用空间</value>
+  </data>
+  <data name="Mobile.Info.Tags" xml:space="preserve">
+    <value>设置标签 ›</value>
+  </data>
+  <data name="Mobile.Info.Title" xml:space="preserve">
+    <value>信息</value>
+  </data>
+  <data name="Mobile.Info.Updated" xml:space="preserve">
+    <value>最后修改</value>
+  </data>
+  <data name="Mobile.Info.Weather" xml:space="preserve">
+    <value>天气 ›</value>
+  </data>
+  <data name="Mobile.Info.Words" xml:space="preserve">
+    <value>文章字数</value>
+  </data>
+  <data name="Mobile.Nav.Back" xml:space="preserve">
+    <value>&lt; 返回</value>
+  </data>
+  <data name="Mobile.Review.Empty" xml:space="preserve">
+    <value>今天还没有往年回忆</value>
+  </data>
+  <data name="Mobile.Search.Count" xml:space="preserve">
+    <value>共 {0} 条结果</value>
+  </data>
+  <data name="Mobile.Search.None" xml:space="preserve">
+    <value>没有找到匹配的日记</value>
+  </data>
+  <data name="Mobile.Search.Placeholder" xml:space="preserve">
+    <value>搜索标题、正文、标签、心情</value>
+  </data>
+  <data name="Mobile.Stats.Days" xml:space="preserve">
+    <value>记录天数： {0}</value>
+  </data>
+  <data name="Mobile.Stats.Entries" xml:space="preserve">
+    <value>日记篇数： {0}</value>
+  </data>
+  <data name="Mobile.Stats.Longest" xml:space="preserve">
+    <value>最长连续： {0} 天</value>
+  </data>
+  <data name="Mobile.Stats.Streak" xml:space="preserve">
+    <value>当前连续： {0} 天</value>
+  </data>
+  <data name="Mobile.Stats.Words" xml:space="preserve">
+    <value>总字数： {0}</value>
+  </data>
+  <data name="Mobile.Tab.Diary" xml:space="preserve">
+    <value>日记</value>
+  </data>
+  <data name="Mobile.Tab.Favorites" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="Mobile.Tab.Search" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="Mobile.Excerpt.Jump" xml:space="preserve">
+    <value>跳回原文</value>
+  </data>
+  <data name="Mobile.Excerpt.NoteLabel" xml:space="preserve">
+    <value>批注</value>
+  </data>
+  <data name="Mobile.Excerpt.NotePlaceholder" xml:space="preserve">
+    <value>写点批注…</value>
+  </data>
+  <data name="Mobile.Excerpt.Noted" xml:space="preserve">
+    <value>批注于 {0:yyyy-MM-dd HH:mm}</value>
+  </data>
+  <data name="Mobile.Excerpt.SaveFailed" xml:space="preserve">
+    <value>批注保存失败</value>
+  </data>
+  <data name="Mobile.Excerpt.Saved" xml:space="preserve">
+    <value>批注已保存</value>
+  </data>
+  <data name="Mobile.Excerpt.Truncated" xml:space="preserve">
+    <value>批注已达 {0} 字上限，已截断</value>
+  </data>
 </root>

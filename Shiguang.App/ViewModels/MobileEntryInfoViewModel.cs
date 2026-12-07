@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -26,7 +28,7 @@ namespace Shiguang.App.ViewModels;
 /// <see cref="IDiaryTagRepository"/> immediately — they live outside the
 /// entry row, so there is no editor copy to conflict with.
 /// </summary>
-public sealed partial class MobileEntryInfoViewModel : ViewModelBase
+public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
     private readonly IAttachmentRepository _attachmentRepository;
@@ -49,7 +51,9 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         IEditorDocumentService documentService,
         IShareService shareService,
         IExportFileService exportFileService,
-        DiaryEditorViewModel editor)
+        DiaryEditorViewModel editor,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _attachmentRepository = attachmentRepository;
@@ -88,7 +92,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
     private string _lunarText = string.Empty;
 
     [ObservableProperty]
-    private string _weatherText = "无";
+    private string _weatherText = string.Empty;
 
     [ObservableProperty]
     private string _updatedAtText = string.Empty;
@@ -103,10 +107,10 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
     private string _imageCountText = "0";
 
     [ObservableProperty]
-    private string _tagsText = "无";
+    private string _tagsText = string.Empty;
 
     [ObservableProperty]
-    private string _attachmentsHeaderText = "附件（0）";
+    private string _attachmentsHeaderText = string.Empty;
 
     [ObservableProperty]
     private bool _isWeatherSheetOpen;
@@ -128,7 +132,12 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
     /// <summary>Toggle chips of the tag editing sheet.</summary>
     public ObservableCollection<MobileTagEditOptionViewModel> TagOptions { get; } = [];
 
-    public string FavoriteActionText => IsFavorite ? "取消收藏" : "收藏";
+    public string FavoriteActionText => IsFavorite
+        ? Localizer.GetString("Mobile.Card.Unfavorite")
+        : Localizer.GetString("Mobile.Editor.Favorite");
+
+    /// <summary>The lunar row is meaningful only in Chinese.</summary>
+    public bool ShowLunar => MobileDiaryText.ShowLunar(Localizer);
 
     public string FavoriteStarForeground => IsFavorite ? "#F59E0B" : "#9BA1A5";
 
@@ -170,16 +179,22 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
                 return;
             }
 
-            TitleText = string.IsNullOrWhiteSpace(entry.Title) ? "无标题" : entry.Title;
+            TitleText = UiFormat.Title(Localizer, entry.Title);
             IsPinned = entry.IsPinned;
             IsFavorite = entry.IsFavorite;
 
             var weekday = MobileEntryCardViewModel.WeekdayName(entry.DiaryDate.DayOfWeek);
-            DiaryDateText = $"{entry.DiaryDate.Year}年{entry.DiaryDate.Month}月{entry.DiaryDate.Day}日 {weekday}";
+            DiaryDateText = Localizer.GetFormatString(
+                "Mobile.Info.Date",
+                entry.DiaryDate.ToDateTime(TimeOnly.MinValue),
+                weekday);
             var lunar = LunarDateText.Format(entry.DiaryDate);
             LunarText = lunar.Length > 0 ? lunar : "—";
-            WeatherText = string.IsNullOrWhiteSpace(entry.Weather) ? "无" : entry.Weather;
-            UpdatedAtText = $"{entry.UpdatedAt.LocalDateTime:yyyy-MM-dd HH:mm}";
+            WeatherText = string.IsNullOrWhiteSpace(entry.Weather)
+                ? Localizer.GetString("Mobile.Info.None")
+                : UiFormat.Weather(Localizer, entry.Weather);
+            UpdatedAtText = Localizer.GetFormatString("Format.DateTime", entry.UpdatedAt.LocalDateTime);
+            OnPropertyChanged(nameof(ShowLunar));
 
             // Same counting rules as the desktop editor status bar.
             WordCountText = _documentService.GetStatus(entry.Content, false).WordCount.ToString();
@@ -214,7 +229,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
 
             SizeText = FormatSize(totalBytes);
             ImageCountText = imageCount.ToString();
-            AttachmentsHeaderText = $"附件（{attachments.Count}）";
+            AttachmentsHeaderText = Localizer.GetFormatString("Mobile.Info.Attachments", attachments.Count);
             OnPropertyChanged(nameof(HasNoAttachments));
 
             await LoadTagsAsync(entry.Id);
@@ -239,7 +254,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
             .Where(tag => names.Contains(tag.Name))
             .Select(tag => tag.Id)
             .ToHashSet();
-        TagsText = names.Count > 0 ? string.Join("、", names) : "无";
+        TagsText = names.Count > 0 ? string.Join("、", names) : Localizer.GetString("Mobile.Info.None");
     }
 
     private bool RouteViaEditor => _routeViaEditor && _entry is not null && _editor.CurrentEntryId == _entry.Id;
@@ -263,7 +278,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.ApplyPinAsync", ex);
-            ToastRequested?.Invoke("操作失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
         }
     }
 
@@ -286,7 +301,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.ApplyFavoriteAsync", ex);
-            ToastRequested?.Invoke("操作失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
         }
     }
 
@@ -306,7 +321,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         foreach (var option in _editor.WeatherOptions)
         {
             WeatherOptions.Add(new MetaSheetOptionViewModel(
-                option.Value ?? "未设置",
+                option.Value is null ? Localizer.GetString("Mobile.Editor.Unset") : option.Display,
                 option.Value == current,
                 option));
         }
@@ -341,13 +356,15 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
                 await _diaryRepository.SaveAsync(_entry);
             }
 
-            WeatherText = string.IsNullOrWhiteSpace(option.Value) ? "无" : option.Value;
+            WeatherText = string.IsNullOrWhiteSpace(option.Value)
+                ? Localizer.GetString("Mobile.Info.None")
+                : UiFormat.Weather(Localizer, option.Value);
             Mutated?.Invoke();
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.SelectWeatherAsync", ex);
-            ToastRequested?.Invoke("操作失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
         }
     }
 
@@ -432,12 +449,12 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
             IsTagSheetOpen = false;
             await LoadTagsAsync(_entry.Id);
             Mutated?.Invoke();
-            ToastRequested?.Invoke("标签已保存");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.TagsSaved"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.SaveTagsAsync", ex);
-            ToastRequested?.Invoke("标签保存失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.TagsFailed"));
         }
     }
 
@@ -506,15 +523,17 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         try
         {
             var markdown = await BuildMarkdownAsync();
-            var title = string.IsNullOrWhiteSpace(_entry.Title) ? "无标题" : _entry.Title.Trim();
+            var title = UiFormat.Title(Localizer, _entry.Title);
             var fileName = $"{_entry.DiaryDate:yyyy-MM-dd}-{SanitizeFileName(title)}.md";
             var path = await _exportFileService.SaveTextFileAsync(fileName, markdown);
-            ToastRequested?.Invoke(path is null ? "导出失败" : $"已导出到 {path}");
+            ToastRequested?.Invoke(path is null
+                ? Localizer.GetString("Mobile.Info.ExportFailed")
+                : Localizer.GetFormatString("Mobile.Info.Exported", path));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.ExportAsync", ex);
-            ToastRequested?.Invoke("导出失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Info.ExportFailed"));
         }
     }
 
@@ -529,17 +548,17 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         try
         {
             var markdown = await BuildMarkdownAsync();
-            var title = string.IsNullOrWhiteSpace(_entry.Title) ? "无标题" : _entry.Title.Trim();
+            var title = UiFormat.Title(Localizer, _entry.Title);
             var shared = await _shareService.ShareTextAsync(title, markdown);
             if (!shared)
             {
-                ToastRequested?.Invoke("当前设备不支持分享");
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.ShareUnavailable"));
             }
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.ShareAsync", ex);
-            ToastRequested?.Invoke("分享失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.ShareFailed"));
         }
     }
 
@@ -561,7 +580,7 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.DeleteAsync", ex);
-            ToastRequested?.Invoke("删除失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.DeleteFailed"));
         }
     }
 
@@ -585,6 +604,23 @@ public sealed partial class MobileEntryInfoViewModel : ViewModelBase
             < 1024 * 1024 => $"{bytes / 1024.0:0.00} KB",
             _ => $"{bytes / 1024.0 / 1024.0:0.00} MB"
         };
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(ShowLunar));
+        OnPropertyChanged(nameof(FavoriteActionText));
+        if (_entry is not null)
+        {
+            _ = LoadAsync(_entry.Id, _routeViaEditor);
+        }
+
+        if (IsWeatherSheetOpen)
+        {
+            OpenWeatherSheet();
+        }
+
+        base.OnLanguageChanged();
     }
 }
 

@@ -2,10 +2,12 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
+using FuX.Core.Aot.Localization;
 using Shiguang.Infrastructure.Data;
 
 namespace Shiguang.App.ViewModels;
@@ -35,7 +37,7 @@ public sealed class CardMutatedEventArgs : EventArgs
 /// and <see cref="ToastRequested"/> so ordering (refresh first, then the
 /// confirmation toast) matches the pre-split behavior.
 /// </summary>
-public sealed partial class MobileCardActionsViewModel : ViewModelBase
+public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
     private readonly IDiaryTagRepository _tagRepository;
@@ -67,7 +69,9 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
         IDiaryRepository diaryRepository,
         IDiaryTagRepository tagRepository,
         IShareService shareService,
-        ISecureClipboardService clipboardService)
+        ISecureClipboardService clipboardService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _tagRepository = tagRepository;
@@ -78,9 +82,13 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
     /// <summary>The card the open menu acts on (used by the shell's 信息 flow).</summary>
     public MobileEntryCardViewModel? CurrentCard => _sheetCard;
 
-    public string CardSheetPinText => _sheetCard?.IsPinned == true ? "取消置顶" : "置顶";
+    public string CardSheetPinText => _sheetCard?.IsPinned == true
+        ? Localizer.GetString("Mobile.Card.Unpin")
+        : Localizer.GetString("Diary.Editor.Pin");
 
-    public string CardSheetFavoriteText => _sheetCard?.IsFavorite == true ? "取消收藏" : "收藏";
+    public string CardSheetFavoriteText => _sheetCard?.IsFavorite == true
+        ? Localizer.GetString("Mobile.Card.Unfavorite")
+        : Localizer.GetString("Mobile.Editor.Favorite");
 
     /// <summary>Toggle chips of the card tag panel (same row type as the info page's tag sheet).</summary>
     public ObservableCollection<MobileTagEditOptionViewModel> TagOptions { get; } = [];
@@ -157,19 +165,19 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
             var entry = await _diaryRepository.GetByIdAsync(card.EntryId);
             if (entry is null)
             {
-                ToastRequested?.Invoke("日记不存在");
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Missing"));
                 return;
             }
 
             entry.IsPinned = !entry.IsPinned;
             await _diaryRepository.SaveAsync(entry);
             await RaiseMutatedAsync(entryDeleted: false);
-            ToastRequested?.Invoke(entry.IsPinned ? "已置顶" : "已取消置顶");
+            ToastRequested?.Invoke(Localizer.GetString(entry.IsPinned ? "Mobile.Card.Pinned" : "Mobile.Card.Unpinned"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.ToggleCardPinAsync", ex);
-            ToastRequested?.Invoke("操作失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
         }
     }
 
@@ -188,19 +196,19 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
             var entry = await _diaryRepository.GetByIdAsync(card.EntryId);
             if (entry is null)
             {
-                ToastRequested?.Invoke("日记不存在");
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Missing"));
                 return;
             }
 
             entry.IsFavorite = !entry.IsFavorite;
             await _diaryRepository.SaveAsync(entry);
             await RaiseMutatedAsync(entryDeleted: false);
-            ToastRequested?.Invoke(entry.IsFavorite ? "已收藏" : "已取消收藏");
+            ToastRequested?.Invoke(Localizer.GetString(entry.IsFavorite ? "Mobile.Card.Favorited" : "Mobile.Card.Unfavorited"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.ToggleCardFavoriteAsync", ex);
-            ToastRequested?.Invoke("操作失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
         }
     }
 
@@ -227,17 +235,17 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
             var entry = await _diaryRepository.GetByIdAsync(card.EntryId);
             if (entry is null)
             {
-                ToastRequested?.Invoke("日记不存在");
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Missing"));
                 return;
             }
 
             await _clipboardService.CopyTextAsync(BuildCopyText(entry));
-            ToastRequested?.Invoke("已复制内容");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Copied"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.CopyCardContentAsync", ex);
-            ToastRequested?.Invoke("复制失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.CopyFailed"));
         }
     }
 
@@ -297,24 +305,24 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
             var entry = await _diaryRepository.GetByIdAsync(card.EntryId);
             if (entry is null)
             {
-                ToastRequested?.Invoke("日记不存在");
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Missing"));
                 return;
             }
 
             var namesByEntry = await _tagRepository.GetTagNamesByEntryAsync();
             var tagNames = namesByEntry.TryGetValue(entry.Id, out var names) ? names : [];
             var markdown = EntryMarkdownExporter.Build(entry, tagNames);
-            var title = string.IsNullOrWhiteSpace(entry.Title) ? "无标题" : entry.Title.Trim();
+            var title = UiFormat.Title(Localizer, entry.Title);
             var shared = await _shareService.ShareTextAsync(title, markdown);
             if (!shared)
             {
-                ToastRequested?.Invoke("当前设备不支持分享");
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.ShareUnavailable"));
             }
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.ShareCardAsync", ex);
-            ToastRequested?.Invoke("分享失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.ShareFailed"));
         }
     }
 
@@ -335,12 +343,12 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
             // lands in the recycle bin and can be restored from there.
             await _diaryRepository.DeleteAsync(card.EntryId);
             await RaiseMutatedAsync(entryDeleted: true);
-            ToastRequested?.Invoke("已移入回收站，可在回收站恢复");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Recycled"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.DeleteCardAsync", ex);
-            ToastRequested?.Invoke("删除失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.DeleteFailed"));
         }
     }
 
@@ -383,7 +391,7 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.OpenCardTagsAsync", ex);
-            ToastRequested?.Invoke("标签加载失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.TagsLoadFailed"));
         }
     }
 
@@ -453,12 +461,12 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
 
             IsCardTagPanelOpen = false;
             await RaiseMutatedAsync(entryDeleted: false);
-            ToastRequested?.Invoke("标签已保存");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.TagsSaved"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileCardActionsViewModel.SaveCardTagsAsync", ex);
-            ToastRequested?.Invoke("标签保存失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.TagsFailed"));
         }
     }
 
@@ -468,5 +476,12 @@ public sealed partial class MobileCardActionsViewModel : ViewModelBase
         {
             await handler(new CardMutatedEventArgs(entryDeleted));
         }
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(CardSheetPinText));
+        OnPropertyChanged(nameof(CardSheetFavoriteText));
+        base.OnLanguageChanged();
     }
 }

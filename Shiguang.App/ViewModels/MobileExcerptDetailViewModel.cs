@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
@@ -21,7 +22,7 @@ namespace Shiguang.App.ViewModels;
 /// (it owns the reader session); this view-model only raises
 /// <see cref="JumpRequested"/>.
 /// </summary>
-public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
+public sealed partial class MobileExcerptDetailViewModel : LocalizedViewModelBase
 {
     /// <summary>Soft cap for a note: generous for any annotation, stops a whole chapter pasted by accident.</summary>
     public const int MaxNoteLength = 5000;
@@ -61,6 +62,7 @@ public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
         IReaderRepository readerRepository,
         ISecureClipboardService clipboardService,
         TimeSpan noteSaveDebounce)
+        : base(LocalizationService.Instance)
     {
         _readerRepository = readerRepository;
         _clipboardService = clipboardService;
@@ -82,11 +84,11 @@ public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
 
     public string CreatedText => _excerpt is null
         ? string.Empty
-        : $"摘录于 {_excerpt.CreatedAt.LocalDateTime:yyyy-MM-dd HH:mm}";
+        : LocalizationService.Instance.GetFormatString("Mobile.Excerpt.Created", _excerpt.CreatedAt.LocalDateTime);
 
     /// <summary>"批注于 …" line, shown once a note edit is on record.</summary>
     public string NoteUpdatedText => _excerpt?.NoteUpdatedAt is { } updated
-        ? $"批注于 {updated.LocalDateTime:yyyy-MM-dd HH:mm}"
+        ? LocalizationService.Instance.GetFormatString("Mobile.Excerpt.Noted", updated.LocalDateTime)
         : string.Empty;
 
     public bool HasNoteUpdated => _excerpt?.NoteUpdatedAt is not null;
@@ -203,7 +205,7 @@ public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
             _loading = true;
             NoteText = text;
             _loading = false;
-            ToastRequested?.Invoke($"批注已达 {MaxNoteLength} 字上限，已截断");
+            ToastRequested?.Invoke(Localizer.GetFormatString("Mobile.Excerpt.Truncated", MaxNoteLength));
         }
 
         try
@@ -212,14 +214,14 @@ public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
             _excerpt.NoteUpdatedAt = DateTimeOffset.UtcNow;
             await _readerRepository.SaveExcerptAsync(_excerpt);
             _noteDirty = false;
-            NoteStatusText = "批注已保存";
+            NoteStatusText = Localizer.GetString("Mobile.Excerpt.Saved");
             OnPropertyChanged(nameof(NoteUpdatedText));
             OnPropertyChanged(nameof(HasNoteUpdated));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileExcerptDetailViewModel.SaveNoteAsync", ex);
-            ToastRequested?.Invoke("批注保存失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Excerpt.SaveFailed"));
         }
     }
 
@@ -250,12 +252,12 @@ public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
         try
         {
             await _clipboardService.CopyTextAsync(_excerpt.Text);
-            ToastRequested?.Invoke("已复制引文");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Excerpt.Copied"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileExcerptDetailViewModel.CopyQuoteAsync", ex);
-            ToastRequested?.Invoke("复制失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.CopyFailed"));
         }
     }
 
@@ -289,12 +291,12 @@ public sealed partial class MobileExcerptDetailViewModel : ViewModelBase
                 await handler();
             }
 
-            ToastRequested?.Invoke("已删除书摘");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Excerpt.Deleted"));
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileExcerptDetailViewModel.ConfirmDeleteAsync", ex);
-            ToastRequested?.Invoke("删除失败");
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.DeleteFailed"));
         }
     }
 }

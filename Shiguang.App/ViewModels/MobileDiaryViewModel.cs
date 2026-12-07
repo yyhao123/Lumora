@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
@@ -19,7 +20,7 @@ namespace Shiguang.App.ViewModels;
 /// shell owns tab navigation and cross-feature coordination, this class
 /// owns everything the diary tab displays.
 /// </summary>
-public sealed partial class MobileDiaryViewModel : ViewModelBase
+public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 {
     private const int StreamSegmentIndex = 0;
     private const int ArchiveSegmentIndex = 1;
@@ -47,7 +48,9 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
         IAttachmentRepository attachmentRepository,
         IDiaryTagRepository tagRepository,
         IReaderRepository readerRepository,
-        ISecureClipboardService clipboardService)
+        ISecureClipboardService clipboardService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryList = diaryList;
         _timeline = timeline;
@@ -378,7 +381,7 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
 
     public bool HasTagFilter => TagFilterId is not null;
 
-    public string TagFilterText => $"标签：{TagFilterName}";
+    public string TagFilterText => Localizer.GetFormatString("Mobile.Diary.TagFilter", TagFilterName);
 
     /// <summary>Drops the tag filter without refreshing (callers refresh as part of their own flow).</summary>
     public void ClearTagFilter()
@@ -395,7 +398,11 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
             var tags = await _tagRepository.ListAsync();
             TagOptions.Clear();
             // Guid.Empty row = 全部 (clear filter), mirroring the desktop tag panel's "All entries" row.
-            TagOptions.Add(new TagItemViewModel(new DiaryTag { Name = "全部", EntryCount = tags.Sum(tag => tag.EntryCount) }));
+            TagOptions.Add(new TagItemViewModel(new DiaryTag
+            {
+                Name = Localizer.GetString("Mobile.Diary.AllTags"),
+                EntryCount = tags.Sum(tag => tag.EntryCount),
+            }));
             foreach (var tag in tags)
             {
                 TagOptions.Add(new TagItemViewModel(tag));
@@ -445,5 +452,22 @@ public sealed partial class MobileDiaryViewModel : ViewModelBase
         TagFilterId = null;
         TagFilterName = string.Empty;
         await RefreshDiaryAsync();
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(TagFilterText));
+        _ = RefreshDiaryAsync();
+        if (DiarySegment == ReviewSegmentIndex)
+        {
+            _ = LoadReviewAsync();
+        }
+
+        if (IsTagSheetOpen)
+        {
+            _ = OpenTagSheetAsync();
+        }
+
+        base.OnLanguageChanged();
     }
 }
