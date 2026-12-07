@@ -1,12 +1,35 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entries;
 
 namespace Shiguang.App.ViewModels;
 
-public sealed partial class EditorStatusViewModel : ViewModelBase
+public sealed partial class EditorStatusViewModel : LocalizedViewModelBase
 {
     [ObservableProperty]
-    private string _saveState = "Saved";
+    private string _saveState = string.Empty;
+
+    public EditorStatusViewModel(IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
+    {
+        SaveState = Localizer.GetString("Diary.Editor.Saved");
+    }
+
+    public string WordCountText => Localizer.GetFormatString("Format.Words", WordCount);
+
+    public string LineCountText => Localizer.GetFormatString("Format.Lines", LineCount);
+
+    public string AttachmentCountText => Localizer.GetFormatString("Format.Attachments", AttachmentCount);
+
+    public string TagCountText => Localizer.GetFormatString("Format.Tags", TagCount);
+
+    partial void OnWordCountChanged(int value) => OnPropertyChanged(nameof(WordCountText));
+
+    partial void OnLineCountChanged(int value) => OnPropertyChanged(nameof(LineCountText));
+
+    partial void OnAttachmentCountChanged(int value) => OnPropertyChanged(nameof(AttachmentCountText));
+
+    partial void OnTagCountChanged(int value) => OnPropertyChanged(nameof(TagCountText));
 
     [ObservableProperty]
     private int _wordCount;

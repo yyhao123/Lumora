@@ -118,4 +118,445 @@
   <data name="Settings.Title" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="App.Banner" xml:space="preserve">
+    <value>Shiguang - Local diary library</value>
+  </data>
+  <data name="Desktop.Menu.About" xml:space="preserve">
+    <value>_About</value>
+  </data>
+  <data name="Desktop.Menu.Diary" xml:space="preserve">
+    <value>_Diary</value>
+  </data>
+  <data name="Desktop.Menu.Edit" xml:space="preserve">
+    <value>_Edit</value>
+  </data>
+  <data name="Desktop.Menu.Exit" xml:space="preserve">
+    <value>E_xit</value>
+  </data>
+  <data name="Desktop.Menu.Favorites" xml:space="preserve">
+    <value>Fa_vorites</value>
+  </data>
+  <data name="Desktop.Menu.File" xml:space="preserve">
+    <value>_File</value>
+  </data>
+  <data name="Desktop.Menu.FocusSearch" xml:space="preserve">
+    <value>_Focus Search</value>
+  </data>
+  <data name="Desktop.Menu.FontFamily" xml:space="preserve">
+    <value>Font _Family</value>
+  </data>
+  <data name="Desktop.Menu.FontSize" xml:space="preserve">
+    <value>Font _Size</value>
+  </data>
+  <data name="Desktop.Menu.Format" xml:space="preserve">
+    <value>F_ormat</value>
+  </data>
+  <data name="Desktop.Menu.GoToToday" xml:space="preserve">
+    <value>_Go to Today</value>
+  </data>
+  <data name="Desktop.Menu.Help" xml:space="preserve">
+    <value>_Help</value>
+  </data>
+  <data name="Desktop.Menu.Image" xml:space="preserve">
+    <value>_Image...</value>
+  </data>
+  <data name="Desktop.Menu.Insert" xml:space="preserve">
+    <value>_Insert</value>
+  </data>
+  <data name="Desktop.Menu.NewDiary" xml:space="preserve">
+    <value>_New Diary</value>
+  </data>
+  <data name="Desktop.Menu.NextDay" xml:space="preserve">
+    <value>_Next Day</value>
+  </data>
+  <data name="Desktop.Menu.PreviousDay" xml:space="preserve">
+    <value>_Previous Day</value>
+  </data>
+  <data name="Desktop.Menu.Reader" xml:space="preserve">
+    <value>Read _novels…</value>
+  </data>
+  <data name="Desktop.Menu.Redo" xml:space="preserve">
+    <value>_Redo</value>
+  </data>
+  <data name="Desktop.Menu.Save" xml:space="preserve">
+    <value>_Save</value>
+  </data>
+  <data name="Desktop.Menu.Servers" xml:space="preserve">
+    <value>S_ervers (SSH)…</value>
+  </data>
+  <data name="Desktop.Menu.Settings" xml:space="preserve">
+    <value>_Settings</value>
+  </data>
+  <data name="Desktop.Menu.ShowAll" xml:space="preserve">
+    <value>Show _All Entries</value>
+  </data>
+  <data name="Desktop.Menu.ShowFavorites" xml:space="preserve">
+    <value>Show _Favorites</value>
+  </data>
+  <data name="Desktop.Menu.Tools" xml:space="preserve">
+    <value>_Tools</value>
+  </data>
+  <data name="Desktop.Menu.Undo" xml:space="preserve">
+    <value>_Undo</value>
+  </data>
+  <data name="Desktop.Menu.View" xml:space="preserve">
+    <value>_View</value>
+  </data>
+  <data name="Desktop.Menu.WriteToday" xml:space="preserve">
+    <value>_Write Today's Diary</value>
+  </data>
+  <data name="Dialog.InsertImage" xml:space="preserve">
+    <value>Insert Image</value>
+  </data>
+  <data name="Diary.Editor.AddTags" xml:space="preserve">
+    <value>(click to add tags)</value>
+  </data>
+  <data name="Diary.Editor.Category" xml:space="preserve">
+    <value>Category</value>
+  </data>
+  <data name="Diary.Editor.Draft" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="Diary.Editor.Drop.Done" xml:space="preserve">
+    <value>(image dropped)</value>
+  </data>
+  <data name="Diary.Editor.Drop.Failed" xml:space="preserve">
+    <value>(drop image failed)</value>
+  </data>
+  <data name="Diary.Editor.Favorite" xml:space="preserve">
+    <value>★ Favorite</value>
+  </data>
+  <data name="Diary.Editor.HeaderMeta" xml:space="preserve">
+    <value>{0:HH:mm}  {1}</value>
+  </data>
+  <data name="Diary.Editor.ImageAttached" xml:space="preserve">
+    <value>(image attached)</value>
+  </data>
+  <data name="Diary.Editor.Mood" xml:space="preserve">
+    <value>Mood</value>
+  </data>
+  <data name="Diary.Editor.Paste.Done" xml:space="preserve">
+    <value>(image pasted)</value>
+  </data>
+  <data name="Diary.Editor.Paste.Failed" xml:space="preserve">
+    <value>(image paste failed)</value>
+  </data>
+  <data name="Diary.Editor.Paste.NoImage" xml:space="preserve">
+    <value>(no image found on clipboard)</value>
+  </data>
+  <data name="Diary.Editor.Pin" xml:space="preserve">
+    <value>Pin</value>
+  </data>
+  <data name="Diary.Editor.RichText" xml:space="preserve">
+    <value>Rich text</value>
+  </data>
+  <data name="Diary.Editor.Saved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="Diary.Editor.SavedAt" xml:space="preserve">
+    <value>Saved {0:HH:mm:ss}</value>
+  </data>
+  <data name="Diary.Editor.Saving" xml:space="preserve">
+    <value>Saving...</value>
+  </data>
+  <data name="Diary.Editor.StatusBar" xml:space="preserve">
+    <value>Rich text editor</value>
+  </data>
+  <data name="Diary.Editor.Title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="Diary.Editor.Tool.Bold" xml:space="preserve">
+    <value>Bold</value>
+  </data>
+  <data name="Diary.Editor.Tool.Bullet" xml:space="preserve">
+    <value>Bulleted list</value>
+  </data>
+  <data name="Diary.Editor.Tool.Code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="Diary.Editor.Tool.Divider" xml:space="preserve">
+    <value>Divider</value>
+  </data>
+  <data name="Diary.Editor.Tool.Heading" xml:space="preserve">
+    <value>Heading</value>
+  </data>
+  <data name="Diary.Editor.Tool.Italic" xml:space="preserve">
+    <value>Italic</value>
+  </data>
+  <data name="Diary.Editor.Tool.Numbered" xml:space="preserve">
+    <value>Numbered list</value>
+  </data>
+  <data name="Diary.Editor.Tool.Quote" xml:space="preserve">
+    <value>Quote</value>
+  </data>
+  <data name="Diary.Editor.Tool.Strike" xml:space="preserve">
+    <value>Strikethrough</value>
+  </data>
+  <data name="Diary.Editor.Unsaved" xml:space="preserve">
+    <value>Unsaved</value>
+  </data>
+  <data name="Diary.Editor.Weather" xml:space="preserve">
+    <value>Weather</value>
+  </data>
+  <data name="Diary.Favorite" xml:space="preserve">
+    <value>★ Favorite</value>
+  </data>
+  <data name="Diary.List.Heading" xml:space="preserve">
+    <value>Entries</value>
+  </data>
+  <data name="Diary.List.New" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="Diary.Meta.None" xml:space="preserve">
+    <value>(None)</value>
+  </data>
+  <data name="Diary.Mood.Anxious" xml:space="preserve">
+    <value>Anxious</value>
+  </data>
+  <data name="Diary.Mood.Calm" xml:space="preserve">
+    <value>Calm</value>
+  </data>
+  <data name="Diary.Mood.Excited" xml:space="preserve">
+    <value>Excited</value>
+  </data>
+  <data name="Diary.Mood.Happy" xml:space="preserve">
+    <value>Happy</value>
+  </data>
+  <data name="Diary.Mood.Sad" xml:space="preserve">
+    <value>Sad</value>
+  </data>
+  <data name="Diary.Mood.Tired" xml:space="preserve">
+    <value>Tired</value>
+  </data>
+  <data name="Diary.Pinned" xml:space="preserve">
+    <value>Pinned</value>
+  </data>
+  <data name="Diary.Untitled" xml:space="preserve">
+    <value>Untitled</value>
+  </data>
+  <data name="Diary.Weather.Cloudy" xml:space="preserve">
+    <value>Cloudy</value>
+  </data>
+  <data name="Diary.Weather.Overcast" xml:space="preserve">
+    <value>Overcast</value>
+  </data>
+  <data name="Diary.Weather.Rain" xml:space="preserve">
+    <value>Rain</value>
+  </data>
+  <data name="Diary.Weather.Snow" xml:space="preserve">
+    <value>Snow</value>
+  </data>
+  <data name="Diary.Weather.Sunny" xml:space="preserve">
+    <value>Sunny</value>
+  </data>
+  <data name="Diary.Weather.Wind" xml:space="preserve">
+    <value>Windy</value>
+  </data>
+  <data name="Format.Attachments" xml:space="preserve">
+    <value>Attachments: {0}</value>
+  </data>
+  <data name="Format.Date" xml:space="preserve">
+    <value>{0:MMMM d, yyyy}</value>
+  </data>
+  <data name="Format.DateTime" xml:space="preserve">
+    <value>{0:MMM d, yyyy HH:mm}</value>
+  </data>
+  <data name="Format.DateWithWeekday" xml:space="preserve">
+    <value>{0:MMMM d, yyyy} {1}</value>
+  </data>
+  <data name="Format.Days" xml:space="preserve">
+    <value>Days: {0}</value>
+  </data>
+  <data name="Format.Entries" xml:space="preserve">
+    <value>Entries: {0}</value>
+  </data>
+  <data name="Format.Lines" xml:space="preserve">
+    <value>Lines: {0}</value>
+  </data>
+  <data name="Format.Longest" xml:space="preserve">
+    <value>Longest: {0} d</value>
+  </data>
+  <data name="Format.Month" xml:space="preserve">
+    <value>{0:MMMM yyyy}</value>
+  </data>
+  <data name="Format.Streak" xml:space="preserve">
+    <value>Streak: {0} d</value>
+  </data>
+  <data name="Format.Tags" xml:space="preserve">
+    <value>Tags: {0}</value>
+  </data>
+  <data name="Format.Words" xml:space="preserve">
+    <value>Words: {0}</value>
+  </data>
+  <data name="Nav.Account" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="Nav.Calendar" xml:space="preserve">
+    <value>Calendar</value>
+  </data>
+  <data name="Nav.Diary" xml:space="preserve">
+    <value>Diary</value>
+  </data>
+  <data name="Nav.Documents" xml:space="preserve">
+    <value>Documents</value>
+  </data>
+  <data name="Nav.Favorites" xml:space="preserve">
+    <value>Favorites</value>
+  </data>
+  <data name="Nav.Home" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="Nav.More" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Nav.Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Nav.Sync" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="Panel.AllEntries" xml:space="preserve">
+    <value>All entries</value>
+  </data>
+  <data name="Panel.Archive" xml:space="preserve">
+    <value>Archive</value>
+  </data>
+  <data name="Panel.ArchiveTimeline" xml:space="preserve">
+    <value>Archive / Timeline</value>
+  </data>
+  <data name="Panel.Categories" xml:space="preserve">
+    <value>Categories</value>
+  </data>
+  <data name="Panel.CategoryName" xml:space="preserve">
+    <value>Category name</value>
+  </data>
+  <data name="Panel.OnThisDay" xml:space="preserve">
+    <value>On this day</value>
+  </data>
+  <data name="Panel.Rename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="Panel.Statistics" xml:space="preserve">
+    <value>Statistics</value>
+  </data>
+  <data name="Panel.Tags" xml:space="preserve">
+    <value>Tags</value>
+  </data>
+  <data name="Panel.Timeline" xml:space="preserve">
+    <value>Timeline</value>
+  </data>
+  <data name="Panel.WriteToday" xml:space="preserve">
+    <value>Write today's diary</value>
+  </data>
+  <data name="Search.AllCategories" xml:space="preserve">
+    <value>All categories</value>
+  </data>
+  <data name="Search.AllMoods" xml:space="preserve">
+    <value>All moods</value>
+  </data>
+  <data name="Search.AllTags" xml:space="preserve">
+    <value>All tags</value>
+  </data>
+  <data name="Search.Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Search.Go" xml:space="preserve">
+    <value>Go</value>
+  </data>
+  <data name="Search.Placeholder" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Search.Uncategorized" xml:space="preserve">
+    <value>Uncategorized</value>
+  </data>
+  <data name="Settings.About" xml:space="preserve">
+    <value>About Shiguang</value>
+  </data>
+  <data name="Settings.AutoSave" xml:space="preserve">
+    <value>Auto-save while editing</value>
+  </data>
+  <data name="Settings.AutoSaveInterval" xml:space="preserve">
+    <value>Auto-save interval (seconds, 5-300)</value>
+  </data>
+  <data name="Settings.EditorFontFamily" xml:space="preserve">
+    <value>Editor font family</value>
+  </data>
+  <data name="Settings.EditorFontSize" xml:space="preserve">
+    <value>Editor font size</value>
+  </data>
+  <data name="Shell.Status.EntryNotFound" xml:space="preserve">
+    <value>Entry not found</value>
+  </data>
+  <data name="Shell.Status.Favorites" xml:space="preserve">
+    <value>Favorites: {0} entries</value>
+  </data>
+  <data name="Shell.Status.Filtered" xml:space="preserve">
+    <value>Filtered: {0} entries</value>
+  </data>
+  <data name="Shell.Status.ImageInserted" xml:space="preserve">
+    <value>Image inserted</value>
+  </data>
+  <data name="Shell.Status.InsertFailed" xml:space="preserve">
+    <value>Insert image failed</value>
+  </data>
+  <data name="Shell.Status.InsertFailedDetail" xml:space="preserve">
+    <value>Insert image failed: {0}</value>
+  </data>
+  <data name="Shell.Status.LoadFailed" xml:space="preserve">
+    <value>Failed to load data: {0}</value>
+  </data>
+  <data name="Shell.Status.Loading" xml:space="preserve">
+    <value>Loading diaries...</value>
+  </data>
+  <data name="Shell.Status.NewDiary" xml:space="preserve">
+    <value>New diary for {0}</value>
+  </data>
+  <data name="Shell.Status.NoCategoryMatch" xml:space="preserve">
+    <value>No entries match the selected category</value>
+  </data>
+  <data name="Shell.Status.NoFavorites" xml:space="preserve">
+    <value>No favorite entries yet</value>
+  </data>
+  <data name="Shell.Status.NotImplemented" xml:space="preserve">
+    <value>{0} is not implemented yet</value>
+  </data>
+  <data name="Shell.Status.OpenEntryFirst" xml:space="preserve">
+    <value>Open a diary entry first</value>
+  </data>
+  <data name="Shell.Status.Opened" xml:space="preserve">
+    <value>Opened {0}</value>
+  </data>
+  <data name="Shell.Status.Ready" xml:space="preserve">
+    <value>Ready</value>
+  </data>
+  <data name="Shell.Status.Saved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="Shell.Status.SearchResults" xml:space="preserve">
+    <value>{0} result(s)</value>
+  </data>
+  <data name="Shell.Status.SelectedDate" xml:space="preserve">
+    <value>Selected {0}</value>
+  </data>
+  <data name="Shell.Status.ShowingAll" xml:space="preserve">
+    <value>Showing all entries</value>
+  </data>
+  <data name="Shell.Status.Updated" xml:space="preserve">
+    <value>Updated</value>
+  </data>
+  <data name="Window.About" xml:space="preserve">
+    <value>About Shiguang</value>
+  </data>
+  <data name="Window.Reader" xml:space="preserve">
+    <value>Reading</value>
+  </data>
+  <data name="Window.ReaderShelf" xml:space="preserve">
+    <value>Novels</value>
+  </data>
+  <data name="Window.Servers" xml:space="preserve">
+    <value>Servers (SSH)</value>
+  </data>
+  <data name="Window.Terminal" xml:space="preserve">
+    <value>SSH · {0}</value>
+  </data>
 </root>

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 
@@ -12,7 +13,7 @@ namespace Shiguang.App.ViewModels;
 /// delete via the edit row). Deleting a category keeps its entries — they
 /// become uncategorized (repository behavior).
 /// </summary>
-public sealed partial class CategoryPanelViewModel : ViewModelBase
+public sealed partial class CategoryPanelViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryCategoryRepository _categoryRepository;
     private readonly IDiaryRepository _diaryRepository;
@@ -30,7 +31,11 @@ public sealed partial class CategoryPanelViewModel : ViewModelBase
     [ObservableProperty]
     private string _editName = string.Empty;
 
-    public CategoryPanelViewModel(IDiaryCategoryRepository categoryRepository, IDiaryRepository diaryRepository)
+    public CategoryPanelViewModel(
+        IDiaryCategoryRepository categoryRepository,
+        IDiaryRepository diaryRepository,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _categoryRepository = categoryRepository;
         _diaryRepository = diaryRepository;
@@ -53,8 +58,8 @@ public sealed partial class CategoryPanelViewModel : ViewModelBase
         var wasUncategorized = SelectedItem?.IsUncategorized ?? false;
 
         Items.Clear();
-        Items.Add(new CategoryItemViewModel(null, "All entries", entries.Count, isAll: true));
-        Items.Add(new CategoryItemViewModel(null, "Uncategorized", entries.Count(entry => entry.CategoryId is null)));
+        Items.Add(new CategoryItemViewModel(null, Localizer.GetString("Panel.AllEntries"), entries.Count, isAll: true));
+        Items.Add(new CategoryItemViewModel(null, Localizer.GetString("Search.Uncategorized"), entries.Count(entry => entry.CategoryId is null)));
         foreach (var category in categories)
         {
             Items.Add(new CategoryItemViewModel(category.Id, category.Name, category.EntryCount));
@@ -156,5 +161,11 @@ public sealed partial class CategoryPanelViewModel : ViewModelBase
         SelectedItem = Items.Count > 0 ? Items[0] : null;
         await LoadAsync();
         CategoriesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        _ = LoadAsync();
+        base.OnLanguageChanged();
     }
 }

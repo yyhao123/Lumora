@@ -335,39 +335,39 @@ public partial class DiaryEditorView : UserControl
             case EditorBridgeMessages.PasteImage:
                 if (string.IsNullOrWhiteSpace(message.DataUrl))
                 {
-                    _currentViewModel.NotifyPasteState("(no image found on clipboard)");
+                    _currentViewModel.NotifyPasteState("Diary.Editor.Paste.NoImage");
                     return;
                 }
 
                 var image = await _currentViewModel.SavePastedImageAsync(message.DataUrl);
                 if (image is null)
                 {
-                    _currentViewModel.NotifyPasteState("(image paste failed)");
+                    _currentViewModel.NotifyPasteState("Diary.Editor.Paste.Failed");
                     return;
                 }
 
                 await ExecuteEditorScriptAsync(
                     $"window.shiguang.insertImage('{EscapeJs(image.DisplaySource)}', 'image', '{EscapeJs(image.StoredSource)}');");
-                _currentViewModel.NotifyPasteState("(image pasted)");
+                _currentViewModel.NotifyPasteState("Diary.Editor.Paste.Done");
                 break;
 
             case EditorBridgeMessages.DropImage:
                 if (string.IsNullOrWhiteSpace(message.DataUrl))
                 {
-                    _currentViewModel.NotifyDropState("(drop image failed)");
+                    _currentViewModel.NotifyDropState("Diary.Editor.Drop.Failed");
                     return;
                 }
 
                 var droppedImage = await _currentViewModel.SavePastedImageAsync(message.DataUrl);
                 if (droppedImage is null)
                 {
-                    _currentViewModel.NotifyDropState("(drop image failed)");
+                    _currentViewModel.NotifyDropState("Diary.Editor.Drop.Failed");
                     return;
                 }
 
                 await ExecuteEditorScriptAsync(
                     $"window.shiguang.insertImage('{EscapeJs(droppedImage.DisplaySource)}', 'image', '{EscapeJs(droppedImage.StoredSource)}');");
-                _currentViewModel.NotifyDropState("(image dropped)");
+                _currentViewModel.NotifyDropState("Diary.Editor.Drop.Done");
                 break;
 
             case EditorBridgeMessages.SelectionState:

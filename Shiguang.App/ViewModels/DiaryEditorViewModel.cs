@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Attachments;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
@@ -8,7 +10,7 @@ using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
-public sealed partial class DiaryEditorViewModel : ViewModelBase
+public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
     private readonly IEditorDocumentService _documentService;
@@ -18,6 +20,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private DiaryEntry? _entry;
     private bool _suppressDirtyTracking;
     private bool _isLoadingSettings = true;
+    private string _tagHintKey = "Diary.Editor.AddTags";
 
     [ObservableProperty]
     private string _title = string.Empty;
@@ -56,7 +59,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private string _headerMetaText = string.Empty;
 
     [ObservableProperty]
-    private string _tagHintText = "(click to add tags)";
+    private string _tagHintText = string.Empty;
 
     [ObservableProperty]
     private string _selectedFontFamily = SettingKeys.DefaultEditorFontFamily;
@@ -65,7 +68,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     private int _selectedFontSize = SettingKeys.DefaultEditorFontSize;
 
     [ObservableProperty]
-    private string _editorModeText = "Editing";
+    private string _editorModeText = string.Empty;
 
     [ObservableProperty]
     private CategoryChoice? _selectedCategoryChoice;
@@ -87,13 +90,19 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         IEditorDocumentService documentService,
         IAttachmentStorageService attachmentStorageService,
         ISettingsService settingsService,
-        IDiaryCategoryRepository categoryRepository)
+        IDiaryCategoryRepository categoryRepository,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _documentService = documentService;
         _attachmentStorageService = attachmentStorageService;
         _settingsService = settingsService;
         _categoryRepository = categoryRepository;
+        MoodOptions = BuildMoodOptions();
+        WeatherOptions = BuildWeatherOptions();
+        ShowTagHint(_tagHintKey);
+        EditorModeText = Localizer.GetString("Diary.Editor.RichText");
         _settingsService.SettingsChanged += OnSettingsChanged;
         _ = LoadSettingsAsync();
         _ = RefreshCategoriesAsync();
@@ -106,11 +115,9 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     /// <summary>Category picker choices; the first entry is always "Uncategorized" (null id).</summary>
     public ObservableCollection<CategoryChoice> CategoryChoices { get; } = [];
 
-    public IReadOnlyList<EntryMetaOption> MoodOptions { get; } =
-        [new EntryMetaOption(null, "(None)"), .. DiaryMoods.All.Select(mood => new EntryMetaOption(mood, mood))];
+    public IReadOnlyList<EntryMetaOption> MoodOptions { get; private set; }
 
-    public IReadOnlyList<EntryMetaOption> WeatherOptions { get; } =
-        [new EntryMetaOption(null, "(None)"), .. DiaryWeathers.All.Select(weather => new EntryMetaOption(weather, weather))];
+    public IReadOnlyList<EntryMetaOption> WeatherOptions { get; private set; }
 
     public bool HasEntry => _entry is not null;
 
@@ -145,21 +152,16 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     {
         _suppressDirtyTracking = true;
         _entry = entry;
-        Title = entry?.Title ?? string.Empty;
+        Title = entry is null || entry.Title == UiFormat.UntitledSentinel ? string.Empty : entry.Title;
         Content = entry?.Content ?? string.Empty;
         EditorHtml = _documentService.ToEditableHtml(Content);
         HasSelection = entry is not null;
         IsDirty = false;
         IsSaving = false;
         LastSavedAt = entry?.UpdatedAt;
-        HeaderDateText = entry is null
-            ? string.Empty
-            : $"{entry.DiaryDate.ToDateTime(TimeOnly.MinValue):yyyy-MM-dd dddd}";
-        HeaderMetaText = entry is null
-            ? string.Empty
-            : $"{entry.UpdatedAt.LocalDateTime:HH:mm}  {(IsDirty ? "Draft" : "Saved")}";
-        TagHintText = "(click to add tags)";
-        EditorModeText = "Rich text";
+        RefreshEntryChrome();
+        ShowTagHint("Diary.Editor.AddTags");
+        EditorModeText = Localizer.GetString("Diary.Editor.RichText");
         SelectedCategoryChoice = FindCategoryChoice(entry?.CategoryId);
         SelectedMoodOption = MoodOptions.FirstOrDefault(option => option.Value == entry?.Mood) ?? MoodOptions[0];
         SelectedWeatherOption = WeatherOptions.FirstOrDefault(option => option.Value == entry?.Weather) ?? WeatherOptions[0];
@@ -179,7 +181,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     {
         var categories = await _categoryRepository.ListAsync();
         CategoryChoices.Clear();
-        CategoryChoices.Add(new CategoryChoice(null, "Uncategorized", IsUncategorized: true));
+        CategoryChoices.Add(new CategoryChoice(null, Localizer.GetString("Search.Uncategorized"), IsUncategorized: true));
         foreach (var category in categories)
         {
             CategoryChoices.Add(new CategoryChoice(category.Id, category.Name));
@@ -201,12 +203,12 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
     {
         var status = _documentService.GetStatus(Content, IsDirty);
         var saveState = IsSaving
-            ? "Saving..."
+            ? Localizer.GetString("Diary.Editor.Saving")
             : IsDirty
-                ? "Unsaved"
+                ? Localizer.GetString("Diary.Editor.Unsaved")
                 : LastSavedAt is { } savedAt
-                    ? $"Saved {savedAt.LocalDateTime:HH:mm:ss}"
-                    : status.SaveState;
+                    ? Localizer.GetFormatString("Diary.Editor.SavedAt", savedAt.LocalDateTime)
+                    : Localizer.GetString(IsDirty ? "Diary.Editor.Unsaved" : "Diary.Editor.Saved");
         return status with { SaveState = saveState };
     }
 
@@ -222,14 +224,14 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         StatusChanged?.Invoke(this, EventArgs.Empty);
         try
         {
-            _entry.Title = string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title.Trim();
+            _entry.Title = string.IsNullOrWhiteSpace(Title) ? UiFormat.UntitledSentinel : Title.Trim();
             _entry.Content = _documentService.NormalizeStoredHtml(Content);
             Content = _entry.Content;
 
             await _diaryRepository.SaveAsync(_entry);
             IsDirty = false;
             LastSavedAt = DateTimeOffset.Now;
-            HeaderMetaText = $"{_entry.UpdatedAt.LocalDateTime:HH:mm}  Saved";
+            RefreshEntryChrome();
             StatusChanged?.Invoke(this, EventArgs.Empty);
 
             if (isAutoSave)
@@ -391,7 +393,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         }
 
         IsDirty = true;
-        HeaderMetaText = $"{_entry.UpdatedAt.LocalDateTime:HH:mm}  Draft";
+        RefreshEntryChrome();
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -463,7 +465,7 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         var bytes = Convert.FromBase64String(payload);
         await using var stream = new MemoryStream(bytes);
         var result = await _attachmentStorageService.SaveImageAsync(_entry.Id, stream, cancellationToken);
-        TagHintText = "(image attached)";
+        ShowTagHint("Diary.Editor.ImageAttached");
         StatusChanged?.Invoke(this, EventArgs.Empty);
         return new EditorImageInsertResult(dataUrl, result.RelativePath, result.FileName);
     }
@@ -495,15 +497,68 @@ public sealed partial class DiaryEditorViewModel : ViewModelBase
         return result;
     }
 
-    public void NotifyPasteState(string message)
+    public void NotifyPasteState(string key) => ShowTagHint(key);
+
+    public void NotifyDropState(string key) => ShowTagHint(key);
+
+    protected override void OnLanguageChanged()
     {
-        TagHintText = message;
+        var mood = SelectedMoodOption?.Value;
+        var weather = SelectedWeatherOption?.Value;
+        var categoryId = SelectedCategoryChoice?.CategoryId;
+        var uncategorized = SelectedCategoryChoice?.IsUncategorized ?? true;
+        _suppressDirtyTracking = true;
+        MoodOptions = BuildMoodOptions();
+        WeatherOptions = BuildWeatherOptions();
+        SelectedMoodOption = MoodOptions.FirstOrDefault(option => option.Value == mood) ?? MoodOptions[0];
+        SelectedWeatherOption = WeatherOptions.FirstOrDefault(option => option.Value == weather) ?? WeatherOptions[0];
+        if (CategoryChoices.Count > 0)
+        {
+            CategoryChoices[0] = new CategoryChoice(null, Localizer.GetString("Search.Uncategorized"), IsUncategorized: true);
+            SelectedCategoryChoice = uncategorized
+                ? CategoryChoices[0]
+                : CategoryChoices.FirstOrDefault(choice => choice.CategoryId == categoryId) ?? CategoryChoices[0];
+        }
+
+        _suppressDirtyTracking = false;
+        EditorModeText = Localizer.GetString("Diary.Editor.RichText");
+        ShowTagHint(_tagHintKey);
+        RefreshEntryChrome();
+        base.OnLanguageChanged();
+    }
+
+    private EntryMetaOption[] BuildMoodOptions() =>
+    [
+        new EntryMetaOption(null, Localizer.GetString("Diary.Meta.None")),
+        .. DiaryMoods.All.Select(mood => new EntryMetaOption(mood, UiFormat.Mood(Localizer, mood))),
+    ];
+
+    private EntryMetaOption[] BuildWeatherOptions() =>
+    [
+        new EntryMetaOption(null, Localizer.GetString("Diary.Meta.None")),
+        .. DiaryWeathers.All.Select(weather => new EntryMetaOption(weather, UiFormat.Weather(Localizer, weather))),
+    ];
+
+    private void ShowTagHint(string key)
+    {
+        _tagHintKey = key;
+        TagHintText = Localizer.GetString(key);
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void NotifyDropState(string message)
+    private void RefreshEntryChrome()
     {
-        TagHintText = message;
-        StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (_entry is null)
+        {
+            HeaderDateText = string.Empty;
+            HeaderMetaText = string.Empty;
+            return;
+        }
+
+        HeaderDateText = UiFormat.DateWithWeekday(Localizer, _entry.DiaryDate);
+        var state = IsDirty
+            ? Localizer.GetString("Diary.Editor.Draft")
+            : Localizer.GetString("Diary.Editor.Saved");
+        HeaderMetaText = Localizer.GetFormatString("Diary.Editor.HeaderMeta", _entry.UpdatedAt.LocalDateTime, state);
     }
 }

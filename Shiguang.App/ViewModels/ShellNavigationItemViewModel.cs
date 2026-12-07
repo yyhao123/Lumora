@@ -7,15 +7,29 @@ public sealed partial class ShellNavigationItemViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isSelected;
 
-    public ShellNavigationItemViewModel(string title, string route, string glyph, bool isSelected = false)
+    public ShellNavigationItemViewModel(string titleKey, string route, string glyph, bool isSelected = false)
     {
-        Title = title;
+        TitleKey = titleKey;
+        Title = titleKey;
         Route = route;
         Glyph = glyph;
         IsSelected = isSelected;
     }
 
-    public string Title { get; }
+    public string TitleKey { get; }
+
+    public string Title { get; private set; }
+
+    public void ApplyTitle(string title)
+    {
+        if (Title == title)
+        {
+            return;
+        }
+
+        Title = title;
+        OnPropertyChanged(nameof(Title));
+    }
 
     public string Route { get; }
 

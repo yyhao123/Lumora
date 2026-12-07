@@ -1,3 +1,5 @@
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entries;
 
 namespace Shiguang.App.ViewModels;
@@ -24,24 +26,38 @@ public sealed class SnippetSegmentViewModel
 /// A search result row: title/date header plus the snippet split into
 /// highlighted segments around every keyword occurrence.
 /// </summary>
-public sealed class SearchResultViewModel
+public sealed class SearchResultViewModel : ViewModelBase
 {
-    public SearchResultViewModel(DiarySearchResult result, string keyword)
+    private readonly DiarySearchResult _result;
+    private readonly IFuXLocalizer _localizer;
+
+    public SearchResultViewModel(DiarySearchResult result, string keyword, IFuXLocalizer? localizer = null)
     {
+        _result = result;
+        _localizer = localizer ?? LocalizationService.Instance;
         EntryId = result.EntryId;
-        Title = string.IsNullOrWhiteSpace(result.Title) ? "Untitled" : result.Title;
-        DateText = $"{result.DiaryDate:yyyy-MM-dd}";
-        MoodText = result.Mood ?? string.Empty;
         Segments = BuildSegments(result.Preview, keyword);
+        ApplyLanguage();
     }
 
     public Guid EntryId { get; }
 
-    public string Title { get; }
+    public string Title { get; private set; } = string.Empty;
 
-    public string DateText { get; }
+    public string DateText { get; private set; } = string.Empty;
 
-    public string MoodText { get; }
+    public string MoodText { get; private set; } = string.Empty;
+
+    public void ApplyLanguage()
+    {
+        Title = UiFormat.Title(_localizer, _result.Title);
+        DateText = UiFormat.Date(_localizer, _result.DiaryDate);
+        MoodText = string.IsNullOrWhiteSpace(_result.Mood) ? string.Empty : UiFormat.Mood(_localizer, _result.Mood);
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(DateText));
+        OnPropertyChanged(nameof(MoodText));
+        OnPropertyChanged(nameof(HasMood));
+    }
 
     public bool HasMood => MoodText.Length > 0;
 

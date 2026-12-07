@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
-public sealed partial class CalendarPanelViewModel : ViewModelBase
+public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryCalendarService _calendarService;
     private DateOnly _visibleMonth;
@@ -16,12 +18,16 @@ public sealed partial class CalendarPanelViewModel : ViewModelBase
     [ObservableProperty]
     private DateOnly _selectedDate;
 
-    public CalendarPanelViewModel(IDiaryCalendarService calendarService)
+    public CalendarPanelViewModel(IDiaryCalendarService calendarService, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _calendarService = calendarService;
         SelectedDate = _calendarService.CurrentDate;
         _visibleMonth = new DateOnly(SelectedDate.Year, SelectedDate.Month, 1);
+        MonthTitle = UiFormat.Month(Localizer, _visibleMonth);
     }
+
+    public IReadOnlyList<string> WeekdayHeaders => UiFormat.WeekdayHeaders(Localizer);
 
     public ObservableCollection<CalendarDayViewModel> Days { get; } = [];
 
@@ -64,7 +70,7 @@ public sealed partial class CalendarPanelViewModel : ViewModelBase
 
     private async Task LoadVisibleMonthAsync()
     {
-        MonthTitle = $"{_visibleMonth.Year} / {_visibleMonth.Month:D2}";
+        MonthTitle = UiFormat.Month(Localizer, _visibleMonth);
 
         var firstDay = new DateOnly(_visibleMonth.Year, _visibleMonth.Month, 1);
         var startOffset = (int)firstDay.DayOfWeek;
@@ -81,5 +87,11 @@ public sealed partial class CalendarPanelViewModel : ViewModelBase
                 IsSelected = date == SelectedDate
             });
         }
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        MonthTitle = UiFormat.Month(Localizer, _visibleMonth);
+        base.OnLanguageChanged();
     }
 }

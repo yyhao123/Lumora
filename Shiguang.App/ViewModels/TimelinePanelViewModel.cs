@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
 
@@ -7,10 +9,10 @@ namespace Shiguang.App.ViewModels;
 
 public sealed class TimelineEntryViewModel
 {
-    public TimelineEntryViewModel(DiaryTimelineEntry entry)
+    public TimelineEntryViewModel(DiaryTimelineEntry entry, IFuXLocalizer localizer)
     {
         EntryId = entry.EntryId;
-        Title = string.IsNullOrWhiteSpace(entry.Title) ? "Untitled" : entry.Title;
+        Title = UiFormat.Title(localizer, entry.Title);
         Snippet = entry.Snippet;
         IsPinned = entry.IsPinned;
         IsFavorite = entry.IsFavorite;
@@ -19,22 +21,22 @@ public sealed class TimelineEntryViewModel
         var indicators = new List<string>();
         if (entry.IsPinned)
         {
-            indicators.Add("Pinned");
+            indicators.Add(localizer.GetString("Diary.Pinned"));
         }
 
         if (entry.IsFavorite)
         {
-            indicators.Add("★ Favorite");
+            indicators.Add(localizer.GetString("Diary.Favorite"));
         }
 
         if (!string.IsNullOrWhiteSpace(entry.Mood))
         {
-            indicators.Add(entry.Mood);
+            indicators.Add(UiFormat.Mood(localizer, entry.Mood));
         }
 
         if (!string.IsNullOrWhiteSpace(entry.Weather))
         {
-            indicators.Add(entry.Weather);
+            indicators.Add(UiFormat.Weather(localizer, entry.Weather));
         }
 
         indicators.AddRange(entry.TagNames.Select(name => $"#{name}"));
@@ -61,15 +63,17 @@ public sealed class TimelineEntryViewModel
 
 public sealed class TimelineDayViewModel
 {
-    public TimelineDayViewModel(DiaryTimelineDay day)
+    public TimelineDayViewModel(DiaryTimelineDay day, IFuXLocalizer localizer)
     {
         Date = day.Date;
-        Entries = new ObservableCollection<TimelineEntryViewModel>(day.Entries.Select(entry => new TimelineEntryViewModel(entry)));
+        DateText = UiFormat.Date(localizer, day.Date);
+        Entries = new ObservableCollection<TimelineEntryViewModel>(
+            day.Entries.Select(entry => new TimelineEntryViewModel(entry, localizer)));
     }
 
     public DateOnly Date { get; }
 
-    public string DateText => $"{Date:yyyy-MM-dd}";
+    public string DateText { get; }
 
     public ObservableCollection<TimelineEntryViewModel> Entries { get; }
 }
@@ -78,11 +82,12 @@ public sealed class TimelineDayViewModel
 /// Timeline mode of the archive panel: entries grouped by diary date,
 /// newest first. Clicking an entry asks the shell to open it.
 /// </summary>
-public sealed partial class TimelinePanelViewModel : ViewModelBase
+public sealed partial class TimelinePanelViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryTimelineService _timelineService;
 
-    public TimelinePanelViewModel(IDiaryTimelineService timelineService)
+    public TimelinePanelViewModel(IDiaryTimelineService timelineService, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _timelineService = timelineService;
     }
@@ -97,8 +102,14 @@ public sealed partial class TimelinePanelViewModel : ViewModelBase
         Days.Clear();
         foreach (var day in days)
         {
-            Days.Add(new TimelineDayViewModel(day));
+            Days.Add(new TimelineDayViewModel(day, Localizer));
         }
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        _ = LoadAsync();
+        base.OnLanguageChanged();
     }
 
     [RelayCommand]
