@@ -83,6 +83,8 @@
                       Command="{Binding OpenSettingsCommand}" />
             <MenuItem Header="S_ervers (SSH)…"
                       Command="{Binding OpenServersCommand}" />
+            <MenuItem Header="小说阅读…"
+                      Command="{Binding OpenReaderCommand}" />
           </MenuItem>
           <MenuItem Header="_Help">
             <MenuItem Header="_About"

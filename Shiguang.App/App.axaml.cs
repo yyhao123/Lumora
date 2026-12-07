@@ -65,6 +65,15 @@ public partial class App : Application
                     if (e.Kind == ActivationKind.Background)
                     {
                         vaultSession.NotifyBackgrounded(DateTimeOffset.UtcNow);
+                        // Reader B2: backgrounding is an immediate
+                        // progress-write trigger (design §5.1). The
+                        // session is scoped, so this resolves the same
+                        // instance the shells read with.
+                        var readerSession = _serviceProvider.GetService<ViewModels.ReaderSessionViewModel>();
+                        if (readerSession is { IsBookOpen: true })
+                        {
+                            _ = readerSession.NotifyBackgroundedAsync();
+                        }
                     }
                 };
                 activatableLifetime.Activated += (_, _) =>

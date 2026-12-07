@@ -12,6 +12,12 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <!-- Novel reader B2: the layout engine builds real TextLayout
+         objects; its tests run on the headless platform with the real
+         Skia text stack (the LayoutProbe setup), initialized once by
+         ReaderAvaloniaTestHost. -->
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Skia" />
   </ItemGroup>
 
   <ItemGroup>

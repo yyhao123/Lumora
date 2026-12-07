@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Shiguang.App.Views.ReaderCatalogueView">
+  <Grid RowDefinitions="Auto,*">
+    <Grid Grid.Row="0"
+          ColumnDefinitions="44,*,Auto"
+          Margin="4,8,16,8">
+      <Button x:Name="BackButton"
+              Content="‹"
+              FontSize="24"
+              Background="Transparent"
+              BorderThickness="0"
+              Width="44"
+              Height="44"
+              HorizontalContentAlignment="Center"
+              VerticalContentAlignment="Center" />
+      <StackPanel Grid.Column="1"
+                  VerticalAlignment="Center"
+                  Spacing="1">
+        <TextBlock x:Name="BookTitleText"
+                   FontSize="15.5"
+                   FontWeight="SemiBold"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="BookMetaText"
+                   FontSize="11.5" />
+      </StackPanel>
+      <TextBlock x:Name="ProgressText"
+                 Grid.Column="2"
+                 FontSize="11.5"
+                 VerticalAlignment="Center" />
+    </Grid>
+    <ListBox x:Name="ChapterList"
+             Grid.Row="1"
+             Background="Transparent"
+             BorderThickness="0"
+             Padding="0" />
+  </Grid>
+</UserControl>

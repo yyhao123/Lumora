@@ -61,6 +61,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isTerminalOpen;
 
+    [ObservableProperty]
+    private bool _isReaderOpen;
+
+    /// <summary>Novel reader B2: the full-screen reading page above the bookshelf overlay.</summary>
+    [ObservableProperty]
+    private bool _isReadingOpen;
+
     private bool _infoViaEditor;
 
     [ObservableProperty]
@@ -87,6 +94,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         MobileProfileViewModel profile,
         MobileRecycleBinViewModel recycleBin,
         AboutViewModel about,
+        ReaderShelfViewModel reader,
+        ReaderSessionViewModel readerSession,
         PlatformCapabilityStatus capabilityStatus,
         ISoftKeyboardService softKeyboardService,
         IScreenProtectionService screenProtectionService)
@@ -109,6 +118,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Profile = profile;
         RecycleBin = recycleBin;
         About = about;
+        Reader = reader;
+        ReaderSession = readerSession;
         _capabilityStatus = capabilityStatus;
         _softKeyboardService = softKeyboardService;
         _screenProtectionService = screenProtectionService;
@@ -123,6 +134,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Profile.ToastRequested += message => _ = ShowToastAsync(message);
         About.ToastRequested += message => _ = ShowToastAsync(message);
         Profile.PropertyChanged += OnProfilePropertyChanged;
+        Reader.ReadRequested += OnReadRequested;
+        ReaderSession.SessionClosed += () =>
+        {
+            IsReadingOpen = false;
+            CrashLog.Step("reader-exit: shell received SessionClosed, IsReadingOpen=false");
+        };
         RecycleBin.ToastRequested += message => _ = ShowToastAsync(message);
         RecycleBin.Mutated += OnRecycleBinMutated;
         EntryInfo.Mutated += OnEntryInfoMutated;
@@ -218,6 +235,26 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     public AboutViewModel About { get; }
 
+    /// <summary>
+    /// Novel reader B1: bookshelf + import + book detail behind the
+    /// 我的 tab's 小说阅读 tile. Books are not secrets (plan D5), so
+    /// this overlay takes no screen protection.
+    /// </summary>
+    public ReaderShelfViewModel Reader { get; }
+
+    /// <summary>
+    /// Novel reader B2: the reading session behind the full-screen
+    /// reading overlay (scoped — the same instance the app-level
+    /// backgrounding hook flushes progress through).
+    /// </summary>
+    public ReaderSessionViewModel ReaderSession { get; }
+
+    private void OnReadRequested(Guid bookId)
+    {
+        IsReadingOpen = true;
+        _ = ReaderSession.OpenBookAsync(bookId);
+    }
+
     /// <summary>Preset auto-save intervals (seconds) offered in the 我的 tab settings.</summary>
     public IReadOnlyList<int> AutoSaveIntervalOptions { get; } = [5, 10, 15, 30, 60, 120];
 
@@ -236,7 +273,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -245,7 +282,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen;
+    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -347,6 +384,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    partial void OnIsReaderOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+    }
+
     partial void OnIsTerminalOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowFab));
@@ -397,6 +440,100 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void CloseServers()
     {
         IsServersOpen = false;
+    }
+
+    // ---- Reader overlay (novel reader B1) ----
+
+    [RelayCommand]
+    private async Task OpenReaderAsync()
+    {
+        IsReaderOpen = true;
+        await Reader.LoadAsync();
+    }
+
+    [RelayCommand]
+    private void CloseReader()
+    {
+        IsReaderOpen = false;
+    }
+
+    /// <summary>
+    /// The mobile shell's ONE system-back dispatch (B2 fix batch,
+    /// defect 3): the Android head forwards system back through
+    /// ShellBackNavigation (registered by MobileMainView) here, and
+    /// the press counts as handled exactly when this returns true.
+    /// (Round 1 entered through TopLevel.BackRequested, which never
+    /// fired on device — B2 fix round 2, defect 1.)
+    /// Overlays consume back in z-order (axaml stacking: terminal
+    /// above reading above shelf above servers above vault above
+    /// entry info), each through the same close path its own close
+    /// button uses — no per-page back mechanisms. Inside the reading
+    /// page the walk continues through the session's layer rule
+    /// (catalogue → settings → bookmarks → menu, the desktop Esc
+    /// order) and only then closes the book back to the shelf.
+    /// Returns false when nothing is open, leaving the platform
+    /// default (leaving the app) untouched. The diary editor page is
+    /// deliberately not in this walk: leaving it runs its own
+    /// save/close flow, which a system back must not shortcut.
+    /// </summary>
+    public bool HandleBackRequested()
+    {
+        // Exit-chain markers (B2 fix round 4, CrashLog → startup.log,
+        // mirrored into Downloads/ShiguangLogs): entry state and the
+        // handled result, so a device log can separate "the press
+        // never reached the shell" from "the shell declined".
+        CrashLog.Step(
+            $"shell-back: dispatch entered (terminal={IsTerminalOpen}, reading={IsReadingOpen}, reader={IsReaderOpen}, servers={IsServersOpen}, vault={IsVaultOpen}, entryInfo={IsEntryInfoOpen})");
+        var handled = HandleBackRequestedCore();
+        CrashLog.Step($"shell-back: dispatch handled={handled}");
+        return handled;
+    }
+
+    private bool HandleBackRequestedCore()
+    {
+        if (IsTerminalOpen)
+        {
+            IsTerminalOpen = false;
+            return true;
+        }
+
+        if (IsReadingOpen)
+        {
+            if (!ReaderSession.CloseTopmostLayer())
+            {
+                // Final layer: back leaves the book for the shelf
+                // (SessionClosed flips IsReadingOpen off).
+                _ = ReaderSession.CloseBookAsync();
+            }
+
+            return true;
+        }
+
+        if (IsReaderOpen)
+        {
+            CloseReader();
+            return true;
+        }
+
+        if (IsServersOpen)
+        {
+            CloseServers();
+            return true;
+        }
+
+        if (IsVaultOpen)
+        {
+            CloseVault();
+            return true;
+        }
+
+        if (IsEntryInfoOpen)
+        {
+            CloseEntryInfo();
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

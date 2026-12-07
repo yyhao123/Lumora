@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Shiguang.App.Diagnostics;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
 
@@ -23,6 +24,7 @@ public partial class MobileMainView : UserControl
 
     public MobileMainView()
     {
+        _backDispatch = () => _viewModel?.HandleBackRequested() ?? false;
         InitializeComponent();
         AttachedToVisualTree += OnAttachedToVisualTree;
         DataContextChanged += OnDataContextChanged;
@@ -42,6 +44,18 @@ public partial class MobileMainView : UserControl
         AddHandler(PointerCaptureLostEvent, OnShellPointerCaptureLost, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
+    // System back (Android gesture / button) reaches the shell
+    // through ShellBackNavigation: the Android head's MainActivity
+    // forwards it (OnBackPressed pre-API 33, its own AndroidX
+    // OnBackPressedCallback on API 33+) and this dispatch is the ONE
+    // consumer — MobileMainViewModel.HandleBackRequested walks the
+    // overlay stack in z-order, and only a consumed press is
+    // reported handled, so with nothing open the platform default
+    // (leaving the app) still applies. The first fix round instead
+    // subscribed TopLevel.BackRequested; on device that event never
+    // arrived (B2 fix round 2, defect 1 — see ShellBackNavigation).
+    private readonly Func<bool> _backDispatch;
+
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         // Same TopLevel registration as the desktop shell: the file picker
@@ -51,6 +65,23 @@ public partial class MobileMainView : UserControl
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
+
+        ShellBackNavigation.Register(_backDispatch);
+
+        // Registration-side marker (B2 fix round 4): the fix3 early
+        // log carried markers only for back presses ARRIVING, so it
+        // could not separate "the handler was never registered" from
+        // "registered but the press never arrived". This pair (with
+        // MainActivity's registration markers and its OnResume
+        // timeline) cuts that silence into segments.
+        CrashLog.Step("shell-back: MobileMainView registered the back dispatch with ShellBackNavigation");
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        ShellBackNavigation.Unregister(_backDispatch);
+        CrashLog.Step("shell-back: MobileMainView unregistered the back dispatch from ShellBackNavigation");
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

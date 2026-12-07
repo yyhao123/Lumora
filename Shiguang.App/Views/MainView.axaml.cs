@@ -11,6 +11,7 @@ public partial class MainView : UserControl
 {
     private MainViewModel? _viewModel;
     private Window? _terminalWindow;
+    private Window? _readingWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -35,6 +36,7 @@ public partial class MainView : UserControl
             _viewModel.FocusSearchRequested -= OnFocusSearchRequested;
             _viewModel.SettingsRequested -= OnSettingsRequested;
             _viewModel.ServersRequested -= OnServersRequested;
+            _viewModel.ReaderRequested -= OnReaderRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
             _viewModel.ExitRequested -= OnExitRequested;
@@ -50,6 +52,7 @@ public partial class MainView : UserControl
         _viewModel.FocusSearchRequested += OnFocusSearchRequested;
         _viewModel.SettingsRequested += OnSettingsRequested;
         _viewModel.ServersRequested += OnServersRequested;
+        _viewModel.ReaderRequested += OnReaderRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
         _viewModel.ExitRequested += OnExitRequested;
@@ -116,6 +119,88 @@ public partial class MainView : UserControl
         };
 
         await window.ShowDialog(owner);
+    }
+
+    private async void OnReaderRequested(object? sender, ReaderShelfViewModel readerViewModel)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var window = new Window
+        {
+            Title = "小说阅读",
+            Content = new ReaderShelfView { DataContext = readerViewModel },
+            Width = 560,
+            Height = 680,
+            MinWidth = 420,
+            MinHeight = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        // The reading window (B2) stacks over THIS dialog, not over
+        // the main window — the same z-order contract as the SSH
+        // terminal over the servers dialog.
+        async void OnReadingRequested(object? _, Guid bookId)
+        {
+            await OpenReadingAsync(window, bookId);
+        }
+
+        if (_viewModel is not null)
+        {
+            _viewModel.ReadingRequested += OnReadingRequested;
+        }
+
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            if (_viewModel is not null)
+            {
+                _viewModel.ReadingRequested -= OnReadingRequested;
+            }
+        }
+    }
+
+    private async Task OpenReadingAsync(Window owner, Guid bookId)
+    {
+        if (_viewModel is null || _readingWindow is not null)
+        {
+            return;
+        }
+
+        var session = _viewModel.ReaderSession;
+        var readerView = new ReaderView { DataContext = session };
+        var window = new Window
+        {
+            Title = "阅读",
+            Content = readerView,
+            Width = 600,
+            Height = 800,
+            MinWidth = 380,
+            MinHeight = 480,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        _readingWindow = window;
+        readerView.Closed += () => window.Close();
+        window.Closed += (_, _) =>
+        {
+            _readingWindow = null;
+            // Closing the window directly (title-bar X) must end the
+            // session like the in-page back button does (progress
+            // flush + platform states restored).
+            if (session.IsBookOpen)
+            {
+                _ = session.CloseBookAsync();
+            }
+        };
+
+        var open = session.OpenBookAsync(bookId);
+        await window.ShowDialog(owner);
+        await open;
     }
 
     private async void OnServersRequested(object? sender, SshServersViewModel serversViewModel)

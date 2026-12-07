@@ -30,6 +30,20 @@ namespace Shiguang.Infrastructure.Data;
 ///   SHA256 fingerprint, first/last seen) for TOFU host-key trust. Host
 ///   keys are public information, so this table is deliberately NOT part
 ///   of the vault; it holds no user credentials.
+/// - v6 (novel reader B1): the reader's four tables — ReaderBooks
+///   (imported novels + the pipeline products stored with them),
+///   ReaderChapterIndex (per-chapter title/length/image accounting;
+///   chapter texts live in files, not in the database),
+///   ReaderProgress and ReaderBookmarks (anchors in the redundant
+///   title + excerpt + pipeline-version form). The reader domain is
+///   fully separate from the diary/vault/SSH tables and is never
+///   added to the FTS index.
+/// - v7 (novel reader B4): ReaderExcerpts — saved text excerpts
+///   （书摘）: book id, chapter index, start/end character offsets in
+///   the same anchor system as progress/bookmarks, a verbatim
+///   snapshot of the selected text, a reserved nullable Note column
+///   (no note UI yet), the pipeline version and the creation time.
+///   Deleted with their book, like bookmarks.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -58,6 +72,8 @@ internal static class DatabaseMigrator
         new(3, MigrateToV3Async),
         new(4, MigrateToV4Async),
         new(5, MigrateToV5Async),
+        new(6, MigrateToV6Async),
+        new(7, MigrateToV7Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -80,6 +96,8 @@ internal static class DatabaseMigrator
                 await CreateAuxTablesAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateSearchIndexTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureV5ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await CreateReaderTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+                await CreateReaderExcerptTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -395,6 +413,107 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV5Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureV5ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v6 step (novel reader B1): the reader's four tables. Like the v5
+    /// step, the DDL lives in one idempotent helper shared with the
+    /// already-current safety net.
+    /// </summary>
+    private static async Task MigrateToV6Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await CreateReaderTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v7 step (novel reader B4): the excerpts table. Like the v6
+    /// step, the DDL lives in one idempotent helper shared with the
+    /// already-current safety net.
+    /// </summary>
+    private static async Task MigrateToV7Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await CreateReaderExcerptTableAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task CreateReaderExcerptTableAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS ReaderExcerpts (
+                Id TEXT NOT NULL PRIMARY KEY,
+                BookId TEXT NOT NULL,
+                ChapterIndex INTEGER NOT NULL,
+                StartOffset INTEGER NOT NULL,
+                EndOffset INTEGER NOT NULL,
+                ChapterTitle TEXT NOT NULL,
+                Text TEXT NOT NULL,
+                Note TEXT NULL,
+                PipelineVersion INTEGER NOT NULL,
+                CreatedAt TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_ReaderExcerpts_BookId ON ReaderExcerpts (BookId);
+            """, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task CreateReaderTablesAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS ReaderBooks (
+                Id TEXT NOT NULL PRIMARY KEY,
+                Title TEXT NOT NULL,
+                Author TEXT NOT NULL,
+                Format TEXT NOT NULL,
+                SourceFileName TEXT NOT NULL,
+                OriginalFileName TEXT NOT NULL,
+                SourceBytes INTEGER NOT NULL,
+                EncodingName TEXT NULL,
+                TextPipelineVersion INTEGER NOT NULL,
+                MergeHardLineBreaks INTEGER NOT NULL DEFAULT 1,
+                TotalChars INTEGER NOT NULL,
+                ChapterCount INTEGER NOT NULL,
+                TilingExact INTEGER NOT NULL DEFAULT 1,
+                TocEntryCount INTEGER NULL,
+                TocMatchedCount INTEGER NULL,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL,
+                LastReadAt TEXT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ReaderChapterIndex (
+                BookId TEXT NOT NULL,
+                Ordinal INTEGER NOT NULL,
+                Title TEXT NOT NULL,
+                TitleSource TEXT NOT NULL,
+                CharLength INTEGER NOT NULL,
+                TextFileName TEXT NOT NULL,
+                ImageCount INTEGER NOT NULL DEFAULT 0,
+                SubstantiveImageCount INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (BookId, Ordinal)
+            );
+
+            CREATE TABLE IF NOT EXISTS ReaderProgress (
+                BookId TEXT NOT NULL PRIMARY KEY,
+                ChapterIndex INTEGER NOT NULL,
+                CharOffset INTEGER NOT NULL,
+                ChapterTitle TEXT NOT NULL,
+                AnchorContext TEXT NOT NULL,
+                PipelineVersion INTEGER NOT NULL,
+                UpdatedAt TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ReaderBookmarks (
+                Id TEXT NOT NULL PRIMARY KEY,
+                BookId TEXT NOT NULL,
+                ChapterIndex INTEGER NOT NULL,
+                CharOffset INTEGER NOT NULL,
+                ChapterTitle TEXT NOT NULL,
+                AnchorContext TEXT NOT NULL,
+                PipelineVersion INTEGER NOT NULL,
+                CreatedAt TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_ReaderBookmarks_BookId ON ReaderBookmarks (BookId);
+            """, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureV5ObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)

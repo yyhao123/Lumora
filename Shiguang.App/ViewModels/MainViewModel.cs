@@ -67,9 +67,14 @@ public sealed partial class MainViewModel : ViewModelBase
         IFilePickerService filePickerService,
         SshServersViewModel servers,
         SshTerminalViewModel terminal,
-        AboutViewModel about)
+        AboutViewModel about,
+        ReaderShelfViewModel reader,
+        ReaderSessionViewModel readerSession)
     {
         Servers = servers;
+        Reader = reader;
+        ReaderSession = readerSession;
+        Reader.ReadRequested += bookId => ReadingRequested?.Invoke(this, bookId);
         Terminal = terminal;
         AboutPage = about;
         DiaryList = diaryList;
@@ -130,6 +135,23 @@ public sealed partial class MainViewModel : ViewModelBase
     public SshServersViewModel Servers { get; }
 
     /// <summary>
+    /// Novel reader B1: bookshelf + import + book detail, hosted by
+    /// the desktop shell in a dialog from the Tools menu — the same
+    /// ReaderShelfViewModel (and view) the mobile shell hosts in its
+    /// overlay (plan D6).
+    /// </summary>
+    public ReaderShelfViewModel Reader { get; }
+
+    /// <summary>
+    /// Novel reader B2: the reading session behind the desktop
+    /// reading window (scoped — shared with the app-level
+    /// backgrounding hook). Same session view and view-model as the
+    /// mobile shell (D6); the desktop window adds hardware-keyboard
+    /// page turning, handled inside the shared ReaderView.
+    /// </summary>
+    public ReaderSessionViewModel ReaderSession { get; }
+
+    /// <summary>
     /// The SSH terminal (B3): one view-model for the single-session
     /// terminal window, shared with the mobile shell (D6). The connect
     /// request originates in the servers surface; the view opens the
@@ -176,6 +198,18 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>View should open the Servers (SSH hosts) dialog with the shell's servers view-model.</summary>
     public event EventHandler<SshServersViewModel>? ServersRequested;
+
+    /// <summary>View should open the novel reader dialog with the shell's reader view-model.</summary>
+    public event EventHandler<ReaderShelfViewModel>? ReaderRequested;
+
+    /// <summary>
+    /// View should open the reading window (B2) for the given book and
+    /// start the session. Re-published from the shelf's ReadRequested
+    /// so the view can stack the reading window over the shelf dialog,
+    /// the same z-order contract as the SSH terminal over the servers
+    /// dialog.
+    /// </summary>
+    public event EventHandler<Guid>? ReadingRequested;
 
     /// <summary>View should open the SSH terminal window for the given
     /// host and start connecting. Raised from the servers surface's
@@ -458,6 +492,12 @@ public sealed partial class MainViewModel : ViewModelBase
     private void OpenServers()
     {
         ServersRequested?.Invoke(this, Servers);
+    }
+
+    [RelayCommand]
+    private void OpenReader()
+    {
+        ReaderRequested?.Invoke(this, Reader);
     }
 
     // ---- Help menu ----
