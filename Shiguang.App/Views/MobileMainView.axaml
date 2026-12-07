@@ -142,6 +142,21 @@
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
+    <!-- The Fluent theme's Button template paints :pointerover/:pressed by
+         REPLACING the ContentPresenter background with white overlays
+         (White 10% / #66FFFFFF 40%), which on a card composites over the
+         page background into a pale gray-white flash (probe-verified:
+         pressed card renders #808283). Pin the presenter to dark warm
+         grays one/two steps off the #3A3F42 card base instead, and keep
+         the resting border (the theme also strips it in these states). -->
+    <Style Selector="Button.entry-card:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#454A4E" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+    </Style>
+    <Style Selector="Button.entry-card:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#50565A" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+    </Style>
     <Style Selector="Button.list-row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -192,6 +207,17 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
     </Style>
+    <!-- Same Fluent pressed-flash pin as entry-card above (the excerpt
+         cards in the diary stream also use this class, so they are
+         covered by the same two styles). -->
+    <Style Selector="Button.diary-card:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#454A4E" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+    </Style>
+    <Style Selector="Button.diary-card:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#50565A" />
+      <Setter Property="BorderBrush" Value="#4A4F52" />
+    </Style>
     <!-- Blue top bar segment labels （日记 / 目录 / 回顾）. -->
     <Style Selector="Button.segment">
       <Setter Property="Background" Value="Transparent" />
@@ -228,6 +254,23 @@
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- The :pressed strip was missing, and it is the one that bit:
+         the Fluent theme paints a pressed ListBoxItem's presenter
+         #33FFFFFF (white 20%). Touch selection is deferred to
+         release, so during a touch press-and-hold on a not-yet-
+         selected month group the whole group (nearly the full page)
+         showed that pale wash; once any tap had selected the group,
+         the :selected strip above took over and the flash "healed"
+         — the cold-start-only, heals-after-a-few-taps remnant of the
+         card-press flash (probe: CardPressStartupProbeTests,
+         touch-first sequence). Strip :pressed (and its selected
+         combination) like the other states. -->
+    <Style Selector="ListBoxItem:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBoxItem:selected:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.day-add">

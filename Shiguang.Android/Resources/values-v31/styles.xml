@@ -16,6 +16,26 @@
   </style>
   <style name="MyTheme.Main"
          parent ="MyTheme.NoActionBar">
-    <item name="android:windowIsTranslucent">true</item>
+    <!-- Post-splash main window: OPAQUE, with the shell charcoal as
+         its background. Two template defaults are deliberately
+         overridden here:
+         (1) windowBackground: inherited @null from NoActionBar is
+             replaced, so the window layer under the Avalonia
+             SurfaceView is solid #2B2F31. On a frame the surface has
+             not supplied yet (observed on device as a white flash on
+             the diary stream when a touch/scroll gesture starts), the
+             compositor now shows the app's own background color
+             instead of whatever sits beneath the window.
+         (2) windowIsTranslucent: the Avalonia template set this true
+             for the splash transition, but nothing in the app needs a
+             see-through window (single activity, no launcher-behind
+             effects), and a translucent window is exactly what lets
+             an unsupplied frame show through. The API 31+ system
+             splash screen is a separate system-owned window driven by
+             NoActionBar's splash attributes, so dropping translucency
+             from this post-splash theme does not affect it; the first
+             frame after the splash hands off to this opaque dark
+             background, then to the shell's identical #2B2F31. -->
+    <item name="android:windowBackground">@color/window_background</item>
   </style>
 </resources>

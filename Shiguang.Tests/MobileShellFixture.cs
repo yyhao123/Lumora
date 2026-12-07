@@ -29,6 +29,12 @@ internal sealed class MobileShellFixture
 {
     public required MobileMainViewModel Shell { get; init; }
 
+    /// <summary>The shell's diary store, exposed so view-level probes can seed entries and drive a refresh through the production path.</summary>
+    public required FakeDiaryRepository DiaryRepository { get; init; }
+
+    /// <summary>The timeline service behind the diary stream (the stream is built from its Days, not from the diary repository), exposed for the same probes.</summary>
+    public required FakeTimelineService TimelineService { get; init; }
+
     public required ReaderSessionViewModel Session { get; init; }
 
     public required ReaderShelfViewModel Shelf { get; init; }
@@ -49,7 +55,8 @@ internal sealed class MobileShellFixture
         var exportFileService = new StubExportFileService();
 
         var diaryList = new DiaryListViewModel(diaryRepository);
-        var timeline = new TimelinePanelViewModel(new FakeTimelineService());
+        var timelineService = new FakeTimelineService();
+        var timeline = new TimelinePanelViewModel(timelineService);
         var statistics = new StatisticsPanelViewModel(new FakeStatisticsService());
         var diaryEditor = new DiaryEditorViewModel(
             diaryRepository,
@@ -107,6 +114,8 @@ internal sealed class MobileShellFixture
         return new MobileShellFixture
         {
             Shell = shell,
+            DiaryRepository = diaryRepository,
+            TimelineService = timelineService,
             Session = session,
             Shelf = shelf,
             ReaderRepository = readerRepository,
