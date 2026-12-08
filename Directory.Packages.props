@@ -43,6 +43,10 @@
              Markdown editing mode's live preview, the reading view and
              the MD → rich-text mode switch. Markdig is BSD-2-Clause. -->
         <PackageVersion Include="Markdig" Version="0.41.3" />
+        <!-- Markdown live-render batch 1 (design §9 ruling 3): Jint
+             executes the shipped shell's pure MD functions in the
+             test host. Test-project only; never shipped. -->
+        <PackageVersion Include="Jint" Version="4.2.0" />
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />

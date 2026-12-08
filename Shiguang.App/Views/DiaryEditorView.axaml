@@ -189,75 +189,110 @@
                 BorderBrush="{DynamicResource SgBorder}"
                 BorderThickness="1"
                 CornerRadius="2"
-                Background="{DynamicResource SgSurface}"
-                IsVisible="{Binding !IsMarkdownMode}">
+                Background="{DynamicResource SgSurface}">
           <web:NativeWebView x:Name="EditorWebView"
                        Background="{DynamicResource SgEditorBackground}" />
         </Border>
 
-        <!-- Markdown mode (Phase 2 package D): source editor + live
-             preview. The preview WebView only ever receives
-             NavigateToString — no script invocation — so it needs no
-             readiness gate. The pane toggle switches between edit /
-             preview / split; the shell form factor picks the default
-             (split on desktop, edit on mobile). -->
-        <Grid x:Name="MdPane"
-              Grid.Row="1"
-              Margin="18,16,12,12"
-              IsVisible="{Binding IsMarkdownMode}">
+        <!-- Native Markdown surface (MDLive fallback, mobile hosts
+             only — UseNativeMarkdownSurface): the Android WebView
+             live-render channel never became usable on device (the
+             activation entry point was unreachable and the IME never
+             engaged), so on the mobile shell Markdown mode is a
+             native Avalonia text surface over the whole source. The
+             platform owns focus and the soft keyboard here, exactly
+             as it does for every other text box in the app. Desktop
+             hosts keep the WebView channel; this pane stays hidden
+             there. The preview half reuses the package-D preview
+             document (Markdig fragment in an HtmlDocumentBuilder
+             document) in a read-only WebView — display only, it
+             holds no edits. -->
+        <Border x:Name="NativeMdPane"
+                Grid.Row="1"
+                Margin="18,16,12,12"
+                BorderBrush="{DynamicResource SgBorder}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Background="{DynamicResource SgSurface}"
+                IsVisible="False">
           <Grid RowDefinitions="Auto,*">
-            <StackPanel Grid.Row="0"
-                        Orientation="Horizontal"
-                        Spacing="4"
-                        Margin="0,0,0,8">
-              <Button Classes="editor-tool" Padding="10,2" Content="{localize:Loc Diary.Editor.Markdown.Edit}" Tag="edit" Click="MarkdownPaneMode_Click" />
-              <Button Classes="editor-tool" Padding="10,2" Content="{localize:Loc Diary.Editor.Markdown.Preview}" Tag="preview" Click="MarkdownPaneMode_Click" />
-              <Button Classes="editor-tool" Padding="10,2" Content="{localize:Loc Diary.Editor.Markdown.Split}" Tag="split" Click="MarkdownPaneMode_Click" />
-            </StackPanel>
-            <Grid x:Name="MdColumns"
-                  Grid.Row="1"
-                  ColumnDefinitions="*,8,*">
-              <Border x:Name="MdSourcePane"
-                      BorderBrush="{DynamicResource SgBorder}"
-                      BorderThickness="1"
-                      CornerRadius="2"
-                      Background="{DynamicResource SgSurface}">
-                <TextBox x:Name="MarkdownBox"
-                         Text="{Binding MarkdownSource, Mode=TwoWay}"
-                         AcceptsReturn="True"
-                         TextWrapping="NoWrap"
-                         FontFamily="Consolas, 'Courier New', monospace"
-                         FontSize="14"
-                         BorderThickness="0"
-                         Background="Transparent"
-                         VerticalContentAlignment="Top"
-                         Padding="12,10" />
-              </Border>
-              <Border x:Name="MdPreviewPane"
-                      Grid.Column="2"
-                      BorderBrush="{DynamicResource SgBorder}"
-                      BorderThickness="1"
-                      CornerRadius="2"
-                      Background="{DynamicResource SgSurface}">
-                <web:NativeWebView x:Name="PreviewWebView"
-                                   Background="{DynamicResource SgEditorBackground}" />
-              </Border>
+            <Border Grid.Row="0"
+                    Padding="6,4"
+                    Background="{DynamicResource SgToolbarBackground}"
+                    BorderBrush="{DynamicResource SgBorder}"
+                    BorderThickness="0,0,0,1">
+              <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left"
+                            Orientation="Horizontal"
+                            Spacing="4">
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="28" Padding="6,2" Content="B" FontWeight="Bold"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bold}" Click="NativeMdBold_Click" />
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="28" Padding="6,2" Content="I" FontStyle="Italic"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Italic}" Click="NativeMdItalic_Click" />
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="28" Padding="6,2" Content="H"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Heading}" Click="NativeMdHeading_Click" />
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="28" Padding="6,2" Content="•"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bullet}" Click="NativeMdBullet_Click" />
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="28" Padding="6,2" Content="&gt;"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Quote}" Click="NativeMdQuote_Click" />
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="34" Padding="6,2" Content="{}"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Code}" Click="NativeMdCode_Click" />
+                  <Button Classes="editor-tool" Focusable="False" MinWidth="34" Padding="6,2" Content="Link"
+                          ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Link}" Click="NativeMdLink_Click" />
+                </StackPanel>
+                <Button x:Name="NativeMdPreviewToggle"
+                        DockPanel.Dock="Right"
+                        Focusable="False"
+                        MinWidth="52"
+                        Content="{localize:Loc Diary.Editor.Markdown.Preview}"
+                        Click="NativeMdPreviewToggle_Click" />
+              </DockPanel>
+            </Border>
+            <Grid Grid.Row="1">
+              <TextBox x:Name="NativeMdTextBox"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       BorderThickness="0"
+                       Background="Transparent"
+                       Padding="12,10"
+                       FontFamily="Consolas, Courier New"
+                       FontSize="{Binding SelectedFontSize}"
+                       PlaceholderText="{localize:Loc Diary.Editor.Markdown.Placeholder}"
+                       Text="{Binding MarkdownSource, Mode=TwoWay}" />
+              <web:NativeWebView x:Name="NativeMdPreviewWebView"
+                           Background="{DynamicResource SgEditorBackground}"
+                           IsVisible="False" />
             </Grid>
           </Grid>
-        </Grid>
+        </Border>
+
       </Grid>
     </Border>
 
     <!-- Mode-switch confirmation (Phase 2 package D): the prompt
-         carries the degradation notice; the conversion only runs on
-         confirm. -->
+         carries the degradation notice; the conversion only runs
+         on confirm.
+         Layout contract (defect fix, MDLive B1): the card must stay
+         inside the viewport on ANY window size. The old card had a
+         fixed Width=440, which is wider than a phone viewport in
+         DIP (about 411 on the user's S23 Ultra at FHD+): centered,
+         it spilled off both edges, and the native WebView surface
+         (composited above Avalonia-rendered overlays on Android)
+         painted over the part that remained, leaving the prompt
+         unreadable and its buttons unreachable. The card is now
+         sized by MaxWidth + viewport margins instead of a fixed
+         width, the body scrolls inside the card, and the buttons
+         sit in a fixed row that is always on screen. While the
+         prompt is open the code-behind also hides the RichPane
+         (see ApplyModeSwitchPromptOverlayState). -->
     <Panel Grid.Row="0"
            Grid.RowSpan="4"
            Background="{DynamicResource SgScrim}"
            IsVisible="{Binding IsModeSwitchPromptOpen}"
            ZIndex="10">
-      <Border Width="440"
+      <Border MaxWidth="440"
               MaxHeight="480"
+              Margin="24,32"
               VerticalAlignment="Center"
               HorizontalAlignment="Center"
               CornerRadius="12"
@@ -265,19 +300,25 @@
               Background="{DynamicResource SgPanelBackground}"
               BorderBrush="{DynamicResource SgBorderStrong}"
               BorderThickness="1">
-        <StackPanel Spacing="14">
-          <TextBlock Text="{Binding ModeSwitchPromptText}"
-                     TextWrapping="Wrap"
-                     FontSize="13.5" />
-          <StackPanel Orientation="Horizontal"
+        <Grid RowDefinitions="*,Auto">
+          <ScrollViewer Grid.Row="0"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <TextBlock Text="{Binding ModeSwitchPromptText}"
+                       TextWrapping="Wrap"
+                       FontSize="13.5" />
+          </ScrollViewer>
+          <StackPanel Grid.Row="1"
+                      Orientation="Horizontal"
                       HorizontalAlignment="Right"
-                      Spacing="8">
+                      Spacing="8"
+                      Margin="0,14,0,0">
             <Button Content="{localize:Loc Common.Cancel}"
                     Command="{Binding CancelModeSwitchCommand}" />
             <Button Content="{localize:Loc Common.Confirm}"
                     Command="{Binding ConfirmModeSwitchCommand}" />
           </StackPanel>
-        </StackPanel>
+        </Grid>
       </Border>
     </Panel>
   </Grid>

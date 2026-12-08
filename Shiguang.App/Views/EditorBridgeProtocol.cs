@@ -56,6 +56,20 @@ public static class EditorBridgeMessages
 
     /// <summary>The caret/selection formatting state changed (toolbar highlighting).</summary>
     public const string SelectionState = "selection-state";
+
+    // Markdown channel (live-render batch 1): every MD message carries
+    // the md- prefix and is only honoured while the view-model is in
+    // Markdown mode; in rich mode they fall into the same silent-ignore
+    // bucket as unknown types (design §4.1).
+
+    /// <summary>The MD source changed; payload carries epoch, revision and the full source.</summary>
+    public const string MdContentChanged = "md-content-changed";
+
+    /// <summary>One block asks to be rendered; payload carries epoch, blockId, sourceHash and the block slice.</summary>
+    public const string MdRenderRequest = "md-render-request";
+
+    /// <summary>The MD caret's inline-mark context changed (drives the MD toolbar in batch 2).</summary>
+    public const string MdSelectionState = "md-selection-state";
 }
 
 /// <summary>
