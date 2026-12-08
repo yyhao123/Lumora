@@ -81,7 +81,21 @@ public static class AppBootstrapper
         // The file picker is backed by Avalonia's StorageProvider; the host
         // view registers its TopLevel with the service once attached.
         services.AddSingleton<IFilePickerService, StorageProviderFilePickerService>();
-        services.AddSingleton<INotificationService, NoopNotificationService>();
+
+        // Retention reminders: Android registers its framework
+        // NotificationManager/AlarmManager implementation through the
+        // overrides; every other platform gets the honest unsupported
+        // default, which hides the reminder settings and makes
+        // scheduling a no-op.
+        if (PlatformServiceOverrides.NotificationService is { } notificationService)
+        {
+            services.AddSingleton<INotificationService>(notificationService);
+        }
+        else
+        {
+            services.AddSingleton<INotificationService, NoopNotificationService>();
+        }
+
         services.AddSingleton<IPlatformInfoService, DefaultPlatformInfoService>();
 
         // About page: the display version comes from the platform's own
@@ -269,6 +283,7 @@ public static class AppBootstrapper
         services.AddScoped<EditorStatusViewModel>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<AppLockViewModel>();
+        services.AddTransient<ReminderSettingsViewModel>();
         services.AddTransient<MobileEntryInfoViewModel>();
         services.AddTransient<MobileDiaryViewModel>();
         services.AddTransient<MobileFavoritesViewModel>();
@@ -294,11 +309,5 @@ public static class AppBootstrapper
         return services.BuildServiceProvider();
     }
 
-    private static StorageOptions CreateStorageOptions()
-    {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dataDirectory = Path.Combine(appData, "Shiguang");
-
-        return new StorageOptions(Path.Combine(dataDirectory, "shiguang.db"));
-    }
+    private static StorageOptions CreateStorageOptions() => StorageOptions.CreateDefault();
 }

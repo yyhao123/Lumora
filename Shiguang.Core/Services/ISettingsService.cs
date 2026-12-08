@@ -32,6 +32,21 @@ public static class SettingKeys
     /// </summary>
     public const string AppLockBiometricEnabled = "AppLockBiometricEnabled";
 
+    /// <summary>Daily writing reminder switch (bool); the alarm only posts on days not yet written.</summary>
+    public const string ReminderWritingEnabled = "ReminderWritingEnabled";
+
+    /// <summary>Writing reminder time as minutes after local midnight (int).</summary>
+    public const string ReminderWritingTimeMinutes = "ReminderWritingTimeMinutes";
+
+    /// <summary>User-customized writing reminder body; empty = ReminderPolicy's default copy.</summary>
+    public const string ReminderWritingText = "ReminderWritingText";
+
+    /// <summary>"On this day" morning push switch (bool); silent when no earlier-year entry exists.</summary>
+    public const string ReminderOnThisDayEnabled = "ReminderOnThisDayEnabled";
+
+    /// <summary>On-this-day push time as minutes after local midnight (int).</summary>
+    public const string ReminderOnThisDayTimeMinutes = "ReminderOnThisDayTimeMinutes";
+
     /// <summary>Display nickname on the mobile 我的 tab header; absent = the default below.</summary>
     public const string ProfileNickname = "ProfileNickname";
 
@@ -41,4 +56,13 @@ public static class SettingKeys
     public const int DefaultEditorFontSize = 15;
     public const bool DefaultAutoSaveEnabled = true;
     public const int DefaultAutoSaveIntervalSeconds = 10;
+
+    /// <summary>Reminders are opt-in: nothing is armed until the user turns a switch on.</summary>
+    public const bool DefaultReminderEnabled = false;
+
+    /// <summary>The writing reminder defaults to the evening (21:00 local).</summary>
+    public const int DefaultWritingReminderTimeMinutes = 21 * 60;
+
+    /// <summary>The on-this-day push defaults to the morning (08:00 local).</summary>
+    public const int DefaultOnThisDayReminderTimeMinutes = 8 * 60;
 }

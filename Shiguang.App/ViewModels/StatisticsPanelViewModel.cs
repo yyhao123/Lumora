@@ -47,6 +47,9 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private int _totalWords;
 
+    [ObservableProperty]
+    private bool _hasEntryToday;
+
     public StatisticsPanelViewModel(IDiaryStatisticsService statisticsService, IFuXLocalizer? localizer = null)
         : base(localizer ?? LocalizationService.Instance)
     {
@@ -73,6 +76,25 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
 
     public string MobileWordsText => Localizer.GetFormatString("Mobile.Stats.Words", TotalWords);
 
+    // ---- Streak banner (retention batch): the diary stream's dedicated
+    // streak spot, separate from the statistics card's grid cell. It
+    // appears once a streak is worth protecting (2+ days) and its hint
+    // flips with today's state — praise when today is written, a nudge
+    // while the streak is still only anchored at yesterday. ----
+
+    public bool ShowStreakBanner => CurrentStreak >= 2;
+
+    public string StreakBannerText => Localizer.GetFormatString("Mobile.Streak.Banner", CurrentStreak);
+
+    public string StreakBannerHint => HasEntryToday
+        ? Localizer.GetString("Mobile.Streak.TodayDone")
+        : Localizer.GetString("Mobile.Streak.TodayPending");
+
+    partial void OnHasEntryTodayChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StreakBannerHint));
+    }
+
     partial void OnTotalEntriesChanged(int value)
     {
         OnPropertyChanged(nameof(EntriesText));
@@ -89,6 +111,8 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
     {
         OnPropertyChanged(nameof(StreakText));
         OnPropertyChanged(nameof(MobileStreakText));
+        OnPropertyChanged(nameof(ShowStreakBanner));
+        OnPropertyChanged(nameof(StreakBannerText));
     }
 
     partial void OnLongestStreakChanged(int value)
@@ -118,6 +142,7 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
         CurrentStreak = statistics.CurrentStreak;
         LongestStreak = statistics.LongestStreak;
         TotalWords = statistics.TotalWords;
+        HasEntryToday = statistics.HasEntryToday;
 
         var onThisDay = await _statisticsService.GetOnThisDayAsync(today);
         OnThisDayItems.Clear();

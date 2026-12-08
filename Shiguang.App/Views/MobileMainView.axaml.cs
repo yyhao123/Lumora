@@ -35,6 +35,7 @@ public partial class MobileMainView : UserControl
     public MobileMainView()
     {
         _backDispatch = () => _viewModel?.HandleBackRequested() ?? false;
+        _onThisDayDispatch = () => _viewModel?.OpenOnThisDayFromNotification();
         InitializeComponent();
         AttachedToVisualTree += OnAttachedToVisualTree;
         DataContextChanged += OnDataContextChanged;
@@ -75,6 +76,14 @@ public partial class MobileMainView : UserControl
     // arrived (B2 fix round 2, defect 1 — see ShellBackNavigation).
     private readonly Func<bool> _backDispatch;
 
+    /// <summary>
+    /// Notification taps reach the shell through NotificationDeepLink:
+    /// the Android head's MainActivity forwards the "on this day"
+    /// intent target, and this dispatch is the consumer — the same
+    /// registration lifetime as the back dispatch above.
+    /// </summary>
+    private readonly Action _onThisDayDispatch;
+
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         // Same TopLevel registration as the desktop shell: the file picker
@@ -86,6 +95,7 @@ public partial class MobileMainView : UserControl
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
 
         ShellBackNavigation.Register(_backDispatch);
+        NotificationDeepLink.RegisterOnThisDay(_onThisDayDispatch);
 
         // Registration-side marker (B2 fix round 4): the fix3 early
         // log carried markers only for back presses ARRIVING, so it
@@ -100,6 +110,7 @@ public partial class MobileMainView : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         ShellBackNavigation.Unregister(_backDispatch);
+        NotificationDeepLink.UnregisterOnThisDay(_onThisDayDispatch);
         CrashLog.Step("shell-back: MobileMainView unregistered the back dispatch from ShellBackNavigation");
     }
 

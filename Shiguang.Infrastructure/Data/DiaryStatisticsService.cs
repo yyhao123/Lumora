@@ -28,7 +28,8 @@ public sealed class DiaryStatisticsService : IDiaryStatisticsService
             TotalDays: days.Count,
             CurrentStreak: ComputeCurrentStreak(days, today),
             LongestStreak: ComputeLongestStreak(days),
-            TotalWords: entries.Sum(entry => entry.WordCount));
+            TotalWords: entries.Sum(entry => entry.WordCount),
+            HasEntryToday: days.Contains(today));
     }
 
     public async Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(DateOnly today, CancellationToken cancellationToken = default)
