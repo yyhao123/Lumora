@@ -109,6 +109,7 @@ public partial class MobileMainView : UserControl
         {
             _viewModel.Editor.PropertyChanged -= OnEditorSessionPropertyChanged;
             _viewModel.PropertyChanged -= OnShellPropertyChanged;
+            _viewModel.AppLock.PropertyChanged -= OnAppLockPropertyChanged;
             _viewModel.ScrollToMonthRequested -= OnScrollToMonthRequested;
             _viewModel.ScrollToTopRequested -= OnScrollToTopRequested;
         }
@@ -118,12 +119,35 @@ public partial class MobileMainView : UserControl
         {
             _viewModel.Editor.PropertyChanged += OnEditorSessionPropertyChanged;
             _viewModel.PropertyChanged += OnShellPropertyChanged;
+            _viewModel.AppLock.PropertyChanged += OnAppLockPropertyChanged;
             _viewModel.ScrollToMonthRequested += OnScrollToMonthRequested;
             _viewModel.ScrollToTopRequested += OnScrollToTopRequested;
 
             // The editor page may already be open when a view-model is
             // attached; make sure the editor view exists in that case too.
             EnsureEditorView();
+
+            // The lock may already be engaged by the time this view is
+            // attached (startup initialization ran first): treat the
+            // attachment as the lock screen being shown.
+            if (_viewModel.AppLock.IsLocked)
+            {
+                _ = _viewModel.AppLock.OnLockScreenShownAsync();
+            }
+        }
+    }
+
+    private void OnAppLockPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // The lock overlay becoming visible is the biometric
+        // auto-prompt's trigger; the view-model spends at most one
+        // automatic prompt per lock episode and falls back to the PIN
+        // pad on any non-success, so this fire-and-forget is safe to
+        // raise on every lock engagement.
+        if (e.PropertyName == nameof(AppLockViewModel.IsLocked)
+            && _viewModel is { AppLock.IsLocked: true })
+        {
+            _ = _viewModel.AppLock.OnLockScreenShownAsync();
         }
     }
 

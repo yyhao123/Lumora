@@ -94,7 +94,7 @@ internal sealed class MobileShellFixture
             new CalendarPanelViewModel(new StubCalendarService()),
             new EditorStatusViewModel(),
             new SettingsViewModel(settingsService, LocalizationService.Instance),
-            new AppLockViewModel(settingsService),
+            new AppLockViewModel(settingsService, new FakeBiometricUnlockService()),
             new MobileEntryInfoViewModel(
                 diaryRepository, attachmentRepository, tagRepository,
                 new FakeDocumentService(), shareService, exportFileService, diaryEditor),

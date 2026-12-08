@@ -138,6 +138,19 @@ public static class AppBootstrapper
             services.AddSingleton<IImmersiveModeService, DesktopImmersiveModeService>();
         }
 
+        // Biometric app-lock unlock: Android registers its framework
+        // BiometricPrompt implementation through the overrides; every
+        // other platform gets the honest unsupported default, which
+        // keeps the settings row hidden and the lock flow PIN-only.
+        if (PlatformServiceOverrides.BiometricUnlockService is { } biometricUnlockService)
+        {
+            services.AddSingleton<IBiometricUnlockService>(biometricUnlockService);
+        }
+        else
+        {
+            services.AddSingleton<IBiometricUnlockService, UnsupportedBiometricUnlockService>();
+        }
+
         // Share / export: a platform head may have registered real
         // implementations through PlatformServiceOverrides before the app
         // was created (Android: system share sheet + MediaStore exports);

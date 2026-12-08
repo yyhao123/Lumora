@@ -25,6 +25,13 @@ public static class SettingKeys
     /// <summary>Salted PBKDF2 record of the mobile app-lock PIN (see AppLockPin); empty/absent = no lock.</summary>
     public const string AppLockPinHash = "AppLockPinHash";
 
+    /// <summary>
+    /// Opt-in flag for biometric app-lock unlock (bool). Only a flag is
+    /// stored — no biometric data ever leaves the system. The flag is
+    /// meaningless without a PIN and is cleared when the PIN is removed.
+    /// </summary>
+    public const string AppLockBiometricEnabled = "AppLockBiometricEnabled";
+
     /// <summary>Display nickname on the mobile 我的 tab header; absent = the default below.</summary>
     public const string ProfileNickname = "ProfileNickname";
 

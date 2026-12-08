@@ -66,5 +66,21 @@
             HorizontalContentAlignment="Center"
             IsEnabled="{Binding CanConfirm}"
             Command="{Binding ConfirmCommand}" />
+    <!-- Manual biometric re-invocation: only ever visible in the unlock
+         purpose when biometric unlock is opted in and available (the
+         settings sheet reuses this pad and never shows it). The lock
+         screen auto-prompts once on its own; this button is the way
+         back in after a cancel/failure fallback. -->
+    <Button Content="使用指纹 / 面容解锁"
+            MinHeight="48"
+            FontSize="15"
+            Background="#3A3F42"
+            BorderBrush="#4A4F52"
+            BorderThickness="1"
+            CornerRadius="10"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Center"
+            IsVisible="{Binding ShowBiometricUnlock}"
+            Command="{Binding PromptBiometricCommand}" />
   </StackPanel>
 </UserControl>

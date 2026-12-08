@@ -43,6 +43,8 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         Shiguang.Core.Platform.PlatformServiceOverrides.WindowBrightnessService = new AndroidWindowBrightnessService();
         Shiguang.Core.Platform.PlatformServiceOverrides.KeepScreenOnService = new AndroidKeepScreenOnService();
         Shiguang.Core.Platform.PlatformServiceOverrides.ImmersiveModeService = new AndroidImmersiveModeService();
+        // App-lock biometric unlock (framework BiometricPrompt).
+        Shiguang.Core.Platform.PlatformServiceOverrides.BiometricUnlockService = new AndroidBiometricUnlockService();
 
         // Point the shared diagnostic logs at the app-specific external
         // files directory (Android/data/com.shiguang.app/files) so the user
