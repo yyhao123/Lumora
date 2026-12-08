@@ -35,6 +35,9 @@ public partial class MainView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.FocusSearchRequested -= OnFocusSearchRequested;
+            _viewModel.TemplatePickerRequested -= OnTemplatePickerRequested;
+            _viewModel.TemplateManagerRequested -= OnTemplateManagerRequested;
+            _viewModel.SaveAsTemplateRequested -= OnSaveAsTemplateRequested;
             _viewModel.SettingsRequested -= OnSettingsRequested;
             _viewModel.ServersRequested -= OnServersRequested;
             _viewModel.ReaderRequested -= OnReaderRequested;
@@ -51,6 +54,9 @@ public partial class MainView : UserControl
         }
 
         _viewModel.FocusSearchRequested += OnFocusSearchRequested;
+        _viewModel.TemplatePickerRequested += OnTemplatePickerRequested;
+        _viewModel.TemplateManagerRequested += OnTemplateManagerRequested;
+        _viewModel.SaveAsTemplateRequested += OnSaveAsTemplateRequested;
         _viewModel.SettingsRequested += OnSettingsRequested;
         _viewModel.ServersRequested += OnServersRequested;
         _viewModel.ReaderRequested += OnReaderRequested;
@@ -65,6 +71,100 @@ public partial class MainView : UserControl
     {
         SearchTextBox.Focus();
         SearchTextBox.SelectAll();
+    }
+
+    // ---- Template dialogs (Phase 2 package B) ----
+
+    private async void OnTemplatePickerRequested(object? sender, TemplateLibraryViewModel library)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || _viewModel is null)
+        {
+            return;
+        }
+
+        var view = new TemplatesView { DataContext = library, IsPickerMode = true };
+        var window = BuildTemplatesWindow(view);
+        await window.ShowDialog(owner);
+        if (library.ChosenTemplate is not null)
+        {
+            await _viewModel.CreateEntryFromTemplateAsync(library.ChosenTemplate);
+        }
+        else if (library.BlankChosen)
+        {
+            await _viewModel.CreateEntryFromTemplateAsync(null);
+        }
+    }
+
+    private async void OnTemplateManagerRequested(object? sender, TemplateLibraryViewModel library)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var view = new TemplatesView { DataContext = library, IsPickerMode = false };
+        await BuildTemplatesWindow(view).ShowDialog(owner);
+    }
+
+    private async void OnSaveAsTemplateRequested(object? sender, TemplateLibraryViewModel library)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || _viewModel is null)
+        {
+            return;
+        }
+
+        var localizer = LocalizationService.Instance;
+        var nameBox = new TextBox { Margin = new Avalonia.Thickness(0, 8, 0, 12) };
+        var saveButton = new Button
+        {
+            Content = localizer.GetString("Templates.Save"),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right
+        };
+        var window = new Window
+        {
+            Title = localizer.GetString("Templates.SaveAsHint"),
+            Content = new StackPanel
+            {
+                Margin = new Avalonia.Thickness(18),
+                Width = 360,
+                Children =
+                {
+                    new TextBlock { Text = localizer.GetString("Templates.NameLabel"), Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#E6E8EA")) },
+                    nameBox,
+                    saveButton
+                }
+            },
+            SizeToContent = SizeToContent.WidthAndHeight,
+            CanResize = false,
+            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31")),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        saveButton.Click += async (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(nameBox.Text))
+            {
+                return;
+            }
+
+            await library.SaveEntryAsTemplateAsync(nameBox.Text.Trim(), _viewModel.DiaryEditor.Content);
+            _viewModel.NotifyTemplateSaved();
+            window.Close();
+        };
+        await window.ShowDialog(owner);
+    }
+
+    private static Window BuildTemplatesWindow(TemplatesView view)
+    {
+        return new Window
+        {
+            Title = LocalizationService.Instance.GetString("Window.Templates"),
+            Content = view,
+            Width = 480,
+            Height = 580,
+            CanResize = false,
+            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31")),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
     }
 
     private async void OnSettingsRequested(object? sender, SettingsViewModel settingsViewModel)

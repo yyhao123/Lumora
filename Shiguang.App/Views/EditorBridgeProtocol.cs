@@ -3,12 +3,13 @@ namespace Shiguang.App.Views;
 /// <summary>
 /// The C# ↔ JavaScript contract of the WebView diary editor — the single
 /// canonical definition of every bridge message type and every exec command
-/// name. The editor itself is the HTML/JS shell built by
-/// <see cref="DiaryEditorView.BuildEditorShell"/>; its script carries the
-/// mirror image of these two tables (<c>BridgeMessage</c> /
-/// <c>EditorCommand</c> const objects at the top of the script). The XAML
-/// toolbar buttons in DiaryEditorView.axaml carry the command names in
-/// their <c>Tag</c> attributes — the third surface of the same table.
+/// name. The editor itself is the HTML/JS shell in the embedded resources
+/// <c>Assets/Editor/editor.html</c> + <c>editor.js</c> (loaded by
+/// <see cref="EditorShell"/>); its script carries the mirror image of
+/// these two tables (<c>BridgeMessage</c> / <c>EditorCommand</c> const
+/// objects at the top of the script). The XAML toolbar buttons in
+/// DiaryEditorView.axaml carry the command names in their <c>Tag</c>
+/// attributes — the third surface of the same table.
 ///
 /// Rules for changing the protocol:
 /// 1. Add or rename a value here AND in the JS mirror table in the same
@@ -30,9 +31,12 @@ namespace Shiguang.App.Views;
 ///   <c>setContentFromBase64(base64)</c>, <c>getContent()</c>,
 ///   <c>setAppearance(fontFamily, fontSize)</c>, <c>exec(command)</c>
 ///   (see <see cref="EditorCommands"/>), <c>insertText(text)</c>,
-///   <c>insertImage(url, alt, storedSource)</c>. Document HTML is only
-///   ever pushed as Base64; command arguments are single-quoted and
-///   escaped by the view.
+///   <c>insertImage(url, alt, storedSource)</c>. Invocations are built
+///   ONLY by <see cref="EditorScript"/> with JSON-encoded arguments;
+///   document HTML is only ever pushed as Base64. Command dispatch is
+///   table-driven on both sides (this table + the JS
+///   <c>ExecHandlers</c> registry): adding a command is one const here,
+///   one mirror const and one handler entry in editor.js.
 /// </summary>
 public static class EditorBridgeMessages
 {

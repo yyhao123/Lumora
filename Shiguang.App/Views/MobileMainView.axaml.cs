@@ -259,6 +259,14 @@ public partial class MobileMainView : UserControl
         }
     }
 
+    private void OnTemplateSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.Editor.CloseTemplateSheetCommand.Execute(null);
+        }
+    }
+
     private void OnCardSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.Source == sender)

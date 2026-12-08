@@ -54,7 +54,7 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryTimelineService, DiaryTimelineService>();
         services.AddSingleton<IEditorDocumentService, EditorDocumentService>();
         services.AddSingleton<IMarkdownRenderService, PlainMarkdownRenderService>();
-        services.AddSingleton<ITemplateService, DefaultTemplateService>();
+        services.AddSingleton<ITemplateService, SqliteTemplateService>();
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<ISettingsService, SqliteSettingsService>();
 

@@ -57,6 +57,11 @@ namespace Shiguang.Infrastructure.Data;
 ///   counting for Han text). Values stored by the old whitespace-run
 ///   rule understated Chinese entries (a whole sentence counted 1), so
 ///   statistics totals were wrong for existing rows until re-saved.
+/// - v10 (Phase 2 package B): DiaryTemplates — the template library.
+///   Built-in rows are seeded by the template service on first use
+///   (deterministic ids), user rows are created by "save as template";
+///   IsDefault marks the single template the plain new-entry action
+///   applies. Templates are never part of the FTS index.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -89,6 +94,7 @@ internal static class DatabaseMigrator
         new(7, MigrateToV7Async),
         new(8, MigrateToV8Async),
         new(9, MigrateToV9Async),
+        new(10, MigrateToV10Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -114,6 +120,7 @@ internal static class DatabaseMigrator
                 await CreateReaderTablesAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateReaderExcerptTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureV8ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await CreateTemplateTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -466,6 +473,34 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV9Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await RecomputeWordCountsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v10 step (Phase 2 package B): the template library table. The DDL
+    /// lives in <see cref="CreateTemplateTableAsync"/> so the step and
+    /// the already-current safety net share one idempotent
+    /// implementation.
+    /// </summary>
+    private static async Task MigrateToV10Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await CreateTemplateTableAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task CreateTemplateTableAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS DiaryTemplates (
+                Id TEXT NOT NULL PRIMARY KEY,
+                Key TEXT NULL,
+                Name TEXT NOT NULL,
+                Content TEXT NOT NULL,
+                IsBuiltIn INTEGER NOT NULL DEFAULT 0,
+                IsDefault INTEGER NOT NULL DEFAULT 0,
+                SortOrder INTEGER NOT NULL DEFAULT 0,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureV8ObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)

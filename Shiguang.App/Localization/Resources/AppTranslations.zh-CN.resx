@@ -91,6 +91,15 @@
   <data name="Common.Search" xml:space="preserve">
     <value>搜索</value>
   </data>
+  <data name="Desktop.Menu.ManageTemplates" xml:space="preserve">
+    <value>模板管理…</value>
+  </data>
+  <data name="Desktop.Menu.NewFromTemplate" xml:space="preserve">
+    <value>从模板新建…</value>
+  </data>
+  <data name="Desktop.Menu.SaveAsTemplate" xml:space="preserve">
+    <value>存为模板…</value>
+  </data>
   <data name="Menu.Edit" xml:space="preserve">
     <value>编辑</value>
   </data>
@@ -108,6 +117,9 @@
   </data>
   <data name="Menu.View" xml:space="preserve">
     <value>视图</value>
+  </data>
+  <data name="Mobile.Templates.Title" xml:space="preserve">
+    <value>选择模板</value>
   </data>
   <data name="Settings.Language" xml:space="preserve">
     <value>语言</value>
@@ -544,6 +556,75 @@
   <data name="Shell.Status.Updated" xml:space="preserve">
     <value>已更新</value>
   </data>
+  <data name="Template.Name.DailyReview" xml:space="preserve">
+    <value>今日复盘</value>
+  </data>
+  <data name="Template.Name.Evening" xml:space="preserve">
+    <value>晚间复盘</value>
+  </data>
+  <data name="Template.Name.Gratitude" xml:space="preserve">
+    <value>感恩日记</value>
+  </data>
+  <data name="Template.Name.HeartQuestions" xml:space="preserve">
+    <value>心事问答</value>
+  </data>
+  <data name="Template.Name.Monthly" xml:space="preserve">
+    <value>月度回顾</value>
+  </data>
+  <data name="Template.Name.Morning" xml:space="preserve">
+    <value>晨间计划</value>
+  </data>
+  <data name="Template.Name.Reading" xml:space="preserve">
+    <value>读书笔记</value>
+  </data>
+  <data name="Template.Name.ThreeThings" xml:space="preserve">
+    <value>三件小事</value>
+  </data>
+  <data name="Template.Name.Travel" xml:space="preserve">
+    <value>旅行日记</value>
+  </data>
+  <data name="Template.Name.Weekly" xml:space="preserve">
+    <value>周记</value>
+  </data>
+  <data name="Templates.Blank" xml:space="preserve">
+    <value>空白（不使用模板）</value>
+  </data>
+  <data name="Templates.BuiltIn" xml:space="preserve">
+    <value>内置</value>
+  </data>
+  <data name="Templates.ClearDefault" xml:space="preserve">
+    <value>取消默认</value>
+  </data>
+  <data name="Templates.Default" xml:space="preserve">
+    <value>默认</value>
+  </data>
+  <data name="Templates.Delete" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Templates.NameLabel" xml:space="preserve">
+    <value>模板名称</value>
+  </data>
+  <data name="Templates.PickHint" xml:space="preserve">
+    <value>选择一个模板新建日记</value>
+  </data>
+  <data name="Templates.Rename" xml:space="preserve">
+    <value>重命名</value>
+  </data>
+  <data name="Templates.Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Templates.SaveAsHint" xml:space="preserve">
+    <value>为这篇日记的版式起个名字</value>
+  </data>
+  <data name="Templates.SavedStatus" xml:space="preserve">
+    <value>已保存为模板</value>
+  </data>
+  <data name="Templates.SetDefault" xml:space="preserve">
+    <value>设为默认</value>
+  </data>
+  <data name="Templates.Use" xml:space="preserve">
+    <value>使用此模板</value>
+  </data>
   <data name="Window.About" xml:space="preserve">
     <value>关于时光</value>
   </data>
@@ -555,6 +636,9 @@
   </data>
   <data name="Window.Servers" xml:space="preserve">
     <value>服务器（SSH）</value>
+  </data>
+  <data name="Window.Templates" xml:space="preserve">
+    <value>模板</value>
   </data>
   <data name="Window.Terminal" xml:space="preserve">
     <value>SSH · {0}</value>

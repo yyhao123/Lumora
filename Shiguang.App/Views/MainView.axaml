@@ -34,6 +34,8 @@
             <MenuItem Header="{localize:Loc Desktop.Menu.NewDiary}"
                       Command="{Binding NewDiaryCommand}"
                       InputGesture="Ctrl+N" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.NewFromTemplate}"
+                      Command="{Binding NewFromTemplateCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Save}"
                       Command="{Binding SaveCommand}"
                       InputGesture="Ctrl+S" />
@@ -62,6 +64,11 @@
                       Command="{Binding PreviousDayCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.NextDay}"
                       Command="{Binding NextDayCommand}" />
+            <Separator />
+            <MenuItem Header="{localize:Loc Desktop.Menu.SaveAsTemplate}"
+                      Command="{Binding SaveAsTemplateCommand}" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.ManageTemplates}"
+                      Command="{Binding ManageTemplatesCommand}" />
           </MenuItem>
           <MenuItem Header="{localize:Loc Desktop.Menu.Favorites}">
             <MenuItem Header="{localize:Loc Desktop.Menu.ShowFavorites}"

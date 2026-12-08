@@ -91,6 +91,15 @@
   <data name="Common.Search" xml:space="preserve">
     <value>Search</value>
   </data>
+  <data name="Desktop.Menu.ManageTemplates" xml:space="preserve">
+    <value>Manage Templates...</value>
+  </data>
+  <data name="Desktop.Menu.NewFromTemplate" xml:space="preserve">
+    <value>New from Template...</value>
+  </data>
+  <data name="Desktop.Menu.SaveAsTemplate" xml:space="preserve">
+    <value>Save as Template...</value>
+  </data>
   <data name="Menu.Edit" xml:space="preserve">
     <value>Edit</value>
   </data>
@@ -108,6 +117,9 @@
   </data>
   <data name="Menu.View" xml:space="preserve">
     <value>View</value>
+  </data>
+  <data name="Mobile.Templates.Title" xml:space="preserve">
+    <value>Choose a Template</value>
   </data>
   <data name="Settings.Language" xml:space="preserve">
     <value>Language</value>
@@ -544,6 +556,75 @@
   <data name="Shell.Status.Updated" xml:space="preserve">
     <value>Updated</value>
   </data>
+  <data name="Template.Name.DailyReview" xml:space="preserve">
+    <value>Daily Review</value>
+  </data>
+  <data name="Template.Name.Evening" xml:space="preserve">
+    <value>Evening Review</value>
+  </data>
+  <data name="Template.Name.Gratitude" xml:space="preserve">
+    <value>Gratitude Journal</value>
+  </data>
+  <data name="Template.Name.HeartQuestions" xml:space="preserve">
+    <value>Heart Questions</value>
+  </data>
+  <data name="Template.Name.Monthly" xml:space="preserve">
+    <value>Monthly Review</value>
+  </data>
+  <data name="Template.Name.Morning" xml:space="preserve">
+    <value>Morning Plan</value>
+  </data>
+  <data name="Template.Name.Reading" xml:space="preserve">
+    <value>Reading Notes</value>
+  </data>
+  <data name="Template.Name.ThreeThings" xml:space="preserve">
+    <value>Three Small Things</value>
+  </data>
+  <data name="Template.Name.Travel" xml:space="preserve">
+    <value>Travel Journal</value>
+  </data>
+  <data name="Template.Name.Weekly" xml:space="preserve">
+    <value>Weekly Review</value>
+  </data>
+  <data name="Templates.Blank" xml:space="preserve">
+    <value>Blank (no template)</value>
+  </data>
+  <data name="Templates.BuiltIn" xml:space="preserve">
+    <value>Built-in</value>
+  </data>
+  <data name="Templates.ClearDefault" xml:space="preserve">
+    <value>Clear default</value>
+  </data>
+  <data name="Templates.Default" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Templates.Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Templates.NameLabel" xml:space="preserve">
+    <value>Template name</value>
+  </data>
+  <data name="Templates.PickHint" xml:space="preserve">
+    <value>Pick a template for the new entry</value>
+  </data>
+  <data name="Templates.Rename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="Templates.Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Templates.SaveAsHint" xml:space="preserve">
+    <value>Give this entry's layout a name</value>
+  </data>
+  <data name="Templates.SavedStatus" xml:space="preserve">
+    <value>Saved as template</value>
+  </data>
+  <data name="Templates.SetDefault" xml:space="preserve">
+    <value>Set as default</value>
+  </data>
+  <data name="Templates.Use" xml:space="preserve">
+    <value>Use This Template</value>
+  </data>
   <data name="Window.About" xml:space="preserve">
     <value>About Shiguang</value>
   </data>
@@ -555,6 +636,9 @@
   </data>
   <data name="Window.Servers" xml:space="preserve">
     <value>Servers (SSH)</value>
+  </data>
+  <data name="Window.Templates" xml:space="preserve">
+    <value>Templates</value>
   </data>
   <data name="Window.Terminal" xml:space="preserve">
     <value>SSH · {0}</value>
