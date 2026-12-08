@@ -86,6 +86,65 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _markdownPreviewFragment = string.Empty;
 
+    // Markdown live-render channel (batch 1): the view allocates a
+    // fresh epoch every time it pushes a document into the page;
+    // md-content-changed reports are accepted only for the current
+    // epoch with a strictly increasing revision (design §2.4/§3.2).
+    private long _markdownEpoch;
+    private long _markdownRevision;
+
+    /// <summary>The epoch of the Markdown document most recently pushed to the page.</summary>
+    public long MarkdownEpoch => _markdownEpoch;
+
+    /// <summary>
+    /// Allocates the epoch for a document the view is about to push
+    /// into the page and resets the accepted revision, so reports
+    /// from any previous document (or an external reload such as a
+    /// template apply) are recognised as stale.
+    /// </summary>
+    public long BeginMarkdownDocument()
+    {
+        _markdownEpoch++;
+        _markdownRevision = 0;
+        return _markdownEpoch;
+    }
+
+    /// <summary>
+    /// Accepts one md-content-changed report. Returns false (and
+    /// changes nothing) for a stale epoch or a non-increasing
+    /// revision — out-of-order bridge delivery must never rewind the
+    /// source.
+    /// </summary>
+    public bool ApplyMarkdownContentChanged(long epoch, long revision, string source)
+    {
+        if (!IsMarkdownMode || epoch != _markdownEpoch || revision <= _markdownRevision)
+        {
+            return false;
+        }
+
+        _markdownRevision = revision;
+        MarkdownSource = source;
+        return true;
+    }
+
+    /// <summary>
+    /// Accepts a source pulled from the page through getMdSource()
+    /// (save / auto-save): the pull is synchronous with the page, so
+    /// no epoch/revision check applies, but it still flows through
+    /// the single MarkdownSource property.
+    /// </summary>
+    public void AcceptPulledMarkdownSource(string source)
+    {
+        if (IsMarkdownMode)
+        {
+            MarkdownSource = source;
+        }
+    }
+
+    /// <summary>Renders one block slice for the MD channel (null when no renderer is wired).</summary>
+    public MdBlockRenderResult? RenderMarkdownBlock(string slice)
+        => _markdownRenderer?.RenderBlock(slice);
+
     /// <summary>True while the mode-switch confirmation prompt (with its degradation notice) is open.</summary>
     [ObservableProperty]
     private bool _isModeSwitchPromptOpen;
@@ -416,11 +475,47 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             return;
         }
 
+        // Empty-body fast path (mode-model correction, MDLive
+        // fallback): converting an empty document loses nothing in
+        // either direction, so the degradation prompt — whose whole
+        // purpose is warning about loss — must not gate it. A blank
+        // new entry previously demanded the full warning before its
+        // first character could be typed.
+        if (IsCurrentBodyEmpty())
+        {
+            PerformModeSwitch(toMarkdown);
+            return;
+        }
+
         _pendingSwitchToMarkdown = toMarkdown;
         ModeSwitchPromptText = Localizer.GetString(
             toMarkdown ? "Diary.Editor.SwitchToMarkdown.Body" : "Diary.Editor.SwitchToRichText.Body");
         IsModeSwitchPromptOpen = true;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>True when the open body carries no text and no embedded media.</summary>
+    private bool IsCurrentBodyEmpty()
+    {
+        if (IsMarkdownMode)
+        {
+            return string.IsNullOrWhiteSpace(MarkdownSource);
+        }
+
+        if (string.IsNullOrWhiteSpace(Content))
+        {
+            return true;
+        }
+
+        if (Content.Contains("<img", StringComparison.OrdinalIgnoreCase)
+            || Content.Contains("<table", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var text = System.Net.WebUtility.HtmlDecode(
+            System.Text.RegularExpressions.Regex.Replace(Content, "<[^>]+>", string.Empty));
+        return string.IsNullOrWhiteSpace(text);
     }
 
     [RelayCommand]
@@ -432,8 +527,19 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         IsModeSwitchPromptOpen = false;
+        PerformModeSwitch(_pendingSwitchToMarkdown);
+    }
+
+    private void PerformModeSwitch(bool toMarkdown)
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        _pendingSwitchToMarkdown = toMarkdown;
         _suppressDirtyTracking = true;
-        if (_pendingSwitchToMarkdown)
+        if (toMarkdown)
         {
             // Rich text → Markdown: EntryMarkdownExporter.ConvertBody
             // is the documented conversion (see its degradation list).

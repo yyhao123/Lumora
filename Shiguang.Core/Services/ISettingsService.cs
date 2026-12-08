@@ -50,6 +50,9 @@ public static class SettingKeys
     /// <summary>Global theme choice name (Phase 2 package F): System / Light / Dark / EyeCare.</summary>
     public const string AppTheme = "AppTheme";
 
+    /// <summary>Last editor mode chosen for a new entry (MDLive fallback): "RichText" / "Markdown".</summary>
+    public const string NewEntryEditorMode = "NewEntryEditorMode";
+
     /// <summary>Display nickname on the mobile 我的 tab header; absent = the default below.</summary>
     public const string ProfileNickname = "ProfileNickname";
 

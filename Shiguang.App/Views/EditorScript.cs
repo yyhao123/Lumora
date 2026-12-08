@@ -22,6 +22,25 @@ public static class EditorScript
     /// <summary>The argument-free content pull used by save / auto-save.</summary>
     public const string GetContent = "window.shiguang.getContent();";
 
+    /// <summary>The MD channel's content pull (save / auto-save in Markdown mode).</summary>
+    public const string GetMdSource = "window.shiguang.getMdSource();";
+
+    /// <summary>Select the visible channel root: 'rich' or 'markdown' (design §4.1).</summary>
+    public static string SetDocumentMode(string mode)
+        => $"window.shiguang.setDocumentMode({Json(mode)});";
+
+    /// <summary>Load a whole Markdown document (Base64 of its UTF-8 source + document epoch).</summary>
+    public static string SetMarkdownDocument(string base64Payload, long epoch)
+        => $"window.shiguang.setMarkdownDocument({Json(base64Payload)}, {epoch.ToString(CultureInfo.InvariantCulture)});";
+
+    /// <summary>Deliver one block's rendered HTML + span map back to the page (design §3.2).</summary>
+    public static string ApplyMdBlockHtml(long blockId, long epoch, string htmlBase64, string spanMapJson)
+        => $"window.shiguang.applyMdBlockHtml({blockId.ToString(CultureInfo.InvariantCulture)}, {epoch.ToString(CultureInfo.InvariantCulture)}, {Json(htmlBase64)}, {Json(spanMapJson)});";
+
+    /// <summary>Run one MD command in the page (batch 2 operators; unknown names ignored by the page).</summary>
+    public static string ExecMd(string command)
+        => $"window.shiguang.execMd({Json(command)});";
+
     /// <summary>Push a whole document (Base64 of its UTF-8 HTML) into the page.</summary>
     public static string SetContentFromBase64(string base64Payload)
         => $"window.shiguang.setContentFromBase64({Json(base64Payload)});";

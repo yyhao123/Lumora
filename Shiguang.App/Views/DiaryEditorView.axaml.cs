@@ -3,8 +3,11 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Threading;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Theming;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Services;
@@ -62,6 +65,25 @@ public partial class DiaryEditorView : UserControl
         set => SetValue(ShowHeaderBarProperty, value);
     }
 
+    /// <summary>
+    /// Whether Markdown mode uses the native Avalonia text surface
+    /// (whole-source <see cref="TextBox"/>) instead of the WebView
+    /// live-render channel. Defaults to false so desktop rendering is
+    /// unchanged; the mobile shell sets it to true (MDLive fallback
+    /// ruling: three on-device IME failures on the WebView channel —
+    /// the native surface's focus and soft keyboard are owned by the
+    /// platform, like every other text box in the app). Rich-text
+    /// mode always uses the WebView, on every host.
+    /// </summary>
+    public static readonly StyledProperty<bool> UseNativeMarkdownSurfaceProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UseNativeMarkdownSurface), defaultValue: false);
+
+    public bool UseNativeMarkdownSurface
+    {
+        get => GetValue(UseNativeMarkdownSurfaceProperty);
+        set => SetValue(UseNativeMarkdownSurfaceProperty, value);
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
@@ -79,12 +101,17 @@ public partial class DiaryEditorView : UserControl
     private bool _isAutoSaving;
     private bool _isFlushing;
 
-    // Markdown preview (package D): the preview WebView is only ever
-    // navigated, never scripted, so it tracks its adapter with a plain
-    // flag and a pending marker instead of a gate.
-    private readonly DispatcherTimer _previewTimer;
-    private bool _isPreviewAdapterReady;
-    private string _markdownPaneMode = "split";
+    // Native Markdown surface (mobile fallback): whether the user
+    // flipped the pane to its read-only preview half. The preview
+    // WebView's effective visibility also depends on the surface
+    // being active and no modal prompt being open (see
+    // ApplyDocumentSurfaceState).
+    private bool _nativeMdPreviewOn;
+
+    // Markdown live-render channel (batch 1): the epoch of the MD
+    // document most recently pushed into the shell. md-* reports
+    // carrying any other epoch are stale and dropped (design §3.2).
+    private long _markdownEpoch;
 
     // Global theme (package F): the palette comes from the view-model
     // (which owns the theme service); the editor palette is pushed
@@ -96,15 +123,18 @@ public partial class DiaryEditorView : UserControl
         InitializeComponent();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
-        PreviewWebView.AdapterCreated += OnPreviewAdapterCreated;
-        _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        _previewTimer.Tick += (_, _) => NavigatePreview();
         EditorWebView.AdapterCreated += OnWebViewAdapterCreated;
         EditorWebView.AdapterDestroyed += OnWebViewAdapterDestroyed;
         EditorWebView.NavigationStarted += OnWebViewNavigationStarted;
         EditorWebView.NavigationCompleted += OnWebViewNavigationCompleted;
         EditorWebView.ProcessTerminated += OnWebViewProcessTerminated;
         EditorWebView.WebMessageReceived += OnWebViewMessageReceived;
+
+        // Native Markdown surface editing rules (list continuation,
+        // auto-pairing): tunnel handlers so they can intercept Enter
+        // and pair characters before the TextBox applies them.
+        NativeMdTextBox.AddHandler(KeyDownEvent, OnNativeMdTextBoxKeyDown, RoutingStrategies.Tunnel);
+        NativeMdTextBox.AddHandler(TextInputEvent, OnNativeMdTextBoxTextInput, RoutingStrategies.Tunnel);
 
         // Auto-save (Phase 0): while the document is dirty, a UI-thread timer
         // pulls the current HTML from the WebView and saves through the same
@@ -126,16 +156,16 @@ public partial class DiaryEditorView : UserControl
         if (change.Property == ShowFormatBarProperty)
         {
             FormatBar.IsVisible = change.GetNewValue<bool>();
-
-            // The mobile shell (no format bar) gets the edit-only
-            // Markdown pane by default; desktop gets the split view.
-            _markdownPaneMode = change.GetNewValue<bool>() ? "split" : "edit";
-            ApplyMarkdownPaneMode();
         }
 
         if (change.Property == ShowHeaderBarProperty)
         {
             HeaderBar.IsVisible = change.GetNewValue<bool>();
+        }
+
+        if (change.Property == UseNativeMarkdownSurfaceProperty)
+        {
+            ApplyDocumentSurfaceState();
         }
     }
 
@@ -172,10 +202,10 @@ public partial class DiaryEditorView : UserControl
         _currentViewModel.ImageInsertRequested += OnImageInsertRequested;
         _currentViewModel.TextInsertRequested += OnTextInsertRequested;
         _currentViewModel.ThemePaletteChanged += OnThemePaletteChanged;
+        ApplyModeSwitchPromptOverlayState();
         ApplyAutoSaveSettings();
         _ = ApplyCurrentDocumentAsync();
         _ = ApplyEditorAppearanceAsync();
-        SchedulePreviewRefresh();
     }
 
     private async void OnSaveRequested(object? sender, EventArgs e)
@@ -185,12 +215,46 @@ public partial class DiaryEditorView : UserControl
             return;
         }
 
+        if (_currentViewModel.IsMarkdownMode)
+        {
+            // Native surface: the binding already keeps the source in
+            // the view-model — pulling from the WebView here would
+            // overwrite the user's edits with the hidden page's stale
+            // copy. WebView-channel hosts pull as before.
+            if (!IsNativeMarkdownActive)
+            {
+                _currentViewModel.AcceptPulledMarkdownSource(await GetMdSourceAsync());
+            }
+
+            await _currentViewModel.SaveAsync();
+            return;
+        }
+
         var html = await GetEditorHtmlAsync();
         await _currentViewModel.SaveFromEditorAsync(html);
     }
 
     private async void OnEditorCommandRequested(object? sender, string command)
     {
+        if (IsNativeMarkdownActive)
+        {
+            // The mobile insert bar's commands, translated to
+            // Markdown source. (Desktop menu commands such as undo /
+            // redo never reach a native-surface host; the TextBox
+            // handles those keys itself.)
+            switch (command)
+            {
+                case EditorCommands.Divider:
+                    InsertIntoNativeMd("\n\n---\n\n");
+                    break;
+                case EditorCommands.Code:
+                    InsertIntoNativeMd("\n```\n\n```\n", caretBack: 5);
+                    break;
+            }
+
+            return;
+        }
+
         // Forward every command the JS editor understands (undo / redo from
         // the desktop menus; divider / code from the mobile insert bar). The
         // JS exec() dispatch table ignores anything it does not know.
@@ -199,11 +263,26 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnTextInsertRequested(object? sender, string text)
     {
+        if (IsNativeMarkdownActive)
+        {
+            InsertIntoNativeMd(text);
+            return;
+        }
+
         await ExecuteEditorScriptAsync(EditorScript.InsertText(text));
     }
 
     private async void OnImageInsertRequested(object? sender, Shiguang.Core.Attachments.EditorImageInsertResult result)
     {
+        if (IsNativeMarkdownActive)
+        {
+            // Markdown form of the same attachment insert: the stored
+            // (relative) source, which the render pipeline resolves
+            // exactly like the rich channel's data-shiguang-src.
+            InsertIntoNativeMd($"![image]({result.StoredSource})");
+            return;
+        }
+
         await ExecuteEditorScriptAsync(
             EditorScript.InsertImage(result.DisplaySource, "image", result.StoredSource));
     }
@@ -215,7 +294,11 @@ public partial class DiaryEditorView : UserControl
             return;
         }
 
-        if (!viewModel.AutoSaveEnabled || !_gate.IsPageReady || _isApplyingDocument)
+        // Native-surface Markdown needs no WebView page at all: the
+        // binding keeps the source in the view-model, so readiness
+        // of the (hidden) page must not gate its auto-save.
+        var nativeMd = viewModel.IsMarkdownMode && IsNativeMarkdownActive;
+        if (!viewModel.AutoSaveEnabled || _isApplyingDocument || (!nativeMd && !_gate.IsPageReady))
         {
             return;
         }
@@ -223,6 +306,17 @@ public partial class DiaryEditorView : UserControl
         _isAutoSaving = true;
         try
         {
+            if (viewModel.IsMarkdownMode)
+            {
+                if (!nativeMd)
+                {
+                    viewModel.AcceptPulledMarkdownSource(await GetMdSourceAsync());
+                }
+
+                await viewModel.SaveAsync(isAutoSave: true);
+                return;
+            }
+
             var html = await GetEditorHtmlAsync();
             await viewModel.SaveFromEditorAsync(html, isAutoSave: true);
         }
@@ -301,20 +395,31 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnEditorDocumentReloadRequested(object? sender, EventArgs e)
     {
+        // A fresh document always lands on the editing half of the
+        // native surface (the preview is a deliberate detour).
+        if (_nativeMdPreviewOn)
+        {
+            SetNativeMdPreview(false);
+        }
+
         await ApplyCurrentDocumentAsync();
     }
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(DiaryEditorViewModel.IsModeSwitchPromptOpen))
+        {
+            ApplyModeSwitchPromptOverlayState();
+        }
+
+        if (e.PropertyName is nameof(DiaryEditorViewModel.IsMarkdownMode))
+        {
+            ApplyDocumentSurfaceState();
+        }
+
         if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
         {
             await ApplyEditorAppearanceAsync();
-            SchedulePreviewRefresh();
-        }
-
-        if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownPreviewFragment) or nameof(DiaryEditorViewModel.IsMarkdownMode))
-        {
-            SchedulePreviewRefresh();
         }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.AutoSaveIntervalSeconds) or nameof(DiaryEditorViewModel.AutoSaveEnabled))
@@ -403,6 +508,43 @@ public partial class DiaryEditorView : UserControl
             case EditorBridgeMessages.SelectionState:
                 ApplyToolbarState(message.SelectionState);
                 break;
+
+            case EditorBridgeMessages.MdContentChanged:
+                // Only the live MD document may move the source:
+                // wrong mode, stale epoch or a non-increasing
+                // revision are dropped by the view-model.
+                if (message.Source is not null)
+                {
+                    _currentViewModel.ApplyMarkdownContentChanged(
+                        message.Epoch, message.Revision, message.Source);
+                }
+
+                break;
+
+            case EditorBridgeMessages.MdRenderRequest:
+                if (!_currentViewModel.IsMarkdownMode
+                    || message.Epoch != _markdownEpoch
+                    || message.Slice is null)
+                {
+                    return;
+                }
+
+                var rendered = _currentViewModel.RenderMarkdownBlock(message.Slice);
+                if (rendered is null)
+                {
+                    return;
+                }
+
+                var spanMapJson = JsonSerializer.Serialize(rendered.SpanMap, JsonOptions);
+                var htmlBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(rendered.Html));
+                await ExecuteEditorScriptAsync(EditorScript.ApplyMdBlockHtml(
+                    message.BlockId, message.Epoch, htmlBase64, spanMapJson));
+                break;
+
+            case EditorBridgeMessages.MdSelectionState:
+                // Accepted for protocol completeness; the MD toolbar
+                // highlighting lands with the batch-2 operators.
+                break;
         }
     }
 
@@ -423,6 +565,17 @@ public partial class DiaryEditorView : UserControl
             return;
         }
 
+        if (_currentViewModel.IsMarkdownMode)
+        {
+            if (!IsNativeMarkdownActive)
+            {
+                _currentViewModel.AcceptPulledMarkdownSource(await GetMdSourceAsync());
+            }
+
+            await _currentViewModel.SaveAsync();
+            return;
+        }
+
         var html = await GetEditorHtmlAsync();
         await _currentViewModel.SaveFromEditorAsync(html);
     }
@@ -435,82 +588,218 @@ public partial class DiaryEditorView : UserControl
         }
     }
 
+    private void ApplyModeSwitchPromptOverlayState()
+    {
+        // While the mode-switch prompt is open, the document surface
+        // is hidden. The WebView inside RichPane is a native
+        // control: on Android the native view is composited above
+        // Avalonia-rendered overlays, so the blank editor page
+        // (plain SgEditorBackground) painted over the prompt card
+        // and only the slivers of the card outside the WebView's
+        // rect stayed visible — the prompt was unreadable and its
+        // buttons unreachable (user report, S23 Ultra, MDLive B1;
+        // the screenshot's occluding slab samples exactly
+        // #2F3335). Hiding the pane drops the native view while
+        // the modal is up; when the pane returns, the adapter is
+        // recreated and the gate re-applies the document — the
+        // same path the entry-info page collapse already exercises.
+        // The visibility decision itself lives in
+        // ApplyDocumentSurfaceState, which also accounts for the
+        // native Markdown surface and its preview WebView.
+        ApplyDocumentSurfaceState();
+    }
+
+    /// <summary>True while Markdown input is happening on the native surface (mobile fallback hosts).</summary>
+    private bool IsNativeMarkdownActive =>
+        UseNativeMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
+
+    /// <summary>
+    /// Single source of truth for which document surface is visible:
+    /// the native Markdown pane (native-surface hosts in Markdown
+    /// mode), otherwise the WebView RichPane — hidden entirely while
+    /// the mode-switch prompt is open (native-composition occlusion,
+    /// see ApplyModeSwitchPromptOverlayState). The native preview
+    /// WebView follows the same occlusion rule as the RichPane.
+    /// Becoming natively active focuses the text box so the platform
+    /// raises the keyboard on entry, like any other edit page.
+    /// </summary>
+    private void ApplyDocumentSurfaceState()
+    {
+        var native = IsNativeMarkdownActive;
+        var promptOpen = _currentViewModel is { IsModeSwitchPromptOpen: true };
+        var wasNativeVisible = NativeMdPane.IsVisible;
+        NativeMdPane.IsVisible = native;
+        RichPane.IsVisible = !native && !promptOpen;
+        NativeMdPreviewWebView.IsVisible = native && _nativeMdPreviewOn && !promptOpen;
+        NativeMdTextBox.IsVisible = !_nativeMdPreviewOn || !native;
+        if (native && !wasNativeVisible)
+        {
+            Dispatcher.UIThread.Post(() => NativeMdTextBox.Focus());
+        }
+    }
+
+    // ---- Native Markdown surface (mobile fallback) ----------------
+
+    /// <summary>
+    /// Inserts text at the native surface's caret, replacing any
+    /// selection. <paramref name="caretBack"/> moves the caret back
+    /// from the end of the insertion (used to land inside a fenced
+    /// code block's empty middle line).
+    /// </summary>
+    private void InsertIntoNativeMd(string text, int caretBack = 0)
+    {
+        var box = NativeMdTextBox;
+        var current = box.Text ?? string.Empty;
+        var start = Math.Clamp(box.SelectionStart, 0, current.Length);
+        var end = Math.Clamp(box.SelectionEnd, start, current.Length);
+        box.Text = current[..start] + text + current[end..];
+        var caret = start + text.Length - Math.Clamp(caretBack, 0, text.Length);
+        box.SelectionStart = caret;
+        box.SelectionEnd = caret;
+        box.Focus();
+    }
+
+    private void ApplyNativeMdResult((string Text, int SelStart, int SelEnd) result)
+    {
+        var box = NativeMdTextBox;
+        box.Text = result.Text;
+        box.SelectionStart = Math.Clamp(result.SelStart, 0, result.Text.Length);
+        box.SelectionEnd = Math.Clamp(result.SelEnd, 0, result.Text.Length);
+        box.Focus();
+    }
+
+    private void NativeMdBold_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdResult(MarkdownTextEditing.WrapInline(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            "**", LocalizationService.Instance.GetString("Diary.Editor.Tool.Bold")));
+
+    private void NativeMdItalic_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdResult(MarkdownTextEditing.WrapInline(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            "*", LocalizationService.Instance.GetString("Diary.Editor.Tool.Italic")));
+
+    private void NativeMdCode_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdResult(MarkdownTextEditing.WrapInline(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            "`", LocalizationService.Instance.GetString("Diary.Editor.Tool.Code")));
+
+    private void NativeMdLink_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdResult(MarkdownTextEditing.MakeLink(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            LocalizationService.Instance.GetString("Diary.Editor.Tool.Link"),
+            "https://"));
+
+    private void NativeMdHeading_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdCaret(MarkdownTextEditing.ApplyLinePrefix(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            MarkdownTextEditing.LinePrefixKind.Heading));
+
+    private void NativeMdQuote_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdCaret(MarkdownTextEditing.ApplyLinePrefix(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            MarkdownTextEditing.LinePrefixKind.Quote));
+
+    private void NativeMdBullet_Click(object? sender, RoutedEventArgs e)
+        => ApplyNativeMdCaret(MarkdownTextEditing.ApplyLinePrefix(
+            NativeMdTextBox.Text ?? string.Empty,
+            NativeMdTextBox.SelectionStart, NativeMdTextBox.SelectionEnd,
+            MarkdownTextEditing.LinePrefixKind.Bullet));
+
+    private void ApplyNativeMdCaret((string Text, int Caret) result)
+    {
+        var box = NativeMdTextBox;
+        box.Text = result.Text;
+        var caret = Math.Clamp(result.Caret, 0, result.Text.Length);
+        box.SelectionStart = caret;
+        box.SelectionEnd = caret;
+        box.Focus();
+    }
+
+    private void NativeMdPreviewToggle_Click(object? sender, RoutedEventArgs e)
+        => SetNativeMdPreview(!_nativeMdPreviewOn);
+
+    /// <summary>
+    /// Flips the native surface between its editing and preview
+    /// halves. The preview document is rebuilt on every entry (the
+    /// view-model's Markdig fragment for the current source, in the
+    /// shared preview document with the active palette and editor
+    /// font) and shown read-only; the source is never touched.
+    /// </summary>
+    private void SetNativeMdPreview(bool on)
+    {
+        _nativeMdPreviewOn = on;
+        NativeMdPreviewToggle.Content = LocalizationService.Instance.GetString(
+            on ? "Diary.Editor.Markdown.Edit" : "Diary.Editor.Markdown.Preview");
+        if (on && _currentViewModel is not null)
+        {
+            var document = HtmlDocumentBuilder.BuildPreviewDocument(
+                _currentViewModel.MarkdownPreviewFragment,
+                CurrentPalette(),
+                _currentViewModel.SelectedFontFamily,
+                _currentViewModel.SelectedFontSize);
+            NativeMdPreviewWebView.NavigateToString(document);
+        }
+
+        ApplyDocumentSurfaceState();
+        if (!on)
+        {
+            Dispatcher.UIThread.Post(() => NativeMdTextBox.Focus());
+        }
+    }
+
+    private void OnNativeMdTextBoxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None)
+        {
+            return;
+        }
+
+        var box = NativeMdTextBox;
+        var text = box.Text ?? string.Empty;
+        if (MarkdownTextEditing.TryHandleEnter(text, box.CaretIndex, out var newText, out var newCaret))
+        {
+            e.Handled = true;
+            box.Text = newText;
+            box.SelectionStart = newCaret;
+            box.SelectionEnd = newCaret;
+        }
+    }
+
+    private void OnNativeMdTextBoxTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (e.Text is not { Length: 1 } typed)
+        {
+            return;
+        }
+
+        var box = NativeMdTextBox;
+        if (MarkdownTextEditing.TryAutoPair(
+                box.Text ?? string.Empty, box.SelectionStart, box.SelectionEnd, typed[0],
+                out var newText, out var selStart, out var selEnd))
+        {
+            e.Handled = true;
+            box.Text = newText;
+            box.SelectionStart = selStart;
+            box.SelectionEnd = selEnd;
+        }
+    }
+
     private void ReadingButton_Click(object? sender, RoutedEventArgs e)
     {
         _currentViewModel?.RequestReading();
-    }
-
-    private void MarkdownPaneMode_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag })
-        {
-            _markdownPaneMode = tag;
-            ApplyMarkdownPaneMode();
-            NavigatePreview();
-        }
-    }
-
-    private void ApplyMarkdownPaneMode()
-    {
-        var showSource = _markdownPaneMode is "edit" or "split";
-        var showPreview = _markdownPaneMode is "preview" or "split";
-        MdSourcePane.IsVisible = showSource;
-        MdPreviewPane.IsVisible = showPreview;
-        MdColumns.ColumnDefinitions[0].Width = showSource ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        MdColumns.ColumnDefinitions[1].Width = showSource && showPreview ? new GridLength(8) : new GridLength(0);
-        MdColumns.ColumnDefinitions[2].Width = showPreview ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-    }
-
-    private void OnPreviewAdapterCreated(object? sender, WebViewAdapterEventArgs e)
-    {
-        _isPreviewAdapterReady = true;
-        NavigatePreview();
-    }
-
-    private void SchedulePreviewRefresh()
-    {
-        _previewTimer.Stop();
-        _previewTimer.Start();
-    }
-
-    private void NavigatePreview()
-    {
-        if (_currentViewModel is not { IsMarkdownMode: true } viewModel || _markdownPaneMode == "edit")
-        {
-            return;
-        }
-
-        if (!_isPreviewAdapterReady)
-        {
-            // The adapter-created handler navigates when it appears.
-            return;
-        }
-
-        var document = HtmlDocumentBuilder.BuildPreviewDocument(
-            viewModel.MarkdownPreviewFragment,
-            CurrentPalette(),
-            viewModel.SelectedFontFamily,
-            viewModel.SelectedFontSize);
-        try
-        {
-            PreviewWebView.NavigateToString(document);
-        }
-        catch (InvalidOperationException)
-        {
-            // Adapter vanished mid-call; the next adapter-created or
-            // fragment change navigates again.
-        }
     }
 
     private EditorPalette CurrentPalette() => _currentViewModel?.CurrentPalette ?? EditorPalette.Dark;
 
     private void OnThemePaletteChanged(object? sender, EventArgs e)
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            _ = ApplyEditorAppearanceAsync();
-            SchedulePreviewRefresh();
-        });
+        Dispatcher.UIThread.Post(() => _ = ApplyEditorAppearanceAsync());
     }
 
     private Task ApplyCurrentDocumentAsync()
@@ -579,6 +868,41 @@ public partial class DiaryEditorView : UserControl
             // raw is known non-null here: the whitespace check above
             // already returned for null/empty results.
             return raw!;
+        }
+    }
+
+    private async Task<string> GetMdSourceAsync()
+    {
+        if (!_gate.IsPageReady || _currentViewModel is null)
+        {
+            return _currentViewModel?.MarkdownSource ?? string.Empty;
+        }
+
+        string? raw;
+        try
+        {
+            raw = await EditorWebView.InvokeScript(EditorScript.GetMdSource);
+        }
+        catch (InvalidOperationException)
+        {
+            _gate.MarkPageGone();
+            _gate.RequestDocumentApply();
+            _gate.RequestAppearanceApply();
+            return _currentViewModel.MarkdownSource;
+        }
+
+        if (string.IsNullOrEmpty(raw))
+        {
+            return _currentViewModel.MarkdownSource;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? _currentViewModel.MarkdownSource;
+        }
+        catch (JsonException)
+        {
+            return raw;
         }
     }
 
@@ -673,8 +997,25 @@ public partial class DiaryEditorView : UserControl
                 _isApplyingDocument = true;
                 try
                 {
-                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_currentViewModel.EditorHtml));
-                    await EditorWebView.InvokeScript(EditorScript.SetContentFromBase64(payload));
+                    if (_currentViewModel.IsMarkdownMode)
+                    {
+                        // MD channel: pick the root, then load the
+                        // source into MdDocument under a fresh epoch
+                        // (in-flight replies for older epochs die on
+                        // the epoch check in the page and here).
+                        _markdownEpoch = _currentViewModel.BeginMarkdownDocument();
+                        await EditorWebView.InvokeScript(EditorScript.SetDocumentMode("markdown"));
+                        var sourcePayload = Convert.ToBase64String(
+                            Encoding.UTF8.GetBytes(_currentViewModel.MarkdownSource));
+                        await EditorWebView.InvokeScript(
+                            EditorScript.SetMarkdownDocument(sourcePayload, _markdownEpoch));
+                    }
+                    else
+                    {
+                        await EditorWebView.InvokeScript(EditorScript.SetDocumentMode("rich"));
+                        var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_currentViewModel.EditorHtml));
+                        await EditorWebView.InvokeScript(EditorScript.SetContentFromBase64(payload));
+                    }
                 }
                 finally
                 {
@@ -763,6 +1104,19 @@ public partial class DiaryEditorView : UserControl
         public string? DataUrl { get; set; }
 
         public EditorSelectionState? SelectionState { get; set; }
+
+        // Markdown channel payloads (md-* messages).
+        public long Epoch { get; set; }
+
+        public long Revision { get; set; }
+
+        public string? Source { get; set; }
+
+        public long BlockId { get; set; }
+
+        public string? SourceHash { get; set; }
+
+        public string? Slice { get; set; }
     }
 
     private sealed class EditorSelectionState

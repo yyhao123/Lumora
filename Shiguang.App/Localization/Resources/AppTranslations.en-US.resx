@@ -286,6 +286,9 @@
   <data name="Diary.Editor.Tool.Code" xml:space="preserve">
     <value>Code</value>
   </data>
+  <data name="Diary.Editor.Tool.Link" xml:space="preserve">
+    <value>Link</value>
+  </data>
   <data name="Diary.Editor.Tool.Divider" xml:space="preserve">
     <value>Divider</value>
   </data>
@@ -1024,5 +1027,11 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   </data>
   <data name="Settings.Theme.EyeCare" xml:space="preserve">
     <value>Eye care</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Placeholder" xml:space="preserve">
+    <value>Write Markdown here…</value>
+  </data>
+  <data name="Mobile.Templates.NewEntryMode" xml:space="preserve">
+    <value>New entry as</value>
   </data>
 </root>

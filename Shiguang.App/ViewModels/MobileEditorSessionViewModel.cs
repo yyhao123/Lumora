@@ -6,6 +6,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
 using Shiguang.App.Views;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -27,6 +28,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private readonly IFilePickerService _filePickerService;
     private readonly MobileCardActionsViewModel _cardActions;
     private readonly TemplateLibraryViewModel? _templateLibrary;
+    private readonly ISettingsService? _settingsService;
     private DateOnly _templateTargetDate;
 
     [ObservableProperty]
@@ -34,6 +36,35 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
     [ObservableProperty]
     private bool _isTemplateSheetOpen;
+
+    /// <summary>
+    /// The mode a blank new entry will be created in (MDLive
+    /// fallback): chosen in the template sheet, defaulted from the
+    /// persisted last choice, and persisted again whenever it
+    /// changes. Template-picked entries stay rich text (templates
+    /// are an HTML library); this only governs blank creation.
+    /// </summary>
+    [ObservableProperty]
+    private bool _newEntryUsesMarkdown;
+
+    public bool NewEntryUsesRichText => !NewEntryUsesMarkdown;
+
+    partial void OnNewEntryUsesMarkdownChanged(bool value)
+    {
+        OnPropertyChanged(nameof(NewEntryUsesRichText));
+        if (_settingsService is not null)
+        {
+            _ = _settingsService.SetAsync(
+                SettingKeys.NewEntryEditorMode,
+                value ? nameof(EntryEditorMode.Markdown) : nameof(EntryEditorMode.RichText));
+        }
+    }
+
+    [RelayCommand]
+    private void SelectNewEntryRichText() => NewEntryUsesMarkdown = false;
+
+    [RelayCommand]
+    private void SelectNewEntryMarkdown() => NewEntryUsesMarkdown = true;
 
     [ObservableProperty]
     private bool _isMetaSheetOpen;
@@ -50,7 +81,8 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         IFilePickerService filePickerService,
         MobileCardActionsViewModel cardActions,
         ITemplateService? templateService = null,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        ISettingsService? settingsService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         DiaryEditor = diaryEditor;
@@ -58,6 +90,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         _diaryRepository = diaryRepository;
         _filePickerService = filePickerService;
         _cardActions = cardActions;
+        _settingsService = settingsService;
         _templateLibrary = templateService is null
             ? null
             : new TemplateLibraryViewModel(templateService, Localizer);
@@ -236,6 +269,13 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             await _templateLibrary.LoadAsync();
         }
 
+        if (_settingsService is not null)
+        {
+            var saved = await _settingsService.GetAsync(
+                SettingKeys.NewEntryEditorMode, nameof(EntryEditorMode.RichText));
+            NewEntryUsesMarkdown = saved == nameof(EntryEditorMode.Markdown);
+        }
+
         IsTemplateSheetOpen = true;
     }
 
@@ -253,7 +293,9 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private async Task PickBlankTemplateAsync()
     {
         IsTemplateSheetOpen = false;
-        await CreateEntryForDateAsync(_templateTargetDate, null);
+        await CreateEntryForDateAsync(
+            _templateTargetDate, null,
+            NewEntryUsesMarkdown ? EntryEditorMode.Markdown : EntryEditorMode.RichText);
     }
 
     [RelayCommand]
@@ -313,12 +355,14 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// so pin CurrentDate to the target date first — the same pattern
     /// the FAB path uses for today.
     /// </summary>
-    public async Task CreateEntryForDateAsync(DateOnly date, string? templateContent = null)
+    public async Task CreateEntryForDateAsync(
+        DateOnly date, string? templateContent = null,
+        EntryEditorMode editorMode = EntryEditorMode.RichText)
     {
         try
         {
             _diaryList.CurrentDate = date;
-            var entry = await _diaryList.CreateNewEntryAsync(templateContent);
+            var entry = await _diaryList.CreateNewEntryAsync(templateContent, editorMode);
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
             EntryCreated?.Invoke(this, EventArgs.Empty);

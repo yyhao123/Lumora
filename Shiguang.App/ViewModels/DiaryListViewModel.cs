@@ -184,11 +184,14 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// hold many entries; there is no get-or-create semantics anymore),
     /// selects it in the date's list and raises <see cref="EntryCreated"/>.
     /// </summary>
-    public async Task<DiaryEntry> CreateNewEntryAsync(string? templateContent = null)
+    public async Task<DiaryEntry> CreateNewEntryAsync(
+        string? templateContent = null,
+        Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.RichText)
     {
         var now = DateTimeOffset.Now;
         var entry = new DiaryEntry
         {
+            EditorMode = editorMode,
             // Stored sentinel, not the translated label. Mobile treats this
             // exact value as "no title", and the desktop list maps it when
             // drawing the card.

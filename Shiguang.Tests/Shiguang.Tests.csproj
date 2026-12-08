@@ -17,6 +17,10 @@
          Skia text stack (the LayoutProbe setup), initialized once by
          ReaderAvaloniaTestHost. -->
     <PackageReference Include="Avalonia.Headless" />
+    <!-- Markdown live-render batch 1: runs the editor shell's pure
+         MdDocument functions (split / splice / fnv / span locate)
+         straight out of the shipped editor.js. -->
+    <PackageReference Include="Jint" />
     <PackageReference Include="Avalonia.Skia" />
   </ItemGroup>
 

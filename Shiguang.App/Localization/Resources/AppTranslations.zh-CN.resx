@@ -286,6 +286,9 @@
   <data name="Diary.Editor.Tool.Code" xml:space="preserve">
     <value>代码</value>
   </data>
+  <data name="Diary.Editor.Tool.Link" xml:space="preserve">
+    <value>链接</value>
+  </data>
   <data name="Diary.Editor.Tool.Divider" xml:space="preserve">
     <value>分隔线</value>
   </data>
@@ -1024,5 +1027,11 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Settings.Theme.EyeCare" xml:space="preserve">
     <value>护眼</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Placeholder" xml:space="preserve">
+    <value>在这里写 Markdown…</value>
+  </data>
+  <data name="Mobile.Templates.NewEntryMode" xml:space="preserve">
+    <value>新建为</value>
   </data>
 </root>

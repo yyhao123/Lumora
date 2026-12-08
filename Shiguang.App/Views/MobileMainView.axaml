@@ -2223,6 +2223,27 @@
                       Content="{localize:Loc Common.Close}"
                       Command="{Binding Editor.CloseTemplateSheetCommand}" />
             </Grid>
+            <!-- New-entry mode choice (MDLive fallback): governs
+                 BLANK creation only — template picks stay rich text.
+                 The choice is remembered across sessions. -->
+            <StackPanel Orientation="Horizontal"
+                        Spacing="8"
+                        Margin="0,2,0,2">
+              <TextBlock VerticalAlignment="Center"
+                         Text="{localize:Loc Mobile.Templates.NewEntryMode}"
+                         FontSize="13"
+                         Foreground="{DynamicResource SgTextMuted}" />
+              <Button Classes="meta-chip"
+                      Classes.on="{Binding Editor.NewEntryUsesRichText}"
+                      Command="{Binding Editor.SelectNewEntryRichTextCommand}">
+                <TextBlock Text="{localize:Loc Diary.Editor.RichText}" />
+              </Button>
+              <Button Classes="meta-chip"
+                      Classes.on="{Binding Editor.NewEntryUsesMarkdown}"
+                      Command="{Binding Editor.SelectNewEntryMarkdownCommand}">
+                <TextBlock Text="{localize:Loc Diary.Editor.Mode.Markdown}" />
+              </Button>
+            </StackPanel>
             <Button Classes="sheet-row"
                     Command="{Binding Editor.PickBlankTemplateCommand}">
               <TextBlock Text="{localize:Loc Templates.Blank}"
