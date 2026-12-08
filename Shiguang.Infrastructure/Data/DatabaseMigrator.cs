@@ -52,6 +52,11 @@ namespace Shiguang.Infrastructure.Data;
 ///   ruling — excerpts now OUTLIVE their book: deleting a book keeps
 ///   its excerpts as orphans whose jump-to-source is disabled, so
 ///   the stored title snapshot is what an orphan displays.
+/// - v9 (word-count fix): no schema change — every DiaryEntries.WordCount
+///   is recomputed with the corrected WordCounter rule (per-character
+///   counting for Han text). Values stored by the old whitespace-run
+///   rule understated Chinese entries (a whole sentence counted 1), so
+///   statistics totals were wrong for existing rows until re-saved.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -83,6 +88,7 @@ internal static class DatabaseMigrator
         new(6, MigrateToV6Async),
         new(7, MigrateToV7Async),
         new(8, MigrateToV8Async),
+        new(9, MigrateToV9Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -457,6 +463,11 @@ internal static class DatabaseMigrator
         await EnsureV8ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task MigrateToV9Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await RecomputeWordCountsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task EnsureV8ObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         // The excerpt table only exists once the v7 step ran (a
@@ -657,6 +668,47 @@ internal static class DatabaseMigrator
         {
             var wordCount = TextStatistics.CountWords(content);
             if (wordCount == 0)
+            {
+                continue;
+            }
+
+            await using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE DiaryEntries SET WordCount = $wordCount WHERE Id = $id;";
+            update.Parameters.AddWithValue("$wordCount", wordCount);
+            update.Parameters.AddWithValue("$id", id);
+            await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// v9: recomputes every stored WordCount with the current
+    /// <see cref="TextStatistics.CountWords"/> rule, updating only rows
+    /// whose value changes. Idempotent — running it again is a no-op.
+    /// </summary>
+    private static async Task RecomputeWordCountsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // Partial fixtures (e.g. a vault-only v4 database) may legitimately
+        // have no DiaryEntries table yet; the base-schema step creates it.
+        if (!await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var rows = new List<(string Id, string Content, int WordCount)>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.CommandText = "SELECT Id, Content, WordCount FROM DiaryEntries WHERE Content <> '';";
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add((reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
+            }
+        }
+
+        foreach (var (id, content, storedCount) in rows)
+        {
+            var wordCount = TextStatistics.CountWords(content);
+            if (wordCount == storedCount)
             {
                 continue;
             }

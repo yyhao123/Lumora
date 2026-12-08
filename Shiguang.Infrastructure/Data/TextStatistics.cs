@@ -1,13 +1,14 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Shiguang.Core.Text;
 
 namespace Shiguang.Infrastructure.Data;
 
 /// <summary>
 /// Plain-text statistics for stored diary content (HTML or legacy text).
-/// Mirrors the counting rules used by <see cref="EditorDocumentService"/> so
-/// the WordCount column the repository maintains matches what the editor
-/// status bar displays. Public so the app layer can reuse
+/// Word counting delegates to <see cref="WordCounter"/> — the one shared
+/// rule — so the WordCount column the repository maintains matches what
+/// the editor status bar displays. Public so the app layer can reuse
 /// <see cref="ToPlainText"/> as the single stored-content → plain-text
 /// conversion (the card action menu's 复制内容 uses it too) instead of
 /// growing a second HTML-stripping implementation.
@@ -21,8 +22,7 @@ public static partial class TextStatistics
             return 0;
         }
 
-        var compactText = WhitespaceRegex().Replace(ToPlainText(content), " ").Trim();
-        return compactText.Length == 0 ? 0 : WordRegex().Matches(compactText).Count;
+        return WordCounter.Count(ToPlainText(content));
     }
 
     /// <summary>
@@ -47,10 +47,4 @@ public static partial class TextStatistics
 
     [GeneratedRegex(@"<(br|/p|/div|/li|/h1|/h2|/h3|/blockquote|/pre|hr)\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex HtmlLineBreakRegex();
-
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex WhitespaceRegex();
-
-    [GeneratedRegex(@"\S+")]
-    private static partial Regex WordRegex();
 }
