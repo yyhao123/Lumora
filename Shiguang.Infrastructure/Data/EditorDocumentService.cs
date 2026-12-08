@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
+using Shiguang.Core.Text;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -34,7 +35,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
                 .Count(line => !string.IsNullOrWhiteSpace(line));
 
         var compactText = WhitespaceRegex().Replace(plainText, " ").Trim();
-        var words = WordRegex().Matches(compactText).Count;
+        var words = WordCounter.Count(plainText);
 
         return new EditorDocumentStatus(
             compactText.Length,
@@ -209,7 +210,4 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
     [GeneratedRegex("<img\\s+[^>]*src=\"(?<src>data:[^\"]+)\"[^>]*data-shiguang-src=\"(?<stored>[^\"]+)\"[^>]*(?<alt>alt=\"[^\"]*\")?[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex DataImageRegex();
-
-    [GeneratedRegex(@"\S+")]
-    private static partial Regex WordRegex();
 }
