@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Reader;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
 
@@ -14,14 +15,22 @@ public partial class MobileMainView : UserControl
 {
     private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(550);
 
-    /// <summary>Pointer travel (in DIPs) that turns a hold into a scroll and cancels the long-press.</summary>
-    private const double LongPressMoveTolerance = 12;
-
     private MobileMainViewModel? _viewModel;
     private DispatcherTimer? _longPressTimer;
     private MobileEntryCardViewModel? _longPressCandidate;
     private MobileExcerptCardViewModel? _longPressExcerptCandidate;
-    private Point _longPressPoint;
+
+    /// <summary>
+    /// Whether the armed press is still a hold — the reader's
+    /// candidacy rule (B4 fix round 2), reused as-is: the press
+    /// dies on net travel, on accumulated path (rubbing, however
+    /// small its net), or on an external cancel (the list scrolled
+    /// under the press); death is final within the press, and the
+    /// 550 ms tick asks the rule via TryFire instead of trusting
+    /// its own timer. One instance serves both card kinds — a
+    /// press arms exactly one candidacy.
+    /// </summary>
+    private readonly ReaderLongPressCandidate _pressCandidate = new();
 
     public MobileMainView()
     {
@@ -43,6 +52,15 @@ public partial class MobileMainView : UserControl
         AddHandler(PointerMovedEvent, OnShellPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, OnShellPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerCaptureLostEvent, OnShellPointerCaptureLost, RoutingStrategies.Bubble, handledEventsToo: true);
+
+        // A press that lands on a still-moving list (inertia from
+        // the previous fling) or that the user turns into a scroll
+        // must never become a long-press, however still the finger
+        // itself is: any descendant scroller's offset actually
+        // changing under an armed press cancels the candidacy.
+        // Extent/viewport-only changes (a refresh settling) carry
+        // no offset delta and do not count as scrolling.
+        AddHandler(ScrollViewer.ScrollChangedEvent, OnShellScrollChanged, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     // System back (Android gesture / button) reaches the shell
@@ -281,12 +299,21 @@ public partial class MobileMainView : UserControl
     // ---- Entry card long-press (opens the card action dialog) ----
     // The card is a Button whose click opens the entry, so the long-press
     // is timed manually from the shell-level pointer observation
-    // registered in the constructor: a press inside a card starts a
-    // 550 ms timer; a release, a pointer-capture loss (the list taking
-    // the pointer over for scrolling) or a move beyond a small tolerance
-    // cancels it. When the timer fires, the view-model is told to swallow
-    // the click that the finger-lift is about to produce, and the action
-    // dialog opens instead.
+    // registered in the constructor: a press inside a card arms a
+    // candidacy (ReaderLongPressCandidate — the same rule the reader's
+    // selection long-press settled on) and starts a 550 ms timer.
+    // The candidacy is what decides, not the timer: the press stops
+    // being a hold when the finger travels (net displacement), when
+    // it accumulates path (a drag or a rub, however small its net),
+    // when the list actually scrolls under it (offset change — a
+    // press landing on a still-decelerating list, or the user
+    // turning the press into a scroll), on release, or on capture
+    // loss; death is final within the press, so a finger that
+    // dragged and THEN rested never fires. A genuinely still hold
+    // reaches the tick alive, the tick asks the candidacy via
+    // TryFire, and only then is the view-model told to swallow the
+    // click the finger-lift is about to produce and open the
+    // action dialog instead.
 
     private void OnShellPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -305,7 +332,7 @@ public partial class MobileMainView : UserControl
         CancelLongPress();
         _longPressCandidate = card;
         _longPressExcerptCandidate = excerptCard;
-        _longPressPoint = e.GetPosition(this);
+        _pressCandidate.Press(e.GetPosition(this));
         _longPressTimer = new DispatcherTimer { Interval = LongPressDuration };
         _longPressTimer.Tick += OnLongPressTimerTick;
         _longPressTimer.Start();
@@ -318,10 +345,24 @@ public partial class MobileMainView : UserControl
             return;
         }
 
-        var position = e.GetPosition(this);
-        if (Math.Abs(position.X - _longPressPoint.X) > LongPressMoveTolerance
-            || Math.Abs(position.Y - _longPressPoint.Y) > LongPressMoveTolerance)
+        if (!_pressCandidate.ObserveMove(e.GetPosition(this)))
         {
+            CancelLongPress();
+        }
+    }
+
+    private void OnShellScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_longPressCandidate is null && _longPressExcerptCandidate is null)
+        {
+            return;
+        }
+
+        // Only an actual offset change is scrolling; extent or
+        // viewport changes from layout settling are not.
+        if (e.OffsetDelta.X != 0 || e.OffsetDelta.Y != 0)
+        {
+            _pressCandidate.Cancel();
             CancelLongPress();
         }
     }
@@ -340,8 +381,14 @@ public partial class MobileMainView : UserControl
     {
         var card = _longPressCandidate;
         var excerptCard = _longPressExcerptCandidate;
+
+        // The tick does not decide — the candidacy does. A press
+        // that dragged, rubbed or scrolled is already dead here
+        // (its handlers normally stop the timer first; this is the
+        // same discipline the reader's tick follows).
+        var fired = _pressCandidate.TryFire();
         CancelLongPress();
-        if (_viewModel is null)
+        if (!fired || _viewModel is null)
         {
             return;
         }
@@ -367,6 +414,7 @@ public partial class MobileMainView : UserControl
             _longPressTimer = null;
         }
 
+        _pressCandidate.Cancel();
         _longPressCandidate = null;
         _longPressExcerptCandidate = null;
     }

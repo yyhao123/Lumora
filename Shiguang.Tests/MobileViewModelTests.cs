@@ -355,6 +355,34 @@ public sealed class MobileViewModelTests
         Assert.False(viewModel.TryConsumeSuppression(Guid.NewGuid()));
     }
 
+    [Fact]
+    public void CardActions_Suppression_LivesForTheMenuSession_AndDiesWhenTheSheetCloses()
+    {
+        var repository = new FakeDiaryRepository();
+        var entry = Entry("Diary", 2026, 7, 12);
+        repository.Entries.Add(entry);
+        var viewModel = CreateCardActions(repository);
+
+        // The tick's order: arm the suppression, then open the sheet.
+        // Opening must not clear what was just armed (the false→true
+        // transition), and the suppression must still be there for
+        // the release click no matter how long the press is held —
+        // there is no clock in this contract anymore.
+        viewModel.SuppressNextCardOpen(entry.Id);
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+        Assert.True(viewModel.IsCardSheetOpen);
+        Assert.True(viewModel.TryConsumeSuppression(entry.Id));
+
+        // If the release click never arrived (capture lost after
+        // the menu opened), the suppression dies with the sheet
+        // instead of eating the next genuine tap on the card.
+        viewModel.SuppressNextCardOpen(entry.Id);
+        viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(entry));
+        viewModel.CloseCardSheetCommand.Execute(null);
+        Assert.False(viewModel.IsCardSheetOpen);
+        Assert.False(viewModel.TryConsumeSuppression(entry.Id));
+    }
+
     // ---- MobileEditorSessionViewModel ----
 
     [Fact]

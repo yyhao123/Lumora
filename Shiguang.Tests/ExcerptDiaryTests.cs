@@ -363,6 +363,31 @@ public sealed class ExcerptDiaryTests
         Assert.False(actions.TryConsumeSuppression(excerpt.Id));
     }
 
+    [Fact]
+    public void Actions_Suppression_LivesForTheMenuSession_AndDiesWhenTheSheetCloses()
+    {
+        var readerRepository = new FakeReaderRepository();
+        var clipboard = new RecordingClipboardService();
+        var excerpt = Excerpt(Guid.NewGuid(), "会话抑制引文", DateTimeOffset.UtcNow, "某书");
+        var actions = new MobileExcerptActionsViewModel(readerRepository, clipboard);
+        var card = new MobileExcerptCardViewModel(excerpt);
+
+        // Same session contract as the diary card actions: arming
+        // then opening keeps the suppression for the release click
+        // (no wall-clock window), and a sheet that closes without
+        // the click ever arriving takes the suppression with it.
+        actions.SuppressNextOpen(excerpt.Id);
+        actions.OpenSheetCommand.Execute(card);
+        Assert.True(actions.IsSheetOpen);
+        Assert.True(actions.TryConsumeSuppression(excerpt.Id));
+
+        actions.SuppressNextOpen(excerpt.Id);
+        actions.OpenSheetCommand.Execute(card);
+        actions.CloseExcerptSheetCommand.Execute(null);
+        Assert.False(actions.IsSheetOpen);
+        Assert.False(actions.TryConsumeSuppression(excerpt.Id));
+    }
+
     // ------------------------------------------------------------ detail page: note discipline + jump gate
 
     private static MobileExcerptDetailViewModel CreateDetail(
