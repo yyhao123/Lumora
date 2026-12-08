@@ -10,8 +10,8 @@
     <fmt:DiaryTitleConverter x:Key="DiaryTitle" />
     <fmt:DiaryTimestampConverter x:Key="DiaryTimestamp" />
   </UserControl.Resources>
-  <Border Background="#2F3335"
-          BorderBrush="#242729"
+  <Border Background="{DynamicResource SgEditorBackground}"
+          BorderBrush="{DynamicResource SgBackground}"
           BorderThickness="0,0,0,1"
           Padding="10">
     <Grid RowDefinitions="Auto,*">
@@ -32,7 +32,7 @@
       <ListBox Grid.Row="1"
                Margin="0,8,0,0"
                MaxHeight="118"
-               Background="#303436"
+               Background="{DynamicResource SgInputBackground}"
                ScrollViewer.HorizontalScrollBarVisibility="Auto"
                ScrollViewer.VerticalScrollBarVisibility="Disabled"
                ItemsSource="{Binding Entries}"
@@ -47,7 +47,7 @@
             <Border Width="210"
                     Margin="4"
                     Padding="10"
-                    Background="#3B4043"
+                    Background="{DynamicResource SgControlBackground}"
                     CornerRadius="4">
               <StackPanel>
                 <TextBlock Text="{Binding Title, Converter={StaticResource DiaryTitle}}"

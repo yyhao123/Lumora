@@ -29,7 +29,9 @@ namespace Shiguang.App.Views;
 ///   (selection-state, an object of booleans keyed by command name).
 /// - C# → JS: script invocations on <c>window.shiguang</c> —
 ///   <c>setContentFromBase64(base64)</c>, <c>getContent()</c>,
-///   <c>setAppearance(fontFamily, fontSize)</c>, <c>exec(command)</c>
+///   <c>setAppearance(fontFamily, fontSize)</c>,
+///   <c>setTheme(paletteJson)</c> (global theme sync, Phase 2 F),
+///   <c>exec(command)</c>
 ///   (see <see cref="EditorCommands"/>), <c>insertText(text)</c>,
 ///   <c>insertImage(url, alt, storedSource)</c>. Invocations are built
 ///   ONLY by <see cref="EditorScript"/> with JSON-encoded arguments;

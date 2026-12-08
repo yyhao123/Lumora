@@ -299,6 +299,11 @@ internal sealed class FakeDocumentService : IEditorDocumentService
         return new EditorDocumentStatus(content.Length, 0, 1, isDirty, isDirty ? "Draft" : "Saved");
     }
 
+    public EditorDocumentStatus GetMarkdownStatus(string markdownSource, bool isDirty)
+    {
+        return new EditorDocumentStatus(markdownSource.Length, 0, 1, isDirty, isDirty ? "Draft" : "Saved");
+    }
+
     public string ToEditableHtml(string storedContent)
     {
         return storedContent;

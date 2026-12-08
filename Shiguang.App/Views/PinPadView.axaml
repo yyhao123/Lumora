@@ -5,8 +5,8 @@
              x:DataType="vm:AppLockViewModel">
   <UserControl.Styles>
     <Style Selector="Button.pad-key">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="MinHeight" Value="56" />
@@ -30,11 +30,11 @@
                HorizontalAlignment="Center"
                FontSize="24"
                LetterSpacing="6"
-               Foreground="#F59E0B" />
+               Foreground="{DynamicResource SgAccent}" />
     <TextBlock Text="{Binding PadError}"
                HorizontalAlignment="Center"
                FontSize="13"
-               Foreground="#F87171"
+               Foreground="{DynamicResource SgDanger}"
                IsVisible="{Binding HasPadError}" />
     <UniformGrid Columns="3"
                  Rows="4">
@@ -60,8 +60,8 @@
             MinHeight="50"
             FontSize="16"
             FontWeight="SemiBold"
-            Background="#F59E0B"
-            Foreground="#1F2325"
+            Background="{DynamicResource SgAccent}"
+            Foreground="{DynamicResource SgOnAccent}"
             HorizontalAlignment="Stretch"
             HorizontalContentAlignment="Center"
             IsEnabled="{Binding CanConfirm}"
@@ -74,8 +74,8 @@
     <Button Content="使用指纹 / 面容解锁"
             MinHeight="48"
             FontSize="15"
-            Background="#3A3F42"
-            BorderBrush="#4A4F52"
+            Background="{DynamicResource SgControlBackground}"
+            BorderBrush="{DynamicResource SgBorderStrong}"
             BorderThickness="1"
             CornerRadius="10"
             HorizontalAlignment="Stretch"

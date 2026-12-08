@@ -10,10 +10,19 @@ namespace Shiguang.Core.Services;
 /// tag header, then the body) for the mobile entry info page's export and
 /// share actions. The body conversion is deliberately minimal: stored
 /// content is HTML, and the converter covers the constructs the editor
-/// produces — paragraphs, line breaks, headings, bold / italic, lists,
-/// quotes, code blocks, dividers and images (kept as their stored
+/// produces — paragraphs, line breaks, headings, bold / italic /
+/// strikethrough, ordered and unordered lists, quotes, code blocks,
+/// inline code, links, dividers and images (kept as their stored
 /// "attachments/…" relative reference). Legacy plain-text / markdown
 /// content (not starting with '&lt;') passes through unchanged.
+///
+/// <see cref="ConvertBody"/> is also the rich-text → Markdown
+/// conversion used by the editor's mode switch (Phase 2 package D).
+/// Its degradation rules are the documented contract of that switch:
+/// inline styles with no Markdown equivalent (underline, text color,
+/// font size) are dropped keeping the text; nested lists are
+/// flattened; tables (not producible by the editor today) degrade to
+/// pipe-separated text lines.
 /// </summary>
 public static partial class EntryMarkdownExporter
 {
@@ -82,14 +91,39 @@ public static partial class EntryMarkdownExporter
             return $"\n\n![图片]({source})\n\n";
         });
 
+        // Ordered lists first: their items are numbered before the
+        // generic list-item pass turns every remaining <li> into a
+        // bullet. Nested lists flatten into the parent sequence.
+        html = OrderedListRegex().Replace(html, match =>
+        {
+            var items = ListItemRegex().Matches(match.Groups["body"].Value);
+            var lines = new StringBuilder();
+            for (var i = 0; i < items.Count; i++)
+            {
+                lines.Append("\n").Append(i + 1).Append(". ").Append(items[i].Groups[1].Value);
+            }
+
+            return lines.Append('\n').ToString();
+        });
+
+        // Tables degrade to pipe-separated text lines (the editor
+        // cannot produce tables yet; this keeps cell text readable
+        // instead of running it together when foreign HTML appears).
+        html = TableCellEndRegex().Replace(html, " | ");
+        html = TableRowEndRegex().Replace(html, "\n");
+
         html = HeadingRegex().Replace(html, match =>
         {
             var level = int.Parse(match.Groups["level"].Value);
             return $"\n\n{new string('#', level)} {StripTags(match.Groups["body"].Value).Trim()}\n\n";
         });
 
+        html = LinkRegex().Replace(html, match =>
+            $"[{StripTags(match.Groups["text"].Value).Trim()}]({match.Groups["href"].Value})");
         html = BoldRegex().Replace(html, "**$1**");
         html = ItalicRegex().Replace(html, "*$1*");
+        html = StrikeRegex().Replace(html, "~~$1~~");
+        html = InlineCodeRegex().Replace(html, "`$1`");
         html = ListItemRegex().Replace(html, "\n- $1");
         html = DividerRegex().Replace(html, "\n\n---\n\n");
         html = BlockquoteRegex().Replace(html, match =>
@@ -137,6 +171,24 @@ public static partial class EntryMarkdownExporter
 
     [GeneratedRegex("<(?:em|i)>(.*?)</(?:em|i)>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex ItalicRegex();
+
+    [GeneratedRegex("<ol[^>]*>(?<body>.*?)</ol>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex OrderedListRegex();
+
+    [GeneratedRegex("</t[dh]>", RegexOptions.IgnoreCase)]
+    private static partial Regex TableCellEndRegex();
+
+    [GeneratedRegex("</tr>", RegexOptions.IgnoreCase)]
+    private static partial Regex TableRowEndRegex();
+
+    [GeneratedRegex("<a[^>]*href=\"(?<href>[^\"]*)\"[^>]*>(?<text>.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex LinkRegex();
+
+    [GeneratedRegex("<(?:s|del|strike)>(.*?)</(?:s|del|strike)>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex StrikeRegex();
+
+    [GeneratedRegex("<code>(.*?)</code>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex InlineCodeRegex();
 
     [GeneratedRegex("<li[^>]*>(.*?)</li>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex ListItemRegex();

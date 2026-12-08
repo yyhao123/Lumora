@@ -39,6 +39,10 @@
         <PackageVersion Include="SSH.NET" Version="2026.0.1" />
         <PackageVersion Include="Terminal.Avalonia" Version="0.4.7" />
         <PackageVersion Include="Terminal.Pty" Version="0.4.7" />
+        <!-- Phase 2 package D: Markdown rendering (MD → HTML) for the
+             Markdown editing mode's live preview, the reading view and
+             the MD → rich-text mode switch. Markdig is BSD-2-Clause. -->
+        <PackageVersion Include="Markdig" Version="0.41.3" />
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />

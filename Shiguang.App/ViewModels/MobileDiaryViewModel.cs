@@ -99,12 +99,6 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     public bool IsReviewSegment => DiarySegment == ReviewSegmentIndex;
 
-    public string StreamSegmentForeground => IsStreamSegment ? "#F59E0B" : "#9BA1A5";
-
-    public string ArchiveSegmentForeground => IsArchiveSegment ? "#F59E0B" : "#9BA1A5";
-
-    public string ReviewSegmentForeground => IsReviewSegment ? "#F59E0B" : "#9BA1A5";
-
     public FontWeight StreamSegmentWeight => IsStreamSegment ? FontWeight.Bold : FontWeight.Normal;
 
     public FontWeight ArchiveSegmentWeight => IsArchiveSegment ? FontWeight.Bold : FontWeight.Normal;
@@ -116,9 +110,6 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsStreamSegment));
         OnPropertyChanged(nameof(IsArchiveSegment));
         OnPropertyChanged(nameof(IsReviewSegment));
-        OnPropertyChanged(nameof(StreamSegmentForeground));
-        OnPropertyChanged(nameof(ArchiveSegmentForeground));
-        OnPropertyChanged(nameof(ReviewSegmentForeground));
         OnPropertyChanged(nameof(StreamSegmentWeight));
         OnPropertyChanged(nameof(ArchiveSegmentWeight));
         OnPropertyChanged(nameof(ReviewSegmentWeight));

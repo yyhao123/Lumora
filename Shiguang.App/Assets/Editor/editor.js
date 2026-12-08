@@ -140,6 +140,29 @@
         : fontFamily;
       editor.style.fontSize = `${fontSize}px`;
     },
+    setTheme(theme) {
+      // Global theme sync (Phase 2 package F): the host pushes the
+      // active palette as a JSON object; each known key maps to one
+      // CSS variable in editor.html. Unknown keys are ignored.
+      if (!theme || typeof theme !== 'object') {
+        return;
+      }
+      const variables = {
+        background: '--sg-bg',
+        foreground: '--sg-fg',
+        muted: '--sg-muted',
+        accent: '--sg-accent',
+        codeBackground: '--sg-code-bg',
+        codeBorder: '--sg-code-border',
+        divider: '--sg-divider'
+      };
+      const style = document.documentElement.style;
+      Object.keys(variables).forEach(key => {
+        if (typeof theme[key] === 'string' && theme[key]) {
+          style.setProperty(variables[key], theme[key]);
+        }
+      });
+    },
     exec(command) {
       editor.focus();
       const handler = ExecHandlers[command];

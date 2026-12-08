@@ -976,4 +976,53 @@
   <data name="Mobile.Excerpt.Truncated" xml:space="preserve">
     <value>批注已达 {0} 字上限，已截断</value>
   </data>
+  <data name="Diary.Editor.Mode.Markdown" xml:space="preserve">
+    <value>Markdown</value>
+  </data>
+  <data name="Diary.Editor.Reading" xml:space="preserve">
+    <value>阅读</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Edit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Preview" xml:space="preserve">
+    <value>预览</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Split" xml:space="preserve">
+    <value>分屏</value>
+  </data>
+  <data name="Diary.Editor.SwitchToMarkdown.Body" xml:space="preserve">
+    <value>切换到 Markdown 模式？
+
+正文将转换为 Markdown 源码，以后按源码编辑。以下富文本效果无法用 Markdown 表达，转换后会丢失或降级：
+· 下划线、文字颜色、字号等行内样式将被去掉（文字保留）
+· 嵌套列表会被拍平为一层
+· 表格会降级为竖线分隔的纯文本行
+· 标题只保留一至三级
+
+转换前请确认。切换后可以再切回富文本，但已丢失的效果无法恢复。</value>
+  </data>
+  <data name="Diary.Editor.SwitchToRichText.Body" xml:space="preserve">
+    <value>切换到富文本模式？
+
+Markdown 源码将被渲染为排版后的富文本并保存。切换后无法再恢复 Markdown 源码形式（内容本身不会丢失）。</value>
+  </data>
+  <data name="Settings.Theme" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="Settings.Theme.Hint" xml:space="preserve">
+    <value>立即生效。移动端默认深色，同样服从此设置。</value>
+  </data>
+  <data name="Settings.Theme.System" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="Settings.Theme.Light" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="Settings.Theme.Dark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="Settings.Theme.EyeCare" xml:space="preserve">
+    <value>护眼</value>
+  </data>
 </root>

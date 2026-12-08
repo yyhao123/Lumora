@@ -62,6 +62,10 @@ namespace Shiguang.Infrastructure.Data;
 ///   (deterministic ids), user rows are created by "save as template";
 ///   IsDefault marks the single template the plain new-entry action
 ///   applies. Templates are never part of the FTS index.
+/// - v11 (Phase 2 package D): DiaryEntries gains EditorMode (0 =
+///   rich text, 1 = Markdown), remembered per entry. Every existing
+///   row is rich text by construction, so the column default of 0 is
+///   the backfill.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -95,6 +99,7 @@ internal static class DatabaseMigrator
         new(8, MigrateToV8Async),
         new(9, MigrateToV9Async),
         new(10, MigrateToV10Async),
+        new(11, MigrateToV11Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -121,6 +126,7 @@ internal static class DatabaseMigrator
                 await CreateReaderExcerptTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureV8ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateTemplateTableAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureEntryEditorModeColumnAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -484,6 +490,39 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV10Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await CreateTemplateTableAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v11 step (Phase 2 package D): the per-entry editor-mode column.
+    /// Like the v8 step, the work lives in
+    /// <see cref="EnsureEntryEditorModeColumnAsync"/> so the step and
+    /// the already-current safety net share one idempotent
+    /// implementation.
+    /// </summary>
+    private static async Task MigrateToV11Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureEntryEditorModeColumnAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureEntryEditorModeColumnAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // The column only exists once the base DiaryEntries table does
+        // (a database below v2 reaches v11 through the earlier steps
+        // first, so this is a guard, not the normal path).
+        if (!await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var columns = await GetColumnNamesAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false);
+        if (!columns.Contains("EditorMode"))
+        {
+            // DEFAULT 0 backfills every existing row: pre-v11 entries
+            // are all rich text, which is value 0.
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryEntries ADD COLUMN EditorMode INTEGER NOT NULL DEFAULT 0;
+                """, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task CreateTemplateTableAsync(SqliteConnection connection, CancellationToken cancellationToken)

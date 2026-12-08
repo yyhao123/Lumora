@@ -53,7 +53,7 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryStatisticsService, DiaryStatisticsService>();
         services.AddSingleton<IDiaryTimelineService, DiaryTimelineService>();
         services.AddSingleton<IEditorDocumentService, EditorDocumentService>();
-        services.AddSingleton<IMarkdownRenderService, PlainMarkdownRenderService>();
+        services.AddSingleton<IMarkdownRenderService, MarkdownRenderService>();
         services.AddSingleton<ITemplateService, SqliteTemplateService>();
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<ISettingsService, SqliteSettingsService>();
@@ -248,6 +248,7 @@ public static class AppBootstrapper
             shareIsDefaultImplementation: shareIsDefault,
             exportIsDefaultImplementation: exportIsDefault);
         services.AddSingleton(new PlatformCapabilityStatus(capabilityWarnings));
+        services.AddSingleton<Theming.AppThemeService>();
         foreach (var warning in capabilityWarnings)
         {
             CrashLog.Step($"WARNING platform capability degraded: {warning}");

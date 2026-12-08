@@ -47,6 +47,17 @@ public partial class App : Application
             _serviceProvider = AppBootstrapper.BuildServiceProvider();
             CrashLog.Step("service provider built");
 
+            // Global theme (Phase 2 package F): load the persisted
+            // choice and apply it before the first window appears.
+            // Fire-and-forget: a settings read failure leaves the
+            // XAML-declared Dark default in place.
+            var themeService = _serviceProvider.GetService<Theming.AppThemeService>();
+            if (themeService is not null)
+            {
+                _ = themeService.InitializeAsync();
+                CrashLog.Step("theme service initializing");
+            }
+
             // Vault background policy: when the app leaves the
             // foreground the session starts its background clock (and
             // the still-visible surface is already behind FLAG_SECURE

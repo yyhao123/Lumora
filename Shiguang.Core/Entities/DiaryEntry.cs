@@ -9,6 +9,15 @@ public sealed class DiaryEntry
     public string Content { get; set; } = string.Empty;
 
     /// <summary>
+    /// The mode this entry is authored in (Phase 2 package D). Decides
+    /// how <see cref="Content"/> is interpreted: stored HTML for
+    /// <see cref="EntryEditorMode.RichText"/>, raw Markdown source for
+    /// <see cref="EntryEditorMode.Markdown"/>. Remembered per entry —
+    /// reopening an entry restores the mode it was written in.
+    /// </summary>
+    public EntryEditorMode EditorMode { get; set; } = EntryEditorMode.RichText;
+
+    /// <summary>
     /// The calendar date this entry belongs to. Deliberately separate from
     /// <see cref="CreatedAt"/> so back-dated entries and multiple entries per
     /// day work: lists and the calendar filter on DiaryDate.

@@ -10,7 +10,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
 {
     private const string EntryColumns = """
         Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
-        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt
+        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode
         """;
 
     private readonly string _connectionString;
@@ -207,10 +207,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
         command.CommandText = """
             INSERT INTO DiaryEntries (
                 Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
-                IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt)
+                IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode)
             VALUES (
                 $id, $title, $content, $diaryDate, $bookId, $categoryId, $mood, $weather,
-                $isPinned, $isFavorite, $deletedAt, $wordCount, $createdAt, $updatedAt)
+                $isPinned, $isFavorite, $deletedAt, $wordCount, $createdAt, $updatedAt, $editorMode)
             ON CONFLICT(Id) DO UPDATE SET
                 Title = excluded.Title,
                 Content = excluded.Content,
@@ -223,8 +223,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
                 IsFavorite = excluded.IsFavorite,
                 DeletedAt = excluded.DeletedAt,
                 WordCount = excluded.WordCount,
-                UpdatedAt = excluded.UpdatedAt;
+                UpdatedAt = excluded.UpdatedAt,
+                EditorMode = excluded.EditorMode;
             """;
+        command.Parameters.AddWithValue("$editorMode", (int)entry.EditorMode);
         command.Parameters.AddWithValue("$id", entry.Id.ToString());
         command.Parameters.AddWithValue("$title", entry.Title);
         command.Parameters.AddWithValue("$content", entry.Content);
@@ -387,7 +389,8 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
             DeletedAt = reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10)),
             WordCount = reader.GetInt32(11),
             CreatedAt = DateTimeOffset.Parse(reader.GetString(12)),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(13))
+            UpdatedAt = DateTimeOffset.Parse(reader.GetString(13)),
+            EditorMode = (EntryEditorMode)reader.GetInt32(14)
         };
     }
 }

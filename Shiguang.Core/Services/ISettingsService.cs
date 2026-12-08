@@ -47,10 +47,16 @@ public static class SettingKeys
     /// <summary>On-this-day push time as minutes after local midnight (int).</summary>
     public const string ReminderOnThisDayTimeMinutes = "ReminderOnThisDayTimeMinutes";
 
+    /// <summary>Global theme choice name (Phase 2 package F): System / Light / Dark / EyeCare.</summary>
+    public const string AppTheme = "AppTheme";
+
     /// <summary>Display nickname on the mobile 我的 tab header; absent = the default below.</summary>
     public const string ProfileNickname = "ProfileNickname";
 
     public const string DefaultProfileNickname = "我的时光";
+
+    /// <summary>The shipped default theme is the dark + amber定版.</summary>
+    public const string DefaultAppTheme = "Dark";
 
     public const string DefaultEditorFontFamily = "Default";
     public const int DefaultEditorFontSize = 15;

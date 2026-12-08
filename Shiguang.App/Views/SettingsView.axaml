@@ -4,7 +4,7 @@
              xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
-  <Border Background="#2B2F31"
+  <Border Background="{DynamicResource SgPanelBackground}"
           Padding="20">
     <StackPanel Spacing="14"
                 Width="340">
@@ -39,6 +39,22 @@
       </StackPanel>
 
       <StackPanel Spacing="4">
+        <TextBlock Text="{localize:Loc Settings.Theme}" Opacity="0.8" />
+        <ComboBox HorizontalAlignment="Stretch"
+                  ItemsSource="{Binding ThemeOptions}"
+                  SelectedItem="{Binding SelectedThemeOption}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ThemeOption">
+              <TextBlock Text="{Binding Display}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Text="{localize:Loc Settings.Theme.Hint}"
+                   Opacity="0.6"
+                   FontSize="12" />
+      </StackPanel>
+
+      <StackPanel Spacing="4">
         <TextBlock Text="{localize:Loc Settings.Language}" Opacity="0.8" />
         <ComboBox HorizontalAlignment="Stretch"
                   ItemsSource="{Binding LanguageOptions}"
@@ -69,7 +85,7 @@
       <!-- About entry at the foot of the settings dialog, mirroring the
            mobile settings page (plan §2: 双端一致). -->
       <Border Height="1"
-              Background="#45494C"
+              Background="{DynamicResource SgControlHover}"
               Margin="0,4,0,0" />
       <Button Command="{Binding OpenAboutCommand}"
               Background="Transparent"
@@ -84,7 +100,7 @@
                      VerticalAlignment="Center" />
           <TextBlock Text="›"
                      FontSize="15"
-                     Foreground="#F59E0B"
+                     Foreground="{DynamicResource SgAccent}"
                      VerticalAlignment="Center" />
         </StackPanel>
       </Button>

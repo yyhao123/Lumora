@@ -20,6 +20,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private readonly IDiarySearchService _searchService;
     private readonly INavigationService _navigationService;
     private readonly ISettingsService _settingsService;
+    private readonly IEditorDocumentService? _documentService;
+    private readonly IMarkdownRenderService? _markdownRenderer;
+    private readonly Theming.AppThemeService? _themeService;
     private readonly IFuXLocalizer _localizer;
     private readonly IFilePickerService _filePickerService;
     private readonly ITemplateService _templateService;
@@ -77,9 +80,16 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         AboutViewModel about,
         ReaderShelfViewModel reader,
         ReaderSessionViewModel readerSession,
-        IFuXLocalizer localizer)
+        IFuXLocalizer localizer,
+        IEditorDocumentService? documentService = null,
+        IMarkdownRenderService? markdownRenderer = null,
+        Theming.AppThemeService? themeService = null)
         : base(localizer)
     {
+        _documentService = documentService;
+        _markdownRenderer = markdownRenderer;
+        _themeService = themeService;
+        diaryEditor.ReadingRequested += OnEditorReadingRequested;
         Servers = servers;
         Reader = reader;
         ReaderSession = readerSession;
@@ -213,6 +223,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the Settings dialog with the supplied view-model.</summary>
     public event EventHandler<SettingsViewModel>? SettingsRequested;
+
+    /// <summary>View should open the reading window (Phase 2 package F) with the supplied view-model.</summary>
+    public event EventHandler<ReadingViewModel>? EntryReadingRequested;
 
     /// <summary>View should open the Servers (SSH hosts) dialog with the shell's servers view-model.</summary>
     public event EventHandler<SshServersViewModel>? ServersRequested;
@@ -561,7 +574,25 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void OpenSettings()
     {
-        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer));
+        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer, _themeService));
+    }
+
+    private void OnEditorReadingRequested(object? sender, EventArgs e)
+    {
+        if (DiaryEditor.CurrentEntry is not { } entry || _documentService is null || _markdownRenderer is null)
+        {
+            return;
+        }
+
+        var viewModel = ReadingViewModel.Create(
+            entry,
+            _documentService,
+            _markdownRenderer,
+            _themeService?.GetEditorPalette() ?? Theming.EditorPalette.Dark,
+            DiaryEditor.SelectedFontFamily,
+            DiaryEditor.SelectedFontSize,
+            _localizer);
+        EntryReadingRequested?.Invoke(this, viewModel);
     }
 
     [RelayCommand]

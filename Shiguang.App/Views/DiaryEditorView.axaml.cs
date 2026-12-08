@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Shiguang.App.Theming;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Services;
 
@@ -78,11 +79,26 @@ public partial class DiaryEditorView : UserControl
     private bool _isAutoSaving;
     private bool _isFlushing;
 
+    // Markdown preview (package D): the preview WebView is only ever
+    // navigated, never scripted, so it tracks its adapter with a plain
+    // flag and a pending marker instead of a gate.
+    private readonly DispatcherTimer _previewTimer;
+    private bool _isPreviewAdapterReady;
+    private string _markdownPaneMode = "split";
+
+    // Global theme (package F): the palette comes from the view-model
+    // (which owns the theme service); the editor palette is pushed
+    // into the page with the appearance apply, the preview
+    // re-navigates on palette changes.
+
     public DiaryEditorView()
     {
         InitializeComponent();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
+        PreviewWebView.AdapterCreated += OnPreviewAdapterCreated;
+        _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _previewTimer.Tick += (_, _) => NavigatePreview();
         EditorWebView.AdapterCreated += OnWebViewAdapterCreated;
         EditorWebView.AdapterDestroyed += OnWebViewAdapterDestroyed;
         EditorWebView.NavigationStarted += OnWebViewNavigationStarted;
@@ -110,6 +126,11 @@ public partial class DiaryEditorView : UserControl
         if (change.Property == ShowFormatBarProperty)
         {
             FormatBar.IsVisible = change.GetNewValue<bool>();
+
+            // The mobile shell (no format bar) gets the edit-only
+            // Markdown pane by default; desktop gets the split view.
+            _markdownPaneMode = change.GetNewValue<bool>() ? "split" : "edit";
+            ApplyMarkdownPaneMode();
         }
 
         if (change.Property == ShowHeaderBarProperty)
@@ -128,6 +149,7 @@ public partial class DiaryEditorView : UserControl
             _currentViewModel.EditorCommandRequested -= OnEditorCommandRequested;
             _currentViewModel.ImageInsertRequested -= OnImageInsertRequested;
             _currentViewModel.TextInsertRequested -= OnTextInsertRequested;
+            _currentViewModel.ThemePaletteChanged -= OnThemePaletteChanged;
         }
 
         _currentViewModel = DataContext as DiaryEditorViewModel;
@@ -149,9 +171,11 @@ public partial class DiaryEditorView : UserControl
         _currentViewModel.EditorCommandRequested += OnEditorCommandRequested;
         _currentViewModel.ImageInsertRequested += OnImageInsertRequested;
         _currentViewModel.TextInsertRequested += OnTextInsertRequested;
+        _currentViewModel.ThemePaletteChanged += OnThemePaletteChanged;
         ApplyAutoSaveSettings();
         _ = ApplyCurrentDocumentAsync();
         _ = ApplyEditorAppearanceAsync();
+        SchedulePreviewRefresh();
     }
 
     private async void OnSaveRequested(object? sender, EventArgs e)
@@ -285,6 +309,12 @@ public partial class DiaryEditorView : UserControl
         if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
         {
             await ApplyEditorAppearanceAsync();
+            SchedulePreviewRefresh();
+        }
+
+        if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownPreviewFragment) or nameof(DiaryEditorViewModel.IsMarkdownMode))
+        {
+            SchedulePreviewRefresh();
         }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.AutoSaveIntervalSeconds) or nameof(DiaryEditorViewModel.AutoSaveEnabled))
@@ -395,6 +425,92 @@ public partial class DiaryEditorView : UserControl
 
         var html = await GetEditorHtmlAsync();
         await _currentViewModel.SaveFromEditorAsync(html);
+    }
+
+    private void ModeSwitchButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag })
+        {
+            _currentViewModel?.RequestModeSwitch(toMarkdown: tag == "md");
+        }
+    }
+
+    private void ReadingButton_Click(object? sender, RoutedEventArgs e)
+    {
+        _currentViewModel?.RequestReading();
+    }
+
+    private void MarkdownPaneMode_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag })
+        {
+            _markdownPaneMode = tag;
+            ApplyMarkdownPaneMode();
+            NavigatePreview();
+        }
+    }
+
+    private void ApplyMarkdownPaneMode()
+    {
+        var showSource = _markdownPaneMode is "edit" or "split";
+        var showPreview = _markdownPaneMode is "preview" or "split";
+        MdSourcePane.IsVisible = showSource;
+        MdPreviewPane.IsVisible = showPreview;
+        MdColumns.ColumnDefinitions[0].Width = showSource ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        MdColumns.ColumnDefinitions[1].Width = showSource && showPreview ? new GridLength(8) : new GridLength(0);
+        MdColumns.ColumnDefinitions[2].Width = showPreview ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+    }
+
+    private void OnPreviewAdapterCreated(object? sender, WebViewAdapterEventArgs e)
+    {
+        _isPreviewAdapterReady = true;
+        NavigatePreview();
+    }
+
+    private void SchedulePreviewRefresh()
+    {
+        _previewTimer.Stop();
+        _previewTimer.Start();
+    }
+
+    private void NavigatePreview()
+    {
+        if (_currentViewModel is not { IsMarkdownMode: true } viewModel || _markdownPaneMode == "edit")
+        {
+            return;
+        }
+
+        if (!_isPreviewAdapterReady)
+        {
+            // The adapter-created handler navigates when it appears.
+            return;
+        }
+
+        var document = HtmlDocumentBuilder.BuildPreviewDocument(
+            viewModel.MarkdownPreviewFragment,
+            CurrentPalette(),
+            viewModel.SelectedFontFamily,
+            viewModel.SelectedFontSize);
+        try
+        {
+            PreviewWebView.NavigateToString(document);
+        }
+        catch (InvalidOperationException)
+        {
+            // Adapter vanished mid-call; the next adapter-created or
+            // fragment change navigates again.
+        }
+    }
+
+    private EditorPalette CurrentPalette() => _currentViewModel?.CurrentPalette ?? EditorPalette.Dark;
+
+    private void OnThemePaletteChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            _ = ApplyEditorAppearanceAsync();
+            SchedulePreviewRefresh();
+        });
     }
 
     private Task ApplyCurrentDocumentAsync()
@@ -575,6 +691,12 @@ public partial class DiaryEditorView : UserControl
 
                 await EditorWebView.InvokeScript(
                     EditorScript.SetAppearance(_currentViewModel.SelectedFontFamily, _currentViewModel.SelectedFontSize));
+
+                // Theme sync rides the appearance apply (package F):
+                // one coalesced slot carries font + palette, both read
+                // at execution time, so a theme flip while the page is
+                // loading still lands with the latest palette.
+                await EditorWebView.InvokeScript(EditorScript.SetTheme(CurrentPalette()));
                 break;
 
             case EditorWorkKind.Script:

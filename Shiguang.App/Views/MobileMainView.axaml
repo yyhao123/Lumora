@@ -37,7 +37,7 @@
                 ColumnDefinitions="*,Auto">
             <TextBlock Text="{Binding MetaText}"
                        FontSize="11"
-                       Foreground="#F59E0B"
+                       Foreground="{DynamicResource SgAccent}"
                        TextTrimming="CharacterEllipsis"
                        IsVisible="{Binding HasMeta}" />
             <TextBlock Grid.Column="1"
@@ -65,7 +65,7 @@
                      HorizontalAlignment="Center" />
           <TextBlock Text="{Binding RailMonthText}"
                      FontSize="10"
-                     Foreground="#9BA1A5"
+                     Foreground="{DynamicResource SgTextMuted}"
                      HorizontalAlignment="Center"
                      Margin="0,2,0,0" />
         </StackPanel>
@@ -112,17 +112,17 @@
                   ColumnDefinitions="*,Auto">
               <TextBlock Text="{Binding FooterText}"
                          FontSize="11"
-                         Foreground="#9BA1A5" />
+                         Foreground="{DynamicResource SgTextMuted}" />
               <StackPanel Grid.Column="1"
                           Orientation="Horizontal"
                           Spacing="8">
                 <TextBlock Text="{localize:Loc Diary.Editor.Pin}"
                            FontSize="11"
-                           Foreground="#F59E0B"
+                           Foreground="{DynamicResource SgAccent}"
                            IsVisible="{Binding ShowPinMarker}" />
                 <TextBlock Text="{localize:Loc Diary.Editor.Favorite}"
                            FontSize="11"
-                           Foreground="#F59E0B"
+                           Foreground="{DynamicResource SgAccent}"
                            IsVisible="{Binding ShowFavoriteMarker}" />
               </StackPanel>
             </Grid>
@@ -133,8 +133,8 @@
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Button.entry-card">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="14,12" />
@@ -150,12 +150,12 @@
          grays one/two steps off the #3A3F42 card base instead, and keep
          the resting border (the theme also strips it in these states). -->
     <Style Selector="Button.entry-card:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#454A4E" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
     </Style>
     <Style Selector="Button.entry-card:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#50565A" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlPressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
     </Style>
     <Style Selector="Button.list-row">
       <Setter Property="Background" Value="Transparent" />
@@ -182,14 +182,42 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="0" />
       <Setter Property="Padding" Value="0,7" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+    </Style>
+    <Style Selector="Button.tab Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.tab TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.tab.active Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.tab.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="TextBlock.seg">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="TextBlock.seg.on">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.list-row.on">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.list-row.on TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+    </Style>
     <Style Selector="Button.fab">
-      <Setter Property="Background" Value="#F59E0B" />
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="28" />
       <Setter Property="Width" Value="56" />
@@ -198,8 +226,8 @@
     </Style>
     <!-- Card of the diary stream / review page (existing dark card colors). -->
     <Style Selector="Button.diary-card">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="12" />
@@ -211,12 +239,12 @@
          cards in the diary stream also use this class, so they are
          covered by the same two styles). -->
     <Style Selector="Button.diary-card:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#454A4E" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
     </Style>
     <Style Selector="Button.diary-card:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#50565A" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlPressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
     </Style>
     <!-- Blue top bar segment labels （日记 / 目录 / 回顾）. -->
     <Style Selector="Button.segment">
@@ -274,24 +302,30 @@
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.day-add">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="20" />
       <Setter Property="Width" Value="40" />
       <Setter Property="Height" Value="40" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="FontSize" Value="20" />
-      <Setter Property="Foreground" Value="#F59E0B" />
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
     </Style>
     <Style Selector="Button.meta-chip">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="22" />
       <Setter Property="MinHeight" Value="44" />
       <Setter Property="Padding" Value="14,0" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.meta-chip.on">
+      <Setter Property="Background" Value="{DynamicResource SgAccentStrong}" />
+    </Style>
+    <Style Selector="Button.meta-chip.on TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccentSoft}" />
     </Style>
     <Style Selector="Button.sheet-row">
       <Setter Property="Background" Value="Transparent" />
@@ -303,7 +337,8 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.cal-day">
-      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Margin" Value="1" />
@@ -314,7 +349,23 @@
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Button.cal-day.today">
-      <Setter Property="BorderBrush" Value="#F59E0B" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.cal-day.outside">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+    </Style>
+    <Style Selector="Button.cal-day.selected">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.cal-day TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="Button.cal-day.outside TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+    </Style>
+    <Style Selector="Button.cal-day.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
     </Style>
     <Style Selector="Button.insert-tool">
       <Setter Property="Background" Value="Transparent" />
@@ -338,8 +389,8 @@
     </Style>
     <!-- Entry info page: a whole card that acts as one button. -->
     <Style Selector="Button.info-card">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="14,16" />
@@ -349,8 +400,8 @@
     </Style>
     <!-- Entry info page: the four square action tiles at the bottom. -->
     <Style Selector="Button.info-action">
-      <Setter Property="Background" Value="#3A3F42" />
-      <Setter Property="BorderBrush" Value="#4A4F52" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Height" Value="78" />
@@ -362,7 +413,7 @@
   </UserControl.Styles>
 
   <Grid RowDefinitions="*,Auto"
-        Background="#2B2F31">
+        Background="{DynamicResource SgPanelBackground}">
     <Grid Grid.Row="0">
       <!-- 日记 tab: eDiary layout structure (top bar with 日记 / 目录 /
            回顾 segments, month-grouped stream) in the shell's existing
@@ -371,8 +422,8 @@
             IsVisible="{Binding IsDiaryTab}"
            >
         <Border Padding="12,8"
-                Background="#3A3F42"
-                BorderBrush="#242729"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBackground}"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Orientation="Horizontal"
@@ -382,21 +433,24 @@
                       Command="{Binding Diary.ShowStreamSegmentCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Tab.Diary}"
                            FontSize="17"
-                           Foreground="{Binding Diary.StreamSegmentForeground}"
+                           Classes="seg"
+                           Classes.on="{Binding Diary.IsStreamSegment}"
                            FontWeight="{Binding Diary.StreamSegmentWeight}" />
               </Button>
               <Button Classes="segment"
                       Command="{Binding Diary.ShowArchiveSegmentCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Diary.Index}"
                            FontSize="17"
-                           Foreground="{Binding Diary.ArchiveSegmentForeground}"
+                           Classes="seg"
+                           Classes.on="{Binding Diary.IsArchiveSegment}"
                            FontWeight="{Binding Diary.ArchiveSegmentWeight}" />
               </Button>
               <Button Classes="segment"
                       Command="{Binding Diary.ShowReviewSegmentCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Diary.Review}"
                            FontSize="17"
-                           Foreground="{Binding Diary.ReviewSegmentForeground}"
+                           Classes="seg"
+                           Classes.on="{Binding Diary.IsReviewSegment}"
                            FontWeight="{Binding Diary.ReviewSegmentWeight}" />
               </Button>
             </StackPanel>
@@ -439,13 +493,13 @@
         <Grid Grid.Row="1"
               RowDefinitions="Auto,Auto,*"
               IsVisible="{Binding Diary.IsStreamSegment}">
-          <Border Background="#3A3F42"
+          <Border Background="{DynamicResource SgControlBackground}"
                   Padding="12,6"
                   IsVisible="{Binding Diary.HasTagFilter}">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock VerticalAlignment="Center"
                          Text="{Binding Diary.TagFilterText}"
-                         Foreground="#F59E0B"
+                         Foreground="{DynamicResource SgAccent}"
                          FontSize="14" />
               <Button Grid.Column="1"
                       Content="{localize:Loc Search.Clear}"
@@ -457,8 +511,8 @@
                today's written state. Hidden until a streak is worth
                protecting (Statistics.ShowStreakBanner). -->
           <Border Grid.Row="1"
-                  Background="#3A3F42"
-                  BorderBrush="#4A4F52"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBorderStrong}"
                   BorderThickness="1"
                   CornerRadius="10"
                   Margin="12,10,12,2"
@@ -467,7 +521,7 @@
             <Grid ColumnDefinitions="Auto,*"
                   ColumnSpacing="12">
               <TextBlock Text="{Binding Statistics.CurrentStreak}"
-                         Foreground="#F59E0B"
+                         Foreground="{DynamicResource SgAccent}"
                          FontSize="26"
                          FontWeight="Bold"
                          VerticalAlignment="Center" />
@@ -478,7 +532,7 @@
                            FontSize="14"
                            FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Statistics.StreakBannerHint}"
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12" />
               </StackPanel>
             </Grid>
@@ -500,7 +554,7 @@
                   <StackPanel>
                     <TextBlock Text="{Binding HeaderText}"
                                HorizontalAlignment="Center"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="13"
                                Margin="0,14,0,10" />
                     <ItemsControl ItemsSource="{Binding Days}">
@@ -527,7 +581,7 @@
                                                  HorizontalAlignment="Center" />
                                       <TextBlock Text="{Binding RailMonthText}"
                                                  FontSize="10"
-                                                 Foreground="#9BA1A5"
+                                                 Foreground="{DynamicResource SgTextMuted}"
                                                  HorizontalAlignment="Center"
                                                  Margin="0,2,0,0" />
                                     </StackPanel>
@@ -539,24 +593,24 @@
                                         <Grid ColumnDefinitions="*,Auto">
                                           <TextBlock Text="{Binding SourceText}"
                                                      FontSize="13"
-                                                     Foreground="#9BA1A5"
+                                                     Foreground="{DynamicResource SgTextMuted}"
                                                      TextTrimming="CharacterEllipsis"
                                                      VerticalAlignment="Center" />
                                           <Border Grid.Column="1"
-                                                  Background="#F59E0B"
+                                                  Background="{DynamicResource SgAccent}"
                                                   CornerRadius="4"
                                                   Padding="5,1"
                                                   Margin="8,0,0,0"
                                                   VerticalAlignment="Center">
                                             <TextBlock Text="{localize:Loc Mobile.Excerpt.Badge}"
                                                        FontSize="10"
-                                                       Foreground="#1F2325"
+                                                       Foreground="{DynamicResource SgOnAccent}"
                                                        FontWeight="SemiBold" />
                                           </Border>
                                         </Grid>
                                         <Grid Margin="0,6,0,0"
                                               ColumnDefinitions="3,*">
-                                          <Border Background="#F59E0B"
+                                          <Border Background="{DynamicResource SgAccent}"
                                                   CornerRadius="1.5" />
                                           <TextBlock Grid.Column="1"
                                                      Margin="8,0,0,0"
@@ -571,14 +625,14 @@
                                         <TextBlock Margin="0,6,0,0"
                                                    Text="{Binding NotePreviewText}"
                                                    FontSize="12"
-                                                   Foreground="#F59E0B"
+                                                   Foreground="{DynamicResource SgAccent}"
                                                    Opacity="0.85"
                                                    TextTrimming="CharacterEllipsis"
                                                    IsVisible="{Binding HasNote}" />
                                         <TextBlock Margin="0,8,0,0"
                                                    Text="{Binding FooterText}"
                                                    FontSize="11"
-                                                   Foreground="#9BA1A5" />
+                                                   Foreground="{DynamicResource SgTextMuted}" />
                                       </StackPanel>
                                     </Button>
                                   </Grid>
@@ -601,7 +655,7 @@
             </ListBox>
             <TextBlock Text="{localize:Loc Mobile.Diary.EmptyPrompt}"
                        Margin="14,18"
-                       Foreground="#9BA1A5"
+                       Foreground="{DynamicResource SgTextMuted}"
                        VerticalAlignment="Top"
                        IsVisible="{Binding Diary.HasNoDiaryMonths}" />
           </Grid>
@@ -616,7 +670,7 @@
           <StackPanel Margin="12,10,12,84">
             <TextBlock Text="{localize:Loc Mobile.Diary.Empty}"
                        Margin="2,8"
-                       Foreground="#9BA1A5"
+                       Foreground="{DynamicResource SgTextMuted}"
                        IsVisible="{Binding Diary.HasNoArchiveYears}" />
             <ItemsControl ItemsSource="{Binding Diary.ArchiveYears}">
               <ItemsControl.ItemTemplate>
@@ -627,9 +681,9 @@
                                FontWeight="SemiBold"
                               
                                Margin="2,6,0,6" />
-                    <Border Background="#3A3F42"
+                    <Border Background="{DynamicResource SgControlBackground}"
                             CornerRadius="10"
-                            BorderBrush="#4A4F52"
+                            BorderBrush="{DynamicResource SgBorderStrong}"
                             BorderThickness="1">
                       <ItemsControl ItemsSource="{Binding Months}">
                         <ItemsControl.ItemTemplate>
@@ -644,7 +698,7 @@
                                 <TextBlock Grid.Column="1"
                                            Text="{Binding CountText}"
                                            FontSize="13"
-                                           Foreground="#9BA1A5" />
+                                           Foreground="{DynamicResource SgTextMuted}" />
                               </Grid>
                             </Button>
                           </DataTemplate>
@@ -666,9 +720,9 @@
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="12,10,12,84"
                       Spacing="12">
-            <Border Background="#3A3F42"
+            <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="10"
-                    BorderBrush="#4A4F52"
+                    BorderBrush="{DynamicResource SgBorderStrong}"
                     BorderThickness="1"
                     Padding="14">
               <StackPanel Spacing="8">
@@ -703,7 +757,7 @@
                       
                        Margin="2,2,0,0" />
             <TextBlock Text="{localize:Loc Mobile.Review.Empty}"
-                       Foreground="#9BA1A5"
+                       Foreground="{DynamicResource SgTextMuted}"
                        IsVisible="{Binding Diary.HasNoReviewCards}" />
             <ItemsControl ItemsSource="{Binding Diary.ReviewCards}"
                           ItemTemplate="{StaticResource DiaryCardTemplate}" />
@@ -715,8 +769,8 @@
       <Grid RowDefinitions="Auto,*"
             IsVisible="{Binding IsFavoritesTab}">
         <Border Padding="14,10"
-                Background="#3A3F42"
-                BorderBrush="#242729"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBackground}"
                 BorderThickness="0,0,0,1">
           <TextBlock VerticalAlignment="Center"
                      Text="{localize:Loc Mobile.Tab.Favorites}"
@@ -741,8 +795,8 @@
       <Grid RowDefinitions="Auto,*"
             IsVisible="{Binding IsSearchTab}">
         <Border Padding="12"
-                Background="#3A3F42"
-                BorderBrush="#242729"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBackground}"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="*,Auto">
             <TextBox PlaceholderText="{localize:Loc Mobile.Search.Placeholder}"
@@ -792,7 +846,8 @@
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:SnippetSegmentViewModel">
                             <TextBlock Text="{Binding Text}"
-                                       Foreground="{Binding Foreground}"
+                                       Classes="snippet"
+                                       Classes.hl="{Binding IsHighlight}"
                                        FontWeight="{Binding FontWeight}"
                                        FontSize="12" />
                           </DataTemplate>
@@ -827,8 +882,8 @@
               <Border Width="54"
                       Height="54"
                       CornerRadius="27"
-                      Background="#3A3F42"
-                      BorderBrush="#F59E0B"
+                      Background="{DynamicResource SgControlBackground}"
+                      BorderBrush="{DynamicResource SgAccent}"
                       BorderThickness="1.5">
                 <Canvas Width="54"
                         Height="54">
@@ -837,7 +892,7 @@
                         Width="25"
                         Height="25"
                         Stretch="Uniform"
-                        Stroke="#F59E0B"
+                        Stroke="{DynamicResource SgAccent}"
                         StrokeThickness="1.7"
                         StrokeLineCap="Round"
                         StrokeJoin="Round"
@@ -847,7 +902,7 @@
                         Width="15"
                         Height="15"
                         Stretch="Uniform"
-                        Stroke="#F59E0B"
+                        Stroke="{DynamicResource SgAccent}"
                         StrokeThickness="1.7"
                         StrokeLineCap="Round"
                         StrokeJoin="Round"
@@ -864,12 +919,12 @@
                            TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Profile.CompanionText}"
                            FontSize="11.5"
-                           Foreground="#9BA1A5" />
+                           Foreground="{DynamicResource SgTextMuted}" />
               </StackPanel>
               <Button Grid.Column="2"
                       Content="编辑 ›"
                       Background="Transparent"
-                      Foreground="#9BA1A5"
+                      Foreground="{DynamicResource SgTextMuted}"
                       FontSize="12"
                       VerticalAlignment="Center"
                       Command="{Binding Profile.OpenEditNicknameCommand}" />
@@ -880,7 +935,7 @@
               <StackPanel Orientation="Horizontal"
                           Spacing="3">
                 <TextBlock Text="日记："
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Profile.TotalEntries}"
@@ -893,7 +948,7 @@
                           Spacing="3"
                           Margin="16,0,0,0">
                 <TextBlock Text="收藏："
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Profile.FavoriteCount}"
@@ -906,19 +961,19 @@
                           Spacing="3"
                           Margin="16,0,0,0">
                 <TextBlock Text="连续记录："
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Profile.StreakText}"
                            FontWeight="SemiBold"
                            FontSize="13.5"
-                           Foreground="#F59E0B"
+                           Foreground="{DynamicResource SgAccent}"
                            VerticalAlignment="Center" />
               </StackPanel>
               <Button Grid.Column="3"
                       Content="统计 ›"
                       Background="Transparent"
-                      Foreground="#9BA1A5"
+                      Foreground="{DynamicResource SgTextMuted}"
                       FontSize="12"
                       HorizontalAlignment="Right"
                       VerticalAlignment="Center"
@@ -930,15 +985,15 @@
                  never a fake connected state or timestamp. -->
             <Border CornerRadius="12"
                     Padding="13,12"
-                    BorderBrush="#8A6D2F"
+                    BorderBrush="{DynamicResource SgChipBorder}"
                     BorderThickness="1">
               <Border.Background>
                 <LinearGradientBrush StartPoint="0%,0%"
                                      EndPoint="100%,100%">
                   <GradientStop Offset="0"
-                                Color="#3A3F42" />
+                                Color="{DynamicResource SgControlBackgroundColor}" />
                   <GradientStop Offset="1"
-                                Color="#38331F" />
+                                Color="{DynamicResource SgAccentWashColor}" />
                 </LinearGradientBrush>
               </Border.Background>
               <Grid ColumnDefinitions="*,Auto">
@@ -949,12 +1004,12 @@
                              FontWeight="SemiBold" />
                   <TextBlock Text="尚未配置 · 将在后续版本提供"
                              FontSize="10.5"
-                             Foreground="#9BA1A5" />
+                             Foreground="{DynamicResource SgTextMuted}" />
                 </StackPanel>
                 <Button Grid.Column="1"
                         Content="去了解"
-                        Background="#F59E0B"
-                        Foreground="#242729"
+                        Background="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgOnAccent}"
                         FontWeight="SemiBold"
                         CornerRadius="16"
                         Padding="14,6"
@@ -964,7 +1019,7 @@
             </Border>
 
             <!-- Shortcut tiles: vault / servers / recycle bin / settings / reader -->
-            <Border Background="#3A3F42"
+            <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
                     Padding="6,12,6,10">
               <Grid ColumnDefinitions="*,*,*,*,*">
@@ -975,7 +1030,7 @@
                           Width="21"
                           Height="21"
                           Stretch="Uniform"
-                          Fill="#F59E0B"
+                          Fill="{DynamicResource SgAccent}"
                           HorizontalAlignment="Center" />
                     <TextBlock Text="密码管理器"
                                FontSize="11.5"
@@ -990,7 +1045,7 @@
                           Width="21"
                           Height="21"
                           Stretch="Uniform"
-                          Stroke="#EDEFF0"
+                          Stroke="{DynamicResource SgTextPrimary}"
                           StrokeThickness="1.7"
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
@@ -1008,7 +1063,7 @@
                           Width="21"
                           Height="21"
                           Stretch="Uniform"
-                          Stroke="#EDEFF0"
+                          Stroke="{DynamicResource SgTextPrimary}"
                           StrokeThickness="1.7"
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
@@ -1026,7 +1081,7 @@
                           Width="21"
                           Height="21"
                           Stretch="Uniform"
-                          Stroke="#EDEFF0"
+                          Stroke="{DynamicResource SgTextPrimary}"
                           StrokeThickness="1.7"
                           StrokeLineCap="Round"
                           HorizontalAlignment="Center" />
@@ -1043,7 +1098,7 @@
                           Width="21"
                           Height="21"
                           Stretch="Uniform"
-                          Stroke="#EDEFF0"
+                          Stroke="{DynamicResource SgTextPrimary}"
                           StrokeThickness="1.7"
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
@@ -1057,7 +1112,7 @@
             </Border>
 
             <!-- List group 1: book / backup / app lock -->
-            <Border Background="#3A3F42"
+            <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
                     Padding="13,2">
               <StackPanel>
@@ -1070,12 +1125,12 @@
                     <TextBlock Grid.Column="1"
                                Text="本地 · 1 个本子 ›"
                                FontSize="11"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                VerticalAlignment="Center" />
                   </Grid>
                 </Button>
                 <Border Height="1"
-                        Background="#45494C" />
+                        Background="{DynamicResource SgControlHover}" />
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenBackupCommand}">
                   <Grid ColumnDefinitions="*,Auto">
@@ -1084,12 +1139,12 @@
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="›"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                VerticalAlignment="Center" />
                   </Grid>
                 </Button>
                 <Border Height="1"
-                        Background="#45494C" />
+                        Background="{DynamicResource SgControlHover}" />
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenAppLockCommand}">
                   <Grid ColumnDefinitions="*,Auto">
@@ -1100,11 +1155,11 @@
                                 VerticalAlignment="Center">
                       <TextBlock Text="已开启 ›"
                                  FontSize="11"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  IsVisible="{Binding AppLock.HasPin}" />
                       <TextBlock Text="未开启 ›"
                                  FontSize="11"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  IsVisible="{Binding AppLock.HasNoPin}" />
                     </StackPanel>
                   </Grid>
@@ -1113,7 +1168,7 @@
             </Border>
 
             <!-- List group 2: appearance / about -->
-            <Border Background="#3A3F42"
+            <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
                     Padding="13,2">
               <StackPanel>
@@ -1123,15 +1178,23 @@
                     <TextBlock Text="外观"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1"
-                               Text="深色 ›"
-                               FontSize="11"
-                               Foreground="#9BA1A5"
-                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="3"
+                                VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Settings.SelectedThemeOption.Display}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Text="›"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
                   </Grid>
                 </Button>
                 <Border Height="1"
-                        Background="#45494C" />
+                        Background="{DynamicResource SgControlHover}" />
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenAboutCommand}">
                   <Grid ColumnDefinitions="*,Auto">
@@ -1140,7 +1203,7 @@
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="›"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                VerticalAlignment="Center" />
                   </Grid>
                 </Button>
@@ -1149,7 +1212,7 @@
 
             <TextBlock Text="数据只存于本机与你自己的云盘，安心记录"
                        FontSize="10.5"
-                       Foreground="#6D7276"
+                       Foreground="{DynamicResource SgTextFaint}"
                        HorizontalAlignment="Center" />
           </StackPanel>
         </ScrollViewer>
@@ -1158,8 +1221,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsSettingsPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1178,7 +1241,7 @@
             <StackPanel Margin="12,12,12,24"
                         Spacing="10">
               <Grid ColumnDefinitions="110,*"
-                    RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                    RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
                     RowSpacing="10">
                 <TextBlock VerticalAlignment="Center"
                            Text="编辑器字体" />
@@ -1210,8 +1273,28 @@
                           SelectedItem="{Binding Settings.AutoSaveIntervalSeconds, Mode=TwoWay}" />
                 <TextBlock Grid.Row="4"
                            VerticalAlignment="Center"
-                           Text="{localize:Loc Settings.Language}" />
+                           Text="{localize:Loc Settings.Theme}" />
                 <StackPanel Grid.Row="4"
+                            Grid.Column="1"
+                            Spacing="2">
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding Settings.ThemeOptions}"
+                            SelectedItem="{Binding Settings.SelectedThemeOption, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ThemeOption">
+                        <TextBlock Text="{Binding Display}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Text="{localize:Loc Settings.Theme.Hint}"
+                             FontSize="11"
+                             Foreground="{DynamicResource SgTextMuted}"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock Grid.Row="5"
+                           VerticalAlignment="Center"
+                           Text="{localize:Loc Settings.Language}" />
+                <StackPanel Grid.Row="5"
                             Grid.Column="1"
                             Spacing="2">
                   <ComboBox HorizontalAlignment="Stretch"
@@ -1225,7 +1308,7 @@
                   </ComboBox>
                   <TextBlock Text="{localize:Loc Settings.Language.Hint}"
                              FontSize="11"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
@@ -1240,7 +1323,7 @@
                    and re-arm the moment they change — no Save tap. The
                    whole card hides where the platform has no
                    notification channel (Reminders.IsSupported). -->
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14"
                       Margin="0,14,0,0"
@@ -1255,7 +1338,7 @@
                       <TextBlock Text="写作提醒"
                                  FontSize="13.5" />
                       <TextBlock Text="到点时今天还没写日记才会提醒，已写则不打扰。"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="11.5"
                                  TextWrapping="Wrap" />
                     </StackPanel>
@@ -1281,14 +1364,14 @@
                              MaxLength="80" />
                   </StackPanel>
                   <Border Height="1"
-                          Background="#4A4F52" />
+                          Background="{DynamicResource SgToolbarBackground}" />
                   <Grid ColumnDefinitions="*,Auto">
                     <StackPanel VerticalAlignment="Center"
                                 Spacing="1">
                       <TextBlock Text="往年今日推送"
                                  FontSize="13.5" />
                       <TextBlock Text="早晨推送往年同日的日记，没有记录的日子不推送。"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="11.5"
                                  TextWrapping="Wrap" />
                     </StackPanel>
@@ -1306,7 +1389,7 @@
                                 SelectedTime="{Binding Reminders.OnThisDayTime, Mode=TwoWay}" />
                   </Grid>
                   <TextBlock Text="{Binding Reminders.PermissionHint}"
-                             Foreground="#F59E0B"
+                             Foreground="{DynamicResource SgAccent}"
                              FontSize="12"
                              TextWrapping="Wrap"
                              IsVisible="{Binding Reminders.HasPermissionHint}" />
@@ -1315,7 +1398,7 @@
               <!-- About entry: the plan places the primary 关于时光 entry
                    at the foot of the settings page (the profile home's
                    list row leads to the same page). -->
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="13,2"
                       Margin="0,14,0,0">
@@ -1327,7 +1410,7 @@
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="›"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                VerticalAlignment="Center" />
                   </Grid>
                 </Button>
@@ -1340,8 +1423,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsBookPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1359,7 +1442,7 @@
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24"
                         Spacing="13">
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="6">
@@ -1367,18 +1450,18 @@
                              FontSize="16"
                              FontWeight="SemiBold" />
                   <TextBlock Text="{Binding Profile.BookEntryCount, StringFormat='共 {0} 篇日记'}"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="13" />
                   <TextBlock Text="{Binding Profile.BookAgeText}"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="13" />
                   <TextBlock Text="时光目前只有一个本地日记本，所有日记都保存在这里；用下面的分类整理它们。"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12"
                              TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="8">
@@ -1389,11 +1472,10 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:CategoryItemViewModel">
                         <Button Classes="list-row"
-                                Background="{Binding Background}"
+                                Classes.on="{Binding IsSelected}"
                                 Command="{Binding $parent[UserControl].DataContext.Categories.SelectCommand}"
                                 CommandParameter="{Binding}">
-                          <TextBlock Text="{Binding DisplayText}"
-                                     Foreground="{Binding Foreground}" />
+                          <TextBlock Text="{Binding DisplayText}" />
                         </Button>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -1423,8 +1505,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsBackupPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1443,13 +1525,13 @@
             <StackPanel Margin="12,12,12,24"
                         Spacing="12">
               <TextBlock Text="把全部日记导出为一个 Markdown 备份文件，保存到下载目录的 ShiguangExports 文件夹。你可以再把它存到自己的云盘或电脑上。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Button Content="导出全部日记"
                       Command="{Binding Profile.ExportBackupCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
@@ -1459,7 +1541,7 @@
                          FontSize="13"
                          TextWrapping="Wrap" />
               <TextBlock Text="恢复（从备份文件导入）将在后续版本提供，请妥善保管导出的备份文件。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
             </StackPanel>
@@ -1470,8 +1552,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsAppLockPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1518,24 +1600,29 @@
                         IsVisible="{Binding AppLock.CanToggleBiometric}"
                         Command="{Binding AppLock.ToggleBiometricCommand}" />
                 <TextBlock Text="{Binding AppLock.BiometricSettingHint}"
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            TextWrapping="Wrap" />
               </StackPanel>
               <TextBlock Text="应用锁只锁屏，不加密日记内容；需要加密保存的账号密码请使用密码管理器。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
             </StackPanel>
           </ScrollViewer>
         </Grid>
 
-        <!-- Sub-page: 外观 (dark is the only theme today — stated, not faked) -->
+        <!-- Sub-page: 外观 — the real theme picker: package F's four
+             options on the shell's SettingsViewModel (the same list
+             the desktop dialog shows). Selecting a row applies the
+             theme immediately and persists it via AppThemeService.
+             (Before this wiring the page was an honest placeholder
+             stating only dark existed.) -->
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsAppearancePage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1553,23 +1640,33 @@
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24"
                         Spacing="12">
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="13,2">
-                <Grid ColumnDefinitions="*,Auto"
-                      Margin="0,10">
-                  <TextBlock Text="深色"
-                             FontSize="13.5"
-                             VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1"
-                             Text="使用中"
-                             FontSize="11"
-                             Foreground="#F59E0B"
-                             VerticalAlignment="Center" />
-                </Grid>
+                <ListBox ItemsSource="{Binding Settings.ThemeOptions}"
+                         SelectedItem="{Binding Settings.SelectedThemeOption, Mode=TwoWay}"
+                         Background="Transparent"
+                         Padding="0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ThemeOption">
+                      <Grid ColumnDefinitions="*,Auto"
+                            Margin="0,11">
+                        <TextBlock Text="{Binding Display}"
+                                   FontSize="13.5"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="使用中"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource SgAccent}"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
               </Border>
-              <TextBlock Text="当前仅提供深色主题；浅色主题与跟随系统将在后续版本提供。"
-                         Foreground="#9BA1A5"
+              <TextBlock Text="{localize:Loc Settings.Theme.Hint}"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
             </StackPanel>
@@ -1580,8 +1677,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsSyncInfoPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1603,13 +1700,13 @@
                          FontSize="13"
                          TextWrapping="Wrap" />
               <TextBlock Text="现在的数据完整保存在本机。想提前留一份备份，可以先导出全部日记，手动存到云盘。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Button Content="去导出备份"
                       Command="{Binding Profile.OpenBackupCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
@@ -1623,8 +1720,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsEditNicknamePage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1644,13 +1741,13 @@
                         Spacing="12">
               <TextBox Text="{Binding Profile.EditNicknameText, Mode=TwoWay}"
                        PlaceholderText="昵称"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <Button Content="保存"
                       Command="{Binding Profile.SaveNicknameCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
@@ -1664,8 +1761,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsAboutPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button Content="&lt; 返回"
@@ -1689,8 +1786,8 @@
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsRecycleBinPage}">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Button Content="&lt; 返回"
@@ -1704,7 +1801,7 @@
               <Button Grid.Column="2"
                       Content="{Binding RecycleBin.EmptyButtonText}"
                       Command="{Binding RecycleBin.EmptyCommand}"
-                      Foreground="#F87171"
+                      Foreground="{DynamicResource SgDanger}"
                       Background="Transparent"
                       VerticalAlignment="Center"
                       IsVisible="{Binding RecycleBin.HasItems}" />
@@ -1715,14 +1812,14 @@
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24">
               <TextBlock Text="回收站是空的"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          Margin="2,8"
                          IsVisible="{Binding RecycleBin.IsEmpty}" />
               <ItemsControl ItemsSource="{Binding RecycleBin.Items}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:RecycleBinItemViewModel">
-                    <Border Background="#3A3F42"
+                    <Border Background="{DynamicResource SgControlBackground}"
                             CornerRadius="12"
                             Padding="13,11"
                             Margin="0,0,0,10">
@@ -1735,10 +1832,10 @@
                                     Spacing="10">
                           <TextBlock Text="{Binding DiaryDateText, StringFormat='原日期 {0}'}"
                                      FontSize="12"
-                                     Foreground="#9BA1A5" />
+                                     Foreground="{DynamicResource SgTextMuted}" />
                           <TextBlock Text="{Binding DeletedAtText}"
                                      FontSize="12"
-                                     Foreground="#9BA1A5" />
+                                     Foreground="{DynamicResource SgTextMuted}" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal"
                                     Spacing="8"
@@ -1746,15 +1843,15 @@
                           <Button Content="恢复"
                                   Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).RecycleBin.RestoreCommand}"
                                   CommandParameter="{Binding}"
-                                  Background="#2E3234"
-                                  Foreground="#F59E0B"
+                                  Background="{DynamicResource SgSurface}"
+                                  Foreground="{DynamicResource SgAccent}"
                                   CornerRadius="8"
                                   Padding="14,7" />
                           <Button Content="{Binding DeleteButtonText}"
                                   Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).RecycleBin.DeleteCommand}"
                                   CommandParameter="{Binding}"
-                                  Background="#2E3234"
-                                  Foreground="#F87171"
+                                  Background="{DynamicResource SgSurface}"
+                                  Foreground="{DynamicResource SgDanger}"
                                   CornerRadius="8"
                                   Padding="14,7" />
                         </StackPanel>
@@ -1764,7 +1861,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Text="彻底删除后无法恢复。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="11"
                          IsVisible="{Binding RecycleBin.HasItems}" />
             </StackPanel>
@@ -1779,11 +1876,11 @@
            punch through the info overlay; it reappears on info close only
            if the editor session is still open. -->
       <Grid RowDefinitions="Auto,Auto,*,Auto"
-            Background="#2B2F31"
+            Background="{DynamicResource SgPanelBackground}"
             IsVisible="{Binding ShowEditorPage}">
         <Border Padding="8,6"
-                Background="#3A3F42"
-                BorderBrush="#242729"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBackground}"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto">
             <Button Content="{localize:Loc Mobile.Nav.Back}"
@@ -1814,7 +1911,7 @@
              bound to the same DiaryEditorViewModel properties so changes
              persist through the existing save / auto-save path. -->
         <ScrollViewer Grid.Row="1"
-                      Background="#353A3D"
+                      Background="{DynamicResource SgSurfaceAlt}"
                       VerticalScrollBarVisibility="Disabled"
                       HorizontalScrollBarVisibility="Auto">
           <StackPanel Orientation="Horizontal"
@@ -1833,16 +1930,18 @@
               <TextBlock Text="{Binding Editor.WeatherChipText}" />
             </Button>
             <Button Classes="meta-chip"
-                    Background="{Binding Editor.PinChipBackground}"
+                    Classes.on="{Binding Editor.DiaryEditor.IsPinned}"
                     Command="{Binding Editor.TogglePinCommand}">
-              <TextBlock Text="{localize:Loc Diary.Editor.Pin}"
-                         Foreground="{Binding Editor.PinChipForeground}" />
+              <TextBlock Text="{localize:Loc Diary.Editor.Pin}" />
             </Button>
             <Button Classes="meta-chip"
-                    Background="{Binding Editor.FavoriteChipBackground}"
+                    Classes.on="{Binding Editor.DiaryEditor.IsFavorite}"
                     Command="{Binding Editor.ToggleFavoriteCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.Favorite}"
-                         Foreground="{Binding Editor.FavoriteChipForeground}" />
+              <TextBlock Text="{localize:Loc Mobile.Editor.Favorite}" />
+            </Button>
+            <Button Classes="meta-chip"
+                    Command="{Binding Editor.SwitchEditorModeCommand}">
+              <TextBlock Text="{Binding Editor.ModeChipText}" />
             </Button>
           </StackPanel>
         </ScrollViewer>
@@ -1860,8 +1959,8 @@
              up directly above the keyboard. Only actions the WebView editor
              natively supports are offered. -->
         <Border Grid.Row="3"
-                Background="#242729"
-                BorderBrush="#1B1E20"
+                Background="{DynamicResource SgBackground}"
+                BorderBrush="{DynamicResource SgBorder}"
                 BorderThickness="0,1,0,0">
           <Grid ColumnDefinitions="*,*,*,*,*">
             <Button Classes="insert-tool"
@@ -1905,11 +2004,11 @@
              chips. Tapping the dim area outside the panel dismisses it. -->
         <Grid Grid.Row="0"
               Grid.RowSpan="4"
-              Background="#99000000"
+              Background="{DynamicResource SgScrim}"
               IsVisible="{Binding Editor.IsMetaSheetOpen}"
               PointerPressed="OnMetaSheetOverlayPointerPressed">
           <Border VerticalAlignment="Bottom"
-                  Background="#2F3335"
+                  Background="{DynamicResource SgEditorBackground}"
                   CornerRadius="16,16,0,0"
                   Padding="16,14,16,20">
             <StackPanel Spacing="6">
@@ -1935,7 +2034,7 @@
                         <TextBlock Grid.Column="1"
                                    VerticalAlignment="Center"
                                    Text="{Binding CheckMark}"
-                                   Foreground="#F59E0B"
+                                   Foreground="{DynamicResource SgAccent}"
                                    FontWeight="Bold"
                                    FontSize="16" />
                       </Grid>
@@ -1960,7 +2059,7 @@
               Width="24"
               Height="24"
               Stretch="Uniform"
-              Stroke="#242729"
+              Stroke="{DynamicResource SgBackground}"
               StrokeThickness="2"
               StrokeLineCap="Round"
               StrokeJoin="Round" />
@@ -1970,11 +2069,11 @@
            entries carry an amber dot; tapping one scrolls the diary stream
            to that date, tapping an empty day creates an entry for it （补记）.
            Tapping the dim area outside the panel dismisses the sheet. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding IsCalendarOpen}"
             PointerPressed="OnCalendarOverlayPointerPressed">
         <Border VerticalAlignment="Bottom"
-                Background="#2F3335"
+                Background="{DynamicResource SgEditorBackground}"
                 CornerRadius="16,16,0,0"
                 Padding="16,14,16,20">
           <StackPanel Spacing="10">
@@ -2017,21 +2116,21 @@
                 <DataTemplate x:DataType="vm:CalendarDayViewModel">
                   <Button Classes="cal-day"
                           Classes.today="{Binding IsToday}"
-                          Background="{Binding Background}"
+                          Classes.selected="{Binding IsSelected}"
+                          Classes.outside="{Binding IsOutsideMonth}"
                           Command="{Binding $parent[UserControl].DataContext.CalendarDayTappedCommand}"
                           CommandParameter="{Binding}">
                     <Grid RowDefinitions="*,Auto">
                       <TextBlock HorizontalAlignment="Center"
                                  VerticalAlignment="Center"
-                                 Text="{Binding Label}"
-                                 Foreground="{Binding Foreground}" />
+                                 Text="{Binding Label}" />
                       <Border Grid.Row="1"
                               Width="5"
                               Height="5"
                               Margin="0,0,0,5"
                               CornerRadius="3"
                               HorizontalAlignment="Center"
-                              Background="#F59E0B"
+                              Background="{DynamicResource SgAccent}"
                               Opacity="{Binding MarkerOpacity}" />
                     </Grid>
                   </Button>
@@ -2046,14 +2145,14 @@
            card. A centered modal in eDiary's long-press form (the six
            actions below) over the same dim backdrop as the other
            overlays; tapping the dim area dismisses it. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding CardActions.IsCardSheetOpen}"
             PointerPressed="OnCardSheetOverlayPointerPressed">
         <Border HorizontalAlignment="Stretch"
                 VerticalAlignment="Center"
                 MaxWidth="320"
                 Margin="36,0"
-                Background="#3A3F42"
+                Background="{DynamicResource SgControlBackground}"
                 CornerRadius="16"
                 Padding="16,14,16,16">
           <StackPanel Spacing="6">
@@ -2096,7 +2195,7 @@
                     Command="{Binding CardActions.DeleteCardCommand}">
               <TextBlock Text="{localize:Loc Mobile.Card.Recycle}"
                          FontSize="15"
-                         Foreground="#F87171" />
+                         Foreground="{DynamicResource SgDanger}" />
             </Button>
           </StackPanel>
         </Border>
@@ -2107,11 +2206,11 @@
            Rows also carry the management actions — set/clear default and
            delete (user templates) — so the sheet doubles as the mobile
            template manager. Tapping the dim area dismisses it. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding Editor.IsTemplateSheetOpen}"
             PointerPressed="OnTemplateSheetOverlayPointerPressed">
         <Border VerticalAlignment="Bottom"
-                Background="#2F3335"
+                Background="{DynamicResource SgEditorBackground}"
                 CornerRadius="16,16,0,0"
                 Padding="16,14,16,20">
           <StackPanel Spacing="6">
@@ -2143,10 +2242,10 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                           <TextBlock Text="{localize:Loc Templates.BuiltIn}"
                                      IsVisible="{Binding IsBuiltIn}"
-                                     FontSize="11" Foreground="#9AA0A3" />
+                                     FontSize="11" Foreground="{DynamicResource SgTextMuted}" />
                           <TextBlock Text="{localize:Loc Templates.Default}"
                                      IsVisible="{Binding IsDefault}"
-                                     FontSize="11" Foreground="#F59E0B" />
+                                     FontSize="11" Foreground="{DynamicResource SgAccent}" />
                         </StackPanel>
                       </StackPanel>
                     </Button>
@@ -2174,14 +2273,14 @@
            (an excerpt is not an entry: no 置顶/收藏/标签）. Delete runs
            an in-sheet two-step confirm because it deletes the excerpt
            itself, with no recycle bin to catch it. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding Diary.ExcerptActions.IsSheetOpen}"
             PointerPressed="OnExcerptSheetOverlayPointerPressed">
         <Border HorizontalAlignment="Stretch"
                 VerticalAlignment="Center"
                 MaxWidth="320"
                 Margin="36,0"
-                Background="#3A3F42"
+                Background="{DynamicResource SgControlBackground}"
                 CornerRadius="16"
                 Padding="16,14,16,16">
           <StackPanel Spacing="6">
@@ -2211,20 +2310,20 @@
                       Command="{Binding Diary.ExcerptActions.RequestDeleteCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Excerpt.Delete}"
                            FontSize="15"
-                           Foreground="#F87171" />
+                           Foreground="{DynamicResource SgDanger}" />
               </Button>
             </StackPanel>
             <StackPanel Spacing="6"
                         IsVisible="{Binding Diary.ExcerptActions.IsConfirmingDelete}">
               <TextBlock Text="{localize:Loc Mobile.Excerpt.Confirm}"
                          FontSize="13"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          TextWrapping="Wrap" />
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.ConfirmDeleteCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Excerpt.ConfirmDelete}"
                            FontSize="15"
-                           Foreground="#F87171" />
+                           Foreground="{DynamicResource SgDanger}" />
               </Button>
               <Button Classes="sheet-row"
                       Command="{Binding Diary.ExcerptActions.CancelDeleteCommand}">
@@ -2241,14 +2340,14 @@
            chips for existing tags plus a create-new row; 完成 applies the
            diff through the tag repository — the same panel flow as the
            entry info page's tag sheet. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding CardActions.IsCardTagPanelOpen}"
             PointerPressed="OnCardTagPanelOverlayPointerPressed">
         <Border HorizontalAlignment="Stretch"
                 VerticalAlignment="Center"
                 MaxWidth="320"
                 Margin="36,0"
-                Background="#3A3F42"
+                Background="{DynamicResource SgControlBackground}"
                 CornerRadius="16"
                 Padding="16,14,16,16">
           <StackPanel Spacing="10">
@@ -2262,7 +2361,7 @@
                       Command="{Binding CardActions.CloseCardTagPanelCommand}" />
             </Grid>
             <TextBlock Text="{localize:Loc Mobile.Card.TagHint}"
-                       Foreground="#9BA1A5"
+                       Foreground="{DynamicResource SgTextMuted}"
                        FontSize="12" />
             <ItemsControl ItemsSource="{Binding CardActions.TagOptions}">
               <ItemsControl.ItemsPanel>
@@ -2274,14 +2373,12 @@
                 <DataTemplate x:DataType="vm:MobileTagEditOptionViewModel">
                   <Button Classes="meta-chip"
                           Margin="0,0,8,8"
-                          Background="{Binding ChipBackground}"
+                          Classes.on="{Binding IsSelected}"
                           Command="{Binding $parent[UserControl].DataContext.CardActions.ToggleCardTagOptionCommand}"
                           CommandParameter="{Binding}">
                     <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="{Binding Name}"
-                                 Foreground="{Binding ChipForeground}" />
+                      <TextBlock Text="{Binding Name}" />
                       <TextBlock Text="{Binding CheckMark}"
-                                 Foreground="{Binding ChipForeground}"
                                  FontWeight="Bold" />
                     </StackPanel>
                   </Button>
@@ -2297,8 +2394,8 @@
                       Command="{Binding CardActions.AddCardTagCommand}" />
             </Grid>
             <Button Content="{localize:Loc Mobile.Card.Done}"
-                    Background="#F59E0B"
-                    Foreground="#1F2325"
+                    Background="{DynamicResource SgAccent}"
+                    Foreground="{DynamicResource SgOnAccent}"
                     FontWeight="SemiBold"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
@@ -2311,11 +2408,11 @@
       <!-- Tag sheet: opened by the diary top bar's tag icon. Picking a tag
            filters the diary stream (first row 全部 clears the filter);
            tapping the dim area dismisses it. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding Diary.IsTagSheetOpen}"
             PointerPressed="OnTagSheetOverlayPointerPressed">
         <Border VerticalAlignment="Bottom"
-                Background="#2F3335"
+                Background="{DynamicResource SgEditorBackground}"
                 CornerRadius="16,16,0,0"
                 Padding="16,14,16,20">
           <StackPanel Spacing="6">
@@ -2354,11 +2451,11 @@
 
       <!-- More sheet: opened by the diary top bar's ⋮ icon. Only real,
            working actions live here: the calendar sheet and 回到今天. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding IsMoreSheetOpen}"
             PointerPressed="OnMoreSheetOverlayPointerPressed">
         <Border VerticalAlignment="Bottom"
-                Background="#2F3335"
+                Background="{DynamicResource SgEditorBackground}"
                 CornerRadius="16,16,0,0"
                 Padding="16,14,16,20">
           <StackPanel Spacing="6">
@@ -2388,11 +2485,11 @@
       <!-- PIN sheet: the app-lock settings flows （设置 / 修改 / 关闭） share
            the PinPadView with the unlock prompt. Tapping the dim area
            cancels the flow. -->
-      <Grid Background="#99000000"
+      <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding AppLock.IsPinSheetOpen}"
             PointerPressed="OnPinSheetOverlayPointerPressed">
         <Border VerticalAlignment="Bottom"
-                Background="#2F3335"
+                Background="{DynamicResource SgEditorBackground}"
                 CornerRadius="16,16,0,0"
                 Padding="16,14,16,20">
           <views:PinPadView DataContext="{Binding AppLock}" />
@@ -2404,12 +2501,12 @@
            the shell's existing dark theme; its weather / tag / attachment
            pickers are bottom sheets inside the overlay, reusing the same
            sheet chrome as the editor meta sheets. -->
-      <Grid Background="#2B2F31"
+      <Grid Background="{DynamicResource SgPanelBackground}"
             IsVisible="{Binding IsEntryInfoOpen}">
         <Grid RowDefinitions="Auto,*">
           <Border Padding="8,6"
-                  Background="#3A3F42"
-                  BorderBrush="#242729"
+                  Background="{DynamicResource SgControlBackground}"
+                  BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
               <Button x:Name="EntryInfoBackButton"
@@ -2430,8 +2527,8 @@
                         Spacing="12">
               <!-- Title + pin switch, then the date / lunar / weather /
                    modified rows (value left, gray label right, eDiary-style). -->
-              <Border Background="#3A3F42"
-                      BorderBrush="#4A4F52"
+              <Border Background="{DynamicResource SgControlBackground}"
+                      BorderBrush="{DynamicResource SgBorderStrong}"
                       BorderThickness="1"
                       CornerRadius="10"
                       Padding="14,0">
@@ -2455,7 +2552,7 @@
                                   IsChecked="{Binding EntryInfo.IsPinned, Mode=TwoWay}" />
                   </Grid>
                   <Border Height="1"
-                          Background="#4A4F52"
+                          Background="{DynamicResource SgToolbarBackground}"
                           Opacity="0.55" />
                   <Grid ColumnDefinitions="*,Auto"
                         Margin="0,14">
@@ -2463,11 +2560,11 @@
                                FontSize="15" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Info.DiaryTime}"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="13" />
                   </Grid>
                   <Border Height="1"
-                          Background="#4A4F52"
+                          Background="{DynamicResource SgToolbarBackground}"
                           Opacity="0.55" />
                   <Grid ColumnDefinitions="*,Auto"
                         Margin="0,14"
@@ -2476,11 +2573,11 @@
                                FontSize="15" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Info.Lunar}"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="13" />
                   </Grid>
                   <Border Height="1"
-                          Background="#4A4F52"
+                          Background="{DynamicResource SgToolbarBackground}"
                           Opacity="0.55"
                           IsVisible="{Binding EntryInfo.ShowLunar}" />
                   <Button Classes="info-row"
@@ -2493,7 +2590,7 @@
                               Width="17"
                               Height="17"
                               Stretch="Uniform"
-                              Stroke="#9BA1A5"
+                              Stroke="{DynamicResource SgTextMuted}"
                               StrokeThickness="1.6"
                               StrokeLineCap="Round"
                               VerticalAlignment="Center" />
@@ -2503,12 +2600,12 @@
                       </StackPanel>
                       <TextBlock Grid.Column="1"
                                  Text="{localize:Loc Mobile.Info.Weather}"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="13" />
                     </Grid>
                   </Button>
                   <Border Height="1"
-                          Background="#4A4F52"
+                          Background="{DynamicResource SgToolbarBackground}"
                           Opacity="0.55" />
                   <Grid ColumnDefinitions="*,Auto"
                         Margin="0,14">
@@ -2516,15 +2613,15 @@
                                FontSize="15" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Info.Updated}"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="13" />
                   </Grid>
                 </StackPanel>
               </Border>
 
               <!-- Statistics: words / occupied space / image count. -->
-              <Border Background="#3A3F42"
-                      BorderBrush="#4A4F52"
+              <Border Background="{DynamicResource SgControlBackground}"
+                      BorderBrush="{DynamicResource SgBorderStrong}"
                       BorderThickness="1"
                       CornerRadius="10"
                       Padding="14,16">
@@ -2535,7 +2632,7 @@
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
                     <TextBlock Text="{localize:Loc Mobile.Info.Words}"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="12"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -2546,7 +2643,7 @@
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
                     <TextBlock Text="{localize:Loc Mobile.Info.Size}"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="12"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -2557,7 +2654,7 @@
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
                     <TextBlock Text="{localize:Loc Mobile.Info.Images}"
-                               Foreground="#9BA1A5"
+                               Foreground="{DynamicResource SgTextMuted}"
                                FontSize="12"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -2573,7 +2670,7 @@
                              TextTrimming="CharacterEllipsis" />
                   <TextBlock Grid.Column="1"
                              Text="{localize:Loc Mobile.Info.Tags}"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="13" />
                 </Grid>
               </Button>
@@ -2586,7 +2683,7 @@
                              FontSize="14" />
                   <TextBlock Grid.Column="1"
                              Text="›"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="13" />
                 </Grid>
               </Button>
@@ -2614,7 +2711,7 @@
                           Width="22"
                           Height="22"
                           Stretch="Uniform"
-                          Stroke="#E6E8EA"
+                          Stroke="{DynamicResource SgTextPrimary}"
                           StrokeThickness="1.8"
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
@@ -2633,23 +2730,23 @@
                           HorizontalAlignment="Center">
                       <Path Data="M8,11 L16,6.5 M8,13 L16,17.5"
                             Stretch="Uniform"
-                            Stroke="#E6E8EA"
+                            Stroke="{DynamicResource SgTextPrimary}"
                             StrokeThickness="1.6" />
                       <Ellipse Width="6"
                                Height="6"
-                               Fill="#E6E8EA"
+                               Fill="{DynamicResource SgTextPrimary}"
                                HorizontalAlignment="Left"
                                VerticalAlignment="Top"
                                Margin="0,8,0,0" />
                       <Ellipse Width="6"
                                Height="6"
-                               Fill="#E6E8EA"
+                               Fill="{DynamicResource SgTextPrimary}"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Top"
                                Margin="0,2,0,0" />
                       <Ellipse Width="6"
                                Height="6"
-                               Fill="#E6E8EA"
+                               Fill="{DynamicResource SgTextPrimary}"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Top"
                                Margin="0,14,0,0" />
@@ -2667,18 +2764,26 @@
                           Width="22"
                           Height="22"
                           Stretch="Uniform"
-                          Stroke="#F87171"
+                          Stroke="{DynamicResource SgDanger}"
                           StrokeThickness="1.8"
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
                           HorizontalAlignment="Center" />
                     <TextBlock Text="{localize:Loc Common.Delete}"
                                FontSize="13"
-                               Foreground="#F87171"
+                               Foreground="{DynamicResource SgDanger}"
                                HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
               </Grid>
+              <!-- Reading view (Phase 2 package F): the typeset
+                   read-only presentation of this entry. -->
+              <Button Classes="sheet-row"
+                      Margin="0,10,0,0"
+                      Command="{Binding EntryInfo.OpenReadingCommand}">
+                <TextBlock Text="{localize:Loc Diary.Editor.Reading}"
+                           FontSize="15" />
+              </Button>
               <!-- Save as template (Phase 2 package B): capture this
                    entry's layout as a reusable template. -->
               <Button Classes="sheet-row"
@@ -2693,11 +2798,11 @@
 
         <!-- Info weather sheet: same options and rows as the editor's
              weather meta sheet. -->
-        <Grid Background="#99000000"
+        <Grid Background="{DynamicResource SgScrim}"
               IsVisible="{Binding EntryInfo.IsWeatherSheetOpen}"
               PointerPressed="OnInfoWeatherSheetOverlayPointerPressed">
           <Border VerticalAlignment="Bottom"
-                  Background="#2F3335"
+                  Background="{DynamicResource SgEditorBackground}"
                   CornerRadius="16,16,0,0"
                   Padding="16,14,16,20">
             <StackPanel Spacing="6">
@@ -2723,7 +2828,7 @@
                         <TextBlock Grid.Column="1"
                                    VerticalAlignment="Center"
                                    Text="{Binding CheckMark}"
-                                   Foreground="#F59E0B"
+                                   Foreground="{DynamicResource SgAccent}"
                                    FontWeight="Bold"
                                    FontSize="16" />
                       </Grid>
@@ -2738,11 +2843,11 @@
         <!-- Info tag sheet: toggle chips for existing tags plus a
              create-new row; 完成 applies the diff through the tag
              repository. -->
-        <Grid Background="#99000000"
+        <Grid Background="{DynamicResource SgScrim}"
               IsVisible="{Binding EntryInfo.IsTagSheetOpen}"
               PointerPressed="OnInfoTagSheetOverlayPointerPressed">
           <Border VerticalAlignment="Bottom"
-                  Background="#2F3335"
+                  Background="{DynamicResource SgEditorBackground}"
                   CornerRadius="16,16,0,0"
                   Padding="16,14,16,20">
             <StackPanel Spacing="10">
@@ -2756,7 +2861,7 @@
                         Command="{Binding EntryInfo.CloseTagSheetCommand}" />
               </Grid>
               <TextBlock Text="{localize:Loc Mobile.Card.TagHint}"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12" />
               <ItemsControl ItemsSource="{Binding EntryInfo.TagOptions}">
                 <ItemsControl.ItemsPanel>
@@ -2768,14 +2873,12 @@
                   <DataTemplate x:DataType="vm:MobileTagEditOptionViewModel">
                     <Button Classes="meta-chip"
                             Margin="0,0,8,8"
-                            Background="{Binding ChipBackground}"
+                            Classes.on="{Binding IsSelected}"
                             Command="{Binding $parent[UserControl].DataContext.EntryInfo.ToggleTagOptionCommand}"
                             CommandParameter="{Binding}">
                       <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding Name}"
-                                   Foreground="{Binding ChipForeground}" />
+                        <TextBlock Text="{Binding Name}" />
                         <TextBlock Text="{Binding CheckMark}"
-                                   Foreground="{Binding ChipForeground}"
                                    FontWeight="Bold" />
                       </StackPanel>
                     </Button>
@@ -2791,8 +2894,8 @@
                         Command="{Binding EntryInfo.AddNewTagCommand}" />
               </Grid>
               <Button Content="{localize:Loc Mobile.Card.Done}"
-                      Background="#F59E0B"
-                      Foreground="#1F2325"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center"
@@ -2803,11 +2906,11 @@
         </Grid>
 
         <!-- Info attachment sheet: read-only file list (name + size). -->
-        <Grid Background="#99000000"
+        <Grid Background="{DynamicResource SgScrim}"
               IsVisible="{Binding EntryInfo.IsAttachmentSheetOpen}"
               PointerPressed="OnInfoAttachmentSheetOverlayPointerPressed">
           <Border VerticalAlignment="Bottom"
-                  Background="#2F3335"
+                  Background="{DynamicResource SgEditorBackground}"
                   CornerRadius="16,16,0,0"
                   Padding="16,14,16,20">
             <StackPanel Spacing="6">
@@ -2821,7 +2924,7 @@
                         Command="{Binding EntryInfo.CloseAttachmentSheetCommand}" />
               </Grid>
               <TextBlock Text="{localize:Loc Mobile.Info.NoAttachments}"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          IsVisible="{Binding EntryInfo.HasNoAttachments}" />
               <ItemsControl ItemsSource="{Binding EntryInfo.Attachments}">
@@ -2834,7 +2937,7 @@
                                  TextTrimming="CharacterEllipsis" />
                       <TextBlock Grid.Column="1"
                                  Text="{Binding SizeText}"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="13" />
                     </Grid>
                   </DataTemplate>
@@ -2849,25 +2952,25 @@
       <Border HorizontalAlignment="Center"
               VerticalAlignment="Bottom"
               Margin="0,0,0,24"
-              Background="#F59E0B"
+              Background="{DynamicResource SgAccent}"
               CornerRadius="18"
               Padding="16,8"
               IsVisible="{Binding HasToast}">
         <TextBlock Text="{Binding ToastMessage}"
-                   Foreground="#1F2325"
+                   Foreground="{DynamicResource SgOnAccent}"
                    FontSize="14" />
       </Border>
     </Grid>
 
     <!-- Bottom tab bar: 日记 / 收藏 / 搜索 / 我的 (hidden while the editor page is open) -->
     <Border Grid.Row="1"
-            Background="#242729"
-            BorderBrush="#1B1E20"
+            Background="{DynamicResource SgBackground}"
+            BorderBrush="{DynamicResource SgBorder}"
             BorderThickness="0,1,0,0"
             IsVisible="{Binding ShowTabBar}">
       <Grid ColumnDefinitions="*,*,*,*">
         <Button Classes="tab"
-                Background="{Binding DiaryTabBackground}"
+                Classes.active="{Binding IsDiaryTab}"
                 Command="{Binding ShowDiaryTabCommand}">
           <StackPanel Spacing="2">
             <Path Data="M6,3.5 L18,3.5 L18,20.5 L6,20.5 Z M9.5,3.5 L9.5,20.5"
@@ -2875,18 +2978,16 @@
                   Height="22"
                   Stretch="Uniform"
                   HorizontalAlignment="Center"
-                  Stroke="{Binding DiaryTabForeground}"
                   StrokeThickness="1.8"
                   StrokeJoin="Round" />
             <TextBlock Text="{localize:Loc Mobile.Tab.Diary}"
                        HorizontalAlignment="Center"
-                       Foreground="{Binding DiaryTabForeground}"
                        FontSize="12" />
           </StackPanel>
         </Button>
         <Button Grid.Column="1"
                 Classes="tab"
-                Background="{Binding FavoritesTabBackground}"
+                Classes.active="{Binding IsFavoritesTab}"
                 Command="{Binding ShowFavoritesTabCommand}">
           <StackPanel Spacing="2">
             <Path Data="M12,3 L14.7,8.6 L20.8,9.3 L16.3,13.5 L17.5,19.6 L12,16.5 L6.5,19.6 L7.7,13.5 L3.2,9.3 L9.3,8.6 Z"
@@ -2894,18 +2995,16 @@
                   Height="22"
                   Stretch="Uniform"
                   HorizontalAlignment="Center"
-                  Stroke="{Binding FavoritesTabForeground}"
                   StrokeThickness="1.8"
                   StrokeJoin="Round" />
             <TextBlock Text="{localize:Loc Mobile.Tab.Favorites}"
                        HorizontalAlignment="Center"
-                       Foreground="{Binding FavoritesTabForeground}"
                        FontSize="12" />
           </StackPanel>
         </Button>
         <Button Grid.Column="2"
                 Classes="tab"
-                Background="{Binding SearchTabBackground}"
+                Classes.active="{Binding IsSearchTab}"
                 Command="{Binding ShowSearchTabCommand}">
           <StackPanel Spacing="2">
             <Path Data="M10.5,3.5 A7,7 0 1 1 3.5,10.5 A7,7 0 1 1 10.5,3.5 M15.2,15.2 L21,21"
@@ -2913,18 +3012,16 @@
                   Height="22"
                   Stretch="Uniform"
                   HorizontalAlignment="Center"
-                  Stroke="{Binding SearchTabForeground}"
                   StrokeThickness="1.8"
                   StrokeLineCap="Round" />
             <TextBlock Text="{localize:Loc Mobile.Tab.Search}"
                        HorizontalAlignment="Center"
-                       Foreground="{Binding SearchTabForeground}"
                        FontSize="12" />
           </StackPanel>
         </Button>
         <Button Grid.Column="3"
                 Classes="tab"
-                Background="{Binding ProfileTabBackground}"
+                Classes.active="{Binding IsProfileTab}"
                 Command="{Binding ShowProfileTabCommand}">
           <StackPanel Spacing="2">
             <Path Data="M12,4 A3.5,3.5 0 1 1 8.5,7.5 A3.5,3.5 0 1 1 12,4 M4.5,20 A7.5,6.5 0 0 1 19.5,20"
@@ -2932,12 +3029,10 @@
                   Height="22"
                   Stretch="Uniform"
                   HorizontalAlignment="Center"
-                  Stroke="{Binding ProfileTabForeground}"
                   StrokeThickness="1.8"
                   StrokeLineCap="Round" />
             <TextBlock Text="我的"
                        HorizontalAlignment="Center"
-                       Foreground="{Binding ProfileTabForeground}"
                        FontSize="12" />
           </StackPanel>
         </Button>
@@ -2951,7 +3046,7 @@
          dropped when the session locks. -->
     <Grid Grid.Row="0"
           Grid.RowSpan="2"
-          Background="#242729"
+          Background="{DynamicResource SgBackground}"
           IsVisible="{Binding IsVaultOpen}">
       <Grid RowDefinitions="Auto,*">
         <Grid ColumnDefinitions="Auto,*,Auto"
@@ -2963,7 +3058,7 @@
                   Width="20"
                   Height="20"
                   Stretch="Uniform"
-                  Fill="#F5F5F4" />
+                  Fill="{DynamicResource SgTextPrimary}" />
           </Button>
           <TextBlock Grid.Column="1"
                      Text="密码管理器"
@@ -2974,8 +3069,8 @@
           <Button Grid.Column="2"
                   Content="立即上锁"
                   Command="{Binding Vault.LockCommand}"
-                  Background="#3A3F42"
-                  Foreground="#F5F5F4"
+                  Background="{DynamicResource SgControlBackground}"
+                  Foreground="{DynamicResource SgTextPrimary}"
                   CornerRadius="8"
                   Padding="10,6"
                   VerticalAlignment="Center" />
@@ -2990,7 +3085,7 @@
                          FontSize="20"
                          FontWeight="SemiBold" />
               <TextBlock Text="设置一个主密码。它是打开保险库的唯一钥匙，与应用锁 PIN 完全独立；忘记主密码将无法找回，请务必牢记。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Grid ColumnDefinitions="*,Auto">
@@ -2998,7 +3093,7 @@
                          PasswordChar="●"
                          RevealPassword="{Binding Vault.ShowCreatePassword}"
                          PlaceholderText="主密码（至少 8 个字符）"
-                         Background="#3A3F42"
+                         Background="{DynamicResource SgControlBackground}"
                          CornerRadius="8"
                          Padding="12,10" />
                 <CheckBox Grid.Column="1"
@@ -3008,30 +3103,30 @@
                           VerticalAlignment="Center" />
               </Grid>
               <TextBlock Text="{Binding Vault.CreatePasswordStrengthText}"
-                         Foreground="#F59E0B"
+                         Foreground="{DynamicResource SgAccent}"
                          FontSize="12" />
               <TextBox Text="{Binding Vault.CreatePasswordConfirm}"
                        PasswordChar="●"
                        RevealPassword="{Binding Vault.ShowCreatePassword}"
                        PlaceholderText="再次输入主密码"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBlock Text="{Binding Vault.ErrorMessage}"
-                         Foreground="#F87171"
+                         Foreground="{DynamicResource SgDanger}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Button Content="创建保险库"
                       Command="{Binding Vault.CreateVaultCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" />
               <TextBlock Text="建议使用 4 个以上不相关词组成的口令短语：好记，且足够强。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
             </StackPanel>
@@ -3049,7 +3144,7 @@
                          PasswordChar="●"
                          RevealPassword="{Binding Vault.ShowUnlockPassword}"
                          PlaceholderText="主密码"
-                         Background="#3A3F42"
+                         Background="{DynamicResource SgControlBackground}"
                          CornerRadius="8"
                          Padding="12,10" />
                 <CheckBox Grid.Column="1"
@@ -3059,24 +3154,24 @@
                           VerticalAlignment="Center" />
               </Grid>
               <TextBlock Text="{Binding Vault.ErrorMessage}"
-                         Foreground="#F87171"
+                         Foreground="{DynamicResource SgDanger}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <TextBlock Text="{Binding Vault.UnlockWaitText}"
-                         Foreground="#F59E0B"
+                         Foreground="{DynamicResource SgAccent}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Button Content="解锁"
                       Command="{Binding Vault.UnlockCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" />
               <TextBlock Text="解锁后 5 分钟无操作将自动上锁；切换到后台超过 1 分钟也会上锁。忘记主密码无法找回——数据以主密码加密保存，没有任何后门。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
             </StackPanel>
@@ -3085,13 +3180,13 @@
           <!-- Entry list -->
           <Grid RowDefinitions="Auto,Auto,*,Auto"
                 IsVisible="{Binding Vault.IsListPage}">
-            <Border Background="#2E3234"
+            <Border Background="{DynamicResource SgSurface}"
                     CornerRadius="999"
                     Padding="10,4"
                     Margin="16,8,16,0"
                     HorizontalAlignment="Left">
               <TextBlock Text="{Binding Vault.SessionStatusText}"
-                         Foreground="#F59E0B"
+                         Foreground="{DynamicResource SgAccent}"
                          FontSize="12" />
             </Border>
             <StackPanel Grid.Row="1"
@@ -3099,7 +3194,7 @@
                         Spacing="10">
               <TextBox Text="{Binding Vault.SearchText}"
                        PlaceholderText="搜索名称或用户名"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,9" />
               <StackPanel Orientation="Horizontal"
@@ -3124,8 +3219,8 @@
                         Padding="14,6" />
                 <Button Content="改主密码"
                         Command="{Binding Vault.OpenChangePasswordCommand}"
-                        Background="#3A3F42"
-                        Foreground="#9BA1A5"
+                        Background="{DynamicResource SgControlBackground}"
+                        Foreground="{DynamicResource SgTextMuted}"
                         CornerRadius="999"
                         Padding="14,6" />
               </StackPanel>
@@ -3134,7 +3229,7 @@
                           Margin="0,10,0,0">
               <StackPanel>
                 <TextBlock Text="还没有条目，点下方「＋ 新建条目」添加第一个账号。"
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="13"
                            Margin="20,8"
                            TextWrapping="Wrap"
@@ -3142,7 +3237,7 @@
                 <ItemsControl ItemsSource="{Binding Vault.Entries}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:VaultEntryItemViewModel">
-                      <Border Background="#3A3F42"
+                      <Border Background="{DynamicResource SgControlBackground}"
                               CornerRadius="12"
                               Margin="16,0,16,10"
                               Padding="12">
@@ -3155,9 +3250,9 @@
                               <Border Width="40"
                                       Height="40"
                                       CornerRadius="10"
-                                      Background="#F59E0B">
+                                      Background="{DynamicResource SgAccent}">
                                 <TextBlock Text="{Binding Initial}"
-                                           Foreground="#242729"
+                                           Foreground="{DynamicResource SgOnAccent}"
                                            FontSize="17"
                                            FontWeight="SemiBold"
                                            HorizontalAlignment="Center"
@@ -3172,22 +3267,22 @@
                                   <TextBlock Text="{Binding Title}"
                                              FontSize="15"
                                              FontWeight="SemiBold"
-                                             Foreground="#F5F5F4" />
+                                             Foreground="{DynamicResource SgTextPrimary}" />
                                   <TextBlock Text="★"
-                                             Foreground="#F59E0B"
+                                             Foreground="{DynamicResource SgAccent}"
                                              FontSize="13"
                                              VerticalAlignment="Center"
                                              IsVisible="{Binding IsFavorite}" />
                                 </StackPanel>
                                 <TextBlock Text="{Binding MaskedUsername}"
-                                           Foreground="#9BA1A5"
+                                           Foreground="{DynamicResource SgTextMuted}"
                                            FontSize="12"
                                            IsVisible="{Binding HasUsername}" />
                               </StackPanel>
                             </Grid>
                           </Button>
                           <Button Grid.Column="2"
-                                  Background="#2E3234"
+                                  Background="{DynamicResource SgSurface}"
                                   CornerRadius="8"
                                   Padding="10,8"
                                   VerticalAlignment="Center"
@@ -3197,7 +3292,7 @@
                                   Width="17"
                                   Height="17"
                                   Stretch="Uniform"
-                                  Fill="#F59E0B" />
+                                  Fill="{DynamicResource SgAccent}" />
                           </Button>
                         </Grid>
                       </Border>
@@ -3214,12 +3309,12 @@
                   <TextBlock Text="服务器（SSH）"
                              FontSize="13"
                              FontWeight="SemiBold"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              Margin="20,6,20,8" />
                   <ItemsControl ItemsSource="{Binding Vault.SshHostEntries}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:SshHostItemViewModel">
-                        <Border Background="#3A3F42"
+                        <Border Background="{DynamicResource SgControlBackground}"
                                 CornerRadius="12"
                                 Margin="16,0,16,10"
                                 Padding="12">
@@ -3227,9 +3322,9 @@
                             <Border Width="40"
                                     Height="40"
                                     CornerRadius="10"
-                                    Background="#F59E0B">
+                                    Background="{DynamicResource SgAccent}">
                               <TextBlock Text="{Binding Initial}"
-                                         Foreground="#242729"
+                                         Foreground="{DynamicResource SgOnAccent}"
                                          FontSize="17"
                                          FontWeight="SemiBold"
                                          HorizontalAlignment="Center"
@@ -3244,32 +3339,32 @@
                                 <TextBlock Text="{Binding Name}"
                                            FontSize="15"
                                            FontWeight="SemiBold"
-                                           Foreground="#F5F5F4" />
-                                <Border Background="#2E3234"
+                                           Foreground="{DynamicResource SgTextPrimary}" />
+                                <Border Background="{DynamicResource SgSurface}"
                                         CornerRadius="999"
                                         Padding="8,2"
                                         VerticalAlignment="Center">
                                   <TextBlock Text="服务器"
-                                             Foreground="#F59E0B"
+                                             Foreground="{DynamicResource SgAccent}"
                                              FontSize="10.5" />
                                 </Border>
-                                <Border Background="#2E3234"
+                                <Border Background="{DynamicResource SgSurface}"
                                         CornerRadius="999"
                                         Padding="8,2"
                                         VerticalAlignment="Center">
                                   <TextBlock Text="{Binding AuthMethodLabel}"
-                                             Foreground="#9BA1A5"
+                                             Foreground="{DynamicResource SgTextMuted}"
                                              FontSize="10.5" />
                                 </Border>
                               </StackPanel>
                               <TextBlock Text="{Binding AddressText}"
-                                         Foreground="#9BA1A5"
+                                         Foreground="{DynamicResource SgTextMuted}"
                                          FontSize="12" />
                             </StackPanel>
                             <Button Grid.Column="2"
                                     Content="编辑"
-                                    Background="#2E3234"
-                                    Foreground="#F5F5F4"
+                                    Background="{DynamicResource SgSurface}"
+                                    Foreground="{DynamicResource SgTextPrimary}"
                                     CornerRadius="8"
                                     Padding="10,8"
                                     VerticalAlignment="Center"
@@ -3289,8 +3384,8 @@
                   ColumnSpacing="10">
               <Button Content="＋ 新建条目"
                       Command="{Binding Vault.OpenNewEntryCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
@@ -3299,8 +3394,8 @@
               <Button Grid.Column="1"
                       Content="生成器"
                       Command="{Binding Vault.OpenGeneratorFromListCommand}"
-                      Background="#3A3F42"
-                      Foreground="#F5F5F4"
+                      Background="{DynamicResource SgControlBackground}"
+                      Foreground="{DynamicResource SgTextPrimary}"
                       CornerRadius="8"
                       Padding="0,12"
                       HorizontalAlignment="Stretch"
@@ -3318,7 +3413,7 @@
                         HorizontalAlignment="Left"
                         Command="{Binding Vault.BackToListCommand}">
                   <TextBlock Text="‹ 返回列表"
-                             Foreground="#F59E0B"
+                             Foreground="{DynamicResource SgAccent}"
                              FontSize="14" />
                 </Button>
                 <Button Grid.Column="1"
@@ -3326,19 +3421,19 @@
                         Padding="6,2"
                         Command="{Binding Vault.ToggleFavoriteCommand}">
                   <TextBlock Text="{Binding Vault.DetailFavoriteGlyph}"
-                             Foreground="#F59E0B"
+                             Foreground="{DynamicResource SgAccent}"
                              FontSize="22" />
                 </Button>
               </Grid>
               <TextBlock Text="{Binding Vault.SelectedEntry.Title}"
                          FontSize="20"
                          FontWeight="SemiBold" />
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
                   <TextBlock Text="用户名"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Username}"
@@ -3348,19 +3443,19 @@
                     <Button Grid.Column="1"
                             Content="复制"
                             Command="{Binding Vault.CopyDetailUsernameCommand}"
-                            Background="#2E3234"
-                            Foreground="#F59E0B"
+                            Background="{DynamicResource SgSurface}"
+                            Foreground="{DynamicResource SgAccent}"
                             CornerRadius="8"
                             Padding="12,7" />
                   </Grid>
                 </StackPanel>
               </Border>
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
                   <TextBlock Text="密码"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock Text="{Binding Vault.DetailPasswordText}"
@@ -3370,43 +3465,43 @@
                     <Button Grid.Column="1"
                             Content="显示"
                             Command="{Binding Vault.ToggleDetailPasswordCommand}"
-                            Background="#2E3234"
-                            Foreground="#F5F5F4"
+                            Background="{DynamicResource SgSurface}"
+                            Foreground="{DynamicResource SgTextPrimary}"
                             CornerRadius="8"
                             Padding="12,7" />
                     <Button Grid.Column="2"
                             Content="复制"
                             Command="{Binding Vault.CopyDetailPasswordCommand}"
-                            Background="#2E3234"
-                            Foreground="#F59E0B"
+                            Background="{DynamicResource SgSurface}"
+                            Foreground="{DynamicResource SgAccent}"
                             CornerRadius="8"
                             Padding="12,7"
                             Margin="8,0,0,0" />
                   </Grid>
                   <TextBlock Text="复制后 30 秒自动从剪贴板清除；显示的密码 30 秒后自动隐藏。"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="11"
                              TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
                   <TextBlock Text="网址"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Url}"
                              FontSize="14"
                              TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
                   <TextBlock Text="备注"
-                             Foreground="#9BA1A5"
+                             Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Notes}"
                              FontSize="14"
@@ -3417,8 +3512,8 @@
                     ColumnSpacing="10">
                 <Button Content="编辑"
                         Command="{Binding Vault.OpenEditEntryCommand}"
-                        Background="#F59E0B"
-                        Foreground="#242729"
+                        Background="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgOnAccent}"
                         FontWeight="SemiBold"
                         CornerRadius="8"
                         Padding="0,12"
@@ -3427,8 +3522,8 @@
                 <Button Grid.Column="1"
                         Content="{Binding Vault.DeleteButtonText}"
                         Command="{Binding Vault.DeleteEntryCommand}"
-                        Background="#3A3F42"
-                        Foreground="#F87171"
+                        Background="{DynamicResource SgControlBackground}"
+                        Foreground="{DynamicResource SgDanger}"
                         CornerRadius="8"
                         Padding="0,12"
                         HorizontalAlignment="Stretch"
@@ -3443,12 +3538,12 @@
                         Spacing="10">
               <TextBox Text="{Binding Vault.EditTitle}"
                        PlaceholderText="名称（如 招商银行）"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.EditUsername}"
                        PlaceholderText="用户名 / 账号"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <Grid ColumnDefinitions="*,Auto,Auto">
@@ -3456,7 +3551,7 @@
                          PasswordChar="●"
                          RevealPassword="{Binding Vault.ShowEditPassword}"
                          PlaceholderText="密码"
-                         Background="#3A3F42"
+                         Background="{DynamicResource SgControlBackground}"
                          CornerRadius="8"
                          Padding="12,10" />
                 <CheckBox Grid.Column="1"
@@ -3467,8 +3562,8 @@
                 <Button Grid.Column="2"
                         Content="生成"
                         Command="{Binding Vault.OpenGeneratorFromEditCommand}"
-                        Background="#2E3234"
-                        Foreground="#F59E0B"
+                        Background="{DynamicResource SgSurface}"
+                        Foreground="{DynamicResource SgAccent}"
                         CornerRadius="8"
                         Padding="12,8"
                         Margin="8,0,0,0"
@@ -3476,28 +3571,28 @@
               </Grid>
               <TextBox Text="{Binding Vault.EditUrl}"
                        PlaceholderText="网址（可选）"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.EditNotes}"
                        PlaceholderText="备注（可选）"
                        AcceptsReturn="True"
                        MinHeight="72"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <CheckBox Content="收藏此条目"
                         IsChecked="{Binding Vault.EditIsFavorite}" />
               <TextBlock Text="{Binding Vault.ErrorMessage}"
-                         Foreground="#F87171"
+                         Foreground="{DynamicResource SgDanger}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Grid ColumnDefinitions="*,*"
                     ColumnSpacing="10">
                 <Button Content="取消"
                         Command="{Binding Vault.CancelEditCommand}"
-                        Background="#3A3F42"
-                        Foreground="#F5F5F4"
+                        Background="{DynamicResource SgControlBackground}"
+                        Foreground="{DynamicResource SgTextPrimary}"
                         CornerRadius="8"
                         Padding="0,12"
                         HorizontalAlignment="Stretch"
@@ -3505,8 +3600,8 @@
                 <Button Grid.Column="1"
                         Content="保存"
                         Command="{Binding Vault.SaveEntryCommand}"
-                        Background="#F59E0B"
-                        Foreground="#242729"
+                        Background="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgOnAccent}"
                         FontWeight="SemiBold"
                         CornerRadius="8"
                         Padding="0,12"
@@ -3525,7 +3620,7 @@
                       HorizontalAlignment="Left"
                       Command="{Binding Vault.BackFromGeneratorCommand}">
                 <TextBlock Text="‹ 返回"
-                           Foreground="#F59E0B"
+                           Foreground="{DynamicResource SgAccent}"
                            FontSize="14" />
               </Button>
               <StackPanel Orientation="Horizontal"
@@ -3543,7 +3638,7 @@
                         CornerRadius="999"
                         Padding="16,7" />
               </StackPanel>
-              <Border Background="#3A3F42"
+              <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="16">
                 <StackPanel Spacing="6">
@@ -3552,14 +3647,14 @@
                              FontWeight="SemiBold"
                              TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Vault.GeneratorStrengthText}"
-                             Foreground="#F59E0B"
+                             Foreground="{DynamicResource SgAccent}"
                              FontSize="12" />
                 </StackPanel>
               </Border>
               <StackPanel Spacing="8"
                           IsVisible="{Binding !Vault.GeneratorPassphraseMode}">
                 <TextBlock Text="长度"
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12" />
                 <Slider Minimum="8"
                         Maximum="64"
@@ -3581,7 +3676,7 @@
               <StackPanel Spacing="8"
                           IsVisible="{Binding Vault.GeneratorPassphraseMode}">
                 <TextBlock Text="词数"
-                           Foreground="#9BA1A5"
+                           Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12" />
                 <Slider Minimum="3"
                         Maximum="8"
@@ -3593,8 +3688,8 @@
                     ColumnSpacing="10">
                 <Button Content="换一个"
                         Command="{Binding Vault.RefreshGeneratedCommand}"
-                        Background="#3A3F42"
-                        Foreground="#F5F5F4"
+                        Background="{DynamicResource SgControlBackground}"
+                        Foreground="{DynamicResource SgTextPrimary}"
                         CornerRadius="8"
                         Padding="0,12"
                         HorizontalAlignment="Stretch"
@@ -3602,8 +3697,8 @@
                 <Button Grid.Column="1"
                         Content="使用此密码"
                         Command="{Binding Vault.UseGeneratedCommand}"
-                        Background="#F59E0B"
-                        Foreground="#242729"
+                        Background="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgOnAccent}"
                         FontWeight="SemiBold"
                         CornerRadius="8"
                         Padding="0,12"
@@ -3622,42 +3717,42 @@
                       HorizontalAlignment="Left"
                       Command="{Binding Vault.BackToListCommand}">
                 <TextBlock Text="‹ 返回列表"
-                           Foreground="#F59E0B"
+                           Foreground="{DynamicResource SgAccent}"
                            FontSize="14" />
               </Button>
               <TextBlock Text="修改主密码"
                          FontSize="20"
                          FontWeight="SemiBold" />
               <TextBlock Text="只重新加密保险库钥匙，条目数据不需要逐条重加密，瞬间完成。"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
               <TextBox Text="{Binding Vault.ChangeCurrentPassword}"
                        PasswordChar="●"
                        PlaceholderText="当前主密码"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.ChangeNewPassword}"
                        PasswordChar="●"
                        PlaceholderText="新主密码（至少 8 个字符）"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.ChangeNewPasswordConfirm}"
                        PasswordChar="●"
                        PlaceholderText="再次输入新主密码"
-                       Background="#3A3F42"
+                       Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBlock Text="{Binding Vault.ErrorMessage}"
-                         Foreground="#F87171"
+                         Foreground="{DynamicResource SgDanger}"
                          FontSize="13"
                          TextWrapping="Wrap" />
               <Button Content="确认修改"
                       Command="{Binding Vault.ChangeMasterPasswordCommand}"
-                      Background="#F59E0B"
-                      Foreground="#242729"
+                      Background="{DynamicResource SgAccent}"
+                      Foreground="{DynamicResource SgOnAccent}"
                       FontWeight="SemiBold"
                       CornerRadius="8"
                       Padding="0,12"
@@ -3677,7 +3772,7 @@
          shell's dialog (D6). -->
     <Grid Grid.Row="0"
           Grid.RowSpan="2"
-          Background="#242729"
+          Background="{DynamicResource SgBackground}"
           IsVisible="{Binding IsServersOpen}">
       <Grid RowDefinitions="Auto,*">
         <Grid ColumnDefinitions="Auto,*"
@@ -3689,7 +3784,7 @@
                   Width="20"
                   Height="20"
                   Stretch="Uniform"
-                  Fill="#F5F5F4" />
+                  Fill="{DynamicResource SgTextPrimary}" />
           </Button>
           <TextBlock Grid.Column="1"
                      Text="服务器"
@@ -3711,12 +3806,12 @@
          shell's close command, which flushes the note first. -->
     <Grid Grid.Row="0"
           Grid.RowSpan="2"
-          Background="#2B2F31"
+          Background="{DynamicResource SgPanelBackground}"
           IsVisible="{Binding IsExcerptDetailOpen}">
       <Grid RowDefinitions="Auto,*">
         <Border Padding="8,6"
-                Background="#3A3F42"
-                BorderBrush="#242729"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBackground}"
                 BorderThickness="0,0,0,1">
           <Grid ColumnDefinitions="Auto,*">
             <Button Content="{localize:Loc Mobile.Nav.Back}"
@@ -3741,18 +3836,18 @@
                          TextWrapping="Wrap" />
               <TextBlock Text="{Binding ExcerptDetail.CreatedText}"
                          FontSize="12"
-                         Foreground="#9BA1A5" />
+                         Foreground="{DynamicResource SgTextMuted}" />
               <TextBlock Text="{Binding ExcerptDetail.NoteUpdatedText}"
                          FontSize="12"
-                         Foreground="#9BA1A5"
+                         Foreground="{DynamicResource SgTextMuted}"
                          IsVisible="{Binding ExcerptDetail.HasNoteUpdated}" />
             </StackPanel>
-            <Border Background="#34383A"
-                    BorderBrush="#4A4F52"
+            <Border Background="{DynamicResource SgSurfaceAlt}"
+                    BorderBrush="{DynamicResource SgBorderStrong}"
                     BorderThickness="1"
                     CornerRadius="10">
               <Grid ColumnDefinitions="3,*">
-                <Border Background="#F59E0B"
+                <Border Background="{DynamicResource SgAccent}"
                         CornerRadius="1.5"
                         Margin="10,12,0,12" />
                 <TextBlock Grid.Column="1"
@@ -3772,10 +3867,10 @@
                      MinHeight="120" />
             <TextBlock Text="{Binding ExcerptDetail.NoteStatusText}"
                        FontSize="12"
-                       Foreground="#9BA1A5" />
+                       Foreground="{DynamicResource SgTextMuted}" />
             <Button Content="{localize:Loc Mobile.Excerpt.Jump}"
-                    Background="#F59E0B"
-                    Foreground="#1F2325"
+                    Background="{DynamicResource SgAccent}"
+                    Foreground="{DynamicResource SgOnAccent}"
                     FontWeight="SemiBold"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
@@ -3784,7 +3879,7 @@
                     IsEnabled="{Binding ExcerptDetail.CanJump}" />
             <TextBlock Text="{localize:Loc Mobile.Excerpt.BookGone}"
                        FontSize="12"
-                       Foreground="#9BA1A5"
+                       Foreground="{DynamicResource SgTextMuted}"
                        HorizontalAlignment="Center"
                        IsVisible="{Binding ExcerptDetail.ShowBookDeleted}" />
             <Button Classes="sheet-row"
@@ -3797,14 +3892,14 @@
                     IsVisible="{Binding ExcerptDetail.ShowDeleteRow}">
               <TextBlock Text="{localize:Loc Mobile.Excerpt.Delete}"
                          FontSize="15"
-                         Foreground="#F87171" />
+                         Foreground="{DynamicResource SgDanger}" />
             </Button>
             <Grid ColumnDefinitions="*,*"
                   ColumnSpacing="8"
                   IsVisible="{Binding ExcerptDetail.IsConfirmingDelete}">
               <Button Content="{localize:Loc Mobile.Excerpt.ConfirmDelete}"
-                      Background="#7F1D1D"
-                      Foreground="#FECACA"
+                      Background="{DynamicResource SgDangerSurface}"
+                      Foreground="{DynamicResource SgDangerOnSurface}"
                       FontWeight="SemiBold"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center"
@@ -3822,13 +3917,26 @@
       </Grid>
     </Grid>
 
+    <!-- Entry reading page (Phase 2 package F): the typeset
+         read-only view of one diary entry, opened from the entry-info
+         page. The ReadingView carries its own header + back button;
+         the back button and the system back gesture both run the
+         shell's close command. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="{DynamicResource SgPanelBackground}"
+          IsVisible="{Binding IsEntryReadingOpen}">
+      <views:ReadingView x:Name="EntryReadingView"
+                         DataContext="{Binding EntryReading}" />
+    </Grid>
+
     <!-- Reader (novel reader B1): full-screen overlay on the same
          terms as the other profile-tile surfaces, minus screen
          protection — books are not secrets (plan D5). The shared
          ReaderShelfView also serves the desktop shell's dialog (D6). -->
     <Grid Grid.Row="0"
           Grid.RowSpan="2"
-          Background="#242729"
+          Background="{DynamicResource SgBackground}"
           IsVisible="{Binding IsReaderOpen}">
       <Grid RowDefinitions="Auto,*">
         <Grid ColumnDefinitions="Auto,*"
@@ -3840,7 +3948,7 @@
                   Width="20"
                   Height="20"
                   Stretch="Uniform"
-                  Fill="#F5F5F4" />
+                  Fill="{DynamicResource SgTextPrimary}" />
           </Button>
           <TextBlock Grid.Column="1"
                      Text="小说阅读"
@@ -3872,7 +3980,7 @@
          the Android IME proxy and the TOFU / end-state panels. -->
     <Grid Grid.Row="0"
           Grid.RowSpan="2"
-          Background="#242729"
+          Background="{DynamicResource SgBackground}"
           IsVisible="{Binding IsTerminalOpen}">
       <views:SshTerminalView DataContext="{Binding Terminal}" />
     </Grid>
@@ -3882,7 +3990,7 @@
          Data loads underneath; nothing is reachable until unlock. -->
     <Grid Grid.Row="0"
           Grid.RowSpan="2"
-          Background="#2B2F31"
+          Background="{DynamicResource SgPanelBackground}"
           IsVisible="{Binding AppLock.IsLocked}">
       <StackPanel VerticalAlignment="Center"
                   Margin="32,0"
