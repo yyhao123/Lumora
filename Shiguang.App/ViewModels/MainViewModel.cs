@@ -53,11 +53,20 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private DateTimeOffset? _searchToDate;
 
+    // Middle-column modes (desktop redesign): the grouped entry list
+    // is the default; archive tree and timeline remain one click away
+    // via the mode switch above the list region.
     [ObservableProperty]
-    private bool _isArchiveMode = true;
+    private bool _isEntryListMode = true;
+
+    [ObservableProperty]
+    private bool _isArchiveMode;
 
     [ObservableProperty]
     private bool _isTimelineMode;
+
+    [ObservableProperty]
+    private bool _isCalendarExpanded = true;
 
     public MainViewModel(
         DiaryListViewModel diaryList,
@@ -114,17 +123,19 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _templateService = templateService;
         Templates = new TemplateLibraryViewModel(templateService, localizer);
 
+        // Desktop redesign: the rail's placeholder destinations
+        // (account / documents / sync / more — each only ever raised a
+        // "not implemented" status) are folded away per the approved
+        // mockup. Writing lives on the left column's CTA, sync on the
+        // title bar's WebDAV capsule; the six real destinations stay.
         NavigationItems =
         [
-            new("Nav.Account", "Account", "A"),
-            new("Nav.Home", "Home", "H", true),
-            new("Nav.Diary", "Diary", "D"),
+            new("Nav.Home", "Home", "⌂", true),
+            new("Nav.All", "All", "≡"),
             new("Nav.Favorites", "Favorites", "★"),
-            new("Nav.Documents", "Documents", "F"),
-            new("Nav.Calendar", "Calendar", "C"),
-            new("Nav.Sync", "Sync", "S"),
-            new("Nav.Settings", "Settings", "G"),
-            new("Nav.More", "More", "M")
+            new("Nav.Calendar", "Calendar", "▦"),
+            new("Nav.Timeline", "Timeline", "◷"),
+            new("Nav.Settings", "Settings", "⚙")
         ];
         foreach (var item in NavigationItems)
         {
@@ -137,6 +148,16 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         DiaryList.EntrySelected += OnEntrySelected;
         DiaryList.EntryDeleted += OnEntriesChanged;
         DiaryList.EntryCreated += OnEntriesChanged;
+        DiaryList.Entries.CollectionChanged += (_, _) => RebuildEntryGroups();
+        DiaryList.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(DiaryListViewModel.SelectedEntry))
+            {
+                SyncEntrySelection();
+            }
+        };
+        diaryEditor.SaveAsTemplateRequested += async (_, _) => await SaveAsTemplateCoreAsync();
+        diaryEditor.DeleteEntryRequested += async (_, _) => await DeleteCurrentEntryAsync();
         DiaryEditor.EntrySaved += OnEntrySavedAsync;
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;
         DiaryEditor.StatusChanged += OnEditorStatusChanged;
@@ -378,11 +399,20 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         SetStatus("Shell.Status.ShowingAll");
     }
 
-    // ---- Archive / Timeline panel mode ----
+    // ---- Middle-column modes (entry list / archive / timeline) ----
+
+    [RelayCommand]
+    private void ShowEntryListMode()
+    {
+        IsEntryListMode = true;
+        IsArchiveMode = false;
+        IsTimelineMode = false;
+    }
 
     [RelayCommand]
     private void ShowArchiveMode()
     {
+        IsEntryListMode = false;
         IsArchiveMode = true;
         IsTimelineMode = false;
     }
@@ -390,8 +420,189 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void ShowTimelineMode()
     {
+        IsEntryListMode = false;
         IsArchiveMode = false;
         IsTimelineMode = true;
+    }
+
+    // ---- Entry list groups (desktop redesign) ----
+
+    public ObservableCollection<DiaryEntryGroupViewModel> EntryGroups { get; } = [];
+
+    private void RebuildEntryGroups()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var buckets = new[]
+        {
+            (Key: "today", Title: Localizer.GetString("Panel.Today")),
+            (Key: "yesterday", Title: Localizer.GetString("Panel.Yesterday")),
+            (Key: "earlier", Title: Localizer.GetString("Panel.Earlier"))
+        };
+        var grouped = buckets.ToDictionary(bucket => bucket.Key, _ => new List<DiaryEntryListItemViewModel>());
+        foreach (var entry in DiaryList.Entries)
+        {
+            var key = entry.DiaryDate >= today
+                ? "today"
+                : entry.DiaryDate == today.AddDays(-1)
+                    ? "yesterday"
+                    : "earlier";
+            grouped[key].Add(new DiaryEntryListItemViewModel(entry, Localizer, ResolveCategoryName)
+            {
+                IsSelected = DiaryList.SelectedEntry?.Id == entry.Id
+            });
+        }
+
+        EntryGroups.Clear();
+        var first = true;
+        foreach (var bucket in buckets)
+        {
+            var items = grouped[bucket.Key];
+            if (items.Count == 0)
+            {
+                continue;
+            }
+
+            // The mockup hangs the list-wide total on the first group
+            // header only.
+            EntryGroups.Add(new DiaryEntryGroupViewModel(
+                bucket.Title,
+                first ? Localizer.GetFormatString("List.TotalFormat", DiaryList.Entries.Count) : string.Empty,
+                items));
+            first = false;
+        }
+    }
+
+    private string? ResolveCategoryName(Guid? categoryId)
+    {
+        return categoryId is null
+            ? null
+            : Categories.Items.FirstOrDefault(item => item.CategoryId == categoryId)?.Name;
+    }
+
+    private void SyncEntrySelection()
+    {
+        foreach (var group in EntryGroups)
+        {
+            foreach (var item in group.Items)
+            {
+                item.IsSelected = DiaryList.SelectedEntry?.Id == item.Entry.Id;
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void OpenEntryListItem(DiaryEntryListItemViewModel? item)
+    {
+        if (item is not null)
+        {
+            DiaryList.SelectedEntry = item.Entry;
+        }
+    }
+
+    // ---- Filter chips (desktop redesign) ----
+    // The structured search selections surface as removable amber
+    // chips beside the filter button; the selections themselves stay
+    // the single source of truth, the chips are projections.
+
+    public bool HasCategoryFilter => SelectedSearchCategory is { } choice && (choice.CategoryId is not null || choice.IsUncategorized);
+
+    public string CategoryFilterText => SelectedSearchCategory?.Name ?? string.Empty;
+
+    public bool HasTagFilter => SelectedSearchTag?.TagId is not null;
+
+    public string TagFilterText => SelectedSearchTag?.Name ?? string.Empty;
+
+    public bool HasMoodFilter => SelectedSearchMood?.Value is not null;
+
+    public string MoodFilterText => SelectedSearchMood?.Display ?? string.Empty;
+
+    public bool HasDateFilter => SearchFromDate is not null || SearchToDate is not null;
+
+    public string DateFilterText
+    {
+        get
+        {
+            var from = SearchFromDate is { } f ? UiFormat.Date(Localizer, DateOnly.FromDateTime(f.DateTime)) : "…";
+            var to = SearchToDate is { } t ? UiFormat.Date(Localizer, DateOnly.FromDateTime(t.DateTime)) : "…";
+            return $"{from} – {to}";
+        }
+    }
+
+    public bool HasAnyFilter => HasCategoryFilter || HasTagFilter || HasMoodFilter || HasDateFilter;
+
+    private void RefreshFilterChips()
+    {
+        OnPropertyChanged(nameof(HasCategoryFilter));
+        OnPropertyChanged(nameof(CategoryFilterText));
+        OnPropertyChanged(nameof(HasTagFilter));
+        OnPropertyChanged(nameof(TagFilterText));
+        OnPropertyChanged(nameof(HasMoodFilter));
+        OnPropertyChanged(nameof(MoodFilterText));
+        OnPropertyChanged(nameof(HasDateFilter));
+        OnPropertyChanged(nameof(DateFilterText));
+        OnPropertyChanged(nameof(HasAnyFilter));
+    }
+
+    partial void OnSelectedSearchCategoryChanged(CategoryChoice? value) => RefreshFilterChips();
+
+    partial void OnSelectedSearchTagChanged(TagChoice? value) => RefreshFilterChips();
+
+    partial void OnSelectedSearchMoodChanged(EntryMetaOption? value) => RefreshFilterChips();
+
+    partial void OnSearchFromDateChanged(DateTimeOffset? value) => RefreshFilterChips();
+
+    partial void OnSearchToDateChanged(DateTimeOffset? value) => RefreshFilterChips();
+
+    private async Task ReapplySearchAsync()
+    {
+        if (SearchKeyword.Trim().Length == 0 && !HasAnyFilter)
+        {
+            await ClearSearchAsync();
+        }
+        else
+        {
+            await SearchAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task ClearCategoryFilterAsync()
+    {
+        SelectedSearchCategory = SearchCategoryOptions.FirstOrDefault();
+        await ReapplySearchAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearTagFilterAsync()
+    {
+        SelectedSearchTag = SearchTagOptions.FirstOrDefault();
+        await ReapplySearchAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearMoodFilterAsync()
+    {
+        SelectedSearchMood = SearchMoodOptions.FirstOrDefault();
+        await ReapplySearchAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearDateFilterAsync()
+    {
+        SearchFromDate = null;
+        SearchToDate = null;
+        await ReapplySearchAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearAllFiltersAsync()
+    {
+        SelectedSearchCategory = SearchCategoryOptions.FirstOrDefault();
+        SelectedSearchTag = SearchTagOptions.FirstOrDefault();
+        SelectedSearchMood = SearchMoodOptions.FirstOrDefault();
+        SearchFromDate = null;
+        SearchToDate = null;
+        await ClearSearchAsync();
     }
 
     // ---- File menu ----
@@ -423,6 +634,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task SaveAsTemplateAsync()
     {
+        await SaveAsTemplateCoreAsync();
+    }
+
+    /// <summary>Shared by the Diary menu command and the editor header's "⋯" menu (redesign).</summary>
+    private async Task SaveAsTemplateCoreAsync()
+    {
         if (!DiaryEditor.HasEntry)
         {
             SetStatus("Shell.Status.OpenEntryFirst");
@@ -431,6 +648,28 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
         await Templates.LoadAsync();
         SaveAsTemplateRequested?.Invoke(this, Templates);
+    }
+
+    /// <summary>The editor header "⋯" menu's delete: removes the open entry through the diary list's own delete path.</summary>
+    private async Task DeleteCurrentEntryAsync()
+    {
+        if (DiaryEditor.CurrentEntryId is not { } entryId)
+        {
+            return;
+        }
+
+        if (DiaryList.SelectedEntry?.Id != entryId)
+        {
+            var entry = DiaryList.Entries.FirstOrDefault(candidate => candidate.Id == entryId);
+            if (entry is null)
+            {
+                return;
+            }
+
+            DiaryList.SelectedEntry = entry;
+        }
+
+        await DiaryList.DeleteCommand.ExecuteAsync(null);
     }
 
     /// <summary>Completes the picker dialog: create an entry from the picked template (null = blank).</summary>
@@ -577,6 +816,25 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer, _themeService));
     }
 
+    /// <summary>
+    /// The title bar's WebDAV capsule (redesign): sync configuration
+    /// does not exist yet (Phase 5), so the capsule honestly reports
+    /// that, the same placeholder contract the pre-redesign Sync rail
+    /// item had.
+    /// </summary>
+    [RelayCommand]
+    private void OpenSync()
+    {
+        SetStatus("Shell.Status.NotImplemented", Localizer.GetString("Nav.Sync"));
+    }
+
+    /// <summary>Entry groups show only in list mode while no search is running.</summary>
+    public bool ShowEntryGroups => IsEntryListMode && !IsSearchActive;
+
+    partial void OnIsEntryListModeChanged(bool value) => OnPropertyChanged(nameof(ShowEntryGroups));
+
+    partial void OnIsSearchActiveChanged(bool value) => OnPropertyChanged(nameof(ShowEntryGroups));
+
     private void OnEditorReadingRequested(object? sender, EventArgs e)
     {
         if (DiaryEditor.CurrentEntry is not { } entry || _documentService is null || _markdownRenderer is null)
@@ -628,22 +886,27 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             navigationItem.IsSelected = navigationItem == item;
         }
 
-        if (item.Route == "Diary")
+        switch (item.Route)
         {
-            await WriteTodaysDiaryAsync();
-            return;
-        }
-
-        if (item.Route == "Favorites")
-        {
-            await ShowFavoritesAsync();
-            return;
-        }
-
-        if (item.Route == "Settings")
-        {
-            OpenSettings();
-            return;
+            case "Home":
+            case "All":
+                ShowEntryListMode();
+                await ShowAllEntriesAsync();
+                return;
+            case "Favorites":
+                ShowEntryListMode();
+                await ShowFavoritesAsync();
+                return;
+            case "Calendar":
+                IsCalendarExpanded = true;
+                await GoToTodayAsync();
+                return;
+            case "Timeline":
+                ShowTimelineMode();
+                return;
+            case "Settings":
+                OpenSettings();
+                return;
         }
 
         SetStatus("Shell.Status.NotImplemented", item.Title);
@@ -695,6 +958,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         await Timeline.LoadAsync();
         await Statistics.LoadAsync();
         await RefreshSearchFilterOptionsAsync();
+        RebuildEntryGroups();
         SetStatus("Shell.Status.Updated");
     }
 
@@ -807,6 +1071,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         {
             item.ApplyTitle(Localizer.GetString(item.TitleKey));
         }
+
+        RebuildEntryGroups();
+        RefreshFilterChips();
 
         RebuildSearchMoodOptions();
         foreach (var result in SearchResults)

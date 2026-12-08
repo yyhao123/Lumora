@@ -168,6 +168,28 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     /// <summary>Raised when the user asks for the reading view of the open entry (Phase 2 package F).</summary>
     public event EventHandler? ReadingRequested;
 
+    /// <summary>Raised by the header "⋯" menu (desktop redesign): the shell owns the template library, so it completes the save-as-template flow.</summary>
+    public event EventHandler? SaveAsTemplateRequested;
+
+    /// <summary>Raised by the header "⋯" menu (desktop redesign): the shell deletes through the diary list's own path so every panel refreshes.</summary>
+    public event EventHandler? DeleteEntryRequested;
+
+    public void RequestSaveAsTemplate()
+    {
+        if (HasEntry)
+        {
+            SaveAsTemplateRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void RequestDeleteEntry()
+    {
+        if (HasEntry)
+        {
+            DeleteEntryRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     /// <summary>Ask the shell to open the reading view for the open entry.</summary>
     public void RequestReading()
     {

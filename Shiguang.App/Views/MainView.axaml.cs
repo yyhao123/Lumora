@@ -46,6 +46,7 @@ public partial class MainView : UserControl
             _viewModel.AboutRequested -= OnAboutRequested;
             _viewModel.ExitRequested -= OnExitRequested;
             _viewModel.DiaryEditor.PropertyChanged -= OnEditorPropertyChanged;
+            _viewModel.PropertyChanged -= OnShellPropertyChanged;
         }
 
         _viewModel = DataContext as MainViewModel;
@@ -66,6 +67,7 @@ public partial class MainView : UserControl
         _viewModel.AboutRequested += OnAboutRequested;
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
+        _viewModel.PropertyChanged += OnShellPropertyChanged;
         BuildFormatMenus();
     }
 
@@ -514,6 +516,83 @@ public partial class MainView : UserControl
             var size = (int)item.Tag!;
             item.Header = size == _viewModel.DiaryEditor.SelectedFontSize ? $"✓ {size}" : size.ToString();
         }
+    }
+
+    // ---- Redesign: calendar collapse, search Enter, category menus ----
+
+    private void CalendarToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        CalendarBody.IsVisible = !CalendarBody.IsVisible;
+        if (_viewModel is not null)
+        {
+            _viewModel.IsCalendarExpanded = CalendarBody.IsVisible;
+        }
+    }
+
+    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // The Calendar nav destination expands the card from the VM side.
+        if (e.PropertyName == nameof(MainViewModel.IsCalendarExpanded) && _viewModel is not null)
+        {
+            CalendarBody.IsVisible = _viewModel.IsCalendarExpanded;
+        }
+    }
+
+    private void SearchTextBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _viewModel is not null)
+        {
+            _viewModel.SearchCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void CategoryAddToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        CategoryEditor.IsVisible = !CategoryEditor.IsVisible;
+        if (CategoryEditor.IsVisible)
+        {
+            CategoryNameBox.Focus();
+        }
+    }
+
+    /// <summary>
+    /// The category row's "⋯" menu (redesign): rename opens the
+    /// collapsed editor row with the category selected (its name is
+    /// already in the edit box via the panel's selection sync);
+    /// delete selects and runs the panel's own delete command.
+    /// </summary>
+    private void CategoryMore_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: CategoryItemViewModel item } button || _viewModel is null)
+        {
+            return;
+        }
+
+        if (!item.IsRealCategory)
+        {
+            return;
+        }
+
+        var localizer = LocalizationService.Instance;
+        var flyout = new MenuFlyout();
+        var rename = new MenuItem { Header = localizer.GetString("Panel.Rename") };
+        rename.Click += (_, _) =>
+        {
+            _viewModel.Categories.SelectCommand.Execute(item);
+            CategoryEditor.IsVisible = true;
+            CategoryNameBox.Focus();
+            CategoryNameBox.SelectAll();
+        };
+        var delete = new MenuItem { Header = localizer.GetString("Common.Delete") };
+        delete.Click += async (_, _) =>
+        {
+            _viewModel.Categories.SelectCommand.Execute(item);
+            await _viewModel.Categories.DeleteCommand.ExecuteAsync(null);
+        };
+        flyout.Items.Add(rename);
+        flyout.Items.Add(delete);
+        flyout.ShowAt(button);
     }
 
     private void ArchiveTree_DoubleTapped(object? sender, TappedEventArgs e)

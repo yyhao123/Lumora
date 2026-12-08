@@ -1,0 +1,119 @@
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Navigation;
+using Shiguang.App.Theming;
+using Shiguang.App.ViewModels;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
+using Shiguang.Core.Services;
+
+namespace Shiguang.Tests;
+
+/// <summary>
+/// The desktop shell's object graph for the redesign structure
+/// probes: the real <see cref="MainViewModel"/> assembled from the
+/// project's existing in-memory fakes (the same ones the mobile
+/// fixture uses), so the probes exercise the production wiring —
+/// navigation items, entry grouping, filter chips — instead of a
+/// hand-shaped stand-in.
+/// </summary>
+internal sealed class DesktopShellFixture
+{
+    public required MainViewModel Shell { get; init; }
+
+    public required FakeDiaryRepository DiaryRepository { get; init; }
+
+    public required FakeSettingsService SettingsService { get; init; }
+
+    public required AppThemeService ThemeService { get; init; }
+
+    public static DesktopShellFixture Create()
+    {
+        var diaryRepository = new FakeDiaryRepository();
+        var tagRepository = new FakeTagRepository();
+        var categoryRepository = new FakeCategoryRepository();
+        var settingsService = new FakeSettingsService();
+        var clipboardService = new RecordingClipboardService();
+
+        var diaryList = new DiaryListViewModel(diaryRepository);
+        var themeService = new AppThemeService(settingsService);
+        var diaryEditor = new DiaryEditorViewModel(
+            diaryRepository,
+            new FakeDocumentService(),
+            new FakeAttachmentStorageService(),
+            settingsService,
+            categoryRepository,
+            localizer: null,
+            markdownRenderer: null,
+            themeService: themeService);
+
+        var readerRepository = new FakeReaderRepository();
+        var readerLibrary = new FakeReaderLibrary();
+        var session = new ReaderSessionViewModel(
+            readerRepository,
+            readerLibrary,
+            settingsService,
+            new FakeBrightnessService(),
+            new FakeKeepScreenOnService(),
+            new FakeImmersiveService());
+        var shelf = new ReaderShelfViewModel(readerRepository, readerLibrary, new FakeFilePickerService());
+
+        var vaultSession = new StubVaultSession();
+        var shell = new MainViewModel(
+            diaryList,
+            diaryEditor,
+            new CalendarPanelViewModel(new StubCalendarService()),
+            new TagPanelViewModel(tagRepository),
+            new ArchivePanelViewModel(new StubArchiveService()),
+            new EditorStatusViewModel(),
+            new CategoryPanelViewModel(categoryRepository, diaryRepository),
+            new TimelinePanelViewModel(new FakeTimelineService()),
+            new StatisticsPanelViewModel(new FakeStatisticsService()),
+            diaryRepository,
+            new FakeSearchService(),
+            new NavigationService(),
+            settingsService,
+            new FakeFilePickerService(),
+            new FakeTemplateService(),
+            new SshServersViewModel(vaultSession, new StubVaultRepository(), new FakeFilePickerService()),
+            new SshTerminalViewModel(new StubSshConnectionService(), vaultSession, new StubSoftKeyboardService()),
+            new AboutViewModel(new StubAppVersionService(), new StubExternalLinkService(), clipboardService),
+            shelf,
+            session,
+            LocalizationService.Instance,
+            new FakeDocumentService(),
+            markdownRenderer: null,
+            themeService);
+
+        return new DesktopShellFixture
+        {
+            Shell = shell,
+            DiaryRepository = diaryRepository,
+            SettingsService = settingsService,
+            ThemeService = themeService
+        };
+    }
+
+    /// <summary>Seeds one live entry on the given date through the fake store.</summary>
+    public DiaryEntry SeedEntry(DateOnly date, string title, bool pinned = false)
+    {
+        var now = DateTimeOffset.Now;
+        var entry = new DiaryEntry
+        {
+            Title = title,
+            Content = "<p>正文内容，用于列表摘要。</p>",
+            DiaryDate = date,
+            IsPinned = pinned,
+            WordCount = 12,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        DiaryRepository.Entries.Add(entry);
+        return entry;
+    }
+}
+
+internal sealed class StubArchiveService : IDiaryArchiveService
+{
+    public Task<IReadOnlyList<DiaryArchiveNode>> GetArchiveAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DiaryArchiveNode>>([]);
+}

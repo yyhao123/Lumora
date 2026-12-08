@@ -62,6 +62,22 @@ public partial class DiaryEditorView : UserControl
         set => SetValue(ShowHeaderBarProperty, value);
     }
 
+    /// <summary>
+    /// Desktop redesign: the writing surface is a centered paper card
+    /// on a darker stage. Defaults to true (desktop); the mobile shell
+    /// sets it to false and <see cref="ApplyPaperLayout"/> restores the
+    /// pre-redesign full-bleed layout value-for-value, so the mobile
+    /// editor is untouched by the redesign.
+    /// </summary>
+    public static readonly StyledProperty<bool> UsePaperLayoutProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UsePaperLayout), defaultValue: true);
+
+    public bool UsePaperLayout
+    {
+        get => GetValue(UsePaperLayoutProperty);
+        set => SetValue(UsePaperLayoutProperty, value);
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
@@ -96,6 +112,15 @@ public partial class DiaryEditorView : UserControl
         InitializeComponent();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
+        // Flat mode sets resolved brush snapshots; re-resolve them when
+        // the app theme flips so the mobile surface follows the palette.
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            if (!UsePaperLayout)
+            {
+                ApplyPaperLayout();
+            }
+        };
         PreviewWebView.AdapterCreated += OnPreviewAdapterCreated;
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _previewTimer.Tick += (_, _) => NavigatePreview();
@@ -137,6 +162,72 @@ public partial class DiaryEditorView : UserControl
         {
             HeaderBar.IsVisible = change.GetNewValue<bool>();
         }
+
+        if (change.Property == UsePaperLayoutProperty)
+        {
+            ApplyPaperLayout();
+        }
+    }
+
+    /// <summary>
+    /// Applies the paper (desktop) or flat (mobile) writing-surface
+    /// layout. Flat mode reproduces the pre-redesign values exactly;
+    /// it runs imperatively because the two shapes differ in too many
+    /// small properties for style classes, and it re-runs on theme
+    /// flips because the brushes it sets are resolved snapshots.
+    /// </summary>
+    private void ApplyPaperLayout()
+    {
+        if (UsePaperLayout)
+        {
+            StageBorder.Background = ThemeBrush("SgEditorStageBackground");
+            PaperCard.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+            PaperCard.Background = ThemeBrush("SgEditorBackground");
+            PaperCard.CornerRadius = new CornerRadius(18);
+            PaperCard.MaxWidth = 828;
+            PaperCard.Margin = new Thickness(0, 18);
+            PaperCard.BoxShadow = new Avalonia.Media.BoxShadows(new Avalonia.Media.BoxShadow
+            {
+                OffsetX = 0, OffsetY = 12, Blur = 36, Spread = 0,
+                Color = Avalonia.Media.Color.Parse("#59000000")
+            });
+            TitleBorder.Background = null;
+            TitleBorder.Padding = new Thickness(36, 26, 36, 4);
+            TitleBorder.BorderThickness = new Thickness(0);
+            TitleBox.FontSize = 31;
+            RichPane.Margin = new Thickness(28, 2, 28, 26);
+            RichPane.BorderThickness = new Thickness(0);
+            RichPane.Background = null;
+            MdPane.Margin = new Thickness(28, 6, 28, 26);
+        }
+        else
+        {
+            StageBorder.Background = ThemeBrush("SgEditorBackground");
+            PaperCard.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+            PaperCard.Background = null;
+            PaperCard.CornerRadius = new CornerRadius(0);
+            PaperCard.MaxWidth = double.PositiveInfinity;
+            PaperCard.Margin = new Thickness(0);
+            PaperCard.BoxShadow = default;
+            TitleBorder.Background = ThemeBrush("SgSurfaceAlt");
+            TitleBorder.Padding = new Thickness(18, 14);
+            TitleBorder.BorderBrush = ThemeBrush("SgBorder");
+            TitleBorder.BorderThickness = new Thickness(0, 0, 0, 1);
+            TitleBox.FontSize = 20;
+            RichPane.Margin = new Thickness(18, 16, 12, 12);
+            RichPane.BorderBrush = ThemeBrush("SgBorder");
+            RichPane.BorderThickness = new Thickness(1);
+            RichPane.CornerRadius = new CornerRadius(2);
+            RichPane.Background = ThemeBrush("SgSurface");
+            MdPane.Margin = new Thickness(18, 16, 12, 12);
+        }
+    }
+
+    private Avalonia.Media.IBrush ThemeBrush(string key)
+    {
+        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is Avalonia.Media.IBrush brush
+            ? brush
+            : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31"));
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -438,6 +529,32 @@ public partial class DiaryEditorView : UserControl
     private void ReadingButton_Click(object? sender, RoutedEventArgs e)
     {
         _currentViewModel?.RequestReading();
+    }
+
+    private void PinToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_currentViewModel is not null)
+        {
+            _currentViewModel.IsPinned = !_currentViewModel.IsPinned;
+        }
+    }
+
+    private void FavoriteToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_currentViewModel is not null)
+        {
+            _currentViewModel.IsFavorite = !_currentViewModel.IsFavorite;
+        }
+    }
+
+    private void SaveAsTemplateMenu_Click(object? sender, RoutedEventArgs e)
+    {
+        _currentViewModel?.RequestSaveAsTemplate();
+    }
+
+    private void DeleteEntryMenu_Click(object? sender, RoutedEventArgs e)
+    {
+        _currentViewModel?.RequestDeleteEntry();
     }
 
     private void MarkdownPaneMode_Click(object? sender, RoutedEventArgs e)
