@@ -20,7 +20,7 @@ public sealed class DatabaseMigrationTests
 
         await repository.SaveAsync(new DiaryEntry { Title = "Fresh", Content = "new database" });
 
-        Assert.Equal(10L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(11L, await GetUserVersionAsync(databasePath));
 
         // The v2 columns exist on a fresh database.
         var columns = await GetColumnNamesAsync(databasePath, "DiaryEntries");
@@ -28,6 +28,8 @@ public sealed class DatabaseMigrationTests
         Assert.Contains("BookId", columns);
         Assert.Contains("DeletedAt", columns);
         Assert.Contains("WordCount", columns);
+        // The v11 column (Phase 2 package D) exists too.
+        Assert.Contains("EditorMode", columns);
     }
 
     [Fact]
@@ -127,7 +129,7 @@ public sealed class DatabaseMigrationTests
         var repository = new SqliteDiaryRepository(options);
         var entries = await repository.ListAsync();
         Assert.Contains(entries, entry => entry.Id == entryId);
-        Assert.Equal(10L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(11L, await GetUserVersionAsync(databasePath));
 
         // The v3 step backfilled the search index (or the LIKE fallback):
         // either way the pre-migration entry is findable by content.
@@ -152,7 +154,7 @@ public sealed class DatabaseMigrationTests
         var entries = await second.ListAsync();
 
         Assert.Contains(entries, item => item.Id == entry.Id && item.Title == "Keep me");
-        Assert.Equal(10L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(11L, await GetUserVersionAsync(databasePath));
     }
 
     private static string NewDatabasePath()

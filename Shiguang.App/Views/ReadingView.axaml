@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:web="using:Avalonia.Controls"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.ReadingView"
+             x:DataType="vm:ReadingViewModel">
+  <Grid RowDefinitions="Auto,*"
+        Background="{DynamicResource SgPanelBackground}">
+    <Border Grid.Row="0"
+            Padding="8,6"
+            Background="{DynamicResource SgControlBackground}"
+            BorderBrush="{DynamicResource SgBackground}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button Grid.Column="0"
+                Content="{localize:Loc Mobile.Nav.Back}"
+                Click="BackButton_Click" />
+        <StackPanel Grid.Column="1"
+                    Margin="10,0,0,0"
+                    VerticalAlignment="Center"
+                    Spacing="1">
+          <TextBlock Text="{Binding Title}"
+                     FontSize="16"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding MetaText}"
+                     FontSize="11"
+                     Foreground="{DynamicResource SgTextMuted}" />
+        </StackPanel>
+        <TextBlock Grid.Column="2"
+                   VerticalAlignment="Center"
+                   Text="{localize:Loc Diary.Editor.Reading}"
+                   Foreground="{DynamicResource SgAccent}"
+                   FontSize="12" />
+      </Grid>
+    </Border>
+    <web:NativeWebView x:Name="ReadingWebView"
+                       Grid.Row="1"
+                       Background="{DynamicResource SgEditorBackground}" />
+  </Grid>
+</UserControl>

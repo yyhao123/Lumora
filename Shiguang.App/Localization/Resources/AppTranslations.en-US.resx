@@ -976,4 +976,53 @@
   <data name="Mobile.Excerpt.Truncated" xml:space="preserve">
     <value>The note was cut at {0} characters</value>
   </data>
+  <data name="Diary.Editor.Mode.Markdown" xml:space="preserve">
+    <value>Markdown</value>
+  </data>
+  <data name="Diary.Editor.Reading" xml:space="preserve">
+    <value>Reading</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Preview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Split" xml:space="preserve">
+    <value>Split</value>
+  </data>
+  <data name="Diary.Editor.SwitchToMarkdown.Body" xml:space="preserve">
+    <value>Switch to Markdown mode?
+
+The body will be converted to Markdown source and edited as source from now on. The following rich-text effects cannot be expressed in Markdown and will be lost or degraded:
+· Underline, text color and font size are dropped (the text is kept)
+· Nested lists are flattened to one level
+· Tables degrade to pipe-separated plain-text lines
+· Only heading levels 1-3 are kept
+
+Please confirm before converting. You can switch back to rich text later, but lost effects cannot be restored.</value>
+  </data>
+  <data name="Diary.Editor.SwitchToRichText.Body" xml:space="preserve">
+    <value>Switch to rich-text mode?
+
+The Markdown source will be rendered into formatted rich text and saved. The Markdown source form cannot be restored afterwards (no content is lost).</value>
+  </data>
+  <data name="Settings.Theme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="Settings.Theme.Hint" xml:space="preserve">
+    <value>Applies immediately. Mobile defaults to dark and follows this setting too.</value>
+  </data>
+  <data name="Settings.Theme.System" xml:space="preserve">
+    <value>Follow system</value>
+  </data>
+  <data name="Settings.Theme.Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings.Theme.Dark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Settings.Theme.EyeCare" xml:space="preserve">
+    <value>Eye care</value>
+  </data>
 </root>

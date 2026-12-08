@@ -37,6 +37,8 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     private readonly IShareService _shareService;
     private readonly IExportFileService _exportFileService;
     private readonly DiaryEditorViewModel _editor;
+    private readonly IMarkdownRenderService? _markdownRenderer;
+    private readonly Theming.AppThemeService? _themeService;
 
     private DiaryEntry? _entry;
     private bool _routeViaEditor;
@@ -52,7 +54,9 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         IShareService shareService,
         IExportFileService exportFileService,
         DiaryEditorViewModel editor,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IMarkdownRenderService? markdownRenderer = null,
+        Theming.AppThemeService? themeService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -62,6 +66,8 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         _shareService = shareService;
         _exportFileService = exportFileService;
         _editor = editor;
+        _markdownRenderer = markdownRenderer;
+        _themeService = themeService;
     }
 
     /// <summary>Raised with a user-facing message the shell should toast.</summary>
@@ -72,6 +78,28 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
 
     /// <summary>Raised after the entry was soft-deleted; the shell closes the page (and the editor) and refreshes.</summary>
     public event Action? Deleted;
+
+    /// <summary>Raised with a built reading view-model; the shell opens the reading page (Phase 2 package F).</summary>
+    public event Action<ReadingViewModel>? ReadingRequested;
+
+    [RelayCommand]
+    private void OpenReading()
+    {
+        if (_entry is null || _markdownRenderer is null)
+        {
+            return;
+        }
+
+        var viewModel = ReadingViewModel.Create(
+            BuildExportEntry(),
+            _documentService,
+            _markdownRenderer,
+            _themeService?.GetEditorPalette() ?? Theming.EditorPalette.Dark,
+            _editor.SelectedFontFamily,
+            _editor.SelectedFontSize,
+            Localizer);
+        ReadingRequested?.Invoke(viewModel);
+    }
 
     [ObservableProperty]
     private bool _hasEntry;
@@ -499,6 +527,7 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             Weather = _editor.SelectedWeatherOption?.Value,
             IsPinned = _editor.IsPinned,
             IsFavorite = _editor.IsFavorite,
+            EditorMode = _editor.IsMarkdownMode ? EntryEditorMode.Markdown : EntryEditorMode.RichText,
             CreatedAt = entry.CreatedAt,
             UpdatedAt = entry.UpdatedAt
         };
@@ -658,16 +687,10 @@ public sealed partial class MobileTagEditOptionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isSelected;
 
-    public string ChipBackground => IsSelected ? "#D97706" : "#3A3F42";
-
-    public string ChipForeground => IsSelected ? "#FFF7ED" : "#E6E8EA";
-
     public string CheckMark => IsSelected ? " ✓" : string.Empty;
 
     partial void OnIsSelectedChanged(bool value)
     {
-        OnPropertyChanged(nameof(ChipBackground));
-        OnPropertyChanged(nameof(ChipForeground));
         OnPropertyChanged(nameof(CheckMark));
     }
 }

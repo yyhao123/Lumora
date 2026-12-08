@@ -10,11 +10,39 @@
     <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
     <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
   </UserControl.KeyBindings>
+  <UserControl.Styles>
+    <Style Selector="Button.cal-day">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
+    </Style>
+    <Style Selector="Button.cal-day.outside">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+    </Style>
+    <Style Selector="Button.cal-day.selected">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.cal-day TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="Button.cal-day.outside TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+    </Style>
+    <Style Selector="Button.cal-day.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+    </Style>
+    <Style Selector="Button.cat-row.on">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.cat-row.on TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,*,Auto"
-        Background="#2B2F31">
+        Background="{DynamicResource SgPanelBackground}">
     <Border Grid.Row="0"
-            Background="#3A3F42"
-            BorderBrush="#242729"
+            Background="{DynamicResource SgControlBackground}"
+            BorderBrush="{DynamicResource SgBackground}"
             BorderThickness="0,0,0,1">
       <Grid RowDefinitions="32,34">
         <DockPanel Grid.Row="0"
@@ -29,7 +57,7 @@
                      Opacity="0.72" />
         </DockPanel>
         <Menu Grid.Row="1"
-              Background="#353A3D">
+              Background="{DynamicResource SgSurfaceAlt}">
           <MenuItem Header="{localize:Loc Desktop.Menu.File}">
             <MenuItem Header="{localize:Loc Desktop.Menu.NewDiary}"
                       Command="{Binding NewDiaryCommand}"
@@ -105,8 +133,8 @@
     <Grid Grid.Row="1"
           ColumnDefinitions="44,292,*">
       <Border Grid.Column="0"
-              Background="#33383B"
-              BorderBrush="#242729"
+              Background="{DynamicResource SgSurfaceAlt}"
+              BorderBrush="{DynamicResource SgBackground}"
               BorderThickness="0,0,1,0">
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
@@ -124,7 +152,7 @@
                     <Border Width="28"
                             Height="28"
                             CornerRadius="6"
-                            Background="#454B4F">
+                            Background="{DynamicResource SgControlHover}">
                       <TextBlock HorizontalAlignment="Center"
                                  VerticalAlignment="Center"
                                  Text="{Binding Glyph}"
@@ -143,8 +171,8 @@
       </Border>
 
       <Border Grid.Column="1"
-              Background="#3A3F42"
-              BorderBrush="#242729"
+              Background="{DynamicResource SgControlBackground}"
+              BorderBrush="{DynamicResource SgBackground}"
               BorderThickness="0,0,1,0">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
           <StackPanel Margin="8"
@@ -211,7 +239,7 @@
                       Command="{Binding ClearSearchCommand}" />
             </Grid>
             <Border IsVisible="{Binding IsSearchActive}"
-                    Background="#303436"
+                    Background="{DynamicResource SgInputBackground}"
                     Padding="6">
               <ScrollViewer MaxHeight="220"
                             VerticalScrollBarVisibility="Auto"
@@ -250,7 +278,8 @@
                             <ItemsControl.ItemTemplate>
                               <DataTemplate x:DataType="vm:SnippetSegmentViewModel">
                                 <TextBlock Text="{Binding Text}"
-                                           Foreground="{Binding Foreground}"
+                                           Classes="snippet"
+                                           Classes.hl="{Binding IsHighlight}"
                                            FontWeight="{Binding FontWeight}"
                                            FontSize="11" />
                               </DataTemplate>
@@ -268,7 +297,7 @@
           <Border Grid.Row="1"
                   Margin="8,0,8,8"
                   Padding="8"
-                  Background="#303436">
+                  Background="{DynamicResource SgInputBackground}">
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Button Grid.Column="0"
@@ -285,7 +314,7 @@
                         MinWidth="34"
                         Command="{Binding Calendar.NextMonthCommand}" />
               </Grid>
-              <Border BorderBrush="#4A4F52"
+              <Border BorderBrush="{DynamicResource SgBorderStrong}"
                       BorderThickness="1,1,0,0">
                 <Grid RowDefinitions="24,*">
                   <ItemsControl Grid.Row="0"
@@ -297,7 +326,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
-                        <Border Width="36" Height="24" Background="#34393C" BorderBrush="#4A4F52" BorderThickness="0,0,1,1">
+                        <Border Width="36" Height="24" Background="{DynamicResource SgSurfaceAlt}" BorderBrush="{DynamicResource SgBorderStrong}" BorderThickness="0,0,1,1">
                           <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding}" Opacity="0.55" />
                         </Border>
                       </DataTemplate>
@@ -312,13 +341,14 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:CalendarDayViewModel">
-                        <Button Width="36"
+                        <Button Classes="cal-day"
+                                Classes.selected="{Binding IsSelected}"
+                                Classes.outside="{Binding IsOutsideMonth}"
+                                Width="36"
                                 Height="36"
                                 Margin="0"
                                 Padding="0"
                                 CornerRadius="0"
-                                Background="{Binding Background}"
-                                BorderBrush="{Binding BorderBrush}"
                                 BorderThickness="0,0,1,1"
                                 Command="{Binding $parent[ItemsControl].DataContext.Calendar.SelectDateCommand}"
                                 CommandParameter="{Binding}">
@@ -327,15 +357,14 @@
                                        Margin="0,4,0,0"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Top"
-                                       Text="{Binding Label}"
-                                       Foreground="{Binding Foreground}" />
+                                       Text="{Binding Label}" />
                             <Border Grid.Row="1"
                                     Width="4"
                                     Height="4"
                                     Margin="0,0,0,4"
                                     CornerRadius="2"
                                     HorizontalAlignment="Center"
-                                    Background="#F59E0B"
+                                    Background="{DynamicResource SgAccent}"
                                     Opacity="{Binding MarkerOpacity}" />
                           </Grid>
                         </Button>
@@ -350,7 +379,7 @@
           <Border Grid.Row="2"
                   Margin="8,0,8,8"
                   Padding="8"
-                  Background="#303436">
+                  Background="{DynamicResource SgInputBackground}">
             <StackPanel Spacing="6">
               <TextBlock Text="{localize:Loc Panel.Statistics}"
                          FontWeight="SemiBold" />
@@ -401,7 +430,7 @@
           <Border Grid.Row="3"
                   Margin="8,0,8,8"
                   Padding="8"
-                  Background="#303436">
+                  Background="{DynamicResource SgInputBackground}">
             <StackPanel Spacing="8">
               <TextBlock Text="{localize:Loc Panel.Categories}"
                          FontWeight="SemiBold" />
@@ -415,7 +444,8 @@
                               Padding="6,3"
                               HorizontalAlignment="Stretch"
                               HorizontalContentAlignment="Left"
-                              Background="{Binding Background}"
+                              Classes="cat-row"
+                              Classes.on="{Binding IsSelected}"
                               BorderThickness="0"
                               Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
                               CommandParameter="{Binding}">
@@ -447,7 +477,7 @@
           <Border Grid.Row="4"
                   Margin="8,0,8,8"
                   Padding="8"
-                  Background="#303436">
+                  Background="{DynamicResource SgInputBackground}">
             <StackPanel Spacing="8">
               <TextBlock Text="{localize:Loc Panel.Tags}"
                          FontWeight="SemiBold" />
@@ -470,7 +500,7 @@
           <Border Grid.Row="5"
                   Margin="8,0,8,8"
                   Padding="8"
-                  Background="#303436">
+                  Background="{DynamicResource SgInputBackground}">
             <Grid RowDefinitions="Auto,*"
                   RowSpacing="8">
               <Grid ColumnDefinitions="*,Auto,Auto"
@@ -498,7 +528,7 @@
                                   Spacing="2">
                         <TextBlock Text="{Binding DateText}"
                                    FontWeight="SemiBold"
-                                   Foreground="#F59E0B" />
+                                   Foreground="{DynamicResource SgAccent}" />
                         <ItemsControl ItemsSource="{Binding Entries}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:TimelineEntryViewModel">
@@ -520,7 +550,7 @@
                                              TextTrimming="CharacterEllipsis" />
                                   <TextBlock Text="{Binding MetaText}"
                                              FontSize="10"
-                                             Foreground="#F59E0B"
+                                             Foreground="{DynamicResource SgAccent}"
                                              IsVisible="{Binding HasMeta}" />
                                 </StackPanel>
                               </Button>
@@ -555,7 +585,7 @@
                             <DataTemplate>
                               <Border Width="10"
                                       Height="14"
-                                      BorderBrush="#7B8287"
+                                      BorderBrush="{DynamicResource SgMidGray}"
                                       BorderThickness="1,0,0,0"
                                       Opacity="0.72" />
                             </DataTemplate>
@@ -574,7 +604,7 @@
                                 Margin="0,0,4,0"
                                 CornerRadius="2"
                                 Background="{Binding IconBackground}"
-                                BorderBrush="#62686C"
+                                BorderBrush="{DynamicResource SgMidGray}"
                                 BorderThickness="1"
                                 IsVisible="{Binding IsGroup}">
                           <TextBlock HorizontalAlignment="Center"
@@ -593,29 +623,29 @@
                                   Height="11"
                                   VerticalAlignment="Center"
                                   HorizontalAlignment="Center"
-                                  Background="#41474B"
-                                  BorderBrush="#7A8084"
+                                  Background="{DynamicResource SgControlHover}"
+                                  BorderBrush="{DynamicResource SgMidGray}"
                                   BorderThickness="1" />
                           <Border Width="4"
                                   Height="4"
                                   Margin="0,1,1,0"
                                   HorizontalAlignment="Right"
                                   VerticalAlignment="Top"
-                                  Background="#5B6267"
-                                  BorderBrush="#7A8084"
+                                  Background="{DynamicResource SgMidGray}"
+                                  BorderBrush="{DynamicResource SgMidGray}"
                                   BorderThickness="1,1,0,0" />
                           <Border Width="5"
                                   Height="1"
                                   Margin="0,3,0,0"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Top"
-                                  Background="#8B9296" />
+                                  Background="{DynamicResource SgTextMuted}" />
                           <Border Width="5"
                                   Height="1"
                                   Margin="0,6,0,0"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Top"
-                                  Background="#8B9296" />
+                                  Background="{DynamicResource SgTextMuted}" />
                         </Grid>
                         <TextBlock Grid.Column="3"
                                    VerticalAlignment="Center"
@@ -676,8 +706,8 @@
     </Grid>
 
     <Border Grid.Row="2"
-            Background="#353A3D"
-            BorderBrush="#242729"
+            Background="{DynamicResource SgSurfaceAlt}"
+            BorderBrush="{DynamicResource SgBackground}"
             BorderThickness="0,1,0,0"
             Padding="10,4">
       <DockPanel>

@@ -1,5 +1,6 @@
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Bootstrap;
+using Shiguang.App.Theming;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
@@ -34,6 +35,15 @@ internal sealed class MobileShellFixture
 
     /// <summary>The timeline service behind the diary stream (the stream is built from its Days, not from the diary repository), exposed for the same probes.</summary>
     public required FakeTimelineService TimelineService { get; init; }
+
+    /// <summary>The theme service wired into the shell's settings view-model exactly as production DI wires it (theme-entry probes drive selection through the real views and assert on this).</summary>
+    public required AppThemeService ThemeService { get; init; }
+
+    /// <summary>The shell's settings view-model (same instance the views bind).</summary>
+    public required SettingsViewModel Settings { get; init; }
+
+    /// <summary>The settings store behind the shell, exposed so probes can assert what the theme flow persisted.</summary>
+    public required FakeSettingsService SettingsService { get; init; }
 
     public required ReaderSessionViewModel Session { get; init; }
 
@@ -79,6 +89,9 @@ internal sealed class MobileShellFixture
         var shelf = new ReaderShelfViewModel(
             readerRepository, readerLibrary, new FakeFilePickerService());
 
+        var themeService = new AppThemeService(settingsService);
+        var settingsViewModel = new SettingsViewModel(settingsService, LocalizationService.Instance, themeService);
+
         var vaultSession = new StubVaultSession();
         var shell = new MobileMainViewModel(
             new MobileDiaryViewModel(
@@ -93,7 +106,7 @@ internal sealed class MobileShellFixture
             new CategoryPanelViewModel(categoryRepository, diaryRepository),
             new CalendarPanelViewModel(new StubCalendarService()),
             new EditorStatusViewModel(),
-            new SettingsViewModel(settingsService, LocalizationService.Instance),
+            settingsViewModel,
             new AppLockViewModel(settingsService, new FakeBiometricUnlockService()),
             new MobileEntryInfoViewModel(
                 diaryRepository, attachmentRepository, tagRepository,
@@ -115,6 +128,9 @@ internal sealed class MobileShellFixture
         return new MobileShellFixture
         {
             Shell = shell,
+            ThemeService = themeService,
+            Settings = settingsViewModel,
+            SettingsService = settingsService,
             DiaryRepository = diaryRepository,
             TimelineService = timelineService,
             Session = session,

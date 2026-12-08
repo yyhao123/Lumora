@@ -33,13 +33,4 @@ public sealed partial class CategoryItemViewModel : ViewModelBase
 
     public string DisplayText => $"{Name} ({EntryCount})";
 
-    public string Background => IsSelected ? "#F59E0B" : "Transparent";
-
-    public string Foreground => IsSelected ? "#1F2325" : "#E6E8EA";
-
-    partial void OnIsSelectedChanged(bool value)
-    {
-        OnPropertyChanged(nameof(Background));
-        OnPropertyChanged(nameof(Foreground));
-    }
 }

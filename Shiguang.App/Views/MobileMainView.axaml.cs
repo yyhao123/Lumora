@@ -39,6 +39,7 @@ public partial class MobileMainView : UserControl
         InitializeComponent();
         AttachedToVisualTree += OnAttachedToVisualTree;
         DataContextChanged += OnDataContextChanged;
+        EntryReadingView.CloseRequested += (_, _) => _viewModel?.CloseEntryReadingCommand.Execute(null);
 
         // Card long-presses are observed here, at the shell level, not on
         // the card buttons: Button handles PointerPressed internally

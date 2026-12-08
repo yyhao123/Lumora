@@ -39,6 +39,7 @@ public partial class MainView : UserControl
             _viewModel.TemplateManagerRequested -= OnTemplateManagerRequested;
             _viewModel.SaveAsTemplateRequested -= OnSaveAsTemplateRequested;
             _viewModel.SettingsRequested -= OnSettingsRequested;
+            _viewModel.EntryReadingRequested -= OnEntryReadingRequested;
             _viewModel.ServersRequested -= OnServersRequested;
             _viewModel.ReaderRequested -= OnReaderRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
@@ -58,6 +59,7 @@ public partial class MainView : UserControl
         _viewModel.TemplateManagerRequested += OnTemplateManagerRequested;
         _viewModel.SaveAsTemplateRequested += OnSaveAsTemplateRequested;
         _viewModel.SettingsRequested += OnSettingsRequested;
+        _viewModel.EntryReadingRequested += OnEntryReadingRequested;
         _viewModel.ServersRequested += OnServersRequested;
         _viewModel.ReaderRequested += OnReaderRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
@@ -129,14 +131,14 @@ public partial class MainView : UserControl
                 Width = 360,
                 Children =
                 {
-                    new TextBlock { Text = localizer.GetString("Templates.NameLabel"), Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#E6E8EA")) },
+                    new TextBlock { Text = localizer.GetString("Templates.NameLabel"), Foreground = ThemeBrush("SgTextPrimary") },
                     nameBox,
                     saveButton
                 }
             },
             SizeToContent = SizeToContent.WidthAndHeight,
             CanResize = false,
-            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31")),
+            Background = ThemeBrush("SgPanelBackground"),
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         saveButton.Click += async (_, _) =>
@@ -146,14 +148,25 @@ public partial class MainView : UserControl
                 return;
             }
 
-            await library.SaveEntryAsTemplateAsync(nameBox.Text.Trim(), _viewModel.DiaryEditor.Content);
+            await library.SaveEntryAsTemplateAsync(nameBox.Text.Trim(), _viewModel.DiaryEditor.GetTemplateContent());
             _viewModel.NotifyTemplateSaved();
             window.Close();
         };
         await window.ShowDialog(owner);
     }
 
-    private static Window BuildTemplatesWindow(TemplatesView view)
+    /// <summary>
+    /// Resolves a global theme brush (Phase 2 package F) at window
+    /// build time, so code-built dialogs follow the active palette.
+    /// </summary>
+    private Avalonia.Media.IBrush ThemeBrush(string key)
+    {
+        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is Avalonia.Media.IBrush brush
+            ? brush
+            : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31"));
+    }
+
+    private Window BuildTemplatesWindow(TemplatesView view)
     {
         return new Window
         {
@@ -162,9 +175,30 @@ public partial class MainView : UserControl
             Width = 480,
             Height = 580,
             CanResize = false,
-            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31")),
+            Background = ThemeBrush("SgPanelBackground"),
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+    }
+
+    private async void OnEntryReadingRequested(object? sender, ReadingViewModel readingViewModel)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var view = new ReadingView { DataContext = readingViewModel };
+        var window = new Window
+        {
+            Title = readingViewModel.Title,
+            Content = view,
+            Width = 760,
+            Height = 840,
+            Background = ThemeBrush("SgPanelBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        view.CloseRequested += (_, _) => window.Close();
+        await window.ShowDialog(owner);
     }
 
     private async void OnSettingsRequested(object? sender, SettingsViewModel settingsViewModel)
@@ -217,7 +251,7 @@ public partial class MainView : UserControl
             Width = 430,
             Height = 660,
             CanResize = false,
-            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2B2F31")),
+            Background = ThemeBrush("SgPanelBackground"),
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
 

@@ -30,6 +30,14 @@ public static class EditorScript
     public static string SetAppearance(string fontFamily, int fontSize)
         => $"window.shiguang.setAppearance({Json(fontFamily)}, {fontSize.ToString(CultureInfo.InvariantCulture)});";
 
+    /// <summary>
+    /// Push the active global theme palette into the page (Phase 2
+    /// package F). The palette record serializes to a JSON object
+    /// whose keys the page's setTheme maps onto its CSS variables.
+    /// </summary>
+    public static string SetTheme(Theming.EditorPalette palette)
+        => $"window.shiguang.setTheme({JsonSerializer.Serialize(palette, JsonOptions)});";
+
     /// <summary>Run one <see cref="EditorCommands"/> command in the page.</summary>
     public static string Exec(string command)
         => $"window.shiguang.exec({Json(command)});";

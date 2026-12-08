@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Localization;
 using Shiguang.Core.Attachments;
@@ -17,7 +18,10 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly IAttachmentStorageService _attachmentStorageService;
     private readonly ISettingsService _settingsService;
     private readonly IDiaryCategoryRepository _categoryRepository;
+    private readonly IMarkdownRenderService? _markdownRenderer;
+    private readonly Theming.AppThemeService? _themeService;
     private DiaryEntry? _entry;
+    private bool _pendingSwitchToMarkdown;
     private bool _suppressDirtyTracking;
     private bool _isLoadingSettings = true;
     private string _tagHintKey = "Diary.Editor.AddTags";
@@ -70,6 +74,26 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _editorModeText = string.Empty;
 
+    /// <summary>True while the open entry is authored as Markdown source (Phase 2 package D).</summary>
+    [ObservableProperty]
+    private bool _isMarkdownMode;
+
+    /// <summary>The Markdown source being edited (Markdown mode only); kept in sync with <see cref="Content"/>.</summary>
+    [ObservableProperty]
+    private string _markdownSource = string.Empty;
+
+    /// <summary>HTML fragment rendered from <see cref="MarkdownSource"/> for the live preview.</summary>
+    [ObservableProperty]
+    private string _markdownPreviewFragment = string.Empty;
+
+    /// <summary>True while the mode-switch confirmation prompt (with its degradation notice) is open.</summary>
+    [ObservableProperty]
+    private bool _isModeSwitchPromptOpen;
+
+    /// <summary>The mode-switch prompt body: what will happen and what will degrade.</summary>
+    [ObservableProperty]
+    private string _modeSwitchPromptText = string.Empty;
+
     [ObservableProperty]
     private CategoryChoice? _selectedCategoryChoice;
 
@@ -91,7 +115,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IAttachmentStorageService attachmentStorageService,
         ISettingsService settingsService,
         IDiaryCategoryRepository categoryRepository,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IMarkdownRenderService? markdownRenderer = null,
+        Theming.AppThemeService? themeService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -99,6 +125,12 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _attachmentStorageService = attachmentStorageService;
         _settingsService = settingsService;
         _categoryRepository = categoryRepository;
+        _markdownRenderer = markdownRenderer;
+        _themeService = themeService;
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged += (_, _) => ThemePaletteChanged?.Invoke(this, EventArgs.Empty);
+        }
         MoodOptions = BuildMoodOptions();
         WeatherOptions = BuildWeatherOptions();
         ShowTagHint(_tagHintKey);
@@ -133,6 +165,27 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     public event EventHandler? EditorDocumentReloadRequested;
 
+    /// <summary>Raised when the user asks for the reading view of the open entry (Phase 2 package F).</summary>
+    public event EventHandler? ReadingRequested;
+
+    /// <summary>Ask the shell to open the reading view for the open entry.</summary>
+    public void RequestReading()
+    {
+        if (HasSelection && _entry is not null)
+        {
+            ReadingRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>The entry currently open in the editor, if any (hosts build sibling views from it).</summary>
+    public DiaryEntry? CurrentEntry => _entry;
+
+    /// <summary>The WebView palette for the active global theme (Phase 2 package F).</summary>
+    public Theming.EditorPalette CurrentPalette => _themeService?.GetEditorPalette() ?? Theming.EditorPalette.Dark;
+
+    /// <summary>Raised when the global theme changed and the editor surface palette must be re-pushed.</summary>
+    public event EventHandler? ThemePaletteChanged;
+
     /// <summary>
     /// The view (which owns the WebView) should pull the current HTML and call
     /// SaveFromEditorAsync. Raised by menu/shortcut save commands.
@@ -154,14 +207,18 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _entry = entry;
         Title = entry is null || entry.Title == UiFormat.UntitledSentinel ? string.Empty : entry.Title;
         Content = entry?.Content ?? string.Empty;
+        IsMarkdownMode = entry?.EditorMode == EntryEditorMode.Markdown;
+        MarkdownSource = IsMarkdownMode ? Content : string.Empty;
+        RefreshMarkdownPreview();
         EditorHtml = _documentService.ToEditableHtml(Content);
         HasSelection = entry is not null;
         IsDirty = false;
         IsSaving = false;
+        IsModeSwitchPromptOpen = false;
         LastSavedAt = entry?.UpdatedAt;
         RefreshEntryChrome();
         ShowTagHint("Diary.Editor.AddTags");
-        EditorModeText = Localizer.GetString("Diary.Editor.RichText");
+        EditorModeText = Localizer.GetString(IsMarkdownMode ? "Diary.Editor.Mode.Markdown" : "Diary.Editor.RichText");
         SelectedCategoryChoice = FindCategoryChoice(entry?.CategoryId);
         SelectedMoodOption = MoodOptions.FirstOrDefault(option => option.Value == entry?.Mood) ?? MoodOptions[0];
         SelectedWeatherOption = WeatherOptions.FirstOrDefault(option => option.Value == entry?.Weather) ?? WeatherOptions[0];
@@ -201,7 +258,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     public Core.Entries.EditorDocumentStatus GetStatus()
     {
-        var status = _documentService.GetStatus(Content, IsDirty);
+        var status = IsMarkdownMode
+            ? _documentService.GetMarkdownStatus(Content, IsDirty)
+            : _documentService.GetStatus(Content, IsDirty);
         var saveState = IsSaving
             ? Localizer.GetString("Diary.Editor.Saving")
             : IsDirty
@@ -225,8 +284,21 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         try
         {
             _entry.Title = string.IsNullOrWhiteSpace(Title) ? UiFormat.UntitledSentinel : Title.Trim();
-            _entry.Content = _documentService.NormalizeStoredHtml(Content);
-            Content = _entry.Content;
+            if (IsMarkdownMode)
+            {
+                // Markdown entries store the source verbatim — the
+                // write → save → reopen loop must be lossless, so no
+                // HTML normalization ever touches it.
+                _entry.EditorMode = EntryEditorMode.Markdown;
+                _entry.Content = MarkdownSource;
+                Content = _entry.Content;
+            }
+            else
+            {
+                _entry.EditorMode = EntryEditorMode.RichText;
+                _entry.Content = _documentService.NormalizeStoredHtml(Content);
+                Content = _entry.Content;
+            }
 
             await _diaryRepository.SaveAsync(_entry);
             IsDirty = false;
@@ -296,13 +368,122 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     public void UpdateEditorHtml(string editorHtml)
     {
-        if (_suppressDirtyTracking)
+        if (_suppressDirtyTracking || IsMarkdownMode)
         {
+            // In Markdown mode the WebView shows the read-only preview;
+            // its page holds no edits, and the hidden rich page's stale
+            // content must never overwrite the Markdown source.
             return;
         }
 
         EditorHtml = string.IsNullOrWhiteSpace(editorHtml) ? "<p><br></p>" : editorHtml;
         Content = _documentService.NormalizeStoredHtml(EditorHtml);
+    }
+
+    partial void OnMarkdownSourceChanged(string value)
+    {
+        if (_suppressDirtyTracking)
+        {
+            RefreshMarkdownPreview();
+            return;
+        }
+
+        if (IsMarkdownMode)
+        {
+            Content = value;
+            RefreshMarkdownPreview();
+            MarkDirty();
+        }
+    }
+
+    private void RefreshMarkdownPreview()
+    {
+        MarkdownPreviewFragment = IsMarkdownMode && _markdownRenderer is not null
+            ? _markdownRenderer.RenderPreview(MarkdownSource)
+            : string.Empty;
+    }
+
+    /// <summary>
+    /// Asks to switch the open entry's editing mode. Switching is
+    /// never silent: the prompt (with the degradation notice for the
+    /// rich-text → Markdown direction) opens first, and the conversion
+    /// only runs on <see cref="ConfirmModeSwitch"/>.
+    /// </summary>
+    public void RequestModeSwitch(bool toMarkdown)
+    {
+        if (_entry is null || toMarkdown == IsMarkdownMode || IsModeSwitchPromptOpen)
+        {
+            return;
+        }
+
+        _pendingSwitchToMarkdown = toMarkdown;
+        ModeSwitchPromptText = Localizer.GetString(
+            toMarkdown ? "Diary.Editor.SwitchToMarkdown.Body" : "Diary.Editor.SwitchToRichText.Body");
+        IsModeSwitchPromptOpen = true;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void ConfirmModeSwitch()
+    {
+        if (!IsModeSwitchPromptOpen || _entry is null)
+        {
+            return;
+        }
+
+        IsModeSwitchPromptOpen = false;
+        _suppressDirtyTracking = true;
+        if (_pendingSwitchToMarkdown)
+        {
+            // Rich text → Markdown: EntryMarkdownExporter.ConvertBody
+            // is the documented conversion (see its degradation list).
+            MarkdownSource = EntryMarkdownExporter.ConvertBody(Content);
+            Content = MarkdownSource;
+            IsMarkdownMode = true;
+        }
+        else
+        {
+            // Markdown → rich text: render the source to HTML and
+            // store that; the Markdown form is not recoverable after
+            // this, which the prompt states.
+            var html = _markdownRenderer?.RenderPreview(MarkdownSource) ?? string.Empty;
+            Content = _documentService.NormalizeStoredHtml(html);
+            EditorHtml = _documentService.ToEditableHtml(Content);
+            IsMarkdownMode = false;
+            MarkdownSource = string.Empty;
+            MarkdownPreviewFragment = string.Empty;
+        }
+
+        _entry.EditorMode = IsMarkdownMode ? EntryEditorMode.Markdown : EntryEditorMode.RichText;
+        RefreshMarkdownPreview();
+        _suppressDirtyTracking = false;
+        EditorModeText = Localizer.GetString(IsMarkdownMode ? "Diary.Editor.Mode.Markdown" : "Diary.Editor.RichText");
+        MarkDirty();
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void CancelModeSwitch()
+    {
+        IsModeSwitchPromptOpen = false;
+    }
+
+    /// <summary>
+    /// The open entry's content as stored HTML, for "save as template"
+    /// (templates are an HTML-format library): Markdown entries are
+    /// rendered first so the template stays usable in both modes'
+    /// creation flow.
+    /// </summary>
+    public string GetTemplateContent()
+    {
+        if (!IsMarkdownMode)
+        {
+            return Content;
+        }
+
+        var html = _markdownRenderer?.RenderPreview(MarkdownSource) ?? string.Empty;
+        return _documentService.NormalizeStoredHtml(html);
     }
 
     partial void OnTitleChanged(string value)
@@ -521,7 +702,13 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         _suppressDirtyTracking = false;
-        EditorModeText = Localizer.GetString("Diary.Editor.RichText");
+        EditorModeText = Localizer.GetString(IsMarkdownMode ? "Diary.Editor.Mode.Markdown" : "Diary.Editor.RichText");
+        if (IsModeSwitchPromptOpen)
+        {
+            ModeSwitchPromptText = Localizer.GetString(
+                _pendingSwitchToMarkdown ? "Diary.Editor.SwitchToMarkdown.Body" : "Diary.Editor.SwitchToRichText.Body");
+        }
+
         ShowTagHint(_tagHintKey);
         RefreshEntryChrome();
         base.OnLanguageChanged();

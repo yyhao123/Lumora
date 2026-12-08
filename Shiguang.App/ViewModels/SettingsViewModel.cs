@@ -18,8 +18,11 @@ namespace Shiguang.App.ViewModels;
 public sealed partial class SettingsViewModel : LocalizedViewModelBase
 {
     private readonly ISettingsService _settingsService;
+    private readonly Theming.AppThemeService? _themeService;
     private bool _isLoaded;
+    private bool _applyingThemeSelection;
     private LanguageOption _selectedLanguageOption = null!;
+    private ThemeOption _selectedThemeOption = null!;
 
     [ObservableProperty]
     private string _editorFontFamily = SettingKeys.DefaultEditorFontFamily;
@@ -36,10 +39,13 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
-    public SettingsViewModel(ISettingsService settingsService, IFuXLocalizer localizer)
+    public SettingsViewModel(ISettingsService settingsService, IFuXLocalizer localizer, Theming.AppThemeService? themeService = null)
         : base(localizer)
     {
         _settingsService = settingsService;
+        _themeService = themeService;
+        ThemeOptions = BuildThemeOptions();
+        _selectedThemeOption = ThemeOptions.First(option => option.Choice == (themeService?.Choice ?? Theming.AppThemeChoice.Dark));
         LanguageOptions =
         [
             new LanguageOption(LanguageType.zh),
@@ -80,6 +86,39 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
             }
         }
     }
+
+    /// <summary>Follow-system / light / dark / eye-care, in that order (Phase 2 package F).</summary>
+    public IReadOnlyList<ThemeOption> ThemeOptions { get; private set; }
+
+    /// <summary>
+    /// The theme shown in the selector. Assigning it applies the theme
+    /// immediately (and persists it) — like the language selector, it
+    /// does not wait for Save.
+    /// </summary>
+    public ThemeOption SelectedThemeOption
+    {
+        get => _selectedThemeOption;
+        set
+        {
+            if (!SetProperty(ref _selectedThemeOption, value))
+            {
+                return;
+            }
+
+            if (!_applyingThemeSelection && _themeService is not null && _themeService.Choice != value.Choice)
+            {
+                _ = _themeService.SetChoiceAsync(value.Choice);
+            }
+        }
+    }
+
+    private IReadOnlyList<ThemeOption> BuildThemeOptions() =>
+    [
+        new ThemeOption(Theming.AppThemeChoice.System, Localizer),
+        new ThemeOption(Theming.AppThemeChoice.Light, Localizer),
+        new ThemeOption(Theming.AppThemeChoice.Dark, Localizer),
+        new ThemeOption(Theming.AppThemeChoice.EyeCare, Localizer),
+    ];
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
 
@@ -155,6 +194,16 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         {
             _selectedLanguageOption = match;
         }
+
+        // Theme option labels are localized; rebuild the list so the
+        // new instances carry the new language, keeping the selection.
+        _applyingThemeSelection = true;
+        var choice = _selectedThemeOption.Choice;
+        ThemeOptions = BuildThemeOptions();
+        OnPropertyChanged(nameof(ThemeOptions));
+        _selectedThemeOption = ThemeOptions.First(option => option.Choice == choice);
+        OnPropertyChanged(nameof(SelectedThemeOption));
+        _applyingThemeSelection = false;
 
         base.OnLanguageChanged();
     }

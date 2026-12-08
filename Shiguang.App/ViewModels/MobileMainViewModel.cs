@@ -74,6 +74,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isReadingOpen;
 
+    /// <summary>Phase 2 package F: the diary entry reading page above the entry-info page.</summary>
+    [ObservableProperty]
+    private bool _isEntryReadingOpen;
+
+    /// <summary>The reading view-model shown by the entry reading page.</summary>
+    [ObservableProperty]
+    private ReadingViewModel? _entryReading;
+
     private bool _infoViaEditor;
 
     [ObservableProperty]
@@ -135,6 +143,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Reminders = reminders;
 
         EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
+        EntryInfo.ReadingRequested += viewModel =>
+        {
+            EntryReading = viewModel;
+            IsEntryReadingOpen = true;
+        };
         Vault.ToastRequested += message => _ = ShowToastAsync(message);
         Vault.SshHostEditRequested += OnVaultSshHostEditRequested;
         Servers.ToastRequested += message => _ = ShowToastAsync(message);
@@ -304,7 +317,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -313,7 +326,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
+    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -333,22 +346,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     public bool HasToast => ToastMessage.Length > 0;
 
-    public string DiaryTabBackground => IsDiaryTab ? "#3A3F42" : "Transparent";
-
-    public string DiaryTabForeground => IsDiaryTab ? "#F59E0B" : "#9BA1A5";
-
-    public string FavoritesTabBackground => IsFavoritesTab ? "#3A3F42" : "Transparent";
-
-    public string FavoritesTabForeground => IsFavoritesTab ? "#F59E0B" : "#9BA1A5";
-
-    public string SearchTabBackground => IsSearchTab ? "#3A3F42" : "Transparent";
-
-    public string SearchTabForeground => IsSearchTab ? "#F59E0B" : "#9BA1A5";
-
-    public string ProfileTabBackground => IsProfileTab ? "#3A3F42" : "Transparent";
-
-    public string ProfileTabForeground => IsProfileTab ? "#F59E0B" : "#9BA1A5";
-
     partial void OnSelectedTabChanged(int value)
     {
         OnPropertyChanged(nameof(IsDiaryTab));
@@ -356,14 +353,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsSearchTab));
         OnPropertyChanged(nameof(IsProfileTab));
         OnPropertyChanged(nameof(ShowFab));
-        OnPropertyChanged(nameof(DiaryTabBackground));
-        OnPropertyChanged(nameof(DiaryTabForeground));
-        OnPropertyChanged(nameof(FavoritesTabBackground));
-        OnPropertyChanged(nameof(FavoritesTabForeground));
-        OnPropertyChanged(nameof(SearchTabBackground));
-        OnPropertyChanged(nameof(SearchTabForeground));
-        OnPropertyChanged(nameof(ProfileTabBackground));
-        OnPropertyChanged(nameof(ProfileTabForeground));
     }
 
     partial void OnIsEntryInfoOpenChanged(bool value)
@@ -429,6 +418,18 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             _softKeyboardService.HideKeyboard();
         }
+    }
+
+    partial void OnIsEntryReadingOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+    }
+
+    [RelayCommand]
+    private void CloseEntryReading()
+    {
+        IsEntryReadingOpen = false;
     }
 
     partial void OnIsTerminalOpenChanged(bool value)
@@ -650,6 +651,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (IsVaultOpen)
         {
             CloseVault();
+            return true;
+        }
+
+        if (IsEntryReadingOpen)
+        {
+            CloseEntryReading();
             return true;
         }
 

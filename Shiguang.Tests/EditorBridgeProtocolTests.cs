@@ -109,7 +109,7 @@ public sealed class EditorBridgeProtocolTests
     public void Shell_HostSurface_CoversEveryViewInvocation()
     {
         var shell = EditorShell.LoadShellHtml();
-        foreach (var function in new[] { "setContentFromBase64", "getContent", "setAppearance", "exec", "insertText", "insertImage" })
+        foreach (var function in new[] { "setContentFromBase64", "getContent", "setAppearance", "setTheme", "exec", "insertText", "insertImage" })
         {
             Assert.Contains($"{function}(", shell);
         }

@@ -17,8 +17,6 @@ public sealed class SnippetSegmentViewModel
 
     public bool IsHighlight { get; }
 
-    public string Foreground => IsHighlight ? "#F59E0B" : "#C9CDCF";
-
     public string FontWeight => IsHighlight ? "Bold" : "Normal";
 }
 

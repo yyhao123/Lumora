@@ -29,6 +29,16 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         var withLineBreaks = HtmlLineBreakRegex().Replace(normalized, "\n");
         var plainText = HtmlTagRegex().Replace(withLineBreaks, " ");
         plainText = WebUtility.HtmlDecode(plainText).Replace("\r", string.Empty, StringComparison.Ordinal);
+        return BuildStatus(plainText, isDirty);
+    }
+
+    public EditorDocumentStatus GetMarkdownStatus(string markdownSource, bool isDirty)
+    {
+        return BuildStatus(MarkdownPlainText.Strip(markdownSource), isDirty);
+    }
+
+    private static EditorDocumentStatus BuildStatus(string plainText, bool isDirty)
+    {
         var lines = string.IsNullOrWhiteSpace(plainText)
             ? 1
             : plainText.Split('\n', StringSplitOptions.None)

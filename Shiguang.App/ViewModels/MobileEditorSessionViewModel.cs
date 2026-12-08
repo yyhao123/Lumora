@@ -107,13 +107,20 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             ? Localizer.GetString("Mobile.Editor.Unset")
             : DiaryEditor.SelectedWeatherOption.Display);
 
-    public string PinChipBackground => DiaryEditor.IsPinned ? "#D97706" : "#3A3F42";
+    /// <summary>
+    /// The mode-switch chip (Phase 2 package D): labelled with the
+    /// mode a tap will switch TO; the switch itself goes through the
+    /// editor's confirmation prompt (with the degradation notice).
+    /// </summary>
+    public string ModeChipText => DiaryEditor.IsMarkdownMode
+        ? Localizer.GetString("Diary.Editor.RichText")
+        : Localizer.GetString("Diary.Editor.Mode.Markdown");
 
-    public string PinChipForeground => DiaryEditor.IsPinned ? "#FFF7ED" : "#E6E8EA";
-
-    public string FavoriteChipBackground => DiaryEditor.IsFavorite ? "#D97706" : "#3A3F42";
-
-    public string FavoriteChipForeground => DiaryEditor.IsFavorite ? "#FFF7ED" : "#E6E8EA";
+    [RelayCommand]
+    private void SwitchEditorMode()
+    {
+        DiaryEditor.RequestModeSwitch(toMarkdown: !DiaryEditor.IsMarkdownMode);
+    }
 
     private void OnDiaryEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -129,12 +136,14 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
                 OnPropertyChanged(nameof(WeatherChipText));
                 break;
             case nameof(DiaryEditorViewModel.IsPinned):
-                OnPropertyChanged(nameof(PinChipBackground));
-                OnPropertyChanged(nameof(PinChipForeground));
-                break;
             case nameof(DiaryEditorViewModel.IsFavorite):
-                OnPropertyChanged(nameof(FavoriteChipBackground));
-                OnPropertyChanged(nameof(FavoriteChipForeground));
+                // The pin / favorite chips carry no derived text of
+                // their own; their active look is the meta-chip "on"
+                // style class, driven by IsPinned / IsFavorite
+                // bindings in the view.
+                break;
+            case nameof(DiaryEditorViewModel.IsMarkdownMode):
+                OnPropertyChanged(nameof(ModeChipText));
                 break;
         }
     }
@@ -293,7 +302,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
         await _templateLibrary.SaveEntryAsTemplateAsync(
             Localizer.GetString("Templates.SaveAsHint") + " " + DateTime.Now.ToString("MM-dd HH:mm"),
-            DiaryEditor.Content);
+            DiaryEditor.GetTemplateContent());
         StatusMessageRequested?.Invoke(Localizer.GetString("Templates.SavedStatus"));
     }
 

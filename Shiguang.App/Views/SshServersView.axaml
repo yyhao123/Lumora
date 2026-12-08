@@ -13,7 +13,7 @@
                    FontSize="20"
                    FontWeight="SemiBold" />
         <TextBlock Text="{Binding LockedGuidanceText}"
-                   Foreground="#9BA1A5"
+                   Foreground="{DynamicResource SgTextMuted}"
                    FontSize="13"
                    TextWrapping="Wrap" />
         <StackPanel Spacing="12"
@@ -23,7 +23,7 @@
                      PasswordChar="●"
                      RevealPassword="{Binding ShowUnlockPassword}"
                      PlaceholderText="主密码"
-                     Background="#3A3F42"
+                     Background="{DynamicResource SgControlBackground}"
                      CornerRadius="8"
                      Padding="12,10" />
             <CheckBox Grid.Column="1"
@@ -33,13 +33,13 @@
                       VerticalAlignment="Center" />
           </Grid>
           <TextBlock Text="{Binding ErrorMessage}"
-                     Foreground="#F87171"
+                     Foreground="{DynamicResource SgDanger}"
                      FontSize="13"
                      TextWrapping="Wrap" />
           <Button Content="解锁"
                   Command="{Binding UnlockCommand}"
-                  Background="#F59E0B"
-                  Foreground="#242729"
+                  Background="{DynamicResource SgAccent}"
+                  Foreground="{DynamicResource SgOnAccent}"
                   FontWeight="SemiBold"
                   CornerRadius="8"
                   Padding="0,12"
@@ -62,8 +62,8 @@
         <Button Grid.Column="1"
                 Content="立即上锁"
                 Command="{Binding LockCommand}"
-                Background="#3A3F42"
-                Foreground="#F5F5F4"
+                Background="{DynamicResource SgControlBackground}"
+                Foreground="{DynamicResource SgTextPrimary}"
                 CornerRadius="8"
                 Padding="10,6"
                 VerticalAlignment="Center" />
@@ -72,7 +72,7 @@
                     Margin="0,10,0,0">
         <StackPanel>
           <TextBlock Text="还没有主机，点下方「＋ 新增主机」添加第一台服务器。"
-                     Foreground="#9BA1A5"
+                     Foreground="{DynamicResource SgTextMuted}"
                      FontSize="13"
                      Margin="20,8"
                      TextWrapping="Wrap"
@@ -80,7 +80,7 @@
           <ItemsControl ItemsSource="{Binding Hosts}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SshHostItemViewModel">
-                <Border Background="#3A3F42"
+                <Border Background="{DynamicResource SgControlBackground}"
                         CornerRadius="12"
                         Margin="16,0,16,10"
                         Padding="12">
@@ -88,9 +88,9 @@
                     <Border Width="40"
                             Height="40"
                             CornerRadius="10"
-                            Background="#F59E0B">
+                            Background="{DynamicResource SgAccent}">
                       <TextBlock Text="{Binding Initial}"
-                                 Foreground="#242729"
+                                 Foreground="{DynamicResource SgOnAccent}"
                                  FontSize="17"
                                  FontWeight="SemiBold"
                                  HorizontalAlignment="Center"
@@ -105,26 +105,26 @@
                         <TextBlock Text="{Binding Name}"
                                    FontSize="15"
                                    FontWeight="SemiBold"
-                                   Foreground="#F5F5F4" />
-                        <Border Background="#2E3234"
+                                   Foreground="{DynamicResource SgTextPrimary}" />
+                        <Border Background="{DynamicResource SgSurface}"
                                 CornerRadius="999"
                                 Padding="8,2"
                                 VerticalAlignment="Center">
                           <TextBlock Text="{Binding AuthMethodLabel}"
-                                     Foreground="#F59E0B"
+                                     Foreground="{DynamicResource SgAccent}"
                                      FontSize="10.5" />
                         </Border>
                       </StackPanel>
                       <TextBlock Text="{Binding AddressText}"
-                                 Foreground="#9BA1A5"
+                                 Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="12" />
                     </StackPanel>
                     <!-- Connect (B3): opens the terminal page for this
                          host; the connection lifecycle lives there. -->
                     <Button Grid.Column="2"
                             Content="连接"
-                            Background="#F59E0B"
-                            Foreground="#242729"
+                            Background="{DynamicResource SgAccent}"
+                            Foreground="{DynamicResource SgOnAccent}"
                             FontWeight="SemiBold"
                             CornerRadius="8"
                             Padding="10,8"
@@ -133,8 +133,8 @@
                             CommandParameter="{Binding}" />
                     <Button Grid.Column="3"
                             Content="编辑"
-                            Background="#2E3234"
-                            Foreground="#F5F5F4"
+                            Background="{DynamicResource SgSurface}"
+                            Foreground="{DynamicResource SgTextPrimary}"
                             CornerRadius="8"
                             Padding="10,8"
                             Margin="8,0,0,0"
@@ -151,8 +151,8 @@
       <Button Grid.Row="2"
               Content="＋ 新增主机"
               Command="{Binding OpenNewHostCommand}"
-              Background="#F59E0B"
-              Foreground="#242729"
+              Background="{DynamicResource SgAccent}"
+              Foreground="{DynamicResource SgOnAccent}"
               FontWeight="SemiBold"
               CornerRadius="8"
               Padding="0,12"
@@ -170,25 +170,25 @@
                    FontWeight="SemiBold" />
         <TextBox Text="{Binding FormName}"
                  PlaceholderText="名称（如：Orange Pi 家里）"
-                 Background="#3A3F42"
+                 Background="{DynamicResource SgControlBackground}"
                  CornerRadius="8"
                  Padding="12,10" />
         <TextBox Text="{Binding FormHost}"
                  PlaceholderText="主机地址（IP 或域名）"
-                 Background="#3A3F42"
+                 Background="{DynamicResource SgControlBackground}"
                  CornerRadius="8"
                  Padding="12,10" />
         <Grid ColumnDefinitions="*,*"
               ColumnSpacing="10">
           <TextBox Text="{Binding FormPortText}"
                    PlaceholderText="端口"
-                   Background="#3A3F42"
+                   Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
           <TextBox Grid.Column="1"
                    Text="{Binding FormUsername}"
                    PlaceholderText="用户名"
-                   Background="#3A3F42"
+                   Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
         </Grid>
@@ -215,7 +215,7 @@
                    PasswordChar="●"
                    RevealPassword="{Binding ShowFormPassword}"
                    PlaceholderText="登录密码"
-                   Background="#3A3F42"
+                   Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
           <CheckBox Grid.Column="1"
@@ -238,18 +238,18 @@
                    AcceptsReturn="True"
                    TextWrapping="NoWrap"
                    Height="130"
-                   Background="#3A3F42"
+                   Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
           <Button Content="从文件导入私钥"
                   Command="{Binding ImportPrivateKeyFileCommand}"
                   HorizontalAlignment="Left"
-                  Background="#3A3F42"
-                  Foreground="#E8E9EA"
+                  Background="{DynamicResource SgControlBackground}"
+                  Foreground="{DynamicResource SgTextPrimary}"
                   CornerRadius="8"
                   Padding="14,6" />
           <TextBlock Text="{Binding PrivateKeyHint}"
-                     Foreground="#F59E0B"
+                     Foreground="{DynamicResource SgAccent}"
                      FontSize="12"
                      TextWrapping="Wrap" />
           <Grid ColumnDefinitions="*,Auto">
@@ -257,7 +257,7 @@
                      PasswordChar="●"
                      RevealPassword="{Binding ShowFormPassphrase}"
                      PlaceholderText="私钥口令（未加密可留空）"
-                     Background="#3A3F42"
+                     Background="{DynamicResource SgControlBackground}"
                      CornerRadius="8"
                      Padding="12,10" />
             <CheckBox Grid.Column="1"
@@ -267,7 +267,7 @@
                       VerticalAlignment="Center" />
           </Grid>
           <TextBlock Text="私钥只保存在保险库的加密条目中；导入的源文件不会留下副本。"
-                     Foreground="#9BA1A5"
+                     Foreground="{DynamicResource SgTextMuted}"
                      FontSize="12"
                      TextWrapping="Wrap" />
         </StackPanel>
@@ -276,11 +276,11 @@
                  PlaceholderText="备注（可选）"
                  AcceptsReturn="True"
                  Height="64"
-                 Background="#3A3F42"
+                 Background="{DynamicResource SgControlBackground}"
                  CornerRadius="8"
                  Padding="12,10" />
         <TextBlock Text="{Binding FormErrorText}"
-                   Foreground="#F87171"
+                   Foreground="{DynamicResource SgDanger}"
                    FontSize="13"
                    TextWrapping="Wrap" />
         <Grid ColumnDefinitions="Auto,*,Auto"
@@ -288,23 +288,23 @@
           <Button Content="{Binding DeleteButtonText}"
                   Command="{Binding DeleteHostCommand}"
                   IsVisible="{Binding IsEditingExisting}"
-                  Background="#3A3F42"
-                  Foreground="#F87171"
+                  Background="{DynamicResource SgControlBackground}"
+                  Foreground="{DynamicResource SgDanger}"
                   CornerRadius="8"
                   Padding="14,12" />
           <Button Grid.Column="1"
                   Content="取消"
                   Command="{Binding BackToListCommand}"
-                  Background="#3A3F42"
-                  Foreground="#F5F5F4"
+                  Background="{DynamicResource SgControlBackground}"
+                  Foreground="{DynamicResource SgTextPrimary}"
                   CornerRadius="8"
                   Padding="0,12"
                   HorizontalContentAlignment="Center" />
           <Button Grid.Column="2"
                   Content="保存"
                   Command="{Binding SaveHostCommand}"
-                  Background="#F59E0B"
-                  Foreground="#242729"
+                  Background="{DynamicResource SgAccent}"
+                  Foreground="{DynamicResource SgOnAccent}"
                   FontWeight="SemiBold"
                   CornerRadius="8"
                   Padding="22,12" />

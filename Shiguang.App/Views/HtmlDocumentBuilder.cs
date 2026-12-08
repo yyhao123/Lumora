@@ -1,0 +1,62 @@
+using System.Globalization;
+using Shiguang.App.Theming;
+
+namespace Shiguang.App.Views;
+
+/// <summary>
+/// Builds the standalone read-only HTML documents shown in WebViews
+/// outside the editor page: the Markdown live preview and the reading
+/// view (Phase 2 package D/F). The document carries the active theme
+/// palette inline (WebView content cannot read XAML resources) and
+/// the user's editor font settings, so both surfaces look like the
+/// editor document they mirror. Fragments fed in here are already
+/// display-resolved (image sources rewritten to data URIs by the
+/// document service for rich text; Markdown fragments come from the
+/// render service).
+/// </summary>
+public static class HtmlDocumentBuilder
+{
+    public static string BuildPreviewDocument(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize)
+        => Build(fragmentHtml, palette, fontFamily, fontSize, readingLayout: false);
+
+    public static string BuildReadingDocument(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize)
+        => Build(fragmentHtml, palette, fontFamily, fontSize, readingLayout: true);
+
+    private static string Build(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize, bool readingLayout)
+    {
+        var family = fontFamily is "Default" or "" or null
+            ? "\"Segoe UI\", \"Microsoft YaHei UI\", sans-serif"
+            : fontFamily;
+        var layout = readingLayout
+            ? "max-width: 720px; margin: 0 auto; padding: 30px 28px 80px; line-height: 1.95;"
+            : "padding: 18px 20px 60px; line-height: 1.85;";
+        var size = fontSize.ToString(CultureInfo.InvariantCulture);
+
+        return $$"""
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <style>
+                html, body { margin: 0; padding: 0; background: {{palette.Background}}; color: {{palette.Foreground}}; }
+                body { font-family: {{family}}; font-size: {{size}}px; {{layout}} word-break: break-word; }
+                p, h1, h2, h3, h4 { margin: 0 0 14px; }
+                blockquote { margin: 0 0 14px; padding: 8px 14px; border-left: 3px solid {{palette.Accent}}; background: color-mix(in srgb, {{palette.Accent}} 8%, transparent); color: {{palette.Muted}}; }
+                pre { margin: 0 0 14px; padding: 14px 16px; background: {{palette.CodeBackground}}; border: 1px solid {{palette.CodeBorder}}; border-radius: 4px; overflow-x: auto; font-family: "Consolas", monospace; }
+                code { font-family: "Consolas", monospace; }
+                hr { border: 0; border-top: 1px solid {{palette.Divider}}; margin: 20px 0; }
+                a { color: {{palette.Accent}}; }
+                img { display: block; max-width: 100%; margin: 14px 0; border-radius: 4px; }
+                ul, ol { margin: 0 0 14px 20px; padding-left: 18px; }
+                table { border-collapse: collapse; margin: 0 0 14px; }
+                th, td { border: 1px solid {{palette.Divider}}; padding: 6px 10px; }
+              </style>
+            </head>
+            <body>
+            {{fragmentHtml}}
+            </body>
+            </html>
+            """;
+    }
+}
