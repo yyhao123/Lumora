@@ -9,7 +9,18 @@
     <item name="android:windowBackground">@null</item>
     <item name="android:windowNoTitle">true</item>
     <item name="android:windowSplashScreenBackground">@color/splash_background</item>
-    <item name="android:windowSplashScreenAnimatedIcon">@drawable/avalonia_anim</item>
+    <!-- Splash icon: the app's own launcher icon (adaptive icon:
+         feather-and-crescent over the charcoal icon_background),
+         NOT the Avalonia template's animated logo. The template
+         shipped @drawable/avalonia_anim here (an animated vector of
+         the Avalonia "A"), so every cold start on API 31+ opened
+         with Avalonia branding until the first frame. Pointing the
+         system splash at @mipmap/ic_launcher makes the splash show
+         exactly the icon the user knows as Shiguang; it is not an
+         AVD, so the system draws it as a static icon (the duration
+         below is then ignored). The avalonia_anim drawables were
+         removed from the project entirely. -->
+    <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
     <item name="android:windowSplashScreenAnimationDuration">1000</item>
     <item name="postSplashScreenTheme">@style/MyTheme.Main</item>
 
