@@ -247,6 +247,17 @@ public static class AppBootstrapper
         // DiaryEditorViewModel the editor view is bound to). Registering
         // them scoped makes that sharing explicit instead of depending on
         // manual construction inside the shells (review items #1/#5).
+        // MobileCardActionsViewModel / MobileEditorSessionViewModel are
+        // scoped for the same reason, concretely: the card long-press
+        // suppression is ARMED on the shell's CardActions (the view's
+        // timer tick) and CONSUMED by the editor session's open path
+        // through its own injected CardActions. Registered transient,
+        // the container built one instance for each consumer, the flag
+        // was set on one and read from the other, and the suppression
+        // never once fired on device — while every hand-constructed
+        // test fixture passed a single shared instance and stayed
+        // green (device defect, long-press release recurrence;
+        // pinned by ProductionShellSuppressionTests).
         services.AddScoped<DiaryListViewModel>();
         services.AddScoped<DiaryEditorViewModel>();
         services.AddScoped<CalendarPanelViewModel>();
@@ -262,9 +273,9 @@ public static class AppBootstrapper
         services.AddTransient<MobileDiaryViewModel>();
         services.AddTransient<MobileFavoritesViewModel>();
         services.AddTransient<MobileSearchViewModel>();
-        services.AddTransient<MobileCardActionsViewModel>();
+        services.AddScoped<MobileCardActionsViewModel>();
         services.AddTransient<MobileExcerptDetailViewModel>();
-        services.AddTransient<MobileEditorSessionViewModel>();
+        services.AddScoped<MobileEditorSessionViewModel>();
         services.AddTransient<VaultViewModel>();
         services.AddTransient<SshServersViewModel>();
         services.AddTransient<SshTerminalViewModel>();
