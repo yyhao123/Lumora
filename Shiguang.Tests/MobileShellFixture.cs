@@ -109,7 +109,8 @@ internal sealed class MobileShellFixture
             new MobileExcerptDetailViewModel(readerRepository, clipboardService),
             new PlatformCapabilityStatus([]),
             new StubSoftKeyboardService(),
-            new StubScreenProtectionService());
+            new StubScreenProtectionService(),
+            new ReminderSettingsViewModel(settingsService, new FakeNotificationService()));
 
         return new MobileShellFixture
         {

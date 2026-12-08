@@ -437,7 +437,7 @@
 
         <!-- 日记 segment: month-grouped card stream -->
         <Grid Grid.Row="1"
-              RowDefinitions="Auto,*"
+              RowDefinitions="Auto,Auto,*"
               IsVisible="{Binding Diary.IsStreamSegment}">
           <Border Background="#3A3F42"
                   Padding="12,6"
@@ -452,7 +452,38 @@
                       Command="{Binding Diary.ClearTagFilterCommand}" />
             </Grid>
           </Border>
-          <Grid Grid.Row="1">
+          <!-- Streak banner (retention batch): the streak's dedicated
+               spot on the diary stream — amber figure, hint flips with
+               today's written state. Hidden until a streak is worth
+               protecting (Statistics.ShowStreakBanner). -->
+          <Border Grid.Row="1"
+                  Background="#3A3F42"
+                  BorderBrush="#4A4F52"
+                  BorderThickness="1"
+                  CornerRadius="10"
+                  Margin="12,10,12,2"
+                  Padding="14,10"
+                  IsVisible="{Binding Statistics.ShowStreakBanner}">
+            <Grid ColumnDefinitions="Auto,*"
+                  ColumnSpacing="12">
+              <TextBlock Text="{Binding Statistics.CurrentStreak}"
+                         Foreground="#F59E0B"
+                         FontSize="26"
+                         FontWeight="Bold"
+                         VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1"
+                          VerticalAlignment="Center"
+                          Spacing="1">
+                <TextBlock Text="{Binding Statistics.StreakBannerText}"
+                           FontSize="14"
+                           FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Statistics.StreakBannerHint}"
+                           Foreground="#9BA1A5"
+                           FontSize="12" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Grid Grid.Row="2">
             <!-- A ListBox (not a plain ItemsControl) so the calendar sheet
                  and the archive page can ScrollIntoView a month group for
                  date jumps. Selection chrome is stripped by the ListBoxItem
@@ -1204,6 +1235,83 @@
               <TextBlock Text="{Binding StatusMessage}"
                          Opacity="0.6"
                          FontSize="12" />
+              <!-- Retention reminders (writing reminder + on-this-day
+                   push): unlike the editor settings above, these persist
+                   and re-arm the moment they change — no Save tap. The
+                   whole card hides where the platform has no
+                   notification channel (Reminders.IsSupported). -->
+              <Border Background="#3A3F42"
+                      CornerRadius="12"
+                      Padding="14"
+                      Margin="0,14,0,0"
+                      IsVisible="{Binding Reminders.IsSupported}">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="每日提醒"
+                             FontWeight="SemiBold"
+                             FontSize="16" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel VerticalAlignment="Center"
+                                Spacing="1">
+                      <TextBlock Text="写作提醒"
+                                 FontSize="13.5" />
+                      <TextBlock Text="到点时今天还没写日记才会提醒，已写则不打扰。"
+                                 Foreground="#9BA1A5"
+                                 FontSize="11.5"
+                                 TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  IsChecked="{Binding Reminders.WritingEnabled, Mode=TwoWay}" />
+                  </Grid>
+                  <Grid ColumnDefinitions="110,*"
+                        IsVisible="{Binding Reminders.WritingEnabled}">
+                    <TextBlock VerticalAlignment="Center"
+                               Text="提醒时间"
+                               FontSize="13.5" />
+                    <TimePicker Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                SelectedTime="{Binding Reminders.WritingTime, Mode=TwoWay}" />
+                  </Grid>
+                  <StackPanel Spacing="4"
+                              IsVisible="{Binding Reminders.WritingEnabled}">
+                    <TextBlock Text="提醒语（留空用默认文案）"
+                               FontSize="13.5" />
+                    <TextBox Text="{Binding Reminders.WritingText, Mode=TwoWay}"
+                             PlaceholderText="{Binding Reminders.WritingTextPlaceholder}"
+                             MaxLength="80" />
+                  </StackPanel>
+                  <Border Height="1"
+                          Background="#4A4F52" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel VerticalAlignment="Center"
+                                Spacing="1">
+                      <TextBlock Text="往年今日推送"
+                                 FontSize="13.5" />
+                      <TextBlock Text="早晨推送往年同日的日记，没有记录的日子不推送。"
+                                 Foreground="#9BA1A5"
+                                 FontSize="11.5"
+                                 TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  IsChecked="{Binding Reminders.OnThisDayEnabled, Mode=TwoWay}" />
+                  </Grid>
+                  <Grid ColumnDefinitions="110,*"
+                        IsVisible="{Binding Reminders.OnThisDayEnabled}">
+                    <TextBlock VerticalAlignment="Center"
+                               Text="推送时间"
+                               FontSize="13.5" />
+                    <TimePicker Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                SelectedTime="{Binding Reminders.OnThisDayTime, Mode=TwoWay}" />
+                  </Grid>
+                  <TextBlock Text="{Binding Reminders.PermissionHint}"
+                             Foreground="#F59E0B"
+                             FontSize="12"
+                             TextWrapping="Wrap"
+                             IsVisible="{Binding Reminders.HasPermissionHint}" />
+                </StackPanel>
+              </Border>
               <!-- About entry: the plan places the primary 关于时光 entry
                    at the foot of the settings page (the profile home's
                    list row leads to the same page). -->

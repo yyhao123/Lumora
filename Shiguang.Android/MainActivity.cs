@@ -1,5 +1,6 @@
 using System;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -89,6 +90,46 @@ public sealed class MainActivity : AvaloniaMainActivity
         // The soft-keyboard service dismisses the IME through this
         // activity's window; keep its reference current.
         AndroidSoftKeyboardService.CurrentActivity = this;
+
+        // A notification tap that started the process lands here, in
+        // the creating intent (warm taps arrive via OnNewIntent).
+        ForwardNotificationTarget(Intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        ForwardNotificationTarget(intent);
+    }
+
+    /// <summary>
+    /// Hands a tapped notification's target to the shell through
+    /// NotificationDeepLink. On a cold start the shell does not exist
+    /// yet — the bridge keeps the request pending and drains it when
+    /// the shell registers, so the tap is never lost.
+    /// </summary>
+    private void ForwardNotificationTarget(Intent? intent)
+    {
+        try
+        {
+            if (intent?.GetStringExtra(ReminderNotifier.TargetExtra) == ReminderNotifier.TargetOnThisDay)
+            {
+                EarlyLog.Mark(this, "notification-target: on-this-day tap forwarded to the shell");
+                NotificationDeepLink.RequestOpenOnThisDay();
+            }
+        }
+        catch (Exception ex)
+        {
+            EarlyLog.Mark(this, $"notification-target: forward FAILED: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        // The notification service's one in-flight runtime-permission
+        // request (Android 13+ POST_NOTIFICATIONS) completes here.
+        AndroidNotificationService.OnRequestPermissionsResult(requestCode, grantResults);
     }
 
     protected override void OnStart()

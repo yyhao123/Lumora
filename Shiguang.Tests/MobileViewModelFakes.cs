@@ -385,3 +385,38 @@ internal sealed class FakeBiometricUnlockService : IBiometricUnlockService
         return Task.FromResult(Outcomes.Count > 0 ? Outcomes.Dequeue() : BiometricAuthOutcome.Cancelled);
     }
 }
+
+/// <summary>
+/// Scriptable notification channel for the reminder tests: capability
+/// and permission are set per scenario, a permission request flips the
+/// state to <see cref="RequestResult"/>, and every desired-alarm set
+/// handed to the platform is recorded verbatim for assertions.
+/// </summary>
+internal sealed class FakeNotificationService : INotificationService
+{
+    public NotificationCapability CapabilityValue { get; set; } = NotificationCapability.Supported;
+
+    public NotificationPermissionState PermissionState { get; set; } = NotificationPermissionState.Granted;
+
+    public NotificationPermissionState RequestResult { get; set; } = NotificationPermissionState.Granted;
+
+    public int RequestPermissionCallCount { get; private set; }
+
+    public List<IReadOnlyList<ReminderAlarm>> AlarmUpdates { get; } = [];
+
+    public Task ShowAsync(string title, string message, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    public NotificationCapability Capability => CapabilityValue;
+
+    public NotificationPermissionState GetPermissionState() => PermissionState;
+
+    public Task<NotificationPermissionState> RequestPermissionAsync(CancellationToken cancellationToken = default)
+    {
+        RequestPermissionCallCount++;
+        PermissionState = RequestResult;
+        return Task.FromResult(PermissionState);
+    }
+
+    public void UpdateReminderAlarms(IReadOnlyList<ReminderAlarm> alarms) => AlarmUpdates.Add(alarms);
+}

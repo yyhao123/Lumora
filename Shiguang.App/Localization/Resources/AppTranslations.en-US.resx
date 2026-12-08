@@ -853,6 +853,15 @@
   <data name="Mobile.Stats.Words" xml:space="preserve">
     <value>Total words: {0}</value>
   </data>
+  <data name="Mobile.Streak.Banner" xml:space="preserve">
+    <value>{0}-day writing streak</value>
+  </data>
+  <data name="Mobile.Streak.TodayDone" xml:space="preserve">
+    <value>Today is written — keep the rhythm going.</value>
+  </data>
+  <data name="Mobile.Streak.TodayPending" xml:space="preserve">
+    <value>Nothing written today yet — don't let the streak break.</value>
+  </data>
   <data name="Mobile.Tab.Diary" xml:space="preserve">
     <value>Diary</value>
   </data>

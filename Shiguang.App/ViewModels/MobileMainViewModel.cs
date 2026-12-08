@@ -105,7 +105,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         MobileExcerptDetailViewModel excerptDetail,
         PlatformCapabilityStatus capabilityStatus,
         ISoftKeyboardService softKeyboardService,
-        IScreenProtectionService screenProtectionService)
+        IScreenProtectionService screenProtectionService,
+        ReminderSettingsViewModel reminders)
     {
         Diary = diary;
         Favorites = favorites;
@@ -131,6 +132,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         _capabilityStatus = capabilityStatus;
         _softKeyboardService = softKeyboardService;
         _screenProtectionService = screenProtectionService;
+        Reminders = reminders;
 
         EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
         Vault.ToastRequested += message => _ = ShowToastAsync(message);
@@ -205,6 +207,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     /// <summary>Inline settings for the 我的 tab; persists through ISettingsService like the desktop dialog.</summary>
     public SettingsViewModel Settings { get; }
+
+    /// <summary>
+    /// Retention reminders (writing reminder + on-this-day push) whose
+    /// controls live in the 我的 → 设置 page; the shell loads them at
+    /// startup so the platform schedule heals from the persisted
+    /// settings even when the user never opens the page.
+    /// </summary>
+    public ReminderSettingsViewModel Reminders { get; }
 
     /// <summary>
     /// App lock (PIN gate at shell startup + its settings in the 我的 tab).
@@ -713,6 +723,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             await Statistics.LoadAsync();
             await Categories.LoadAsync();
             await Profile.RefreshAsync();
+            await Reminders.LoadAsync();
             EditorStatus.Update(DiaryEditor.GetStatus());
             // A platform capability that degraded at bootstrap (review
             // item #2) stays visible in the status line instead of
@@ -759,6 +770,21 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         await Profile.RefreshAsync();
         await Statistics.LoadAsync();
         await Categories.LoadAsync();
+        // The reminder rows live in this tab's settings page; the
+        // permission may have changed in the system settings meanwhile.
+        Reminders.RefreshPermissionState();
+    }
+
+    /// <summary>
+    /// A tap on the "on this day" notification (forwarded by the
+    /// Android head through NotificationDeepLink, registered by the
+    /// shell view): land on the diary tab's 回顾 segment, where the
+    /// memory cards the push talked about are.
+    /// </summary>
+    public void OpenOnThisDayFromNotification()
+    {
+        SelectedTab = DiaryTabIndex;
+        _ = Diary.GoToReviewSegmentAsync();
     }
 
     /// <summary>Statistics row 统计 ›: jump to the diary tab's 回顾 segment (statistics + on-this-day).</summary>
