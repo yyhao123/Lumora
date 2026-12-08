@@ -11,6 +11,14 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
+  <!-- The WebView editor shell (Phase 2 package A) is loaded through
+       manifest resources by EditorShell so the protocol tests can read
+       the exact bytes the app ships without an Avalonia runtime. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Editor\editor.html" />
+    <EmbeddedResource Include="Assets\Editor\editor.js" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Themes.Fluent" />

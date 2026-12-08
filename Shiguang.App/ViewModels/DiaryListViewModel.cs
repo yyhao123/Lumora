@@ -184,7 +184,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// hold many entries; there is no get-or-create semantics anymore),
     /// selects it in the date's list and raises <see cref="EntryCreated"/>.
     /// </summary>
-    public async Task<DiaryEntry> CreateNewEntryAsync()
+    public async Task<DiaryEntry> CreateNewEntryAsync(string? templateContent = null)
     {
         var now = DateTimeOffset.Now;
         var entry = new DiaryEntry
@@ -193,10 +193,13 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
             // exact value as "no title", and the desktop list maps it when
             // drawing the card.
             Title = UiFormat.UntitledSentinel,
-            // Body starts empty: the title lives only in the Title field.
-            // (Previously seeded with a "# Untitled" Markdown literal, which
-            // the editor's legacy-text conversion renders as literal text.)
-            Content = string.Empty,
+            // Body starts empty unless a template seeds it (Phase 2
+            // package B): template content is stored-format HTML, the
+            // same shape the editor produces, and reaches the WebView
+            // through the bridge's document channel. (Previously seeded
+            // with a "# Untitled" Markdown literal, which the editor's
+            // legacy-text conversion renders as literal text.)
+            Content = templateContent ?? string.Empty,
             DiaryDate = CurrentDate,
             CreatedAt = now,
             UpdatedAt = now

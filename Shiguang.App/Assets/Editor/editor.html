@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #2f3335;
+      color: #e7ebef;
+      font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      font-size: 15px;
+    }
+
+    body {
+      overflow: auto;
+    }
+
+    #editor {
+      min-height: 100%;
+      box-sizing: border-box;
+      padding: 22px 24px 96px;
+      outline: none;
+      line-height: 1.85;
+      caret-color: #f59e0b;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    #editor p,
+    #editor h2 {
+      margin: 0 0 14px;
+    }
+
+    #editor blockquote {
+      margin: 0 0 14px;
+      padding: 8px 14px;
+      border-left: 3px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.08);
+      color: #d9dde0;
+    }
+
+    #editor pre {
+      margin: 0 0 14px;
+      padding: 14px 16px;
+      background: #202325;
+      border: 1px solid #171a1c;
+      border-radius: 4px;
+      overflow-x: auto;
+      font-family: "Consolas", monospace;
+    }
+
+    #editor hr {
+      border: 0;
+      border-top: 1px solid #50565a;
+      margin: 20px 0;
+    }
+
+    #editor img {
+      display: block;
+      max-width: 100%;
+      margin: 14px 0;
+      border-radius: 4px;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    #editor.dragover {
+      box-shadow: inset 0 0 0 2px rgba(245, 158, 11, 0.75);
+      background: rgba(245, 158, 11, 0.06);
+    }
+
+    #editor ul,
+    #editor ol {
+      margin: 0 0 14px 20px;
+      padding-left: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div id="editor" contenteditable="true" spellcheck="true"></div>
+  <script>
+// __SHIGUANG_EDITOR_JS__
+  </script>
+</body>
+</html>

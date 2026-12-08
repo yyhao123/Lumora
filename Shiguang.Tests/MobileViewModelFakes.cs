@@ -366,6 +366,56 @@ internal sealed class FakeCategoryRepository : IDiaryCategoryRepository
 /// (defaulting to Cancelled — the safe terminal state), and every
 /// invocation is counted so auto-prompt budgets can be asserted.
 /// </summary>
+internal sealed class FakeTemplateService : ITemplateService
+{
+    public List<DiaryTemplate> Templates { get; } = [];
+
+    public Task<IReadOnlyList<DiaryTemplate>> ListAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<DiaryTemplate>>(Templates.ToList());
+
+    public Task<DiaryTemplate?> GetAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult(Templates.FirstOrDefault(template => template.Id == id));
+
+    public Task<DiaryTemplate?> GetDefaultAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(Templates.FirstOrDefault(template => template.IsDefault));
+
+    public Task<DiaryTemplate> CreateAsync(string name, string content, CancellationToken cancellationToken = default)
+    {
+        var template = new DiaryTemplate(
+            Guid.NewGuid(), null, name, content, false, false, Templates.Count,
+            DateTimeOffset.Now, DateTimeOffset.Now);
+        Templates.Add(template);
+        return Task.FromResult(template);
+    }
+
+    public Task UpdateAsync(DiaryTemplate template, CancellationToken cancellationToken = default)
+    {
+        var index = Templates.FindIndex(existing => existing.Id == template.Id);
+        if (index >= 0)
+        {
+            Templates[index] = template;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Templates.RemoveAll(template => template.Id == id);
+        return Task.CompletedTask;
+    }
+
+    public Task SetDefaultAsync(Guid? id, CancellationToken cancellationToken = default)
+    {
+        for (var i = 0; i < Templates.Count; i++)
+        {
+            Templates[i] = Templates[i] with { IsDefault = Templates[i].Id == id };
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed class FakeBiometricUnlockService : IBiometricUnlockService
 {
     public BiometricAvailability Availability { get; set; } = BiometricAvailability.Available;

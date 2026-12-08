@@ -22,6 +22,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private readonly ISettingsService _settingsService;
     private readonly IFuXLocalizer _localizer;
     private readonly IFilePickerService _filePickerService;
+    private readonly ITemplateService _templateService;
 
     [ObservableProperty]
     private string _statusMessage = string.Empty;
@@ -70,6 +71,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         INavigationService navigationService,
         ISettingsService settingsService,
         IFilePickerService filePickerService,
+        ITemplateService templateService,
         SshServersViewModel servers,
         SshTerminalViewModel terminal,
         AboutViewModel about,
@@ -99,6 +101,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _settingsService = settingsService;
         _localizer = localizer;
         _filePickerService = filePickerService;
+        _templateService = templateService;
+        Templates = new TemplateLibraryViewModel(templateService, localizer);
 
         NavigationItems =
         [
@@ -240,6 +244,18 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         TerminalCloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The template library (Phase 2 package B), shared by the picker / manager / save-as dialogs.</summary>
+    public TemplateLibraryViewModel Templates { get; }
+
+    /// <summary>View should show the template picker dialog; afterwards it calls <see cref="CreateEntryFromTemplateAsync"/> when a pick was made.</summary>
+    public event EventHandler<TemplateLibraryViewModel>? TemplatePickerRequested;
+
+    /// <summary>View should show the template manager dialog.</summary>
+    public event EventHandler<TemplateLibraryViewModel>? TemplateManagerRequested;
+
+    /// <summary>View should show the save-as-template name prompt for the open entry.</summary>
+    public event EventHandler<TemplateLibraryViewModel>? SaveAsTemplateRequested;
+
     /// <summary>View should show the About dialog.</summary>
     public event EventHandler? AboutRequested;
 
@@ -370,9 +386,49 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task NewDiaryAsync()
     {
-        var entry = await DiaryList.CreateNewEntryAsync();
+        // The plain New action applies the default template when one
+        // is marked (Phase 2 package B); otherwise the entry is blank.
+        var defaultTemplate = await _templateService.GetDefaultAsync();
+        var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
+
+    [RelayCommand]
+    private async Task NewFromTemplateAsync()
+    {
+        await Templates.LoadAsync();
+        TemplatePickerRequested?.Invoke(this, Templates);
+    }
+
+    [RelayCommand]
+    private async Task ManageTemplatesAsync()
+    {
+        await Templates.LoadAsync();
+        TemplateManagerRequested?.Invoke(this, Templates);
+    }
+
+    [RelayCommand]
+    private async Task SaveAsTemplateAsync()
+    {
+        if (!DiaryEditor.HasEntry)
+        {
+            SetStatus("Shell.Status.OpenEntryFirst");
+            return;
+        }
+
+        await Templates.LoadAsync();
+        SaveAsTemplateRequested?.Invoke(this, Templates);
+    }
+
+    /// <summary>Completes the picker dialog: create an entry from the picked template (null = blank).</summary>
+    public async Task CreateEntryFromTemplateAsync(DiaryTemplate? template)
+    {
+        var entry = await DiaryList.CreateNewEntryAsync(template?.Content);
+        SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
+    }
+
+    /// <summary>Status update after the save-as-template dialog captured the open entry.</summary>
+    public void NotifyTemplateSaved() => SetStatus("Templates.SavedStatus");
 
     [RelayCommand]
     private void Save()
@@ -425,7 +481,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         var today = DateOnly.FromDateTime(DateTime.Now);
         await Calendar.LoadAsync(today);
         DiaryList.CurrentDate = today;
-        var entry = await DiaryList.CreateNewEntryAsync();
+        var defaultTemplate = await _templateService.GetDefaultAsync();
+        var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 

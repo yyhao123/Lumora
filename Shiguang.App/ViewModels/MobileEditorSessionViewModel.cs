@@ -8,6 +8,7 @@ using Shiguang.App.Localization;
 using Shiguang.App.Views;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
@@ -25,9 +26,14 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private readonly IDiaryRepository _diaryRepository;
     private readonly IFilePickerService _filePickerService;
     private readonly MobileCardActionsViewModel _cardActions;
+    private readonly TemplateLibraryViewModel? _templateLibrary;
+    private DateOnly _templateTargetDate;
 
     [ObservableProperty]
     private bool _isEditorOpen;
+
+    [ObservableProperty]
+    private bool _isTemplateSheetOpen;
 
     [ObservableProperty]
     private bool _isMetaSheetOpen;
@@ -43,6 +49,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         IDiaryRepository diaryRepository,
         IFilePickerService filePickerService,
         MobileCardActionsViewModel cardActions,
+        ITemplateService? templateService = null,
         IFuXLocalizer? localizer = null)
         : base(localizer ?? LocalizationService.Instance)
     {
@@ -51,8 +58,14 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         _diaryRepository = diaryRepository;
         _filePickerService = filePickerService;
         _cardActions = cardActions;
+        _templateLibrary = templateService is null
+            ? null
+            : new TemplateLibraryViewModel(templateService, Localizer);
         DiaryEditor.PropertyChanged += OnDiaryEditorPropertyChanged;
     }
+
+    /// <summary>The template library behind the new-entry bottom sheet (null in hand-built test graphs without a template service).</summary>
+    public TemplateLibraryViewModel? TemplateLibrary => _templateLibrary;
 
     public DiaryEditorViewModel DiaryEditor { get; }
 
@@ -185,35 +198,118 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
     // ---- Creating entries ----
 
-    /// <summary>FAB: new entry for today.</summary>
+    /// <summary>FAB: pick a template (or blank) for a new entry for today.</summary>
     [RelayCommand]
     private async Task NewEntryAsync()
     {
-        await CreateEntryForDateAsync(DateOnly.FromDateTime(DateTime.Now));
+        await OpenTemplateSheetAsync(DateOnly.FromDateTime(DateTime.Now));
     }
 
-    /// <summary>Day-group header "+": another entry for that group's date （补记）.</summary>
+    /// <summary>Day-group header "+": pick a template (or blank) for another entry for that date （补记）.</summary>
     [RelayCommand]
     private async Task AddEntryForDateAsync(MobileTimelineDayViewModel? day)
     {
         if (day is not null)
         {
-            await CreateEntryForDateAsync(day.Date);
+            await OpenTemplateSheetAsync(day.Date);
+        }
+    }
+
+    // ---- Template sheet (Phase 2 package B): the new-entry flow picks
+    // a template or blank first; the picked content seeds the entry and
+    // reaches the editor through the bridge's document channel. ----
+
+    private async Task OpenTemplateSheetAsync(DateOnly date)
+    {
+        _templateTargetDate = date;
+        if (_templateLibrary is not null)
+        {
+            await _templateLibrary.LoadAsync();
+        }
+
+        IsTemplateSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private async Task PickTemplateAsync(TemplateItemViewModel? item)
+    {
+        IsTemplateSheetOpen = false;
+        if (item is not null)
+        {
+            await CreateEntryForDateAsync(_templateTargetDate, item.Template.Content);
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickBlankTemplateAsync()
+    {
+        IsTemplateSheetOpen = false;
+        await CreateEntryForDateAsync(_templateTargetDate, null);
+    }
+
+    [RelayCommand]
+    private void CloseTemplateSheet()
+    {
+        IsTemplateSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SetTemplateDefaultAsync(TemplateItemViewModel? item)
+    {
+        if (_templateLibrary is not null && item is not null)
+        {
+            if (item.IsDefault)
+            {
+                await _templateLibrary.ClearDefaultAsync();
+            }
+            else
+            {
+                await _templateLibrary.SetDefaultAsync(item);
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteTemplateAsync(TemplateItemViewModel? item)
+    {
+        if (_templateLibrary is not null && item is not null)
+        {
+            await _templateLibrary.DeleteAsync(item);
         }
     }
 
     /// <summary>
-    /// Creates a fresh entry for an arbitrary date and opens it in the
-    /// editor. CreateNewEntryAsync always creates for the list's
-    /// CurrentDate, so pin CurrentDate to the target date first — the same
-    /// pattern the FAB path uses for today.
+    /// "Save as template" from the editor page: capture the open
+    /// entry's content under a generated name (the date), renameable
+    /// later from the template sheet / desktop manager.
     /// </summary>
-    public async Task CreateEntryForDateAsync(DateOnly date)
+    [RelayCommand]
+    private async Task SaveAsTemplateAsync()
+    {
+        if (_templateLibrary is null || !DiaryEditor.HasEntry)
+        {
+            return;
+        }
+
+        await _templateLibrary.SaveEntryAsTemplateAsync(
+            Localizer.GetString("Templates.SaveAsHint") + " " + DateTime.Now.ToString("MM-dd HH:mm"),
+            DiaryEditor.Content);
+        StatusMessageRequested?.Invoke(Localizer.GetString("Templates.SavedStatus"));
+    }
+
+    /// <summary>
+    /// Creates a fresh entry for an arbitrary date and opens it in the
+    /// editor, optionally seeded with template content.
+    /// CreateNewEntryAsync always creates for the list's CurrentDate,
+    /// so pin CurrentDate to the target date first — the same pattern
+    /// the FAB path uses for today.
+    /// </summary>
+    public async Task CreateEntryForDateAsync(DateOnly date, string? templateContent = null)
     {
         try
         {
             _diaryList.CurrentDate = date;
-            var entry = await _diaryList.CreateNewEntryAsync();
+            var entry = await _diaryList.CreateNewEntryAsync(templateContent);
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
             EntryCreated?.Invoke(this, EventArgs.Empty);
