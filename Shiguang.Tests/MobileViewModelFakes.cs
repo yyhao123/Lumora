@@ -359,3 +359,29 @@ internal sealed class FakeCategoryRepository : IDiaryCategoryRepository
         return Task.CompletedTask;
     }
 }
+
+/// <summary>
+/// Scriptable biometric channel for the app-lock tests: availability is
+/// set per scenario, authentication outcomes are dequeued in order
+/// (defaulting to Cancelled — the safe terminal state), and every
+/// invocation is counted so auto-prompt budgets can be asserted.
+/// </summary>
+internal sealed class FakeBiometricUnlockService : IBiometricUnlockService
+{
+    public BiometricAvailability Availability { get; set; } = BiometricAvailability.Available;
+
+    public Queue<BiometricAuthOutcome> Outcomes { get; } = new();
+
+    public int AuthenticateCallCount { get; private set; }
+
+    public BiometricAvailability GetAvailability() => Availability;
+
+    public Task<BiometricAuthOutcome> AuthenticateAsync(
+        string title,
+        string negativeButtonText,
+        CancellationToken cancellationToken = default)
+    {
+        AuthenticateCallCount++;
+        return Task.FromResult(Outcomes.Count > 0 ? Outcomes.Dequeue() : BiometricAuthOutcome.Cancelled);
+    }
+}

@@ -27,4 +27,6 @@ public static class PlatformServiceOverrides
     public static IKeepScreenOnService? KeepScreenOnService { get; set; }
 
     public static IImmersiveModeService? ImmersiveModeService { get; set; }
+
+    public static IBiometricUnlockService? BiometricUnlockService { get; set; }
 }

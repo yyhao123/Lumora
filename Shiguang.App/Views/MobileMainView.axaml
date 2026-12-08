@@ -1397,6 +1397,23 @@
                 <Button Content="关闭应用锁"
                         Command="{Binding AppLock.BeginDisablePinCommand}" />
               </StackPanel>
+              <!-- Biometric unlock: an opt-in shortcut over the PIN.
+                   The row hides entirely on platforms with no biometric
+                   channel; when the channel exists but cannot be used
+                   (no hardware / nothing enrolled / temporarily
+                   unavailable) it shows the reason instead of a toggle.
+                   Enabling routes through PIN verification first. -->
+              <StackPanel Spacing="6"
+                          IsVisible="{Binding AppLock.ShowBiometricSetting}">
+                <Button Content="{Binding AppLock.BiometricToggleLabel}"
+                        HorizontalAlignment="Stretch"
+                        IsVisible="{Binding AppLock.CanToggleBiometric}"
+                        Command="{Binding AppLock.ToggleBiometricCommand}" />
+                <TextBlock Text="{Binding AppLock.BiometricSettingHint}"
+                           Foreground="#9BA1A5"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+              </StackPanel>
               <TextBlock Text="应用锁只锁屏，不加密日记内容；需要加密保存的账号密码请使用密码管理器。"
                          Foreground="#9BA1A5"
                          FontSize="12"
