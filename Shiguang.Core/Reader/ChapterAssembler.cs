@@ -141,6 +141,8 @@ public sealed class ChapterAssembler
             // invariant is that every imported book has a catalogue
             // with at least one entry.
             EmittedCount++;
+            // 「卷首」 is stored on the book (and copied onto bookmarks and excerpts).
+            // It is not a UI label, so it is not translated.
             _sink(new ReaderChapterDraft("卷首", ReaderTitleSources.Front, string.Empty, NoImages));
         }
     }
@@ -177,12 +179,13 @@ public sealed class ChapterAssembler
             }
             else
             {
-                title = "卷首";
+                title = "卷首"; // stored with the book, not a UI label
                 source = ReaderTitleSources.Front;
             }
         }
         else if (_lastRealTitle is not null)
         {
+            // Continuation and numbered section titles are stored with the book.
             title = _lastRealTitle + "（续）";
             source = ReaderTitleSources.Pseudo;
         }

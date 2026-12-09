@@ -220,7 +220,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             var entry = await _diaryRepository.GetByIdAsync(entryId);
             if (entry is null)
             {
-                StatusMessageRequested?.Invoke("Entry not found");
+                StatusMessageRequested?.Invoke(Localizer.GetString("Shell.Status.EntryNotFound"));
                 return;
             }
 
@@ -230,7 +230,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEditorSessionViewModel.OpenEntryAsync", ex);
-            StatusMessageRequested?.Invoke($"Could not open the entry: {ex.Message}");
+            StatusMessageRequested?.Invoke(Localizer.GetFormatString("Mobile.Editor.OpenFailed", ex.Message));
         }
     }
 
@@ -346,7 +346,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         }
 
         await _templateLibrary.SaveEntryAsTemplateAsync(
-            Localizer.GetString("Templates.SaveAsHint") + " " + DateTime.Now.ToString("MM-dd HH:mm"),
+            Localizer.GetString("Templates.SaveAsHint") + " " + Localizer.GetFormatString("Format.DateTime", DateTime.Now),
             DiaryEditor.GetTemplateContent());
         StatusMessageRequested?.Invoke(Localizer.GetString("Templates.SavedStatus"));
     }
@@ -625,7 +625,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     [RelayCommand]
     private void InsertTime()
     {
-        DiaryEditor.RequestTextInsert(DateTime.Now.ToString("HH:mm"));
+        DiaryEditor.RequestTextInsert(DateTime.Now.ToString("t", Localizer.CurrentLanguage.GetCultureInfo()));
     }
 
     protected override void OnLanguageChanged()

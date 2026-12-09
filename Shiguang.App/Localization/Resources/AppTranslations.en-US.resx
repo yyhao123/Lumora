@@ -1188,7 +1188,7 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
     <value>{0} entries</value>
   </data>
   <data name="Mobile.Profile.BookAge" xml:space="preserve">
-    <value>Created {0:yyyy-MM-dd} · used for {1} days</value>
+    <value>Created {0:MMMM d, yyyy} · used for {1} days</value>
   </data>
   <data name="Mobile.Profile.BookHint" xml:space="preserve">
     <value>Shiguang currently has one local diary. Every entry is kept here. Use the categories below to organize them.</value>
@@ -1260,7 +1260,7 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
     <value>Shiguang diary backup</value>
   </data>
   <data name="Mobile.Backup.FileMeta" xml:space="preserve">
-    <value>Exported {0:yyyy-MM-dd HH:mm} · {1} entries</value>
+    <value>Exported {0:MMM d, yyyy HH:mm} · {1} entries</value>
   </data>
   <data name="Mobile.Backup.GoExport" xml:space="preserve">
     <value>Export a backup</value>
@@ -1377,7 +1377,7 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
     <value>Original date {0}</value>
   </data>
   <data name="Mobile.Recycle.DeletedAt" xml:space="preserve">
-    <value>Deleted {0:MM-dd HH:mm}</value>
+    <value>Deleted {0:MMM d, HH:mm}</value>
   </data>
   <data name="Mobile.Recycle.Untitled" xml:space="preserve">
     <value>Untitled</value>
@@ -2252,5 +2252,119 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Reader.Toast.Saved" xml:space="preserve">
     <value>Saved as an excerpt</value>
+  </data>
+  <data name="Export.Attachment" xml:space="preserve">
+    <value>Attachment: {0}</value>
+  </data>
+  <data name="Export.Date" xml:space="preserve">
+    <value>Date: </value>
+  </data>
+  <data name="Export.Image" xml:space="preserve">
+    <value>Image</value>
+  </data>
+  <data name="Export.Mood" xml:space="preserve">
+    <value>Mood: </value>
+  </data>
+  <data name="Export.TagSeparator" xml:space="preserve">
+    <value>, </value>
+  </data>
+  <data name="Export.Tags" xml:space="preserve">
+    <value>Tags: </value>
+  </data>
+  <data name="Export.Untitled" xml:space="preserve">
+    <value>Untitled</value>
+  </data>
+  <data name="Export.Weather" xml:space="preserve">
+    <value>Weather: </value>
+  </data>
+  <data name="Mobile.Editor.OpenFailed" xml:space="preserve">
+    <value>Could not open the entry: {0}</value>
+  </data>
+  <data name="Mobile.Lock.BioSubtitle" xml:space="preserve">
+    <value>Confirm your fingerprint or face to unlock</value>
+  </data>
+  <data name="Mobile.Profile.DefaultNickname" xml:space="preserve">
+    <value>My Shiguang</value>
+  </data>
+  <data name="Mobile.Status.Capabilities" xml:space="preserve">
+    <value>Some features are unavailable: {0}</value>
+  </data>
+  <data name="Mobile.Status.ExportFallback" xml:space="preserve">
+    <value>File export has no platform implementation (files will be saved inside the app)</value>
+  </data>
+  <data name="Mobile.Status.ShareUnavailable" xml:space="preserve">
+    <value>System sharing is unavailable (the platform share service is not registered)</value>
+  </data>
+  <data name="Mobile.Status.WarningSeparator" xml:space="preserve">
+    <value>; </value>
+  </data>
+  <data name="Reader.ImportError.EpubDamaged" xml:space="preserve">
+    <value>This EPUB is damaged or uses an unsupported format and cannot be imported.</value>
+  </data>
+  <data name="Reader.ImportError.EpubDrm" xml:space="preserve">
+    <value>This EPUB is DRM-encrypted. Shiguang cannot read encrypted books. Import an unencrypted copy.</value>
+  </data>
+  <data name="Reader.ImportError.TxtOnly" xml:space="preserve">
+    <value>Only TXT books need their encoding recognized again.</value>
+  </data>
+  <data name="Reader.ImportError.Unsupported" xml:space="preserve">
+    <value>Only TXT and EPUB novel files are supported.</value>
+  </data>
+  <data name="Reader.Warning.TocUnmatched" xml:space="preserve">
+    <value>None of the contents titles matched a chapter. The contents may be incomplete.</value>
+  </data>
+  <data name="Reader.Warning.Undecodable" xml:space="preserve">
+    <value>The file has bytes that could not be decoded with the chosen encoding. It may be damaged, or the encoding may be wrong. It was imported as well as possible, and positions inside the book are less reliable.</value>
+  </data>
+  <data name="Reminder.OnThisDay.Several" xml:space="preserve">
+    <value>On this day in earlier years you wrote {0} entries in all. Go back and read them.</value>
+  </data>
+  <data name="Reminder.OnThisDay.Single" xml:space="preserve">
+    <value>{0} years ago today you wrote {1} entries. Go back and read them.</value>
+  </data>
+  <data name="Reminder.OnThisDay.Title" xml:space="preserve">
+    <value>On this day</value>
+  </data>
+  <data name="Reminder.Writing.Default" xml:space="preserve">
+    <value>You have not written today. Take a moment to record it.</value>
+  </data>
+  <data name="Reminder.Writing.Streak" xml:space="preserve">
+    <value>{0} You have written {1} days in a row. Don't break the streak.</value>
+  </data>
+  <data name="Reminder.Writing.Title" xml:space="preserve">
+    <value>Writing reminder</value>
+  </data>
+  <data name="Ssh.Failure.AuthKey" xml:space="preserve">
+    <value>The server rejected this private key: the account has not authorized the matching public key, or the server does not allow public-key login.</value>
+  </data>
+  <data name="Ssh.Failure.AuthPassword" xml:space="preserve">
+    <value>The server rejected the login: the user name or password is wrong, or the server does not allow this sign-in method.</value>
+  </data>
+  <data name="Ssh.Failure.HostKey" xml:space="preserve">
+    <value>Host-key negotiation failed, so the server's identity could not be confirmed.</value>
+  </data>
+  <data name="Ssh.Failure.Method.Keyboard" xml:space="preserve">
+    <value>Keyboard-interactive</value>
+  </data>
+  <data name="Ssh.Failure.Method.PublicKey" xml:space="preserve">
+    <value>Public key</value>
+  </data>
+  <data name="Ssh.Failure.MethodSeparator" xml:space="preserve">
+    <value>, </value>
+  </data>
+  <data name="Ssh.Failure.Methods" xml:space="preserve">
+    <value>Sign-in methods this server accepts: {0}.</value>
+  </data>
+  <data name="Ssh.Failure.Network" xml:space="preserve">
+    <value>The network is unreachable or the connection timed out. Check the network and the server address.</value>
+  </data>
+  <data name="Ssh.Failure.Other" xml:space="preserve">
+    <value>The connection failed. Try again later.</value>
+  </data>
+  <data name="Ssh.Failure.Permission" xml:space="preserve">
+    <value>The system refused network access: the app is missing permission to use the network, so the connection was never sent.</value>
+  </data>
+  <data name="Ssh.Failure.Version" xml:space="preserve">
+    <value>Server version: {0}</value>
   </data>
 </root>

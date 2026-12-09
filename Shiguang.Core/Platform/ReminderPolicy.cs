@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
 
 namespace Shiguang.Core.Platform;
@@ -47,8 +48,18 @@ public sealed record OnThisDayDigest(
 /// </summary>
 public static class ReminderPolicy
 {
-    /// <summary>Writing-reminder copy used when the user has not customized it.</summary>
+    /// <summary>
+    /// Writing-reminder copy used when the user has not customized it.
+    /// Matches <c>Reminder.Writing.Default</c>. Custom text the user stored
+    /// is returned verbatim and is not rewritten when the language changes.
+    /// </summary>
     public const string DefaultWritingReminderText = "今天还没写日记，来记录一下今天吧。";
+
+    public static string WritingNotificationTitle(IFuXLocalizer? localizer = null) =>
+        Text(localizer).GetString("Reminder.Writing.Title");
+
+    public static string OnThisDayNotificationTitle(IFuXLocalizer? localizer = null) =>
+        Text(localizer).GetString("Reminder.OnThisDay.Title");
 
     /// <summary>Minutes-of-day values outside [0, 1439] clamp into range.</summary>
     public static TimeOnly TimeOfDayFromMinutes(int minutes) =>
@@ -123,16 +134,18 @@ public static class ReminderPolicy
     /// protecting (2+ days) — the retention linkage between the streak
     /// display and the reminder.
     /// </summary>
-    public static string ComposeWritingReminderBody(string? customText, int currentStreak)
+    public static string ComposeWritingReminderBody(string? customText, int currentStreak, IFuXLocalizer? localizer = null)
     {
         if (!string.IsNullOrWhiteSpace(customText))
         {
             return customText.Trim();
         }
 
+        var text = Text(localizer);
+        var body = text.GetString("Reminder.Writing.Default");
         return currentStreak >= 2
-            ? $"{DefaultWritingReminderText} 你已经连写 {currentStreak} 天了，别让它断掉。"
-            : DefaultWritingReminderText;
+            ? text.GetFormatString("Reminder.Writing.Streak", body, currentStreak)
+            : body;
     }
 
     /// <summary>
@@ -140,10 +153,14 @@ public static class ReminderPolicy
     /// example ("3 年前的今天你写过 2 篇日记"); several years fall back
     /// to the total across them.
     /// </summary>
-    public static string ComposeOnThisDayBody(OnThisDayDigest digest)
+    public static string ComposeOnThisDayBody(OnThisDayDigest digest, IFuXLocalizer? localizer = null)
     {
+        var text = Text(localizer);
         return digest.DistinctYears == 1
-            ? $"{digest.NewestYearsAgo} 年前的今天，你写过 {digest.NewestYearCount} 篇日记，回去看看吧。"
-            : $"往年的今天，你一共写过 {digest.TotalCount} 篇日记，回去看看吧。";
+            ? text.GetFormatString("Reminder.OnThisDay.Single", digest.NewestYearsAgo, digest.NewestYearCount)
+            : text.GetFormatString("Reminder.OnThisDay.Several", digest.TotalCount);
     }
+
+    private static IFuXLocalizer Text(IFuXLocalizer? localizer) =>
+        localizer ?? LocalizationService.Instance;
 }

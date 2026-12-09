@@ -55,8 +55,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private MobileProfilePage _currentPage = MobileProfilePage.Home;
 
-    [ObservableProperty]
-    private string _nickname = SettingKeys.DefaultProfileNickname;
+    private string _storedNickname = SettingKeys.DefaultProfileNickname;
 
     [ObservableProperty]
     private string _editNicknameText = string.Empty;
@@ -92,6 +91,15 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         _settingsService = settingsService;
         _exportFileService = exportFileService;
     }
+
+    /// <summary>
+    /// The nickname to show. The stored default is left as
+    /// <see cref="SettingKeys.DefaultProfileNickname"/> and only the
+    /// display follows the language. A nickname the user typed is shown as stored.
+    /// </summary>
+    public string Nickname => IsDefaultNickname(_storedNickname)
+        ? Localizer.GetString("Mobile.Profile.DefaultNickname")
+        : _storedNickname;
 
     public string CompanionText => _companionDays is null
         ? Localizer.GetString("Mobile.Profile.Companion")
@@ -160,7 +168,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     {
         try
         {
-            Nickname = await _settingsService.GetAsync(SettingKeys.ProfileNickname, SettingKeys.DefaultProfileNickname);
+            SetStoredNickname(await _settingsService.GetAsync(SettingKeys.ProfileNickname, SettingKeys.DefaultProfileNickname));
 
             var entries = await _diaryRepository.ListAsync();
             var today = DateOnly.FromDateTime(DateTime.Now);
@@ -305,13 +313,15 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     private async Task SaveNicknameAsync()
     {
         var nickname = EditNicknameText.Trim();
-        if (nickname.Length == 0)
+        if (nickname.Length == 0
+            || nickname == Localizer.GetString("Mobile.Profile.DefaultNickname")
+            || nickname == SettingKeys.DefaultProfileNickname)
         {
             nickname = SettingKeys.DefaultProfileNickname;
         }
 
         await _settingsService.SetAsync(SettingKeys.ProfileNickname, nickname);
-        Nickname = nickname;
+        SetStoredNickname(nickname);
         CurrentPage = MobileProfilePage.Home;
         ToastRequested?.Invoke(Localizer.GetString("Mobile.Profile.NicknameSaved"));
     }
@@ -377,4 +387,13 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
             IsExporting = false;
         }
     }
+
+    private void SetStoredNickname(string nickname)
+    {
+        _storedNickname = nickname;
+        OnPropertyChanged(nameof(Nickname));
+    }
+
+    private static bool IsDefaultNickname(string nickname) =>
+        string.IsNullOrWhiteSpace(nickname) || nickname == SettingKeys.DefaultProfileNickname;
 }

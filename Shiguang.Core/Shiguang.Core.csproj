@@ -20,6 +20,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- User-facing strings resolve through the shared localizer.
+         The eight copied FUXGen2 sources in that project stay untouched. -->
+    <ProjectReference Include="..\Shiguang.Localization\Shiguang.Localization.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Novel reader B2 layout engine (Reader/Layout): the pagination
          engine measures and shapes text, so Core references the Avalonia
          base package — the SAME 12.2.1 the App pins (central version in

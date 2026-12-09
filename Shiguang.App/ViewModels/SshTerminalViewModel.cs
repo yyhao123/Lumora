@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -84,6 +85,8 @@ public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
 
     private string _errorLiteral = string.Empty;
 
+    private SshConnectException? _connectFailure;
+
     [ObservableProperty]
     private string _errorDetail = string.Empty;
 
@@ -112,7 +115,9 @@ public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
 
     public string StatusText => _statusKey is null ? string.Empty : Localizer.GetString(_statusKey);
 
-    public string ErrorHeadline => _errorKey is not null ? Localizer.GetString(_errorKey) : _errorLiteral;
+    public string ErrorHeadline => _errorKey is not null
+        ? Localizer.GetString(_errorKey)
+        : _connectFailure?.Describe(Localizer) ?? _errorLiteral;
 
     private void SetStatus(string? key)
     {
@@ -124,6 +129,7 @@ public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
     {
         _errorKey = key;
         _errorLiteral = string.Empty;
+        _connectFailure = null;
         OnPropertyChanged(nameof(ErrorHeadline));
     }
 
@@ -131,6 +137,15 @@ public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
     {
         _errorKey = null;
         _errorLiteral = text;
+        _connectFailure = null;
+        OnPropertyChanged(nameof(ErrorHeadline));
+    }
+
+    private void SetConnectFailure(SshConnectException error)
+    {
+        _errorKey = null;
+        _errorLiteral = string.Empty;
+        _connectFailure = error;
         OnPropertyChanged(nameof(ErrorHeadline));
     }
 
@@ -190,7 +205,7 @@ public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
     public string ChallengeOldFingerprint => _challenge?.ExistingRecord?.FingerprintSha256 ?? string.Empty;
 
     public string ChallengeOldFirstSeenText => _challenge?.ExistingRecord is { } existing
-        ? existing.FirstSeenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+        ? UiFormat.DateTime(Localizer, existing.FirstSeenAt)
         : string.Empty;
 
     partial void OnStateChanged(SshTerminalState value)
@@ -267,9 +282,7 @@ public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
                 break;
 
             case SshSessionFailed failed:
-                // Describe() stays the exception's own copy. That text
-                // is localized in a later pass.
-                SetErrorLiteral(failed.Error.Describe());
+                SetConnectFailure(failed.Error);
                 ErrorDetail = failed.Error.DescribeDiagnostic();
                 State = SshTerminalState.Failed;
                 SetStatus(null);

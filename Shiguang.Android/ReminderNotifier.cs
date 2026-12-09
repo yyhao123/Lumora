@@ -5,6 +5,7 @@ using Android.Content.PM;
 using Android.OS;
 using AndroidX.Core.App;
 using AndroidX.Core.Content;
+using Shiguang.App.Localization;
 
 // NotificationChannel is API 26+; its only touchpoint sits behind an
 // explicit OperatingSystem.IsAndroidVersionAtLeast(26) runtime guard,
@@ -54,10 +55,11 @@ internal static class ReminderNotifier
                 return;
             }
 
+            var localizer = LocalizationBootstrap.Ensure();
             manager.CreateNotificationChannel(new NotificationChannel(
-                WritingChannelId, "写作提醒", NotificationImportance.Default));
+                WritingChannelId, localizer.GetString("Reminder.Writing.Title"), NotificationImportance.Default));
             manager.CreateNotificationChannel(new NotificationChannel(
-                OnThisDayChannelId, "往年今日", NotificationImportance.Default));
+                OnThisDayChannelId, localizer.GetString("Reminder.OnThisDay.Title"), NotificationImportance.Default));
         }
         catch
         {

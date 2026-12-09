@@ -199,7 +199,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
         var book = await RequireBookAsync(bookId, cancellationToken).ConfigureAwait(false);
         if (book.Format != ReaderFormats.Txt)
         {
-            throw new ReaderImportException("只有 TXT 书籍需要重新识别编码。");
+            throw ReaderImportException.ForKey(ReaderUserText.TxtOnly);
         }
 
         var options = new ReaderImportOptions
@@ -298,7 +298,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
     private async Task<ReaderBookRecord> RequireBookAsync(Guid bookId, CancellationToken cancellationToken)
     {
         return await _repository.GetBookAsync(bookId, cancellationToken).ConfigureAwait(false)
-            ?? throw new ReaderImportException("这本书已不在书架上。");
+            ?? throw ReaderImportException.ForKey(ReaderUserText.BookGone);
     }
 
     private string BookDirectory(Guid bookId) => Path.Combine(_libraryDirectory, bookId.ToString("N"));

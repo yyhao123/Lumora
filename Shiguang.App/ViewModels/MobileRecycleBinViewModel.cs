@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 
@@ -12,6 +13,7 @@ namespace Shiguang.App.ViewModels;
 public sealed partial class RecycleBinItemViewModel : ObservableObject
 {
     private readonly IFuXLocalizer _localizer;
+    private readonly DateOnly _diaryDate;
     private readonly DateTimeOffset? _deletedAt;
 
     public RecycleBinItemViewModel(DiaryEntry entry, IFuXLocalizer localizer)
@@ -19,7 +21,7 @@ public sealed partial class RecycleBinItemViewModel : ObservableObject
         _localizer = localizer;
         EntryId = entry.Id;
         _storedTitle = entry.Title;
-        DiaryDateText = entry.DiaryDate.ToString("yyyy-MM-dd");
+        _diaryDate = entry.DiaryDate;
         _deletedAt = entry.DeletedAt;
     }
 
@@ -31,8 +33,8 @@ public sealed partial class RecycleBinItemViewModel : ObservableObject
         ? _localizer.GetString("Mobile.Recycle.Untitled")
         : _storedTitle.Trim();
 
-    /// <summary>The date the entry belongs to （原日期）, as yyyy-MM-dd.</summary>
-    public string DiaryDateText { get; }
+    /// <summary>The date the entry belongs to, in the current language's date pattern.</summary>
+    public string DiaryDateText => UiFormat.Date(_localizer, _diaryDate);
 
     public string OriginalDateText => _localizer.GetFormatString("Mobile.Recycle.OriginalDate", DiaryDateText);
 
@@ -57,6 +59,7 @@ public sealed partial class RecycleBinItemViewModel : ObservableObject
     public void RefreshTexts()
     {
         OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(DiaryDateText));
         OnPropertyChanged(nameof(OriginalDateText));
         OnPropertyChanged(nameof(DeletedAtText));
         OnPropertyChanged(nameof(DeleteButtonText));

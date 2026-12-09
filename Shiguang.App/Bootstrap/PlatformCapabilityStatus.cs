@@ -32,9 +32,9 @@ public sealed class PlatformCapabilityStatus
 /// </summary>
 public static class PlatformCapabilityChecker
 {
-    public const string ShareUnavailableWarning = "系统分享不可用（平台分享服务未注册）";
+    public const string ShareUnavailableWarning = "Mobile.Status.ShareUnavailable";
 
-    public const string ExportFallbackWarning = "文件导出未注册平台实现（将导出到应用内部目录）";
+    public const string ExportFallbackWarning = "Mobile.Status.ExportFallback";
 
     public static IReadOnlyList<string> Evaluate(
         bool isMobilePlatform,

@@ -1,3 +1,5 @@
+using FuX.Core.Aot.Localization;
+
 namespace Shiguang.Core.Ssh;
 
 /// <summary>Coarse failure buckets so the UI can say *what kind* of
@@ -41,10 +43,11 @@ public sealed record SshAttemptRecord(
 
 /// <summary>
 /// A classified SSH connection failure. Two faces:
-/// <see cref="Describe"/> is the user-facing summary — a Chinese
-/// headline for the failure kind plus, when the server disclosed them,
-/// its accepted authentication methods and version banner. It never
-/// contains raw exception type names.
+/// <see cref="Describe"/> is the user-facing summary — a headline for
+/// the failure kind plus, when the server disclosed them, its accepted
+/// authentication methods and version banner. It never contains raw
+/// exception type names. The wording follows
+/// <see cref="LocalizationService.Instance"/>.
 /// <see cref="DescribeDiagnostic"/> keeps the spike-era per-attempt
 /// trace (method, exception type, raw message) for the details area
 /// and support diagnostics. Neither face can contain the password:
@@ -86,56 +89,67 @@ public sealed class SshConnectException : Exception
     /// did (e.g. the host was unreachable).</summary>
     public string? ServerVersion { get; }
 
-    /// <summary>The user-facing headline for this failure kind (final copy, B3).</summary>
-    public string Headline => Kind switch
+    /// <summary>The user-facing headline for this failure kind, in the current language.</summary>
+    public string Headline => HeadlineFor(LocalizationService.Instance);
+
+    /// <summary>The user-facing headline for <paramref name="localizer"/>'s language.</summary>
+    public string HeadlineFor(IFuXLocalizer localizer)
     {
-        SshFailureKind.Network => "网络不可达或连接超时，请检查网络连接与服务器地址。",
-        SshFailureKind.NetworkPermission => "系统拒绝了网络访问：应用缺少联网权限，连接未能发出。",
-        SshFailureKind.HostKey => "主机密钥协商失败，无法确认服务器身份。",
-        SshFailureKind.Authentication => AuthenticationHeadline,
-        _ => "连接失败，请稍后重试。",
-    };
+        ArgumentNullException.ThrowIfNull(localizer);
+        return Kind switch
+        {
+            SshFailureKind.Network => localizer.GetString("Ssh.Failure.Network"),
+            SshFailureKind.NetworkPermission => localizer.GetString("Ssh.Failure.Permission"),
+            SshFailureKind.HostKey => localizer.GetString("Ssh.Failure.HostKey"),
+            SshFailureKind.Authentication => AuthenticationHeadline(localizer),
+            _ => localizer.GetString("Ssh.Failure.Other"),
+        };
+    }
 
     /// <summary>The authentication headline names the credential the
     /// user actually used: a refused private key must not be reported
     /// as a wrong password (the attempt records carry the methods
     /// that were tried, and the key path tries exactly one).</summary>
-    private string AuthenticationHeadline =>
+    private string AuthenticationHeadline(IFuXLocalizer localizer) =>
         Attempts.Any(attempt => attempt.Method == "publickey")
-            ? "服务器拒绝了这把私钥：该账号没有授权对应的公钥，或服务器不允许公钥登录。"
-            : "服务器拒绝了登录：用户名或密码不正确，或服务器不允许这种登录方式。";
+            ? localizer.GetString("Ssh.Failure.AuthKey")
+            : localizer.GetString("Ssh.Failure.AuthPassword");
 
-    /// <summary>User-facing Chinese label for a server-advertised
-    /// authentication method token. Unknown tokens pass through
-    /// verbatim: an exotic method the server advertises is a fact
-    /// about the server, and inventing a translation for it would
-    /// hide that fact.</summary>
-    private static string MethodLabel(string method) => method switch
+    /// <summary>User-facing label for a server-advertised authentication
+    /// method token. Unknown tokens pass through verbatim: an exotic
+    /// method the server advertises is a fact about the server.</summary>
+    private static string MethodLabel(IFuXLocalizer localizer, string method) => method switch
     {
-        "password" => "密码",
-        "keyboard-interactive" => "键盘交互（问答式）",
-        "publickey" => "公钥",
-        "none" => "无",
+        "password" => localizer.GetString("Vault.Password"),
+        "keyboard-interactive" => localizer.GetString("Ssh.Failure.Method.Keyboard"),
+        "publickey" => localizer.GetString("Ssh.Failure.Method.PublicKey"),
+        "none" => localizer.GetString("Mobile.Info.None"),
         _ => method,
     };
 
     /// <summary>
-    /// User-facing multi-line description: the headline, then the
-    /// server's advertised authentication methods and version banner
-    /// when known. Safe to show as-is — no exception internals.
+    /// User-facing multi-line description in the current language: the
+    /// headline, then the server's advertised authentication methods and
+    /// version banner when known. Safe to show as-is — no exception internals.
     /// </summary>
-    public string Describe()
+    public string Describe() => Describe(LocalizationService.Instance);
+
+    /// <summary>Same as <see cref="Describe()"/> for a specific localizer.</summary>
+    public string Describe(IFuXLocalizer localizer)
     {
-        var lines = new List<string> { Headline };
+        ArgumentNullException.ThrowIfNull(localizer);
+        var lines = new List<string> { HeadlineFor(localizer) };
         if (ServerSupportedMethods is { Count: > 0 })
         {
-            lines.Add("服务器支持的登录方式："
-                + string.Join("、", ServerSupportedMethods.Select(MethodLabel)) + "。");
+            var joined = string.Join(
+                localizer.GetString("Ssh.Failure.MethodSeparator"),
+                ServerSupportedMethods.Select(method => MethodLabel(localizer, method)));
+            lines.Add(localizer.GetFormatString("Ssh.Failure.Methods", joined));
         }
 
         if (!string.IsNullOrWhiteSpace(ServerVersion))
         {
-            lines.Add("服务器版本：" + ServerVersion);
+            lines.Add(localizer.GetFormatString("Ssh.Failure.Version", ServerVersion));
         }
 
         return string.Join("\n", lines);

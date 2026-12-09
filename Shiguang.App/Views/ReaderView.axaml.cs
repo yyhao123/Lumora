@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Localization;
 using Shiguang.App.Reader;
 using Shiguang.App.Services;
 using Shiguang.Core.Entities;
@@ -953,7 +954,7 @@ public partial class ReaderView : UserControl
         });
         texts.Children.Add(new TextBlock
         {
-            Text = $"{excerpt.ChapterTitle} · {excerpt.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm}",
+            Text = excerpt.ChapterTitle + " · " + UiFormat.DateTime(LocalizationService.Instance, excerpt.CreatedAt),
             FontSize = 11.5,
             Foreground = ReaderTheme.MenuInkSecondary,
             TextTrimming = TextTrimming.CharacterEllipsis,
