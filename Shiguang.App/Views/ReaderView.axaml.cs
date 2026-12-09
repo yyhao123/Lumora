@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using FuX.Core.Aot.Localization;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -81,6 +82,22 @@ public partial class ReaderView : UserControl
     private SegmentedControl _autoPlaySeg = null!;
     private ToggleSwitch _autoPlaySwitch = null!;
     private readonly List<(string ThemeId, Border Ring)> _themeSwatches = [];
+    private readonly List<(string ThemeId, TextBlock Name)> _themeNames = [];
+    private readonly List<TextBlock> _chapterEndLabels = [];
+    private TextBlock _brightnessLabel = null!;
+    private TextBlock _followLabel = null!;
+    private TextBlock _fontLabel = null!;
+    private TextBlock _lineLabel = null!;
+    private TextBlock _paragraphLabel = null!;
+    private TextBlock _marginLabel = null!;
+    private TextBlock _themeLabel = null!;
+    private TextBlock _pageLabel = null!;
+    private TextBlock _autoLabel = null!;
+
+    private static string L(string key) => LocalizationService.Instance.GetString(key);
+
+    private static string F(string key, params object?[] args) =>
+        LocalizationService.Instance.GetFormatString(key, args);
 
     public ReaderView()
     {
@@ -344,11 +361,14 @@ public partial class ReaderView : UserControl
         }
 
         _hasAttachedBefore = true;
+        LanguageHandler.OnLanguageEvent += OnUiLanguageChanged;
+        ApplyReaderChrome();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        LanguageHandler.OnLanguageEvent -= OnUiLanguageChanged;
         _pumpTimer.Stop();
         _autoPlayTimer.Stop();
         _autoScrollFrameLoop = false;
@@ -627,6 +647,7 @@ public partial class ReaderView : UserControl
     {
         ScrollStreamPanel.Children.Clear();
         _streamContents.Clear();
+        _chapterEndLabels.Clear();
         for (var i = 0; i < presentation.Chapters.Count; i++)
         {
             if (i > 0)
@@ -635,17 +656,19 @@ public partial class ReaderView : UserControl
                 // line of text between two chapters — presentation
                 // only, its height lives in ReaderScrollStream's
                 // account, never in a line table.
+                var endLabel = new TextBlock
+                {
+                    Text = L("Reader.ChapterEnd"),
+                    FontSize = 12.5,
+                    Foreground = tokens.InkSecondary,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                _chapterEndLabels.Add(endLabel);
                 ScrollStreamPanel.Children.Add(new Border
                 {
                     Height = ReaderScrollStream.SeparatorHeight,
-                    Child = new TextBlock
-                    {
-                        Text = "— 本章完 —",
-                        FontSize = 12.5,
-                        Foreground = tokens.InkSecondary,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    },
+                    Child = endLabel,
                 });
             }
 
@@ -782,13 +805,13 @@ public partial class ReaderView : UserControl
         }
 
         _shownBookmarks = vm.Bookmarks;
-        BookmarksCount.Text = $"{vm.Bookmarks.Count} 枚";
+        BookmarksCount.Text = F("Reader.BookmarkCount", vm.Bookmarks.Count);
         BookmarkRows.Children.Clear();
         if (vm.Bookmarks.Count == 0)
         {
             BookmarkRows.Children.Add(new TextBlock
             {
-                Text = "还没有书签。读到喜欢的地方，点上方「＋ 添加书签」留住它。",
+                Text = L("Reader.BookmarkEmpty"),
                 FontSize = 12.5,
                 Foreground = ReaderTheme.MenuInkSecondary,
                 Margin = new Thickness(16, 18, 16, 8),
@@ -840,7 +863,7 @@ public partial class ReaderView : UserControl
 
         var delete = new Button
         {
-            Content = "删除",
+            Content = L("Common.Delete"),
             FontSize = 12,
             Foreground = ReaderTheme.MenuDanger,
             Background = Brushes.Transparent,
@@ -894,13 +917,13 @@ public partial class ReaderView : UserControl
         }
 
         _shownExcerpts = vm.Excerpts;
-        ExcerptsCount.Text = $"{vm.Excerpts.Count} 条";
+        ExcerptsCount.Text = F("Reader.ExcerptCount", vm.Excerpts.Count);
         ExcerptRows.Children.Clear();
         if (vm.Excerpts.Count == 0)
         {
             ExcerptRows.Children.Add(new TextBlock
             {
-                Text = "还没有书摘。在正文里长按选中一段文字，点「存书摘」就会留在这里。",
+                Text = L("Reader.ExcerptEmpty"),
                 FontSize = 12.5,
                 Foreground = ReaderTheme.MenuInkSecondary,
                 Margin = new Thickness(16, 18, 16, 8),
@@ -961,7 +984,7 @@ public partial class ReaderView : UserControl
         };
         var copy = new Button
         {
-            Content = "复制",
+            Content = L("Vault.Copy"),
             FontSize = 12,
             Foreground = ReaderTheme.MenuInk,
             Background = Brushes.Transparent,
@@ -983,7 +1006,7 @@ public partial class ReaderView : UserControl
             // (the shelf's swap-to-confirm, shrunk to a row).
             var confirm = new Button
             {
-                Content = "确认删除",
+                Content = L("Reader.ConfirmDelete"),
                 FontSize = 12,
                 Foreground = ReaderTheme.MenuDanger,
                 Background = Brushes.Transparent,
@@ -1001,7 +1024,7 @@ public partial class ReaderView : UserControl
             actions.Children.Add(confirm);
             var cancel = new Button
             {
-                Content = "取消",
+                Content = L("Common.Cancel"),
                 FontSize = 12,
                 Foreground = ReaderTheme.MenuInkSecondary,
                 Background = Brushes.Transparent,
@@ -1019,7 +1042,7 @@ public partial class ReaderView : UserControl
         {
             var delete = new Button
             {
-                Content = "删除",
+                Content = L("Common.Delete"),
                 FontSize = 12,
                 Foreground = ReaderTheme.MenuDanger,
                 Background = Brushes.Transparent,
@@ -1538,19 +1561,20 @@ public partial class ReaderView : UserControl
             }
         };
         var brightnessGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,Auto,Auto") };
-        brightnessGrid.Children.Add(RowLabel("亮度"));
+        _brightnessLabel = RowLabel(L("Reader.Brightness"));
+        brightnessGrid.Children.Add(_brightnessLabel);
         Grid.SetColumn(_brightnessSlider, 1);
         brightnessGrid.Children.Add(_brightnessSlider);
-        var followLabel = new TextBlock
+        _followLabel = new TextBlock
         {
-            Text = "跟随系统",
+            Text = L("Settings.Theme.System"),
             FontSize = 12,
             Foreground = ReaderTheme.MenuInkSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 6, 0),
         };
-        Grid.SetColumn(followLabel, 2);
-        brightnessGrid.Children.Add(followLabel);
+        Grid.SetColumn(_followLabel, 2);
+        brightnessGrid.Children.Add(_followLabel);
         Grid.SetColumn(_followSwitch, 3);
         brightnessGrid.Children.Add(_followSwitch);
         rows.Add(SheetRow(brightnessGrid, 52));
@@ -1581,7 +1605,8 @@ public partial class ReaderView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
         var fontGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("52,Auto,44,Auto") };
-        fontGrid.Children.Add(RowLabel("字号"));
+        _fontLabel = RowLabel(L("Reader.FontSize"));
+        fontGrid.Children.Add(_fontLabel);
         Grid.SetColumn(minus, 1);
         fontGrid.Children.Add(minus);
         Grid.SetColumn(_fontValue, 2);
@@ -1591,7 +1616,7 @@ public partial class ReaderView : UserControl
         rows.Add(SheetRow(fontGrid, 52));
 
         // Spacing tiers (addendum 1: segmented 紧凑/适中/宽松).
-        var tiers = new[] { "紧凑", "适中", "宽松" };
+        var tiers = SpacingLabels();
         _lineSeg = new SegmentedControl(tiers, index =>
         {
             if (_vm is not null)
@@ -1599,23 +1624,26 @@ public partial class ReaderView : UserControl
                 _ = _vm.ApplyDisplaySettingsAsync(_vm.DisplaySettings with { LineSpacingTier = (ReaderSpacingTier)index });
             }
         });
-        rows.Add(SheetRow(LabeledSegment("行距", _lineSeg), 48));
-        _paragraphSeg = new SegmentedControl(tiers, index =>
+        _lineLabel = RowLabel(L("Reader.LineSpacing"));
+        rows.Add(SheetRow(LabeledSegment(_lineLabel, _lineSeg), 48));
+        _paragraphSeg = new SegmentedControl(SpacingLabels(), index =>
         {
             if (_vm is not null)
             {
                 _ = _vm.ApplyDisplaySettingsAsync(_vm.DisplaySettings with { ParagraphSpacingTier = (ReaderSpacingTier)index });
             }
         });
-        rows.Add(SheetRow(LabeledSegment("段距", _paragraphSeg), 48));
-        _marginSeg = new SegmentedControl(tiers, index =>
+        _paragraphLabel = RowLabel(L("Reader.ParagraphSpacing"));
+        rows.Add(SheetRow(LabeledSegment(_paragraphLabel, _paragraphSeg), 48));
+        _marginSeg = new SegmentedControl(SpacingLabels(), index =>
         {
             if (_vm is not null)
             {
                 _ = _vm.ApplyDisplaySettingsAsync(_vm.DisplaySettings with { MarginTier = (ReaderSpacingTier)index });
             }
         });
-        rows.Add(SheetRow(LabeledSegment("边距", _marginSeg), 48));
+        _marginLabel = RowLabel(L("Reader.Margin"));
+        rows.Add(SheetRow(LabeledSegment(_marginLabel, _marginSeg), 48));
 
         // Theme swatches: the three Paper colors as 34-DIP circles.
         var themeRow = new StackPanel
@@ -1642,13 +1670,15 @@ public partial class ReaderView : UserControl
             };
             var itemStack = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
             itemStack.Children.Add(ring);
-            itemStack.Children.Add(new TextBlock
+            var themeName = new TextBlock
             {
                 Text = ReaderTheme.DisplayName(themeId),
                 FontSize = 10.5,
                 Foreground = ReaderTheme.MenuInkSecondary,
                 HorizontalAlignment = HorizontalAlignment.Center,
-            });
+            };
+            itemStack.Children.Add(themeName);
+            _themeNames.Add((themeId, themeName));
             var item = new Button
             {
                 Content = itemStack,
@@ -1668,20 +1698,22 @@ public partial class ReaderView : UserControl
         }
 
         var themeGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*") };
-        themeGrid.Children.Add(RowLabel("主题"));
+        _themeLabel = RowLabel(L("Settings.Theme"));
+        themeGrid.Children.Add(_themeLabel);
         Grid.SetColumn(themeRow, 1);
         themeGrid.Children.Add(themeRow);
         rows.Add(SheetRow(themeGrid, 64));
 
         // Page-turn modes (addendum 1: 平移/上下滚动/无动画 — no simulation).
-        _pageModeSeg = new SegmentedControl(new[] { "平移", "上下滚动", "无动画" }, index =>
+        _pageModeSeg = new SegmentedControl(PageModeLabels(), index =>
         {
             if (_vm is not null)
             {
                 _ = _vm.SetPageModeAsync((ReaderPageMode)index);
             }
         });
-        rows.Add(SheetRow(LabeledSegment("翻页", _pageModeSeg), 48));
+        _pageLabel = RowLabel(L("Reader.PageTurn"));
+        rows.Add(SheetRow(LabeledSegment(_pageLabel, _pageModeSeg), 48));
 
         // Auto-reading (B3): the row B2 deliberately did NOT render
         // (addendum 1 discipline — no empty entry ahead of its
@@ -1691,7 +1723,7 @@ public partial class ReaderView : UserControl
         // Starting closes the sheets and the menu: the reader must be
         // looking at the page, not the panel, when the first
         // automatic turn lands.
-        _autoPlaySeg = new SegmentedControl(new[] { "慢速", "适中", "快速" }, index =>
+        _autoPlaySeg = new SegmentedControl(AutoPlayLabels(), index =>
         {
             if (_vm is not null)
             {
@@ -1720,7 +1752,8 @@ public partial class ReaderView : UserControl
             }
         };
         var autoGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,Auto") };
-        autoGrid.Children.Add(RowLabel("自动"));
+        _autoLabel = RowLabel(L("Reader.Auto"));
+        autoGrid.Children.Add(_autoLabel);
         _autoPlaySeg.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_autoPlaySeg, 1);
         autoGrid.Children.Add(_autoPlaySeg);
@@ -1734,10 +1767,99 @@ public partial class ReaderView : UserControl
         }
     }
 
-    private static Grid LabeledSegment(string label, SegmentedControl segment)
+    private void OnUiLanguageChanged(object? sender, LanguageChangedEventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            ApplyReaderChrome();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(ApplyReaderChrome);
+        }
+    }
+
+    private void ApplyReaderChrome()
+    {
+        if (_brightnessLabel is null)
+        {
+            return;
+        }
+
+        _brightnessLabel.Text = L("Reader.Brightness");
+        _followLabel.Text = L("Settings.Theme.System");
+        _fontLabel.Text = L("Reader.FontSize");
+        _lineLabel.Text = L("Reader.LineSpacing");
+        _paragraphLabel.Text = L("Reader.ParagraphSpacing");
+        _marginLabel.Text = L("Reader.Margin");
+        _themeLabel.Text = L("Settings.Theme");
+        _pageLabel.Text = L("Reader.PageTurn");
+        _autoLabel.Text = L("Reader.Auto");
+        var spacing = SpacingLabels();
+        _lineSeg.SetLabels(spacing);
+        _paragraphSeg.SetLabels(spacing);
+        _marginSeg.SetLabels(spacing);
+        _pageModeSeg.SetLabels(PageModeLabels());
+        _autoPlaySeg.SetLabels(AutoPlayLabels());
+        foreach (var (themeId, name) in _themeNames)
+        {
+            name.Text = ReaderTheme.DisplayName(themeId);
+        }
+
+        foreach (var label in _chapterEndLabels)
+        {
+            label.Text = L("Reader.ChapterEnd");
+        }
+
+        if (_bookmarksShown)
+        {
+            BuildBookmarkRows();
+        }
+
+        if (_excerptsShown)
+        {
+            BuildExcerptRows();
+        }
+
+        if (_catalogueShown && _vm is { } vm)
+        {
+            CatalogueView.Configure(
+                vm.BookTitle,
+                vm.BookAuthor,
+                vm.Chapters,
+                vm.CurrentChapterIndex,
+                vm.Tokens,
+                index => _ = vm.JumpToChapterFromCatalogueAsync(index));
+        }
+
+        Refresh();
+    }
+
+    private static string[] SpacingLabels() =>
+    [
+        L("Reader.Spacing.Compact"),
+        L("Reader.Spacing.Normal"),
+        L("Reader.Spacing.Loose"),
+    ];
+
+    private static string[] PageModeLabels() =>
+    [
+        L("Reader.Page.Slide"),
+        L("Reader.Page.Scroll"),
+        L("Reader.Page.None"),
+    ];
+
+    private static string[] AutoPlayLabels() =>
+    [
+        L("Reader.Auto.Slow"),
+        L("Reader.Spacing.Normal"),
+        L("Reader.Auto.Fast"),
+    ];
+
+    private static Grid LabeledSegment(TextBlock label, SegmentedControl segment)
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*") };
-        grid.Children.Add(RowLabel(label));
+        grid.Children.Add(label);
         segment.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(segment, 1);
         grid.Children.Add(segment);
@@ -2272,6 +2394,14 @@ public partial class ReaderView : UserControl
             }
 
             Child = grid;
+        }
+
+        public void SetLabels(IReadOnlyList<string> labels)
+        {
+            for (var i = 0; i < labels.Count && i < _buttons.Count; i++)
+            {
+                _buttons[i].Content = labels[i];
+            }
         }
 
         public void SetSelected(int index)

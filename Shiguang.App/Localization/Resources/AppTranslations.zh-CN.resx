@@ -1788,4 +1788,469 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="About.Privacy.Sync" xml:space="preserve">
     <value>同步现状。当前版本尚未提供云同步（WebDAV 在规划中）。「我」页的备份导出由你手动完成、手动保管，导出文件不经过我们。</value>
   </data>
+  <data name="Ssh.Card.None" xml:space="preserve">
+    <value>尚未创建保险库 · 凭据加密保存</value>
+  </data>
+  <data name="Ssh.Card.Unlocked" xml:space="preserve">
+    <value>{0} 台主机 · 已解锁</value>
+  </data>
+  <data name="Ssh.Card.Locked" xml:space="preserve">
+    <value>已锁定 · 解锁保险库后管理</value>
+  </data>
+  <data name="Ssh.Locked.NoVault" xml:space="preserve">
+    <value>还没有保险库。SSH 主机的地址与凭据都保存在密码保险库的加密条目中，请先在「密码管理器」中创建保险库，再回来添加主机。</value>
+  </data>
+  <data name="Ssh.Locked.Locked" xml:space="preserve">
+    <value>保险库已锁定。按裁定（D3），锁定状态下不显示任何主机信息——名称、地址都不例外。输入主密码解锁后即可查看和管理主机。</value>
+  </data>
+  <data name="Ssh.Edit.Existing" xml:space="preserve">
+    <value>编辑主机</value>
+  </data>
+  <data name="Ssh.Edit.New" xml:space="preserve">
+    <value>新增主机</value>
+  </data>
+  <data name="Ssh.Empty" xml:space="preserve">
+    <value>还没有主机，点下方「＋ 新增主机」添加第一台服务器。</value>
+  </data>
+  <data name="Ssh.Connect" xml:space="preserve">
+    <value>连接</value>
+  </data>
+  <data name="Ssh.AddHost" xml:space="preserve">
+    <value>＋ 新增主机</value>
+  </data>
+  <data name="Ssh.NamePlaceholder" xml:space="preserve">
+    <value>名称（如：Orange Pi 家里）</value>
+  </data>
+  <data name="Ssh.HostPlaceholder" xml:space="preserve">
+    <value>主机地址（IP 或域名）</value>
+  </data>
+  <data name="Ssh.Port" xml:space="preserve">
+    <value>端口</value>
+  </data>
+  <data name="Ssh.LoginPassword" xml:space="preserve">
+    <value>登录密码</value>
+  </data>
+  <data name="Ssh.KeyPlaceholder" xml:space="preserve">
+    <value>粘贴私钥文本（OpenSSH / PEM 格式）</value>
+  </data>
+  <data name="Ssh.ImportKeyFile" xml:space="preserve">
+    <value>从文件导入私钥</value>
+  </data>
+  <data name="Ssh.PassphrasePlaceholder" xml:space="preserve">
+    <value>私钥口令（未加密可留空）</value>
+  </data>
+  <data name="Ssh.KeyStorageHint" xml:space="preserve">
+    <value>私钥只保存在保险库的加密条目中；导入的源文件不会留下副本。</value>
+  </data>
+  <data name="Ssh.NotesPlaceholder" xml:space="preserve">
+    <value>备注（可选）</value>
+  </data>
+  <data name="Ssh.Disconnect" xml:space="preserve">
+    <value>断开</value>
+  </data>
+  <data name="Ssh.Connecting" xml:space="preserve">
+    <value>正在连接…</value>
+  </data>
+  <data name="Ssh.Connected" xml:space="preserve">
+    <value>已连接</value>
+  </data>
+  <data name="Ssh.Disconnected" xml:space="preserve">
+    <value>已断开</value>
+  </data>
+  <data name="Ssh.ConnectionLost" xml:space="preserve">
+    <value>连接已断开</value>
+  </data>
+  <data name="Ssh.Trust.FirstTitle" xml:space="preserve">
+    <value>首次连接此服务器</value>
+  </data>
+  <data name="Ssh.Trust.FirstBody" xml:space="preserve">
+    <value>时光第一次见到这台服务器的主机密钥。在信任之前，请通过其他渠道（如服务器控制台）核对下面的指纹与服务器一致。</value>
+  </data>
+  <data name="Ssh.Trust.Accept" xml:space="preserve">
+    <value>信任并连接</value>
+  </data>
+  <data name="Ssh.Trust.ChangedTitle" xml:space="preserve">
+    <value>主机密钥已变更</value>
+  </data>
+  <data name="Ssh.Trust.ChangedBody" xml:space="preserve">
+    <value>这台服务器报告的主机密钥与之前信任的不一致。服务器重装或更换会这样，但也可能是有人在冒充这台服务器（中间人攻击）。除非你确认服务器确实重装或更换过密钥，否则请拒绝连接。</value>
+  </data>
+  <data name="Ssh.Trust.Previous" xml:space="preserve">
+    <value>之前信任的密钥</value>
+  </data>
+  <data name="Ssh.Trust.FirstSeen" xml:space="preserve">
+    <value>首次信任于 </value>
+  </data>
+  <data name="Ssh.Trust.Current" xml:space="preserve">
+    <value>服务器现在报告的密钥</value>
+  </data>
+  <data name="Ssh.Trust.Reject" xml:space="preserve">
+    <value>拒绝连接</value>
+  </data>
+  <data name="Ssh.Trust.AcceptNew" xml:space="preserve">
+    <value>接受新密钥并连接</value>
+  </data>
+  <data name="Ssh.VaultLocked.Title" xml:space="preserve">
+    <value>保险库已锁定</value>
+  </data>
+  <data name="Ssh.VaultLocked.Body" xml:space="preserve">
+    <value>重连需要从保险库重新取用凭据，请先解锁保险库。</value>
+  </data>
+  <data name="Ssh.Diagnostics" xml:space="preserve">
+    <value>诊断详情</value>
+  </data>
+  <data name="Ssh.Reconnect" xml:space="preserve">
+    <value>重连</value>
+  </data>
+  <data name="Ssh.GoUnlock" xml:space="preserve">
+    <value>前往解锁</value>
+  </data>
+  <data name="Ssh.Key.Putty" xml:space="preserve">
+    <value>这是 PuTTY .ppk 格式，无法直接使用：请先在 PuTTYgen 里导出为 OpenSSH 格式再粘贴。</value>
+  </data>
+  <data name="Ssh.Key.Unrecognized" xml:space="preserve">
+    <value>无法识别这段私钥：请粘贴 OpenSSH 或 PEM 格式的私钥文本。</value>
+  </data>
+  <data name="Ssh.Key.OpenSsh" xml:space="preserve">
+    <value>OpenSSH 格式 · 是否加密无法从头部判断，如已加密请填写下方口令。</value>
+  </data>
+  <data name="Ssh.Key.Pkcs8Encrypted" xml:space="preserve">
+    <value>PEM（PKCS#8）格式 · 已加密，请填写下方口令。</value>
+  </data>
+  <data name="Ssh.Key.Pkcs8Plain" xml:space="preserve">
+    <value>PEM（PKCS#8）格式 · 未加密。</value>
+  </data>
+  <data name="Ssh.Key.PemEncrypted" xml:space="preserve">
+    <value>PEM 传统格式 · 已加密，请填写下方口令。</value>
+  </data>
+  <data name="Ssh.Key.PemPlain" xml:space="preserve">
+    <value>PEM 传统格式 · 未加密。</value>
+  </data>
+  <data name="Ssh.Error.ReadFile" xml:space="preserve">
+    <value>读取所选文件失败，请重试或改用粘贴。</value>
+  </data>
+  <data name="Ssh.Error.EmptyFile" xml:space="preserve">
+    <value>所选文件没有可用的私钥内容。</value>
+  </data>
+  <data name="Ssh.Error.PortNumber" xml:space="preserve">
+    <value>端口必须是数字。</value>
+  </data>
+  <data name="Ssh.Error.Putty" xml:space="preserve">
+    <value>私钥是 PuTTY .ppk 格式，无法使用：请先导出为 OpenSSH 格式。</value>
+  </data>
+  <data name="Ssh.Error.UnsupportedKey" xml:space="preserve">
+    <value>私钥格式不受支持：请粘贴 OpenSSH 或 PEM 格式的私钥文本。</value>
+  </data>
+  <data name="Ssh.Error.NameRequired" xml:space="preserve">
+    <value>请填写名称。</value>
+  </data>
+  <data name="Ssh.Error.HostRequired" xml:space="preserve">
+    <value>请填写主机地址。</value>
+  </data>
+  <data name="Ssh.Error.HostSpace" xml:space="preserve">
+    <value>主机地址不能包含空格。</value>
+  </data>
+  <data name="Ssh.Error.PortRange" xml:space="preserve">
+    <value>端口必须在 1–65535 之间。</value>
+  </data>
+  <data name="Ssh.Error.UsernameRequired" xml:space="preserve">
+    <value>请填写用户名。</value>
+  </data>
+  <data name="Ssh.Error.PasswordRequired" xml:space="preserve">
+    <value>密码认证必须填写密码。</value>
+  </data>
+  <data name="Ssh.Error.KeyRequired" xml:space="preserve">
+    <value>私钥认证必须粘贴私钥。</value>
+  </data>
+  <data name="Ssh.Error.UnknownAuth" xml:space="preserve">
+    <value>未知的认证方式。</value>
+  </data>
+  <data name="Ssh.Saved" xml:space="preserve">
+    <value>主机已保存</value>
+  </data>
+  <data name="Ssh.Deleted" xml:space="preserve">
+    <value>主机已删除</value>
+  </data>
+  <data name="Ssh.Picker.Title" xml:space="preserve">
+    <value>导入私钥</value>
+  </data>
+  <data name="Ssh.Picker.FileType" xml:space="preserve">
+    <value>私钥文件</value>
+  </data>
+  <data name="Ssh.KeyError.Empty" xml:space="preserve">
+    <value>这个主机条目没有保存私钥，请先在主机编辑页补上私钥。</value>
+  </data>
+  <data name="Ssh.KeyError.Unsupported" xml:space="preserve">
+    <value>私钥格式不受支持：请使用 OpenSSH 或 PEM 格式（PuTTY .ppk 请先导出为 OpenSSH 格式）。</value>
+  </data>
+  <data name="Ssh.KeyError.PassphraseRequired" xml:space="preserve">
+    <value>这把私钥已加密，但条目里没有填写私钥口令，请补上口令后再连接。</value>
+  </data>
+  <data name="Ssh.KeyError.WrongPassphrase" xml:space="preserve">
+    <value>私钥口令不正确，无法解密这把私钥。</value>
+  </data>
+  <data name="Ssh.KeyError.UnsupportedType" xml:space="preserve">
+    <value>这把私钥的算法不受支持，请改用 RSA、ECDSA 或 Ed25519 私钥。</value>
+  </data>
+  <data name="Ssh.KeyError.Corrupt" xml:space="preserve">
+    <value>私钥内容已损坏或不完整，无法解析，请重新粘贴或导入。</value>
+  </data>
+  <data name="Ssh.KeyError.Unusable" xml:space="preserve">
+    <value>私钥无法使用，请检查主机条目里的私钥设置。</value>
+  </data>
+  <data name="Ssh.Error.EntryUnavailable" xml:space="preserve">
+    <value>主机条目不可用（可能已被删除或数据损坏）。</value>
+  </data>
+  <data name="Ssh.Error.TrustRejected" xml:space="preserve">
+    <value>已取消：未信任该服务器的主机密钥，未建立连接。</value>
+  </data>
+  <data name="Ssh.SessionMeta" xml:space="preserve">
+    <value>auth {0} · server {1}</value>
+  </data>
+  <data name="Reader.Import" xml:space="preserve">
+    <value>导入书籍</value>
+  </data>
+  <data name="Reader.Empty" xml:space="preserve">
+    <value>书架还是空的。点右上角「导入书籍」，从本地文件导入 TXT 或 EPUB 小说。</value>
+  </data>
+  <data name="Reader.Encoding" xml:space="preserve">
+    <value>编码</value>
+  </data>
+  <data name="Reader.Encoding.Auto" xml:space="preserve">
+    <value>自动识别</value>
+  </data>
+  <data name="Reader.MergeLines" xml:space="preserve">
+    <value>合并硬换行段落（网文常见的逐行断行）</value>
+  </data>
+  <data name="Reader.ReanalyzeHint" xml:space="preserve">
+    <value>改了编码或段落合并后，先点「重新识别」看章节数对不对，再确认导入。</value>
+  </data>
+  <data name="Reader.Reanalyze" xml:space="preserve">
+    <value>重新识别</value>
+  </data>
+  <data name="Reader.ConfirmImport" xml:space="preserve">
+    <value>确认导入</value>
+  </data>
+  <data name="Reader.BackToShelf" xml:space="preserve">
+    <value>‹ 返回书架</value>
+  </data>
+  <data name="Reader.Damage" xml:space="preserve">
+    <value>本书文件疑似损坏：导入时字节对账未通过，部分内容可能缺失或乱码。</value>
+  </data>
+  <data name="Reader.Start" xml:space="preserve">
+    <value>开始阅读</value>
+  </data>
+  <data name="Reader.Reprocess" xml:space="preserve">
+    <value>按当前管道重新处理</value>
+  </data>
+  <data name="Reader.Reidentify.Title" xml:space="preserve">
+    <value>重新识别编码（TXT）</value>
+  </data>
+  <data name="Reader.Reidentify.Hint" xml:space="preserve">
+    <value>如果这本书打开是乱码，多半是编码认错了。换一个编码重新识别；注意：重新识别会重置这本书的阅读进度和书签。</value>
+  </data>
+  <data name="Reader.Reidentify.Button" xml:space="preserve">
+    <value>重新识别…</value>
+  </data>
+  <data name="Reader.Reidentify.Confirm" xml:space="preserve">
+    <value>确认重新识别？这本书的阅读进度和书签将被清空。</value>
+  </data>
+  <data name="Reader.Reidentify.Do" xml:space="preserve">
+    <value>确认重新识别</value>
+  </data>
+  <data name="Reader.DeleteBook" xml:space="preserve">
+    <value>删除这本书…</value>
+  </data>
+  <data name="Reader.DeleteConfirm" xml:space="preserve">
+    <value>确认删除？书籍文件与阅读进度将一并删除，不进回收站，无法恢复。</value>
+  </data>
+  <data name="Reader.ConfirmDelete" xml:space="preserve">
+    <value>确认删除</value>
+  </data>
+  <data name="Reader.Typesetting" xml:space="preserve">
+    <value>正在排版…</value>
+  </data>
+  <data name="Reader.PrevChapter" xml:space="preserve">
+    <value>上一章</value>
+  </data>
+  <data name="Reader.NextChapter" xml:space="preserve">
+    <value>下一章</value>
+  </data>
+  <data name="Reader.Catalogue" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="Reader.Menu.Night" xml:space="preserve">
+    <value>夜间</value>
+  </data>
+  <data name="Reader.Menu.Bookmark" xml:space="preserve">
+    <value>书签</value>
+  </data>
+  <data name="Reader.Menu.Excerpt" xml:space="preserve">
+    <value>书摘</value>
+  </data>
+  <data name="Reader.Menu.ExcerptMark" xml:space="preserve">
+    <value>摘</value>
+  </data>
+  <data name="Reader.AddBookmark" xml:space="preserve">
+    <value>＋ 添加书签</value>
+  </data>
+  <data name="Reader.SaveExcerpt" xml:space="preserve">
+    <value>存书摘</value>
+  </data>
+  <data name="Reader.ChapterEnd" xml:space="preserve">
+    <value>— 本章完 —</value>
+  </data>
+  <data name="Reader.BookmarkCount" xml:space="preserve">
+    <value>{0} 枚</value>
+  </data>
+  <data name="Reader.BookmarkEmpty" xml:space="preserve">
+    <value>还没有书签。读到喜欢的地方，点上方「＋ 添加书签」留住它。</value>
+  </data>
+  <data name="Reader.ExcerptCount" xml:space="preserve">
+    <value>{0} 条</value>
+  </data>
+  <data name="Reader.ExcerptEmpty" xml:space="preserve">
+    <value>还没有书摘。在正文里长按选中一段文字，点「存书摘」就会留在这里。</value>
+  </data>
+  <data name="Reader.Brightness" xml:space="preserve">
+    <value>亮度</value>
+  </data>
+  <data name="Reader.FontSize" xml:space="preserve">
+    <value>字号</value>
+  </data>
+  <data name="Reader.Spacing.Compact" xml:space="preserve">
+    <value>紧凑</value>
+  </data>
+  <data name="Reader.Spacing.Normal" xml:space="preserve">
+    <value>适中</value>
+  </data>
+  <data name="Reader.Spacing.Loose" xml:space="preserve">
+    <value>宽松</value>
+  </data>
+  <data name="Reader.LineSpacing" xml:space="preserve">
+    <value>行距</value>
+  </data>
+  <data name="Reader.ParagraphSpacing" xml:space="preserve">
+    <value>段距</value>
+  </data>
+  <data name="Reader.Margin" xml:space="preserve">
+    <value>边距</value>
+  </data>
+  <data name="Reader.PageTurn" xml:space="preserve">
+    <value>翻页</value>
+  </data>
+  <data name="Reader.Page.Slide" xml:space="preserve">
+    <value>平移</value>
+  </data>
+  <data name="Reader.Page.Scroll" xml:space="preserve">
+    <value>上下滚动</value>
+  </data>
+  <data name="Reader.Page.None" xml:space="preserve">
+    <value>无动画</value>
+  </data>
+  <data name="Reader.Auto" xml:space="preserve">
+    <value>自动</value>
+  </data>
+  <data name="Reader.Auto.Slow" xml:space="preserve">
+    <value>慢速</value>
+  </data>
+  <data name="Reader.Auto.Fast" xml:space="preserve">
+    <value>快速</value>
+  </data>
+  <data name="Reader.Theme.Day" xml:space="preserve">
+    <value>日间</value>
+  </data>
+  <data name="Reader.Cover.Fallback" xml:space="preserve">
+    <value>书</value>
+  </data>
+  <data name="Reader.Progress.Read" xml:space="preserve">
+    <value>已读 {0}%</value>
+  </data>
+  <data name="Reader.Progress.Unread" xml:space="preserve">
+    <value>未开始</value>
+  </data>
+  <data name="Reader.Meta.Line" xml:space="preserve">
+    <value>{0} · {1} 章 · {2}</value>
+  </data>
+  <data name="Reader.Chars" xml:space="preserve">
+    <value>{0} 字</value>
+  </data>
+  <data name="Reader.Chars.Wan" xml:space="preserve">
+    <value>{0:0.#} 万字</value>
+  </data>
+  <data name="Reader.Meta.Encoding" xml:space="preserve">
+    <value>编码 {0}</value>
+  </data>
+  <data name="Reader.Meta.Toc" xml:space="preserve">
+    <value>目录 {0}/{1}</value>
+  </data>
+  <data name="Reader.Meta.Pipeline" xml:space="preserve">
+    <value>管道 v{0}</value>
+  </data>
+  <data name="Reader.Preview.Title" xml:space="preserve">
+    <value>《{0}》</value>
+  </data>
+  <data name="Reader.Preview.TocRate" xml:space="preserve">
+    <value>标题与目录一致率 {0}</value>
+  </data>
+  <data name="Reader.Preview.Damaged" xml:space="preserve">
+    <value>文件可能损坏（字节对账未通过）</value>
+  </data>
+  <data name="Reader.ChapterCount" xml:space="preserve">
+    <value>{0} 章</value>
+  </data>
+  <data name="Reader.ChapterMeta" xml:space="preserve">
+    <value>{0} · {1} 章</value>
+  </data>
+  <data name="Reader.Status.Imported" xml:space="preserve">
+    <value>已导入《{0}》（{1} 章）</value>
+  </data>
+  <data name="Reader.Status.Deleted" xml:space="preserve">
+    <value>已删除《{0}》</value>
+  </data>
+  <data name="Reader.Status.Reidentified" xml:space="preserve">
+    <value>《{0}》已按 {1} 重新识别，阅读进度与书签已重置</value>
+  </data>
+  <data name="Reader.Status.Reprocessed" xml:space="preserve">
+    <value>《{0}》已按当前管道（v{1}）重新处理</value>
+  </data>
+  <data name="Reader.Error.Load" xml:space="preserve">
+    <value>书架加载失败：{0}</value>
+  </data>
+  <data name="Reader.Error.ReadFile" xml:space="preserve">
+    <value>读取文件失败：{0}</value>
+  </data>
+  <data name="Reader.Error.Import" xml:space="preserve">
+    <value>导入失败：{0}</value>
+  </data>
+  <data name="Reader.Error.Analyze" xml:space="preserve">
+    <value>识别失败：{0}</value>
+  </data>
+  <data name="Reader.Error.Delete" xml:space="preserve">
+    <value>删除失败：{0}</value>
+  </data>
+  <data name="Reader.Error.Reidentify" xml:space="preserve">
+    <value>重新识别失败：{0}</value>
+  </data>
+  <data name="Reader.Error.Reprocess" xml:space="preserve">
+    <value>重新处理失败：{0}</value>
+  </data>
+  <data name="Reader.Picker.Title" xml:space="preserve">
+    <value>导入小说</value>
+  </data>
+  <data name="Reader.Picker.FileType" xml:space="preserve">
+    <value>书籍文件</value>
+  </data>
+  <data name="Reader.Error.Gone" xml:space="preserve">
+    <value>这本书已经不在书架上了。</value>
+  </data>
+  <data name="Reader.Error.Open" xml:space="preserve">
+    <value>打开失败：{0}</value>
+  </data>
+  <data name="Reader.Toast.Copied" xml:space="preserve">
+    <value>已复制</value>
+  </data>
+  <data name="Reader.Toast.Saved" xml:space="preserve">
+    <value>已存为书摘</value>
+  </data>
 </root>

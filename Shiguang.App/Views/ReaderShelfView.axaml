@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.ReaderShelfView"
              x:DataType="vm:ReaderShelfViewModel">
   <Panel>
@@ -10,12 +11,12 @@
       <Grid Grid.Row="0"
             ColumnDefinitions="*,Auto"
             Margin="16,12,16,0">
-        <TextBlock Text="小说阅读"
+        <TextBlock Text="{localize:Loc Window.ReaderShelf}"
                    FontSize="20"
                    FontWeight="SemiBold"
                    VerticalAlignment="Center" />
         <Button Grid.Column="1"
-                Content="导入书籍"
+                Content="{localize:Loc Reader.Import}"
                 Command="{Binding ImportBookCommand}"
                 Background="#F59E0B"
                 Foreground="#242729"
@@ -38,7 +39,7 @@
                      FontSize="13"
                      TextWrapping="Wrap"
                      IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <TextBlock Text="书架还是空的。点右上角「导入书籍」，从本地文件导入 TXT 或 EPUB 小说。"
+          <TextBlock Text="{localize:Loc Reader.Empty}"
                      Foreground="#9BA1A5"
                      FontSize="13"
                      TextWrapping="Wrap"
@@ -107,7 +108,7 @@
     <ScrollViewer IsVisible="{Binding IsImportPage}">
       <StackPanel Margin="20,16"
                   Spacing="12">
-        <TextBlock Text="导入书籍"
+        <TextBlock Text="{localize:Loc Reader.Import}"
                    FontSize="20"
                    FontWeight="SemiBold" />
         <TextBlock Text="{Binding ImportFileName}"
@@ -135,19 +136,19 @@
 
         <StackPanel Spacing="8"
                     IsVisible="{Binding IsTxtImport}">
-          <TextBlock Text="编码"
+          <TextBlock Text="{localize:Loc Reader.Encoding}"
                      FontSize="13"
                      Foreground="#9BA1A5" />
           <ComboBox ItemsSource="{Binding ImportEncodingLabels}"
                     SelectedItem="{Binding SelectedEncodingLabel}"
                     HorizontalAlignment="Stretch" />
-          <CheckBox Content="合并硬换行段落（网文常见的逐行断行）"
+          <CheckBox Content="{localize:Loc Reader.MergeLines}"
                     IsChecked="{Binding MergeHardLineBreaks}" />
-          <TextBlock Text="改了编码或段落合并后，先点「重新识别」看章节数对不对，再确认导入。"
+          <TextBlock Text="{localize:Loc Reader.ReanalyzeHint}"
                      Foreground="#9BA1A5"
                      FontSize="12"
                      TextWrapping="Wrap" />
-          <Button Content="重新识别"
+          <Button Content="{localize:Loc Reader.Reanalyze}"
                   Command="{Binding ReanalyzeCommand}"
                   CornerRadius="8"
                   Padding="0,10"
@@ -160,7 +161,7 @@
                    FontSize="13"
                    TextWrapping="Wrap"
                    IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <Button Content="确认导入"
+        <Button Content="{localize:Loc Reader.ConfirmImport}"
                 Command="{Binding ConfirmImportCommand}"
                 Background="#F59E0B"
                 Foreground="#242729"
@@ -169,7 +170,7 @@
                 Padding="0,12"
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" />
-        <Button Content="取消"
+        <Button Content="{localize:Loc Common.Cancel}"
                 Command="{Binding CancelImportCommand}"
                 CornerRadius="8"
                 Padding="0,10"
@@ -185,7 +186,7 @@
     <ScrollViewer IsVisible="{Binding IsDetailPage}">
       <StackPanel Margin="20,16"
                   Spacing="12">
-        <Button Content="‹ 返回书架"
+        <Button Content="{localize:Loc Reader.BackToShelf}"
                 Command="{Binding BackToShelfCommand}"
                 HorizontalAlignment="Left"
                 Padding="4,2" />
@@ -223,13 +224,13 @@
           </StackPanel>
         </Grid>
 
-        <TextBlock Text="本书文件疑似损坏：导入时字节对账未通过，部分内容可能缺失或乱码。"
+        <TextBlock Text="{localize:Loc Reader.Damage}"
                    Foreground="#FBBF24"
                    FontSize="13"
                    TextWrapping="Wrap"
                    IsVisible="{Binding SelectedBook.HasDamageWarning}" />
 
-        <Button Content="开始阅读"
+        <Button Content="{localize:Loc Reader.Start}"
                 Command="{Binding StartReadingCommand}"
                 Background="#F59E0B"
                 Foreground="#242729"
@@ -239,7 +240,7 @@
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" />
 
-        <Button Content="按当前管道重新处理"
+        <Button Content="{localize:Loc Reader.Reprocess}"
                 Command="{Binding ReprocessCommand}"
                 CornerRadius="8"
                 Padding="0,10"
@@ -250,17 +251,17 @@
              bookmarks reset; the copy says so before confirming. -->
         <StackPanel Spacing="8"
                     IsVisible="{Binding IsSelectedBookTxt}">
-          <TextBlock Text="重新识别编码（TXT）"
+          <TextBlock Text="{localize:Loc Reader.Reidentify.Title}"
                      FontSize="14"
                      FontWeight="SemiBold" />
-          <TextBlock Text="如果这本书打开是乱码，多半是编码认错了。换一个编码重新识别；注意：重新识别会重置这本书的阅读进度和书签。"
+          <TextBlock Text="{localize:Loc Reader.Reidentify.Hint}"
                      Foreground="#9BA1A5"
                      FontSize="12"
                      TextWrapping="Wrap" />
           <ComboBox ItemsSource="{Binding ReidentifyEncodingLabels}"
                     SelectedItem="{Binding SelectedReidentifyLabel}"
                     HorizontalAlignment="Stretch" />
-          <Button Content="重新识别…"
+          <Button Content="{localize:Loc Reader.Reidentify.Button}"
                   Command="{Binding RequestReidentifyCommand}"
                   IsVisible="{Binding !PendingReidentify}"
                   CornerRadius="8"
@@ -269,19 +270,19 @@
                   HorizontalContentAlignment="Center" />
           <StackPanel Spacing="8"
                       IsVisible="{Binding PendingReidentify}">
-            <TextBlock Text="确认重新识别？这本书的阅读进度和书签将被清空。"
+            <TextBlock Text="{localize:Loc Reader.Reidentify.Confirm}"
                        Foreground="#FBBF24"
                        FontSize="13"
                        TextWrapping="Wrap" />
             <Grid ColumnDefinitions="*,*"
                   ColumnSpacing="10">
-              <Button Content="取消"
+              <Button Content="{localize:Loc Common.Cancel}"
                       Command="{Binding CancelReidentifyCommand}"
                       CornerRadius="8"
                       Padding="0,10"
                       HorizontalContentAlignment="Center" />
               <Button Grid.Column="1"
-                      Content="确认重新识别"
+                      Content="{localize:Loc Reader.Reidentify.Do}"
                       Command="{Binding ConfirmReidentifyCommand}"
                       Background="#F59E0B"
                       Foreground="#242729"
@@ -306,7 +307,7 @@
 
         <!-- Delete: direct delete + second confirmation, no recycle
              bin (plan ruling). -->
-        <Button Content="删除这本书…"
+        <Button Content="{localize:Loc Reader.DeleteBook}"
                 Command="{Binding RequestDeleteCommand}"
                 IsVisible="{Binding !PendingDelete}"
                 Foreground="#F87171"
@@ -316,19 +317,19 @@
                 HorizontalContentAlignment="Center" />
         <StackPanel Spacing="8"
                     IsVisible="{Binding PendingDelete}">
-          <TextBlock Text="确认删除？书籍文件与阅读进度将一并删除，不进回收站，无法恢复。"
+          <TextBlock Text="{localize:Loc Reader.DeleteConfirm}"
                      Foreground="#FBBF24"
                      FontSize="13"
                      TextWrapping="Wrap" />
           <Grid ColumnDefinitions="*,*"
                 ColumnSpacing="10">
-            <Button Content="取消"
+            <Button Content="{localize:Loc Common.Cancel}"
                     Command="{Binding CancelDeleteCommand}"
                     CornerRadius="8"
                     Padding="0,10"
                     HorizontalContentAlignment="Center" />
             <Button Grid.Column="1"
-                    Content="确认删除"
+                    Content="{localize:Loc Reader.ConfirmDelete}"
                     Command="{Binding ConfirmDeleteCommand}"
                     Background="#DC2626"
                     Foreground="White"

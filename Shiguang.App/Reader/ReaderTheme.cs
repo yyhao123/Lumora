@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using FuX.Core.Aot.Localization;
 
 namespace Shiguang.App.Reader;
 
@@ -72,9 +73,9 @@ public static class ReaderTheme
 
     public static string DisplayName(string themeId) => themeId switch
     {
-        NightId => "夜间",
-        EyeCareId => "护眼",
-        _ => "日间",
+        NightId => LocalizationService.Instance.GetString("Reader.Menu.Night"),
+        EyeCareId => LocalizationService.Instance.GetString("Settings.Theme.EyeCare"),
+        _ => LocalizationService.Instance.GetString("Reader.Theme.Day"),
     };
 
     // ---- Menu tokens (always dark, all themes; visual spec §1.1) ----

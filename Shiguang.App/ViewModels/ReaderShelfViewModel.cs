@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Reader;
@@ -27,7 +28,7 @@ public enum ReaderShelfPage
 /// - re-identifying a TXT book's encoding from the detail page RESETS
 ///   its progress and bookmarks, and the confirmation copy says so.
 /// </summary>
-public sealed partial class ReaderShelfViewModel : ViewModelBase
+public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
 {
     /// <summary>Encoding choices on the import screen: label → web name (null = auto-detect).</summary>
     public static IReadOnlyList<(string Label, string? WebName)> ImportEncodingChoices { get; } =
@@ -48,8 +49,10 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         ("Big5", "big5"),
     ];
 
-    public IReadOnlyList<string> ImportEncodingLabels { get; } =
-        ImportEncodingChoices.Select(choice => choice.Label).ToList();
+    public IReadOnlyList<string> ImportEncodingLabels =>
+        ImportEncodingChoices.Select(choice => choice.WebName is null
+            ? Localizer.GetString("Reader.Encoding.Auto")
+            : choice.Label).ToList();
 
     public IReadOnlyList<string> ReidentifyEncodingLabels { get; } =
         ReidentifyEncodingChoices.Select(choice => choice.Label).ToList();
@@ -62,15 +65,116 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
 
     private string? _stagedPath;
     private string _stagedFileName = string.Empty;
+    private string? _selectedEncodingWebName;
+    private string? _errorKey;
+    private object?[] _errorArgs = [];
+    private string? _errorLiteral;
+    private string? _statusKey;
+    private object?[] _statusArgs = [];
 
     public ReaderShelfViewModel(
         IReaderRepository repository,
         IReaderLibraryService library,
-        IFilePickerService filePicker)
+        IFilePickerService filePicker,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _library = library ?? throw new ArgumentNullException(nameof(library));
         _filePicker = filePicker ?? throw new ArgumentNullException(nameof(filePicker));
+    }
+
+    public string? ErrorMessage => _errorKey is not null
+        ? Localizer.GetFormatString(_errorKey, _errorArgs)
+        : _errorLiteral;
+
+    public string? StatusMessage => _statusKey is null
+        ? null
+        : Localizer.GetFormatString(_statusKey, _statusArgs);
+
+    public string SelectedEncodingLabel
+    {
+        get => _selectedEncodingWebName is null
+            ? Localizer.GetString("Reader.Encoding.Auto")
+            : ImportEncodingChoices.First(choice => choice.WebName == _selectedEncodingWebName).Label;
+        set
+        {
+            string? webName = null;
+            if (value != Localizer.GetString("Reader.Encoding.Auto") && value != "自动识别")
+            {
+                foreach (var (label, name) in ImportEncodingChoices)
+                {
+                    if (name is not null && value == label)
+                    {
+                        webName = name;
+                        break;
+                    }
+                }
+            }
+
+            if (_selectedEncodingWebName == webName)
+            {
+                return;
+            }
+
+            _selectedEncodingWebName = webName;
+            OnPropertyChanged(nameof(SelectedEncodingLabel));
+        }
+    }
+
+    private void ClearError()
+    {
+        _errorKey = null;
+        _errorArgs = [];
+        _errorLiteral = null;
+        OnPropertyChanged(nameof(ErrorMessage));
+    }
+
+    private void SetError(string key, params object?[] args)
+    {
+        _errorKey = key;
+        _errorArgs = args;
+        _errorLiteral = null;
+        OnPropertyChanged(nameof(ErrorMessage));
+    }
+
+    private void SetErrorLiteral(string message)
+    {
+        _errorKey = null;
+        _errorArgs = [];
+        _errorLiteral = message;
+        OnPropertyChanged(nameof(ErrorMessage));
+    }
+
+    private void SetStatus(string key, params object?[] args)
+    {
+        _statusKey = key;
+        _statusArgs = args;
+        OnPropertyChanged(nameof(StatusMessage));
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        var pendingDelete = PendingDelete;
+        var pendingReidentify = PendingReidentify;
+        var books = Books.Select(book => new ReaderBookItemViewModel(book.Book, book.ProgressFraction)).ToList();
+        Books.Clear();
+        foreach (var book in books)
+        {
+            Books.Add(book);
+        }
+
+        if (SelectedBook is { } selected)
+        {
+            SelectedBook = Books.FirstOrDefault(book => book.Id == selected.Id)
+                ?? new ReaderBookItemViewModel(selected.Book, selected.ProgressFraction);
+        }
+
+        PendingDelete = pendingDelete;
+        PendingReidentify = pendingReidentify;
+        OnPropertyChanged(nameof(ImportEncodingLabels));
+        OnPropertyChanged(nameof(SelectedEncodingLabel));
+        base.OnLanguageChanged();
     }
 
     public ObservableCollection<ReaderBookItemViewModel> Books { get; } = [];
@@ -84,12 +188,6 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
     private bool _isBusy;
 
     [ObservableProperty]
-    private string? _errorMessage;
-
-    [ObservableProperty]
-    private string? _statusMessage;
-
-    [ObservableProperty]
     private ReaderBookItemViewModel? _selectedBook;
 
     // ---- import confirmation state ----
@@ -99,9 +197,6 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
 
     [ObservableProperty]
     private ReaderImportPreview? _importPreview;
-
-    [ObservableProperty]
-    private string _selectedEncodingLabel = "自动识别";
 
     [ObservableProperty]
     private bool _mergeHardLineBreaks = true;
@@ -138,27 +233,29 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
             }
 
             var format = preview.Format == ReaderFormats.Epub ? "EPUB" : "TXT";
-            var parts = new List<string> { $"《{preview.Title}》", format };
+            var parts = new List<string> { Localizer.GetFormatString("Reader.Preview.Title", preview.Title), format };
             if (!string.IsNullOrWhiteSpace(preview.Author))
             {
                 parts.Add(preview.Author);
             }
 
-            parts.Add($"{preview.ChapterCount} 章");
-            parts.Add($"{preview.TotalChars} 字");
+            parts.Add(Localizer.GetFormatString("Reader.ChapterCount", preview.ChapterCount));
+            parts.Add(Localizer.GetFormatString("Reader.Chars", preview.TotalChars));
             if (preview.Format == ReaderFormats.Txt && preview.DetectedEncodingName is not null)
             {
-                parts.Add($"编码 {ReaderBookItemViewModel.DisplayEncoding(preview.DetectedEncodingName)}");
+                parts.Add(Localizer.GetFormatString(
+                    "Reader.Meta.Encoding",
+                    ReaderBookItemViewModel.DisplayEncoding(preview.DetectedEncodingName)));
             }
 
             if (preview.TocConsistencyRate is { } rate)
             {
-                parts.Add($"标题与目录一致率 {rate:P0}");
+                parts.Add(Localizer.GetFormatString("Reader.Preview.TocRate", rate.ToString("P0")));
             }
 
             if (!preview.TilingExact)
             {
-                parts.Add("文件可能损坏（字节对账未通过）");
+                parts.Add(Localizer.GetString("Reader.Preview.Damaged"));
             }
 
             return string.Join(" · ", parts);
@@ -193,7 +290,7 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        ErrorMessage = null;
+        ClearError();
         try
         {
             var books = await _repository.ListBooksAsync().ConfigureAwait(true);
@@ -208,7 +305,7 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"书架加载失败：{ex.Message}";
+            SetError("Reader.Error.Load", ex.Message);
         }
         finally
         {
@@ -255,16 +352,19 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
             return;
         }
 
-        ErrorMessage = null;
+        ClearError();
         PickedFileContent? picked;
         try
         {
             picked = await _filePicker.PickFileContentAsync(
-                new FilePickerRequest("导入小说", [".txt", ".epub"], "书籍文件")).ConfigureAwait(true);
+                new FilePickerRequest(
+                    Localizer.GetString("Reader.Picker.Title"),
+                    [".txt", ".epub"],
+                    Localizer.GetString("Reader.Picker.FileType"))).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"读取文件失败：{ex.Message}";
+            SetError("Reader.Error.ReadFile", ex.Message);
             return;
         }
 
@@ -279,19 +379,19 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
             _stagedPath = await _library.StagePickedFileAsync(picked.FileName, picked.Bytes).ConfigureAwait(true);
             _stagedFileName = picked.FileName;
             ImportFileName = picked.FileName;
-            SelectedEncodingLabel = "自动识别";
+            SelectedEncodingLabel = Localizer.GetString("Reader.Encoding.Auto");
             MergeHardLineBreaks = true;
             await AnalyzeStagedAsync().ConfigureAwait(true);
             Page = ReaderShelfPage.ImportConfirm;
         }
         catch (ReaderImportException ex)
         {
-            ErrorMessage = ex.Message;
+            SetErrorLiteral(ex.Message);
             await DiscardStagedAsync().ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"导入失败：{ex.Message}";
+            SetError("Reader.Error.Import", ex.Message);
             await DiscardStagedAsync().ConfigureAwait(true);
         }
         finally
@@ -310,18 +410,18 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        ErrorMessage = null;
+        ClearError();
         try
         {
             await AnalyzeStagedAsync().ConfigureAwait(true);
         }
         catch (ReaderImportException ex)
         {
-            ErrorMessage = ex.Message;
+            SetErrorLiteral(ex.Message);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"识别失败：{ex.Message}";
+            SetError("Reader.Error.Analyze", ex.Message);
         }
         finally
         {
@@ -342,19 +442,9 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
 
     private ReaderImportOptions BuildImportOptions()
     {
-        string? webName = null;
-        foreach (var (label, name) in ImportEncodingChoices)
-        {
-            if (label == SelectedEncodingLabel)
-            {
-                webName = name;
-                break;
-            }
-        }
-
         return new ReaderImportOptions
         {
-            EncodingOverride = webName,
+            EncodingOverride = _selectedEncodingWebName,
             MergeHardLineBreaks = MergeHardLineBreaks,
             TitleHint = Path.GetFileNameWithoutExtension(_stagedFileName),
         };
@@ -369,23 +459,23 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        ErrorMessage = null;
+        ClearError();
         try
         {
             var book = await _library.ImportAsync(_stagedPath, _stagedFileName, BuildImportOptions()).ConfigureAwait(true);
             _stagedPath = null;
-            StatusMessage = $"已导入《{book.Title}》（{book.ChapterCount} 章）";
+            SetStatus("Reader.Status.Imported", book.Title, book.ChapterCount);
             Page = ReaderShelfPage.Shelf;
             IsBusy = false;
             await LoadAsync().ConfigureAwait(true);
         }
         catch (ReaderImportException ex)
         {
-            ErrorMessage = ex.Message;
+            SetErrorLiteral(ex.Message);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"导入失败：{ex.Message}";
+            SetError("Reader.Error.Import", ex.Message);
         }
         finally
         {
@@ -466,12 +556,12 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        ErrorMessage = null;
+        ClearError();
         try
         {
             var title = SelectedBook.Title;
             await _library.DeleteBookAsync(SelectedBook.Id).ConfigureAwait(true);
-            StatusMessage = $"已删除《{title}》";
+            SetStatus("Reader.Status.Deleted", title);
             PendingDelete = false;
             Page = ReaderShelfPage.Shelf;
             SelectedBook = null;
@@ -480,7 +570,7 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"删除失败：{ex.Message}";
+            SetError("Reader.Error.Delete", ex.Message);
         }
         finally
         {
@@ -530,11 +620,11 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        ErrorMessage = null;
+        ClearError();
         try
         {
             var updated = await _library.ReidentifyEncodingAsync(SelectedBook.Id, webName).ConfigureAwait(true);
-            StatusMessage = $"《{updated.Title}》已按 {SelectedReidentifyLabel} 重新识别，阅读进度与书签已重置";
+            SetStatus("Reader.Status.Reidentified", updated.Title, SelectedReidentifyLabel);
             PendingReidentify = false;
             SelectedBook = new ReaderBookItemViewModel(updated, null);
             IsBusy = false;
@@ -542,11 +632,11 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
         catch (ReaderImportException ex)
         {
-            ErrorMessage = ex.Message;
+            SetErrorLiteral(ex.Message);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"重新识别失败：{ex.Message}";
+            SetError("Reader.Error.Reidentify", ex.Message);
         }
         finally
         {
@@ -564,22 +654,22 @@ public sealed partial class ReaderShelfViewModel : ViewModelBase
         }
 
         IsBusy = true;
-        ErrorMessage = null;
+        ClearError();
         try
         {
             var updated = await _library.ReprocessAsync(SelectedBook.Id).ConfigureAwait(true);
-            StatusMessage = $"《{updated.Title}》已按当前管道（v{updated.TextPipelineVersion}）重新处理";
+            SetStatus("Reader.Status.Reprocessed", updated.Title, updated.TextPipelineVersion);
             SelectedBook = new ReaderBookItemViewModel(updated, await ComputeProgressAsync(updated).ConfigureAwait(true));
             IsBusy = false;
             await LoadAsync().ConfigureAwait(true);
         }
         catch (ReaderImportException ex)
         {
-            ErrorMessage = ex.Message;
+            SetErrorLiteral(ex.Message);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"重新处理失败：{ex.Message}";
+            SetError("Reader.Error.Reprocess", ex.Message);
         }
         finally
         {

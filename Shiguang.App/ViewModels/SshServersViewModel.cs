@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -47,7 +48,7 @@ public enum SshServersPage
 /// thread affinity made the lock-wipe tests fail intermittently.
 /// Posted timing in the app is unchanged.
 /// </summary>
-public sealed partial class SshServersViewModel : ViewModelBase
+public sealed partial class SshServersViewModel : LocalizedViewModelBase
 {
     private readonly IVaultSession _session;
     private readonly IPasswordVaultRepository _repository;
@@ -62,8 +63,9 @@ public sealed partial class SshServersViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isBusy;
 
-    [ObservableProperty]
-    private string _errorMessage = string.Empty;
+    private string? _errorKey;
+
+    private readonly List<string> _formErrorKeys = [];
 
     // ---- Unlock (in place, against the shared vault session) ----
 
@@ -109,18 +111,50 @@ public sealed partial class SshServersViewModel : ViewModelBase
     private string _formNotes = string.Empty;
 
     [ObservableProperty]
-    private string _formErrorText = string.Empty;
-
-    [ObservableProperty]
     private bool _confirmingDelete;
 
     public SshServersViewModel(
-        IVaultSession session, IPasswordVaultRepository repository, IFilePickerService filePicker)
+        IVaultSession session,
+        IPasswordVaultRepository repository,
+        IFilePickerService filePicker,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _session = session;
         _repository = repository;
         _filePicker = filePicker;
         _session.StateChanged += OnSessionStateChanged;
+    }
+
+    public string ErrorMessage => _errorKey is null ? string.Empty : Localizer.GetString(_errorKey);
+
+    public string FormErrorText => _formErrorKeys.Count == 0
+        ? string.Empty
+        : string.Join("\n", _formErrorKeys.Select(key => Localizer.GetString(key)));
+
+    private void SetError(string? key)
+    {
+        _errorKey = key;
+        OnPropertyChanged(nameof(ErrorMessage));
+    }
+
+    private void SetFormErrorKeys(IEnumerable<string> keys)
+    {
+        _formErrorKeys.Clear();
+        _formErrorKeys.AddRange(keys.Distinct());
+        OnPropertyChanged(nameof(FormErrorText));
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        var hosts = Hosts.ToList();
+        Hosts.Clear();
+        foreach (var host in hosts)
+        {
+            Hosts.Add(host);
+        }
+
+        base.OnLanguageChanged();
     }
 
     /// <summary>Short-lived confirmations (saved / deleted), surfaced by the shell as a toast.</summary>
@@ -138,12 +172,12 @@ public sealed partial class SshServersViewModel : ViewModelBase
     public bool HasVault => _session.HasVault;
 
     public string EntryCardStatusText => !_session.HasVault
-        ? "尚未创建保险库 · 凭据加密保存"
+        ? Localizer.GetString("Ssh.Card.None")
         : _session.IsUnlocked
-            ? $"{Hosts.Count} 台主机 · 已解锁"
-            : "已锁定 · 解锁保险库后管理";
+            ? Localizer.GetFormatString("Ssh.Card.Unlocked", Hosts.Count)
+            : Localizer.GetString("Ssh.Card.Locked");
 
-    public string EntryCardActionText => "进入";
+    public string EntryCardActionText => Localizer.GetString("Vault.Enter");
 
     // ---- Page switches ----
 
@@ -159,14 +193,18 @@ public sealed partial class SshServersViewModel : ViewModelBase
 
     /// <summary>What the locked page tells the user; differs when no vault exists yet.</summary>
     public string LockedGuidanceText => !_session.HasVault
-        ? "还没有保险库。SSH 主机的地址与凭据都保存在密码保险库的加密条目中，请先在「密码管理器」中创建保险库，再回来添加主机。"
-        : "保险库已锁定。按裁定（D3），锁定状态下不显示任何主机信息——名称、地址都不例外。输入主密码解锁后即可查看和管理主机。";
+        ? Localizer.GetString("Ssh.Locked.NoVault")
+        : Localizer.GetString("Ssh.Locked.Locked");
 
     public bool IsEditingExisting => _editingId is not null;
 
-    public string EditPageTitle => IsEditingExisting ? "编辑主机" : "新增主机";
+    public string EditPageTitle => IsEditingExisting
+        ? Localizer.GetString("Ssh.Edit.Existing")
+        : Localizer.GetString("Ssh.Edit.New");
 
-    public string DeleteButtonText => ConfirmingDelete ? "确认删除？" : "删除";
+    public string DeleteButtonText => ConfirmingDelete
+        ? Localizer.GetString("Vault.ConfirmDelete")
+        : Localizer.GetString("Common.Delete");
 
     // ---- Form presentation ----
 
@@ -202,21 +240,16 @@ public sealed partial class SshServersViewModel : ViewModelBase
             return inspection.Error switch
             {
                 SshPrivateKeyError.UnsupportedFormat when inspection.Format == SshPrivateKeyFormat.PuTTY =>
-                    "这是 PuTTY .ppk 格式，无法直接使用：请先在 PuTTYgen 里导出为 OpenSSH 格式再粘贴。",
+                    Localizer.GetString("Ssh.Key.Putty"),
                 SshPrivateKeyError.UnsupportedFormat =>
-                    "无法识别这段私钥：请粘贴 OpenSSH 或 PEM 格式的私钥文本。",
+                    Localizer.GetString("Ssh.Key.Unrecognized"),
                 _ => inspection.Format switch
                 {
-                    SshPrivateKeyFormat.OpenSsh =>
-                        "OpenSSH 格式 · 是否加密无法从头部判断，如已加密请填写下方口令。",
-                    SshPrivateKeyFormat.Pkcs8 =>
-                        inspection.IsEncrypted == true
-                            ? "PEM（PKCS#8）格式 · 已加密，请填写下方口令。"
-                            : "PEM（PKCS#8）格式 · 未加密。",
-                    SshPrivateKeyFormat.PemTraditional =>
-                        inspection.IsEncrypted == true
-                            ? "PEM 传统格式 · 已加密，请填写下方口令。"
-                            : "PEM 传统格式 · 未加密。",
+                    SshPrivateKeyFormat.OpenSsh => Localizer.GetString("Ssh.Key.OpenSsh"),
+                    SshPrivateKeyFormat.Pkcs8 => Localizer.GetString(
+                        inspection.IsEncrypted == true ? "Ssh.Key.Pkcs8Encrypted" : "Ssh.Key.Pkcs8Plain"),
+                    SshPrivateKeyFormat.PemTraditional => Localizer.GetString(
+                        inspection.IsEncrypted == true ? "Ssh.Key.PemEncrypted" : "Ssh.Key.PemPlain"),
                     _ => string.Empty,
                 },
             };
@@ -252,7 +285,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
     /// <summary>Called by the shell every time the servers surface opens.</summary>
     public async Task PrepareAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         await _session.InitializeAsync();
         if (_session.IsUnlocked)
         {
@@ -284,7 +317,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
                 ClearForm();
                 UnlockPassword = string.Empty;
                 ShowUnlockPassword = false;
-                ErrorMessage = string.Empty;
+                SetError(null);
                 IsBusy = false;
                 Page = SshServersPage.Locked;
                 RefreshEntryCard();
@@ -326,7 +359,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
     [RelayCommand]
     private async Task UnlockAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         IsBusy = true;
         try
         {
@@ -340,13 +373,13 @@ public sealed partial class SshServersViewModel : ViewModelBase
                     RefreshEntryCard();
                     break;
                 case VaultUnlockResult.WrongPassword:
-                    ErrorMessage = "主密码不正确";
+                    SetError("Vault.Error.WrongMaster");
                     break;
                 case VaultUnlockResult.Throttled:
-                    ErrorMessage = "尝试次数过多，请稍后再试";
+                    SetError("Vault.Error.Throttled");
                     break;
                 default:
-                    ErrorMessage = "保险库不存在";
+                    SetError("Vault.Error.Missing");
                     break;
             }
         }
@@ -418,7 +451,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
 
         _editingId = null;
         ClearForm();
-        ErrorMessage = string.Empty;
+        SetError(null);
         Page = SshServersPage.Edit;
         RaiseEditPresentationChanged();
         _session.Touch();
@@ -433,7 +466,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
         }
 
         FillForm(item);
-        ErrorMessage = string.Empty;
+        SetError(null);
         Page = SshServersPage.Edit;
         RaiseEditPresentationChanged();
         _session.Touch();
@@ -465,7 +498,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
         }
 
         FillForm(item);
-        ErrorMessage = string.Empty;
+        SetError(null);
         Page = SshServersPage.Edit;
         RaiseEditPresentationChanged();
         return true;
@@ -483,7 +516,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
         FormPrivateKey = item.Payload.PrivateKey;
         FormPrivateKeyPassphrase = item.Payload.PrivateKeyPassphrase;
         FormNotes = item.Payload.Notes;
-        FormErrorText = string.Empty;
+        SetFormErrorKeys([]);
         ConfirmingDelete = false;
         ShowFormPassword = false;
         ShowFormPassphrase = false;
@@ -500,7 +533,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
         FormPrivateKey = string.Empty;
         FormPrivateKeyPassphrase = string.Empty;
         FormNotes = string.Empty;
-        FormErrorText = string.Empty;
+        SetFormErrorKeys([]);
         ConfirmingDelete = false;
         ShowFormPassword = false;
         ShowFormPassphrase = false;
@@ -537,13 +570,16 @@ public sealed partial class SshServersViewModel : ViewModelBase
         try
         {
             picked = await _filePicker.PickFileContentAsync(
-                new FilePickerRequest("导入私钥", ["*.*", "*.pem", "*.key"], "私钥文件"));
+                new FilePickerRequest(
+                    Localizer.GetString("Ssh.Picker.Title"),
+                    ["*.*", "*.pem", "*.key"],
+                    Localizer.GetString("Ssh.Picker.FileType")));
         }
         catch (Exception)
         {
             // The picker service throws on read failure by contract;
             // the content is never logged, only the fact surfaces.
-            FormErrorText = "读取所选文件失败，请重试或改用粘贴。";
+            SetFormErrorKeys(["Ssh.Error.ReadFile"]);
             return;
         }
 
@@ -558,11 +594,11 @@ public sealed partial class SshServersViewModel : ViewModelBase
         var text = Encoding.UTF8.GetString(picked.Bytes);
         if (string.IsNullOrWhiteSpace(text))
         {
-            FormErrorText = "所选文件没有可用的私钥内容。";
+            SetFormErrorKeys(["Ssh.Error.EmptyFile"]);
             return;
         }
 
-        FormErrorText = string.Empty;
+        SetFormErrorKeys([]);
         FormPrivateKey = text;
         _session.Touch();
     }
@@ -590,7 +626,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
     [RelayCommand]
     private async Task SaveHostAsync()
     {
-        FormErrorText = string.Empty;
+        SetFormErrorKeys([]);
         if (!_session.IsUnlocked)
         {
             Page = SshServersPage.Locked;
@@ -614,10 +650,10 @@ public sealed partial class SshServersViewModel : ViewModelBase
         var errors = new List<string>();
         if (!portParsed)
         {
-            errors.Add("端口必须是数字。");
+            errors.Add("Ssh.Error.PortNumber");
         }
 
-        errors.AddRange(payload.Validate().Select(TranslateValidationError));
+        errors.AddRange(payload.Validate().Select(ValidationErrorKey));
 
         if (payload.AuthMethod == SshAuthMethod.PrivateKey)
         {
@@ -627,14 +663,14 @@ public sealed partial class SshServersViewModel : ViewModelBase
             if (inspection.Error == SshPrivateKeyError.UnsupportedFormat)
             {
                 errors.Add(inspection.Format == SshPrivateKeyFormat.PuTTY
-                    ? "私钥是 PuTTY .ppk 格式，无法使用：请先导出为 OpenSSH 格式。"
-                    : "私钥格式不受支持：请粘贴 OpenSSH 或 PEM 格式的私钥文本。");
+                    ? "Ssh.Error.Putty"
+                    : "Ssh.Error.UnsupportedKey");
             }
         }
 
         if (errors.Count > 0)
         {
-            FormErrorText = string.Join("\n", errors.Distinct());
+            SetFormErrorKeys(errors);
             return;
         }
 
@@ -660,26 +696,26 @@ public sealed partial class SshServersViewModel : ViewModelBase
         _editingId = null;
         RefreshEntryCard();
         Page = SshServersPage.List;
-        ToastRequested?.Invoke("主机已保存");
+        ToastRequested?.Invoke(Localizer.GetString("Ssh.Saved"));
     }
 
     /// <summary>
     /// The payload's Validate() speaks the data layer's English; the
-    /// form shows the app's Chinese. Mapping lives here so Core stays
-    /// language-agnostic.
+    /// form shows the app's language. Unknown messages pass through
+    /// so a new Core check still appears, as the key itself.
     /// </summary>
-    private static string TranslateValidationError(string error)
+    private static string ValidationErrorKey(string error)
     {
         return error switch
         {
-            "Name is required." => "请填写名称。",
-            "Host is required." => "请填写主机地址。",
-            "Host must not contain whitespace." => "主机地址不能包含空格。",
-            "Port must be between 1 and 65535." => "端口必须在 1–65535 之间。",
-            "Username is required." => "请填写用户名。",
-            "Password is required for password authentication." => "密码认证必须填写密码。",
-            "Private key is required for private-key authentication." => "私钥认证必须粘贴私钥。",
-            "Unknown authentication method." => "未知的认证方式。",
+            "Name is required." => "Ssh.Error.NameRequired",
+            "Host is required." => "Ssh.Error.HostRequired",
+            "Host must not contain whitespace." => "Ssh.Error.HostSpace",
+            "Port must be between 1 and 65535." => "Ssh.Error.PortRange",
+            "Username is required." => "Ssh.Error.UsernameRequired",
+            "Password is required for password authentication." => "Ssh.Error.PasswordRequired",
+            "Private key is required for private-key authentication." => "Ssh.Error.KeyRequired",
+            "Unknown authentication method." => "Ssh.Error.UnknownAuth",
             _ => error,
         };
     }
@@ -706,7 +742,7 @@ public sealed partial class SshServersViewModel : ViewModelBase
         _editingId = null;
         RefreshEntryCard();
         Page = SshServersPage.List;
-        ToastRequested?.Invoke("主机已删除");
+        ToastRequested?.Invoke(Localizer.GetString("Ssh.Deleted"));
     }
 
     partial void OnConfirmingDeleteChanged(bool value)

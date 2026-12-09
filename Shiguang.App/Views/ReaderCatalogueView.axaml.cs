@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using FuX.Core.Aot.Localization;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -45,7 +46,10 @@ public partial class ReaderCatalogueView : UserControl
         BackButton.Foreground = tokens.Ink;
         BookTitleText.Text = bookTitle;
         BookTitleText.Foreground = tokens.Ink;
-        BookMetaText.Text = string.IsNullOrWhiteSpace(bookAuthor) ? $"{chapters.Count} 章" : $"{bookAuthor} · {chapters.Count} 章";
+        var localizer = LocalizationService.Instance;
+        BookMetaText.Text = string.IsNullOrWhiteSpace(bookAuthor)
+            ? localizer.GetFormatString("Reader.ChapterCount", chapters.Count)
+            : localizer.GetFormatString("Reader.ChapterMeta", bookAuthor, chapters.Count);
         BookMetaText.Foreground = tokens.InkSecondary;
         ProgressText.Text = chapters.Count > 0 ? $"{currentIndex + 1} / {chapters.Count}" : string.Empty;
         ProgressText.Foreground = tokens.InkSecondary;
