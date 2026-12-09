@@ -66,6 +66,11 @@ namespace Shiguang.Infrastructure.Data;
 ///   rich text, 1 = Markdown), remembered per entry. Every existing
 ///   row is rich text by construction, so the column default of 0 is
 ///   the backfill.
+/// - v12 (Phase 2 package C): DiaryAttachments gains Kind
+///   (image / file / audio, derived from ContentType) and SizeBytes,
+///   so generic files can share the image table. SizeBytes is
+///   backfilled from the files on disk where they still exist and
+///   stays NULL where they do not.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -100,6 +105,7 @@ internal static class DatabaseMigrator
         new(9, MigrateToV9Async),
         new(10, MigrateToV10Async),
         new(11, MigrateToV11Async),
+        new(12, MigrateToV12Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -127,6 +133,7 @@ internal static class DatabaseMigrator
                 await EnsureV8ObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await CreateTemplateTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureEntryEditorModeColumnAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -317,6 +324,8 @@ internal static class DatabaseMigrator
                 FileName TEXT NOT NULL,
                 LocalPath TEXT NOT NULL,
                 ContentType TEXT NOT NULL,
+                Kind TEXT NOT NULL DEFAULT 'image',
+                SizeBytes INTEGER NULL,
                 CreatedAt TEXT NOT NULL
             );
 
@@ -522,6 +531,92 @@ internal static class DatabaseMigrator
             await ExecuteAsync(connection, """
                 ALTER TABLE DiaryEntries ADD COLUMN EditorMode INTEGER NOT NULL DEFAULT 0;
                 """, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// v12 step (Phase 2 package C): the attachment kind/size columns.
+    /// Like the v11 step, the work lives in
+    /// <see cref="EnsureAttachmentColumnsAsync"/> so the step and the
+    /// already-current safety net share one idempotent implementation.
+    /// </summary>
+    private static async Task MigrateToV12Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureAttachmentColumnsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (!await TableExistsAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var columns = await GetColumnNamesAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false);
+        if (!columns.Contains("Kind"))
+        {
+            // DEFAULT 'image' is the truthful backfill for every
+            // pre-v12 row (only images could be stored); the UPDATE
+            // below then corrects any row whose ContentType says
+            // otherwise (defensive — no such rows are expected).
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryAttachments ADD COLUMN Kind TEXT NOT NULL DEFAULT 'image';
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!columns.Contains("SizeBytes"))
+        {
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryAttachments ADD COLUMN SizeBytes INTEGER NULL;
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        await ExecuteAsync(connection, """
+            UPDATE DiaryAttachments
+            SET Kind = CASE
+                WHEN ContentType LIKE 'image/%' THEN 'image'
+                WHEN ContentType LIKE 'audio/%' THEN 'audio'
+                ELSE 'file'
+            END;
+            """, cancellationToken).ConfigureAwait(false);
+
+        // Backfill sizes from the files themselves. Rows whose file
+        // is gone keep NULL (tolerated by design); per-row failures
+        // must never fail the migration.
+        var pending = new List<(string Id, string LocalPath)>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.CommandText = "SELECT Id, LocalPath FROM DiaryAttachments WHERE SizeBytes IS NULL;";
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                pending.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        foreach (var (id, localPath) in pending)
+        {
+            long size;
+            try
+            {
+                var info = new FileInfo(localPath);
+                if (!info.Exists)
+                {
+                    continue;
+                }
+
+                size = info.Length;
+            }
+            catch
+            {
+                continue;
+            }
+
+            await using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE DiaryAttachments SET SizeBytes = $size WHERE Id = $id;";
+            update.Parameters.AddWithValue("$size", size);
+            update.Parameters.AddWithValue("$id", id);
+            await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -69,5 +69,9 @@ public static class EditorScript
     public static string InsertImage(string displaySource, string alt, string storedSource)
         => $"window.shiguang.insertImage({Json(displaySource)}, {Json(alt)}, {Json(storedSource)});";
 
+    /// <summary>Insert an attachment card at the caret (attachment id + display name + formatted size + stored href).</summary>
+    public static string InsertAttachment(string attachmentId, string displayName, string sizeText, string storedSource)
+        => $"window.shiguang.insertAttachment({Json(attachmentId)}, {Json(displayName)}, {Json(sizeText)}, {Json(storedSource)});";
+
     private static string Json(string value) => JsonSerializer.Serialize(value, JsonOptions);
 }

@@ -26,6 +26,9 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     public EditorDocumentStatus GetStatus(string content, bool isDirty)
     {
         var normalized = string.IsNullOrWhiteSpace(content) ? string.Empty : content;
+        // Attachment cards count like images (zero words): drop the
+        // whole card before measuring, same rule as TextStatistics.
+        normalized = AttachmentCardRegex().Replace(normalized, " ");
         var withLineBreaks = HtmlLineBreakRegex().Replace(normalized, "\n");
         var plainText = HtmlTagRegex().Replace(withLineBreaks, " ");
         plainText = WebUtility.HtmlDecode(plainText).Replace("\r", string.Empty, StringComparison.Ordinal);
@@ -205,6 +208,9 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex HtmlTagRegex();
+
+    [GeneratedRegex("<a\\b[^>]*class=\"shiguang-attachment\"[^>]*>.*?</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AttachmentCardRegex();
 
     [GeneratedRegex(@"<(br|/p|/div|/li|/h1|/h2|/h3|/blockquote|/pre|hr)\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex HtmlLineBreakRegex();

@@ -47,6 +47,15 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         Shiguang.Core.Platform.PlatformServiceOverrides.BiometricUnlockService = new AndroidBiometricUnlockService();
         // Retention reminders (framework NotificationManager/AlarmManager).
         Shiguang.Core.Platform.PlatformServiceOverrides.NotificationService = new AndroidNotificationService(this);
+        // Attachment open + photo capture (Phase 2 package C): the
+        // FileProvider-backed opener and the TakePicture capture
+        // service. MainActivity attaches its activity to the capture
+        // instance from OnCreate (contract registration must happen
+        // before the activity starts).
+        var cameraCaptureService = new AndroidCameraCaptureService();
+        CameraCapture = cameraCaptureService;
+        Shiguang.Core.Platform.PlatformServiceOverrides.CameraCaptureService = cameraCaptureService;
+        Shiguang.Core.Platform.PlatformServiceOverrides.FileOpenService = new AndroidFileOpenService();
 
         // Point the shared diagnostic logs at the app-specific external
         // files directory (Android/data/com.shiguang.app/files) so the user
@@ -91,6 +100,14 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         EarlyLog.Mark(this, "fatal: AndroidEnvironment.UnhandledExceptionRaiser fired");
         EarlyLog.WriteCrashDump(this, "AndroidEnvironment.UnhandledExceptionRaiser", e.Exception);
     }
+
+    /// <summary>
+    /// The single camera capture instance created in
+    /// <see cref="OnCreate"/>: MainActivity attaches its activity to
+    /// this same object, which is also the registered
+    /// <c>ICameraCaptureService</c> override.
+    /// </summary>
+    internal static AndroidCameraCaptureService? CameraCapture { get; private set; }
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {

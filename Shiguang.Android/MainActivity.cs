@@ -91,6 +91,10 @@ public sealed class MainActivity : AvaloniaMainActivity
         // activity's window; keep its reference current.
         AndroidSoftKeyboardService.CurrentActivity = this;
 
+        // TakePicture contract registration must happen before the
+        // activity reaches STARTED; OnCreate is the sanctioned spot.
+        AndroidApp.CameraCapture?.Attach(this);
+
         // A notification tap that started the process lands here, in
         // the creating intent (warm taps arrive via OnNewIntent).
         ForwardNotificationTarget(Intent);

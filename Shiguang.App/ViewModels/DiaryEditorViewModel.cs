@@ -6,6 +6,7 @@ using Shiguang.App.Localization;
 using Shiguang.Core.Attachments;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 
@@ -20,6 +21,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly IDiaryCategoryRepository _categoryRepository;
     private readonly IMarkdownRenderService? _markdownRenderer;
     private readonly Theming.AppThemeService? _themeService;
+    private readonly IAttachmentRepository? _attachmentRepository;
+    private readonly IFileOpenService? _fileOpenService;
     private DiaryEntry? _entry;
     private bool _pendingSwitchToMarkdown;
     private bool _suppressDirtyTracking;
@@ -176,7 +179,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IDiaryCategoryRepository categoryRepository,
         IFuXLocalizer? localizer = null,
         IMarkdownRenderService? markdownRenderer = null,
-        Theming.AppThemeService? themeService = null)
+        Theming.AppThemeService? themeService = null,
+        IAttachmentRepository? attachmentRepository = null,
+        IFileOpenService? fileOpenService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -186,6 +191,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _categoryRepository = categoryRepository;
         _markdownRenderer = markdownRenderer;
         _themeService = themeService;
+        _attachmentRepository = attachmentRepository;
+        _fileOpenService = fileOpenService;
         if (_themeService is not null)
         {
             _themeService.ThemeChanged += (_, _) => ThemePaletteChanged?.Invoke(this, EventArgs.Empty);
@@ -259,6 +266,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     /// <summary>Raised when plain text (e.g. the current date/time from the mobile insert bar) should be inserted at the caret.</summary>
     public event EventHandler<string>? TextInsertRequested;
+
+    /// <summary>Raised when a generic file should be inserted into the editor at the caret as an attachment card.</summary>
+    public event EventHandler<EditorAttachmentInsertResult>? AttachmentInsertRequested;
 
     public void LoadEntry(DiaryEntry? entry)
     {
@@ -782,6 +792,59 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Stores a picked generic file through the attachment pipeline
+    /// and asks the view to insert an attachment card at the caret.
+    /// Oversize files throw <see cref="AttachmentTooLargeException"/>
+    /// (from the storage service) so the caller can show the specific
+    /// limit message; the check here is only the cheap early-out.
+    /// </summary>
+    public async Task<EditorAttachmentInsertResult?> InsertAttachmentFromFileAsync(
+        byte[] bytes,
+        string fileName,
+        CancellationToken cancellationToken = default)
+    {
+        if (_entry is null)
+        {
+            return null;
+        }
+
+        if (bytes.Length > AttachmentLimits.MaxFileSizeBytes)
+        {
+            throw new AttachmentTooLargeException(AttachmentLimits.MaxFileSizeBytes);
+        }
+
+        var contentType = AttachmentContentType.FromFileName(fileName);
+        await using var stream = new MemoryStream(bytes);
+        var saved = await _attachmentStorageService.SaveFileAsync(_entry.Id, stream, fileName, contentType, cancellationToken);
+        var result = new EditorAttachmentInsertResult(saved.AttachmentId, saved.FileName, bytes.Length, saved.RelativePath);
+        ShowTagHint("Diary.Editor.FileAttached");
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        AttachmentInsertRequested?.Invoke(this, result);
+        return result;
+    }
+
+    /// <summary>
+    /// Opens a stored attachment with the system handler (the
+    /// attachment-card tap flow). False when the attachment or the
+    /// platform seam is unavailable or no handler accepted the file.
+    /// </summary>
+    public async Task<bool> OpenAttachmentAsync(Guid attachmentId, CancellationToken cancellationToken = default)
+    {
+        if (_attachmentRepository is null || _fileOpenService is null)
+        {
+            return false;
+        }
+
+        var attachment = await _attachmentRepository.GetByIdAsync(attachmentId, cancellationToken);
+        if (attachment is null)
+        {
+            return false;
+        }
+
+        return await _fileOpenService.OpenFileAsync(attachment.LocalPath, attachment.ContentType, cancellationToken);
     }
 
     public void NotifyPasteState(string key) => ShowTagHint(key);

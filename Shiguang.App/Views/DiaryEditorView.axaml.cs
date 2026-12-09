@@ -178,6 +178,7 @@ public partial class DiaryEditorView : UserControl
             _currentViewModel.SaveRequested -= OnSaveRequested;
             _currentViewModel.EditorCommandRequested -= OnEditorCommandRequested;
             _currentViewModel.ImageInsertRequested -= OnImageInsertRequested;
+            _currentViewModel.AttachmentInsertRequested -= OnAttachmentInsertRequested;
             _currentViewModel.TextInsertRequested -= OnTextInsertRequested;
             _currentViewModel.ThemePaletteChanged -= OnThemePaletteChanged;
         }
@@ -200,6 +201,7 @@ public partial class DiaryEditorView : UserControl
         _currentViewModel.SaveRequested += OnSaveRequested;
         _currentViewModel.EditorCommandRequested += OnEditorCommandRequested;
         _currentViewModel.ImageInsertRequested += OnImageInsertRequested;
+        _currentViewModel.AttachmentInsertRequested += OnAttachmentInsertRequested;
         _currentViewModel.TextInsertRequested += OnTextInsertRequested;
         _currentViewModel.ThemePaletteChanged += OnThemePaletteChanged;
         ApplyModeSwitchPromptOverlayState();
@@ -285,6 +287,24 @@ public partial class DiaryEditorView : UserControl
 
         await ExecuteEditorScriptAsync(
             EditorScript.InsertImage(result.DisplaySource, "image", result.StoredSource));
+    }
+
+    private async void OnAttachmentInsertRequested(object? sender, Shiguang.Core.Attachments.EditorAttachmentInsertResult result)
+    {
+        if (IsNativeMarkdownActive)
+        {
+            // Markdown form of the card: a labelled link the render
+            // pipeline resolves exactly like the rich channel's card.
+            InsertIntoNativeMd($"[附件: {result.DisplayName}]({result.StoredSource})");
+            return;
+        }
+
+        await ExecuteEditorScriptAsync(
+            EditorScript.InsertAttachment(
+                result.AttachmentId.ToString(),
+                result.DisplayName,
+                Shiguang.Core.Text.FileSizeText.Format(result.SizeBytes),
+                result.StoredSource));
     }
 
     private async void OnAutoSaveTimerTick(object? sender, EventArgs e)
@@ -507,6 +527,18 @@ public partial class DiaryEditorView : UserControl
 
             case EditorBridgeMessages.SelectionState:
                 ApplyToolbarState(message.SelectionState);
+                break;
+
+            case EditorBridgeMessages.AttachmentOpen:
+                if (Guid.TryParse(message.AttachmentId, out var attachmentId))
+                {
+                    var opened = await _currentViewModel.OpenAttachmentAsync(attachmentId);
+                    if (!opened)
+                    {
+                        _currentViewModel.NotifyPasteState("Diary.Editor.Attachment.OpenFailed");
+                    }
+                }
+
                 break;
 
             case EditorBridgeMessages.MdContentChanged:
@@ -1104,6 +1136,9 @@ public partial class DiaryEditorView : UserControl
         public string? DataUrl { get; set; }
 
         public EditorSelectionState? SelectionState { get; set; }
+
+        // Attachment channel payload (attachment-open).
+        public string? AttachmentId { get; set; }
 
         // Markdown channel payloads (md-* messages).
         public long Epoch { get; set; }

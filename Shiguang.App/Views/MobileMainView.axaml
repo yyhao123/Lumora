@@ -1956,48 +1956,68 @@
         <!-- Insert bar (eDiary-style): a quick-insert row pinned to the
              bottom of the editor page. With the activity in adjustResize
              mode the page shrinks when the keyboard opens, so this row ends
-             up directly above the keyboard. Only actions the WebView editor
-             natively supports are offered. -->
+             up directly above the keyboard. Seven entries no longer fit
+             side by side, so the row scrolls horizontally; every button
+             stays fully reachable by swiping. -->
         <Border Grid.Row="3"
                 Background="{DynamicResource SgBackground}"
                 BorderBrush="{DynamicResource SgBorder}"
                 BorderThickness="0,1,0,0">
-          <Grid ColumnDefinitions="*,*,*,*,*">
-            <Button Classes="insert-tool"
-                    Command="{Binding Editor.InsertImageCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.Image}"
-                         HorizontalAlignment="Center"
-                         FontSize="14" />
-            </Button>
-            <Button Grid.Column="1"
-                    Classes="insert-tool"
-                    Command="{Binding Editor.InsertDividerCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.Divider}"
-                         HorizontalAlignment="Center"
-                         FontSize="14" />
-            </Button>
-            <Button Grid.Column="2"
-                    Classes="insert-tool"
-                    Command="{Binding Editor.InsertCodeBlockCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.Code}"
-                         HorizontalAlignment="Center"
-                         FontSize="14" />
-            </Button>
-            <Button Grid.Column="3"
-                    Classes="insert-tool"
-                    Command="{Binding Editor.InsertDateCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.InsertDate}"
-                         HorizontalAlignment="Center"
-                         FontSize="14" />
-            </Button>
-            <Button Grid.Column="4"
-                    Classes="insert-tool"
-                    Command="{Binding Editor.InsertTimeCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
-                         HorizontalAlignment="Center"
-                         FontSize="14" />
-            </Button>
-          </Grid>
+          <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal">
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertImageCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Image}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertAttachmentCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Attachment}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.CanCapturePhoto}"
+                      Command="{Binding Editor.InsertPhotoCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Photo}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertDividerCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Divider}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertCodeBlockCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Code}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertDateCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.InsertDate}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertTimeCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
         </Border>
 
         <!-- Meta bottom sheet: option rows for the category / mood / weather

@@ -94,6 +94,7 @@ public partial class MobileMainView : UserControl
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
+        TopLevelFileOpenService.TopLevel = TopLevel.GetTopLevel(this);
 
         ShellBackNavigation.Register(_backDispatch);
         NotificationDeepLink.RegisterOnThisDay(_onThisDayDispatch);

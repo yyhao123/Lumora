@@ -12,5 +12,28 @@
 	     SCHEDULE_EXACT_ALARM permission is needed. -->
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-	<application android:label="Shiguang" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" />
+	<!-- Phase 2 package C: the camera is launched through the system
+	     camera app (Activity Result TakePicture), so no CAMERA
+	     permission is declared. The queries block only makes a camera
+	     app discoverable for the CanCapture check under Android 11+
+	     package visibility. -->
+	<queries>
+		<intent>
+			<action android:name="android.media.action.IMAGE_CAPTURE" />
+		</intent>
+	</queries>
+	<application android:label="Shiguang" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+		<!-- Shared by attachment opening (ACTION_VIEW) and photo
+		     capture (TakePicture output): hands content:// URIs for
+		     the app's internal files/cache dirs to system apps with
+		     a temporary read/write grant. The authority must match
+		     AndroidFileProviders.Authority. -->
+		<provider android:name="androidx.core.content.FileProvider"
+		          android:authorities="com.shiguang.app.fileprovider"
+		          android:exported="false"
+		          android:grantUriPermissions="true">
+			<meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+			           android:resource="@xml/file_paths" />
+		</provider>
+	</application>
 </manifest>
