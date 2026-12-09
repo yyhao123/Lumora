@@ -26,14 +26,16 @@ namespace Shiguang.App.Views;
 ///   discriminated by <c>type</c> (see <see cref="EditorBridgeMessages"/>).
 ///   Payload fields: <c>html</c> (content-changed), <c>dataUrl</c> +
 ///   <c>mimeType</c> (paste-image / drop-image), <c>selectionState</c>
-///   (selection-state, an object of booleans keyed by command name).
+///   (selection-state, an object of booleans keyed by command name),
+///   <c>attachmentId</c> (attachment-open).
 /// - C# → JS: script invocations on <c>window.shiguang</c> —
 ///   <c>setContentFromBase64(base64)</c>, <c>getContent()</c>,
 ///   <c>setAppearance(fontFamily, fontSize)</c>,
 ///   <c>setTheme(paletteJson)</c> (global theme sync, Phase 2 F),
 ///   <c>exec(command)</c>
 ///   (see <see cref="EditorCommands"/>), <c>insertText(text)</c>,
-///   <c>insertImage(url, alt, storedSource)</c>. Invocations are built
+///   <c>insertImage(url, alt, storedSource)</c>,
+///   <c>insertAttachment(id, name, sizeText, href)</c>. Invocations are built
 ///   ONLY by <see cref="EditorScript"/> with JSON-encoded arguments;
 ///   document HTML is only ever pushed as Base64. Command dispatch is
 ///   table-driven on both sides (this table + the JS
@@ -56,6 +58,23 @@ public static class EditorBridgeMessages
 
     /// <summary>The caret/selection formatting state changed (toolbar highlighting).</summary>
     public const string SelectionState = "selection-state";
+
+    /// <summary>An attachment card was tapped; payload carries the attachment id (Phase 2 package C).</summary>
+    public const string AttachmentOpen = "attachment-open";
+
+    // Markdown channel (live-render batch 1): every MD message carries
+    // the md- prefix and is only honoured while the view-model is in
+    // Markdown mode; in rich mode they fall into the same silent-ignore
+    // bucket as unknown types (design §4.1).
+
+    /// <summary>The MD source changed; payload carries epoch, revision and the full source.</summary>
+    public const string MdContentChanged = "md-content-changed";
+
+    /// <summary>One block asks to be rendered; payload carries epoch, blockId, sourceHash and the block slice.</summary>
+    public const string MdRenderRequest = "md-render-request";
+
+    /// <summary>The MD caret's inline-mark context changed (drives the MD toolbar in batch 2).</summary>
+    public const string MdSelectionState = "md-selection-state";
 }
 
 /// <summary>

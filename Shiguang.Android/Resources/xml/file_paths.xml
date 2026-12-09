@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider roots (Phase 2 package C), shared by attachment
+     opening and photo capture:
+     - files-path: the app data directory (LocalApplicationData) —
+       the database and the attachments/ store live under it;
+     - cache-path: captured-photo temporary files;
+     - external-files-path: defensive cover for data placed in the
+       app-specific external directory. -->
+<paths>
+	<files-path name="internal_files" path="." />
+	<cache-path name="cache" path="." />
+	<external-files-path name="external_files" path="." />
+</paths>

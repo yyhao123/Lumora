@@ -37,13 +37,22 @@ public static partial class TextStatistics
             return string.Empty;
         }
 
-        var withLineBreaks = HtmlLineBreakRegex().Replace(content, "\n");
+        // Attachment cards degrade exactly like images (Phase 2
+        // package C): an <img> contributes no text at all, so the
+        // whole card anchor — file name and size included — is
+        // removed before stripping, keeping file names out of word
+        // counts, the search index and snippets.
+        var withoutCards = AttachmentCardRegex().Replace(content, " ");
+        var withLineBreaks = HtmlLineBreakRegex().Replace(withoutCards, "\n");
         var plainText = HtmlTagRegex().Replace(withLineBreaks, " ");
         return WebUtility.HtmlDecode(plainText);
     }
 
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex HtmlTagRegex();
+
+    [GeneratedRegex("<a\\b[^>]*class=\"shiguang-attachment\"[^>]*>.*?</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AttachmentCardRegex();
 
     [GeneratedRegex(@"<(br|/p|/div|/li|/h1|/h2|/h3|/blockquote|/pre|hr)\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex HtmlLineBreakRegex();

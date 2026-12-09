@@ -19,7 +19,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, CreatedAt
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt
             FROM DiaryAttachments
             WHERE DiaryEntryId = $entryId
             ORDER BY CreatedAt DESC;
@@ -30,18 +30,42 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            attachments.Add(new DiaryAttachment
-            {
-                Id = Guid.Parse(reader.GetString(0)),
-                DiaryEntryId = Guid.Parse(reader.GetString(1)),
-                FileName = reader.GetString(2),
-                LocalPath = reader.GetString(3),
-                ContentType = reader.GetString(4),
-                CreatedAt = DateTimeOffset.Parse(reader.GetString(5))
-            });
+            attachments.Add(ReadAttachment(reader));
         }
 
         return attachments;
+    }
+
+    public async Task<DiaryAttachment?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt
+            FROM DiaryAttachments
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString());
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? ReadAttachment(reader)
+            : null;
+    }
+
+    private static DiaryAttachment ReadAttachment(SqliteDataReader reader)
+    {
+        return new DiaryAttachment
+        {
+            Id = Guid.Parse(reader.GetString(0)),
+            DiaryEntryId = Guid.Parse(reader.GetString(1)),
+            FileName = reader.GetString(2),
+            LocalPath = reader.GetString(3),
+            ContentType = reader.GetString(4),
+            Kind = reader.GetString(5),
+            SizeBytes = reader.IsDBNull(6) ? null : reader.GetInt64(6),
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(7))
+        };
     }
 
     public async Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default)
@@ -49,18 +73,22 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, CreatedAt)
-            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $createdAt)
+            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt)
+            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt)
             ON CONFLICT(Id) DO UPDATE SET
                 FileName = excluded.FileName,
                 LocalPath = excluded.LocalPath,
-                ContentType = excluded.ContentType;
+                ContentType = excluded.ContentType,
+                Kind = excluded.Kind,
+                SizeBytes = excluded.SizeBytes;
             """;
         command.Parameters.AddWithValue("$id", attachment.Id.ToString());
         command.Parameters.AddWithValue("$entryId", attachment.DiaryEntryId.ToString());
         command.Parameters.AddWithValue("$fileName", attachment.FileName);
         command.Parameters.AddWithValue("$localPath", attachment.LocalPath);
         command.Parameters.AddWithValue("$contentType", attachment.ContentType);
+        command.Parameters.AddWithValue("$kind", attachment.Kind);
+        command.Parameters.AddWithValue("$sizeBytes", attachment.SizeBytes is { } size ? size : DBNull.Value);
         command.Parameters.AddWithValue("$createdAt", attachment.CreatedAt.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

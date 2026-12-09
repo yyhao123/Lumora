@@ -330,14 +330,61 @@ public sealed class SqliteDiaryRepository : IDiaryRepository
         tagCommand.Parameters.AddWithValue("$id", id.ToString());
         await tagCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-        // Attachment records go with the entry. The files themselves live
-        // under the app's attachment store; the storage service has no
-        // per-file delete API today, so orphaned files are inert data
-        // (they are only ever reached through a DiaryAttachments row).
+        // Attachment records go with the entry — and so do their
+        // files (Phase 2 package C clears the old orphan-file debt):
+        // capture the paths before the rows go, then delete the
+        // files best-effort and drop the entry's folder if it ends
+        // up empty. Soft delete deliberately does none of this —
+        // a restored entry needs its files back.
+        var attachmentPaths = new List<string>();
+        await using (var pathCommand = connection.CreateCommand())
+        {
+            pathCommand.CommandText = "SELECT LocalPath FROM DiaryAttachments WHERE DiaryEntryId = $id;";
+            pathCommand.Parameters.AddWithValue("$id", id.ToString());
+            await using var pathReader = await pathCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await pathReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                attachmentPaths.Add(pathReader.GetString(0));
+            }
+        }
+
         await using var attachmentCommand = connection.CreateCommand();
         attachmentCommand.CommandText = "DELETE FROM DiaryAttachments WHERE DiaryEntryId = $id;";
         attachmentCommand.Parameters.AddWithValue("$id", id.ToString());
         await attachmentCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        string? entryFolder = null;
+        foreach (var path in attachmentPaths)
+        {
+            entryFolder ??= Path.GetDirectoryName(path);
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+                // A file that refuses to die must not fail the purge;
+                // it stays inert without a DiaryAttachments row.
+            }
+        }
+
+        if (entryFolder is not null)
+        {
+            try
+            {
+                if (Directory.Exists(entryFolder) && !Directory.EnumerateFileSystemEntries(entryFolder).Any())
+                {
+                    Directory.Delete(entryFolder);
+                }
+            }
+            catch
+            {
+                // Folder cleanup is cosmetic; ignore failures.
+            }
+        }
     }
 
     private async Task EnsureSchemaAsync(CancellationToken cancellationToken)

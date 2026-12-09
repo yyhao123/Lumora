@@ -94,6 +94,7 @@ public partial class MobileMainView : UserControl
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
+        TopLevelFileOpenService.TopLevel = TopLevel.GetTopLevel(this);
 
         ShellBackNavigation.Register(_backDispatch);
         NotificationDeepLink.RegisterOnThisDay(_onThisDayDispatch);
@@ -238,7 +239,7 @@ public partial class MobileMainView : UserControl
             // ShowHeaderBar=false: the editor page top bar already shows
             // the date and save state; the view's header status row is
             // desktop chrome (tag hint / editor mode labels).
-            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false };
+            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false, UseNativeMarkdownSurface = true };
         }
     }
 

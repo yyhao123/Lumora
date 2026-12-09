@@ -286,6 +286,9 @@
   <data name="Diary.Editor.Tool.Code" xml:space="preserve">
     <value>Code</value>
   </data>
+  <data name="Diary.Editor.Tool.Link" xml:space="preserve">
+    <value>Link</value>
+  </data>
   <data name="Diary.Editor.Tool.Divider" xml:space="preserve">
     <value>Divider</value>
   </data>
@@ -1069,5 +1072,38 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   </data>
   <data name="Diary.Editor.More" xml:space="preserve">
     <value>More</value>
+  </data>
+  <data name="Diary.Editor.Markdown.Placeholder" xml:space="preserve">
+    <value>Write Markdown here…</value>
+  </data>
+  <data name="Mobile.Templates.NewEntryMode" xml:space="preserve">
+    <value>New entry as</value>
+  </data>
+  <data name="Mobile.Editor.Attachment" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="Mobile.Editor.Photo" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="Desktop.Menu.Attachment" xml:space="preserve">
+    <value>Attachment</value>
+  </data>
+  <data name="Dialog.InsertAttachment" xml:space="preserve">
+    <value>Insert Attachment</value>
+  </data>
+  <data name="Dialog.FileTypeAllFiles" xml:space="preserve">
+    <value>All Files</value>
+  </data>
+  <data name="Shell.Status.AttachmentInserted" xml:space="preserve">
+    <value>Attachment inserted</value>
+  </data>
+  <data name="Shell.Status.AttachmentTooLarge" xml:space="preserve">
+    <value>The file exceeds the 25 MB limit and was not inserted</value>
+  </data>
+  <data name="Diary.Editor.FileAttached" xml:space="preserve">
+    <value>(file attached)</value>
+  </data>
+  <data name="Diary.Editor.Attachment.OpenFailed" xml:space="preserve">
+    <value>(couldn't open the attachment)</value>
   </data>
 </root>

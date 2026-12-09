@@ -82,6 +82,29 @@ public static class AppBootstrapper
         // view registers its TopLevel with the service once attached.
         services.AddSingleton<IFilePickerService, StorageProviderFilePickerService>();
 
+        // Attachment open + photo capture (Phase 2 package C): Android
+        // registers its FileProvider opener and TakePicture capture
+        // through the overrides; elsewhere the file opener falls back
+        // to the shared TopLevel launcher and capture is honestly
+        // unavailable (the photo entry hides itself).
+        if (PlatformServiceOverrides.FileOpenService is { } fileOpenService)
+        {
+            services.AddSingleton<IFileOpenService>(fileOpenService);
+        }
+        else
+        {
+            services.AddSingleton<IFileOpenService, TopLevelFileOpenService>();
+        }
+
+        if (PlatformServiceOverrides.CameraCaptureService is { } cameraCaptureService)
+        {
+            services.AddSingleton<ICameraCaptureService>(cameraCaptureService);
+        }
+        else
+        {
+            services.AddSingleton<ICameraCaptureService, UnsupportedCameraCaptureService>();
+        }
+
         // Retention reminders: Android registers its framework
         // NotificationManager/AlarmManager implementation through the
         // overrides; every other platform gets the honest unsupported

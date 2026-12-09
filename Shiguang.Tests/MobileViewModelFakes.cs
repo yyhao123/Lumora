@@ -149,6 +149,14 @@ internal sealed class FakeStatisticsService : IDiaryStatisticsService
 
 internal sealed class FakeAttachmentRepository : IAttachmentRepository
 {
+    /// <summary>Attachments the fake pretends are stored, keyed by id (attachment-open tests).</summary>
+    public Dictionary<Guid, DiaryAttachment> ById { get; } = [];
+
+    public Task<DiaryAttachment?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(ById.TryGetValue(id, out var attachment) ? attachment : null);
+    }
+
     public Task<IReadOnlyList<DiaryAttachment>> ListByEntryAsync(Guid entryId, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<DiaryAttachment>>([]);
@@ -317,9 +325,31 @@ internal sealed class FakeDocumentService : IEditorDocumentService
 
 internal sealed class FakeAttachmentStorageService : IAttachmentStorageService
 {
-    public Task<AttachmentSaveResult> SaveImageAsync(Guid entryId, Stream content, CancellationToken cancellationToken = default)
+    /// <summary>Every SaveFileAsync call, in order (entry, display name, content type, byte count).</summary>
+    public List<(Guid EntryId, string FileName, string ContentType, long Bytes)> SavedFiles { get; } = [];
+
+    /// <summary>Every SaveImageAsync call's byte count, in order (photo-flow tests).</summary>
+    public List<long> SavedImages { get; } = [];
+
+    public async Task<AttachmentSaveResult> SaveImageAsync(Guid entryId, Stream content, CancellationToken cancellationToken = default)
     {
-        throw new NotSupportedException("Not used by the mobile view-model tests.");
+        using var copy = new MemoryStream();
+        await content.CopyToAsync(copy, cancellationToken);
+        SavedImages.Add(copy.Length);
+        return new AttachmentSaveResult(Guid.NewGuid(), "image.png", $"attachments/{entryId:N}/image.png", $"/fake/attachments/{entryId:N}/image.png");
+    }
+
+    public async Task<AttachmentSaveResult> SaveFileAsync(Guid entryId, Stream content, string fileName, string contentType, CancellationToken cancellationToken = default)
+    {
+        using var copy = new MemoryStream();
+        await content.CopyToAsync(copy, cancellationToken);
+        if (copy.Length > Shiguang.Core.Attachments.AttachmentLimits.MaxFileSizeBytes)
+        {
+            throw new Shiguang.Core.Attachments.AttachmentTooLargeException(Shiguang.Core.Attachments.AttachmentLimits.MaxFileSizeBytes);
+        }
+
+        SavedFiles.Add((entryId, fileName, contentType, copy.Length));
+        return new AttachmentSaveResult(Guid.NewGuid(), fileName, $"attachments/{entryId:N}/{fileName}", $"/fake/attachments/{entryId:N}/{fileName}");
     }
 }
 

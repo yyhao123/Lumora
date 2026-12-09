@@ -31,4 +31,10 @@ public static class PlatformServiceOverrides
     public static IBiometricUnlockService? BiometricUnlockService { get; set; }
 
     public static INotificationService? NotificationService { get; set; }
+
+    /// <summary>Android's FileProvider-backed file opener (Phase 2 package C); other platforms use the shared TopLevel launcher default.</summary>
+    public static IFileOpenService? FileOpenService { get; set; }
+
+    /// <summary>Android's Activity Result TakePicture implementation (Phase 2 package C); other platforms get the honest unsupported default.</summary>
+    public static ICameraCaptureService? CameraCaptureService { get; set; }
 }

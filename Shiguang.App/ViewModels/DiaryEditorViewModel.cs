@@ -6,6 +6,7 @@ using Shiguang.App.Localization;
 using Shiguang.Core.Attachments;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 
@@ -20,6 +21,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly IDiaryCategoryRepository _categoryRepository;
     private readonly IMarkdownRenderService? _markdownRenderer;
     private readonly Theming.AppThemeService? _themeService;
+    private readonly IAttachmentRepository? _attachmentRepository;
+    private readonly IFileOpenService? _fileOpenService;
     private DiaryEntry? _entry;
     private bool _pendingSwitchToMarkdown;
     private bool _suppressDirtyTracking;
@@ -86,6 +89,65 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _markdownPreviewFragment = string.Empty;
 
+    // Markdown live-render channel (batch 1): the view allocates a
+    // fresh epoch every time it pushes a document into the page;
+    // md-content-changed reports are accepted only for the current
+    // epoch with a strictly increasing revision (design §2.4/§3.2).
+    private long _markdownEpoch;
+    private long _markdownRevision;
+
+    /// <summary>The epoch of the Markdown document most recently pushed to the page.</summary>
+    public long MarkdownEpoch => _markdownEpoch;
+
+    /// <summary>
+    /// Allocates the epoch for a document the view is about to push
+    /// into the page and resets the accepted revision, so reports
+    /// from any previous document (or an external reload such as a
+    /// template apply) are recognised as stale.
+    /// </summary>
+    public long BeginMarkdownDocument()
+    {
+        _markdownEpoch++;
+        _markdownRevision = 0;
+        return _markdownEpoch;
+    }
+
+    /// <summary>
+    /// Accepts one md-content-changed report. Returns false (and
+    /// changes nothing) for a stale epoch or a non-increasing
+    /// revision — out-of-order bridge delivery must never rewind the
+    /// source.
+    /// </summary>
+    public bool ApplyMarkdownContentChanged(long epoch, long revision, string source)
+    {
+        if (!IsMarkdownMode || epoch != _markdownEpoch || revision <= _markdownRevision)
+        {
+            return false;
+        }
+
+        _markdownRevision = revision;
+        MarkdownSource = source;
+        return true;
+    }
+
+    /// <summary>
+    /// Accepts a source pulled from the page through getMdSource()
+    /// (save / auto-save): the pull is synchronous with the page, so
+    /// no epoch/revision check applies, but it still flows through
+    /// the single MarkdownSource property.
+    /// </summary>
+    public void AcceptPulledMarkdownSource(string source)
+    {
+        if (IsMarkdownMode)
+        {
+            MarkdownSource = source;
+        }
+    }
+
+    /// <summary>Renders one block slice for the MD channel (null when no renderer is wired).</summary>
+    public MdBlockRenderResult? RenderMarkdownBlock(string slice)
+        => _markdownRenderer?.RenderBlock(slice);
+
     /// <summary>True while the mode-switch confirmation prompt (with its degradation notice) is open.</summary>
     [ObservableProperty]
     private bool _isModeSwitchPromptOpen;
@@ -117,7 +179,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IDiaryCategoryRepository categoryRepository,
         IFuXLocalizer? localizer = null,
         IMarkdownRenderService? markdownRenderer = null,
-        Theming.AppThemeService? themeService = null)
+        Theming.AppThemeService? themeService = null,
+        IAttachmentRepository? attachmentRepository = null,
+        IFileOpenService? fileOpenService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -127,6 +191,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _categoryRepository = categoryRepository;
         _markdownRenderer = markdownRenderer;
         _themeService = themeService;
+        _attachmentRepository = attachmentRepository;
+        _fileOpenService = fileOpenService;
         if (_themeService is not null)
         {
             _themeService.ThemeChanged += (_, _) => ThemePaletteChanged?.Invoke(this, EventArgs.Empty);
@@ -222,6 +288,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     /// <summary>Raised when plain text (e.g. the current date/time from the mobile insert bar) should be inserted at the caret.</summary>
     public event EventHandler<string>? TextInsertRequested;
+
+    /// <summary>Raised when a generic file should be inserted into the editor at the caret as an attachment card.</summary>
+    public event EventHandler<EditorAttachmentInsertResult>? AttachmentInsertRequested;
 
     public void LoadEntry(DiaryEntry? entry)
     {
@@ -438,11 +507,47 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             return;
         }
 
+        // Empty-body fast path (mode-model correction, MDLive
+        // fallback): converting an empty document loses nothing in
+        // either direction, so the degradation prompt — whose whole
+        // purpose is warning about loss — must not gate it. A blank
+        // new entry previously demanded the full warning before its
+        // first character could be typed.
+        if (IsCurrentBodyEmpty())
+        {
+            PerformModeSwitch(toMarkdown);
+            return;
+        }
+
         _pendingSwitchToMarkdown = toMarkdown;
         ModeSwitchPromptText = Localizer.GetString(
             toMarkdown ? "Diary.Editor.SwitchToMarkdown.Body" : "Diary.Editor.SwitchToRichText.Body");
         IsModeSwitchPromptOpen = true;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>True when the open body carries no text and no embedded media.</summary>
+    private bool IsCurrentBodyEmpty()
+    {
+        if (IsMarkdownMode)
+        {
+            return string.IsNullOrWhiteSpace(MarkdownSource);
+        }
+
+        if (string.IsNullOrWhiteSpace(Content))
+        {
+            return true;
+        }
+
+        if (Content.Contains("<img", StringComparison.OrdinalIgnoreCase)
+            || Content.Contains("<table", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var text = System.Net.WebUtility.HtmlDecode(
+            System.Text.RegularExpressions.Regex.Replace(Content, "<[^>]+>", string.Empty));
+        return string.IsNullOrWhiteSpace(text);
     }
 
     [RelayCommand]
@@ -454,8 +559,19 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         IsModeSwitchPromptOpen = false;
+        PerformModeSwitch(_pendingSwitchToMarkdown);
+    }
+
+    private void PerformModeSwitch(bool toMarkdown)
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        _pendingSwitchToMarkdown = toMarkdown;
         _suppressDirtyTracking = true;
-        if (_pendingSwitchToMarkdown)
+        if (toMarkdown)
         {
             // Rich text → Markdown: EntryMarkdownExporter.ConvertBody
             // is the documented conversion (see its degradation list).
@@ -698,6 +814,59 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Stores a picked generic file through the attachment pipeline
+    /// and asks the view to insert an attachment card at the caret.
+    /// Oversize files throw <see cref="AttachmentTooLargeException"/>
+    /// (from the storage service) so the caller can show the specific
+    /// limit message; the check here is only the cheap early-out.
+    /// </summary>
+    public async Task<EditorAttachmentInsertResult?> InsertAttachmentFromFileAsync(
+        byte[] bytes,
+        string fileName,
+        CancellationToken cancellationToken = default)
+    {
+        if (_entry is null)
+        {
+            return null;
+        }
+
+        if (bytes.Length > AttachmentLimits.MaxFileSizeBytes)
+        {
+            throw new AttachmentTooLargeException(AttachmentLimits.MaxFileSizeBytes);
+        }
+
+        var contentType = AttachmentContentType.FromFileName(fileName);
+        await using var stream = new MemoryStream(bytes);
+        var saved = await _attachmentStorageService.SaveFileAsync(_entry.Id, stream, fileName, contentType, cancellationToken);
+        var result = new EditorAttachmentInsertResult(saved.AttachmentId, saved.FileName, bytes.Length, saved.RelativePath);
+        ShowTagHint("Diary.Editor.FileAttached");
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        AttachmentInsertRequested?.Invoke(this, result);
+        return result;
+    }
+
+    /// <summary>
+    /// Opens a stored attachment with the system handler (the
+    /// attachment-card tap flow). False when the attachment or the
+    /// platform seam is unavailable or no handler accepted the file.
+    /// </summary>
+    public async Task<bool> OpenAttachmentAsync(Guid attachmentId, CancellationToken cancellationToken = default)
+    {
+        if (_attachmentRepository is null || _fileOpenService is null)
+        {
+            return false;
+        }
+
+        var attachment = await _attachmentRepository.GetByIdAsync(attachmentId, cancellationToken);
+        if (attachment is null)
+        {
+            return false;
+        }
+
+        return await _fileOpenService.OpenFileAsync(attachment.LocalPath, attachment.ContentType, cancellationToken);
     }
 
     public void NotifyPasteState(string key) => ShowTagHint(key);

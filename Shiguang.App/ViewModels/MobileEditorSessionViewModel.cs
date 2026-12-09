@@ -6,6 +6,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
 using Shiguang.App.Views;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -25,8 +26,10 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private readonly DiaryListViewModel _diaryList;
     private readonly IDiaryRepository _diaryRepository;
     private readonly IFilePickerService _filePickerService;
+    private readonly ICameraCaptureService? _cameraCaptureService;
     private readonly MobileCardActionsViewModel _cardActions;
     private readonly TemplateLibraryViewModel? _templateLibrary;
+    private readonly ISettingsService? _settingsService;
     private DateOnly _templateTargetDate;
 
     [ObservableProperty]
@@ -34,6 +37,35 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
     [ObservableProperty]
     private bool _isTemplateSheetOpen;
+
+    /// <summary>
+    /// The mode a blank new entry will be created in (MDLive
+    /// fallback): chosen in the template sheet, defaulted from the
+    /// persisted last choice, and persisted again whenever it
+    /// changes. Template-picked entries stay rich text (templates
+    /// are an HTML library); this only governs blank creation.
+    /// </summary>
+    [ObservableProperty]
+    private bool _newEntryUsesMarkdown;
+
+    public bool NewEntryUsesRichText => !NewEntryUsesMarkdown;
+
+    partial void OnNewEntryUsesMarkdownChanged(bool value)
+    {
+        OnPropertyChanged(nameof(NewEntryUsesRichText));
+        if (_settingsService is not null)
+        {
+            _ = _settingsService.SetAsync(
+                SettingKeys.NewEntryEditorMode,
+                value ? nameof(EntryEditorMode.Markdown) : nameof(EntryEditorMode.RichText));
+        }
+    }
+
+    [RelayCommand]
+    private void SelectNewEntryRichText() => NewEntryUsesMarkdown = false;
+
+    [RelayCommand]
+    private void SelectNewEntryMarkdown() => NewEntryUsesMarkdown = true;
 
     [ObservableProperty]
     private bool _isMetaSheetOpen;
@@ -50,14 +82,18 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         IFilePickerService filePickerService,
         MobileCardActionsViewModel cardActions,
         ITemplateService? templateService = null,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        ISettingsService? settingsService = null,
+        ICameraCaptureService? cameraCaptureService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         DiaryEditor = diaryEditor;
         _diaryList = diaryList;
         _diaryRepository = diaryRepository;
         _filePickerService = filePickerService;
+        _cameraCaptureService = cameraCaptureService;
         _cardActions = cardActions;
+        _settingsService = settingsService;
         _templateLibrary = templateService is null
             ? null
             : new TemplateLibraryViewModel(templateService, Localizer);
@@ -236,6 +272,13 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             await _templateLibrary.LoadAsync();
         }
 
+        if (_settingsService is not null)
+        {
+            var saved = await _settingsService.GetAsync(
+                SettingKeys.NewEntryEditorMode, nameof(EntryEditorMode.RichText));
+            NewEntryUsesMarkdown = saved == nameof(EntryEditorMode.Markdown);
+        }
+
         IsTemplateSheetOpen = true;
     }
 
@@ -253,7 +296,9 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private async Task PickBlankTemplateAsync()
     {
         IsTemplateSheetOpen = false;
-        await CreateEntryForDateAsync(_templateTargetDate, null);
+        await CreateEntryForDateAsync(
+            _templateTargetDate, null,
+            NewEntryUsesMarkdown ? EntryEditorMode.Markdown : EntryEditorMode.RichText);
     }
 
     [RelayCommand]
@@ -313,12 +358,14 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// so pin CurrentDate to the target date first — the same pattern
     /// the FAB path uses for today.
     /// </summary>
-    public async Task CreateEntryForDateAsync(DateOnly date, string? templateContent = null)
+    public async Task CreateEntryForDateAsync(
+        DateOnly date, string? templateContent = null,
+        EntryEditorMode editorMode = EntryEditorMode.RichText)
     {
         try
         {
             _diaryList.CurrentDate = date;
-            var entry = await _diaryList.CreateNewEntryAsync(templateContent);
+            var entry = await _diaryList.CreateNewEntryAsync(templateContent, editorMode);
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
             EntryCreated?.Invoke(this, EventArgs.Empty);
@@ -432,12 +479,19 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     }
 
     // ---- Editor insert bar (mobile, sits above the keyboard) ----
-    // Mirrors eDiary's Android editor: quick inserts while typing. Only the
-    // actions the WebView editor natively supports are wired: image (same
-    // picker + attachment pipeline as the desktop Insert Image command),
-    // divider and code block (JS exec commands), and date / time (plain text
-    // at the caret). Tables and generic file attachments have no editor
-    // support, so they are deliberately not offered.
+    // Mirrors eDiary's Android editor: quick inserts while typing:
+    // image (picker + attachment pipeline), attachment and photo
+    // (Phase 2 package C: generic-file cards and the native
+    // TakePicture channel), divider and code block (JS exec
+    // commands), and date / time (plain text at the caret). Tables
+    // still have no editor support and are not offered.
+
+    /// <summary>
+    /// Whether the photo entry shows in the insert bar. Live query of
+    /// the platform capture service: no camera channel (desktop /
+    /// unsupported head) keeps the entry hidden.
+    /// </summary>
+    public bool CanCapturePhoto => _cameraCaptureService?.CanCapture ?? false;
 
     [RelayCommand]
     private async Task InsertImageAsync()
@@ -477,6 +531,75 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEditorSessionViewModel.InsertImageAsync", ex);
+            StatusMessageRequested?.Invoke(Localizer.GetFormatString("Shell.Status.InsertFailedDetail", ex.Message));
+        }
+    }
+
+    [RelayCommand]
+    private async Task InsertAttachmentAsync()
+    {
+        if (!DiaryEditor.HasEntry)
+        {
+            return;
+        }
+
+        try
+        {
+            // Same byte-based pick as images (Android content:// URIs
+            // have no readable path); any file type is allowed.
+            var picked = await _filePickerService.PickFileContentAsync(
+                new FilePickerRequest(Localizer.GetString("Dialog.InsertAttachment"), ["*.*"], Localizer.GetString("Dialog.FileTypeAllFiles")));
+            if (picked is null)
+            {
+                // Picker cancelled: stay silent.
+                return;
+            }
+
+            var result = await DiaryEditor.InsertAttachmentFromFileAsync(picked.Bytes, picked.FileName);
+            StatusMessageRequested?.Invoke(result is null
+                ? Localizer.GetString("Shell.Status.InsertFailed")
+                : Localizer.GetString("Shell.Status.AttachmentInserted"));
+        }
+        catch (Shiguang.Core.Attachments.AttachmentTooLargeException)
+        {
+            StatusMessageRequested?.Invoke(Localizer.GetString("Shell.Status.AttachmentTooLarge"));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEditorSessionViewModel.InsertAttachmentAsync", ex);
+            StatusMessageRequested?.Invoke(Localizer.GetFormatString("Shell.Status.InsertFailedDetail", ex.Message));
+        }
+    }
+
+    [RelayCommand]
+    private async Task InsertPhotoAsync()
+    {
+        if (!DiaryEditor.HasEntry || _cameraCaptureService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var photo = await _cameraCaptureService.CapturePhotoAsync();
+            if (photo is null)
+            {
+                // Cancelled in the camera app: stay silent, exactly
+                // like a cancelled picker.
+                return;
+            }
+
+            // The captured bytes join the exact image pipeline the
+            // picker feeds (attachment store, body insert, save
+            // normalization) — only the source of the bytes differs.
+            var result = await DiaryEditor.InsertImageFromFileAsync(photo.Bytes, photo.FileName);
+            StatusMessageRequested?.Invoke(result is null
+                ? Localizer.GetString("Shell.Status.InsertFailed")
+                : Localizer.GetString("Shell.Status.ImageInserted"));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEditorSessionViewModel.InsertPhotoAsync", ex);
             StatusMessageRequested?.Invoke(Localizer.GetFormatString("Shell.Status.InsertFailedDetail", ex.Message));
         }
     }

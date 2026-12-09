@@ -28,6 +28,7 @@ public partial class MainView : UserControl
         // The file picker service needs a TopLevel to reach the StorageProvider.
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
+        TopLevelFileOpenService.TopLevel = TopLevel.GetTopLevel(this);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
