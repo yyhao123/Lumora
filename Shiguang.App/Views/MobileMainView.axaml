@@ -1875,7 +1875,8 @@
            editor's NativeWebView surface leaves composition and cannot
            punch through the info overlay; it reappears on info close only
            if the editor session is still open. -->
-      <Grid RowDefinitions="Auto,Auto,*,Auto"
+      <Grid x:Name="EditorPageGrid"
+            RowDefinitions="Auto,Auto,*,Auto"
             Background="{DynamicResource SgPanelBackground}"
             IsVisible="{Binding ShowEditorPage}">
         <Border Padding="8,6"
@@ -1910,7 +1911,8 @@
              hidden on mobile (ShowMetaBar=false); this chip row replaces it,
              bound to the same DiaryEditorViewModel properties so changes
              persist through the existing save / auto-save path. -->
-        <ScrollViewer Grid.Row="1"
+        <ScrollViewer x:Name="MetaChipsScroller"
+                      Grid.Row="1"
                       Background="{DynamicResource SgSurfaceAlt}"
                       VerticalScrollBarVisibility="Disabled"
                       HorizontalScrollBarVisibility="Auto">
@@ -1959,7 +1961,8 @@
              up directly above the keyboard. Seven entries no longer fit
              side by side, so the row scrolls horizontally; every button
              stays fully reachable by swiping. -->
-        <Border Grid.Row="3"
+        <Border x:Name="InsertBarBorder"
+                Grid.Row="3"
                 Background="{DynamicResource SgBackground}"
                 BorderBrush="{DynamicResource SgBorder}"
                 BorderThickness="0,1,0,0">
@@ -2013,6 +2016,170 @@
                       MinWidth="76"
                       Command="{Binding Editor.InsertTimeCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+
+        <!-- Merged action bar (keyboard-slim mode, Markdown only):
+             when the soft keyboard is up, the page is height-starved
+             (see 编辑页键盘态瘦身方案.md). The chip row collapses and
+             this single horizontally scrolling row replaces BOTH the
+             insert bar above and the native Markdown toolbar row
+             inside the editor view, so no entry is lost while the
+             text surface reclaims the height. Insert entries bind the
+             same session commands as the insert bar; format entries
+             forward to DiaryEditorView.ApplyNativeMdToolbarAction.
+             Every button is Focusable=False — a focusable button
+             would pull focus (and the selection) out of the native
+             text box and drop the keyboard, the exact failure the
+             native toolbar's Focusable=False already guards against.
+             Visibility is driven from code-behind
+             (ApplyKeyboardSlimState); rich-text mode never shows it. -->
+        <Border x:Name="MergedBarBorder"
+                Grid.Row="3"
+                Background="{DynamicResource SgBackground}"
+                BorderBrush="{DynamicResource SgBorder}"
+                BorderThickness="0,1,0,0"
+                IsVisible="False">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal">
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertImageCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Image}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertAttachmentCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Attachment}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.CanCapturePhoto}"
+                      Command="{Binding Editor.InsertPhotoCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Photo}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertDividerCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Divider}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertCodeBlockCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Code}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertDateCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.InsertDate}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertTimeCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Border Width="1"
+                      Margin="4,10"
+                      Background="{DynamicResource SgBorder}" />
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="52"
+                      Tag="bold"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="B"
+                           FontWeight="Bold"
+                           HorizontalAlignment="Center"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="52"
+                      Tag="italic"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="I"
+                           FontStyle="Italic"
+                           HorizontalAlignment="Center"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="52"
+                      Tag="heading"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="H"
+                           HorizontalAlignment="Center"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="52"
+                      Tag="bullet"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="•"
+                           HorizontalAlignment="Center"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="52"
+                      Tag="quote"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="&gt;"
+                           HorizontalAlignment="Center"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="52"
+                      Tag="code"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="{}"
+                           HorizontalAlignment="Center"
+                           FontSize="15" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="64"
+                      Tag="link"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock Text="Link"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button x:Name="MergedPreviewButton"
+                      Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="64"
+                      Tag="preview"
+                      Click="OnMergedFormatButton_Click">
+                <TextBlock x:Name="MergedPreviewLabel"
+                           Text="{localize:Loc Diary.Editor.Markdown.Preview}"
                            HorizontalAlignment="Center"
                            FontSize="14" />
               </Button>
