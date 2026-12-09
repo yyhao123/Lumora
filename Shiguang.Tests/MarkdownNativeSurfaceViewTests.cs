@@ -27,6 +27,13 @@ public sealed class MarkdownNativeSurfaceViewTests
     [HostedFact]
     public void MarkdownEntry_NativePaneShown_ToolbarBoldEditsSavedSource()
     {
+        // This scenario contracts the NATIVE surface through the
+        // real shell; pin the surface switch (the shell default
+        // routes Markdown to the Vditor page while the gate runs).
+        var previousSurface = MarkdownSurfaceSelection.PreferVditor;
+        MarkdownSurfaceSelection.PreferVditor = false;
+        try
+        {
         RunSync(() =>
         {
             var fixture = MobileShellFixture.Create();
@@ -81,6 +88,11 @@ public sealed class MarkdownNativeSurfaceViewTests
 
             window.Close();
         });
+        }
+        finally
+        {
+            MarkdownSurfaceSelection.PreferVditor = previousSurface;
+        }
     }
 
     [HostedFact]

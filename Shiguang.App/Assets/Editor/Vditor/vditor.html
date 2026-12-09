@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+/* __VDITOR_INDEX_CSS__ */
+  </style>
+  <style>
+/* __VDITOR_CONTENT_DARK_CSS__ */
+  </style>
+  <style>
+    /* Shiguang overrides: the content sits on the app's paper
+       colour with the app's ink, amber stays the only accent.
+       Values mirror the dark定版 tokens the rich shell uses
+       (--sg-bg / --sg-fg in editor.html), extended to Vditor's own
+       chrome — toolbar, menus and popups take the same palette,
+       so the page reads as one surface with the rest of the app. */
+    :root {
+      --sg-vd-bg: #2F3335;
+      --sg-vd-fg: #E7EBEF;
+      --sg-vd-muted: #9AA3A8;
+      --sg-vd-accent: #F59E0B;
+      --sg-vd-panel: #26292B;
+      --sg-vd-hairline: #171A1C;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--sg-vd-bg);
+    }
+
+    #vditor {
+      height: 100%;
+    }
+
+    .vditor {
+      border: 0;
+      background-color: var(--sg-vd-bg);
+      color: var(--sg-vd-fg);
+    }
+
+    .vditor-toolbar {
+      background-color: var(--sg-vd-panel);
+      border-bottom: 1px solid var(--sg-vd-hairline);
+      padding-left: 6px;
+    }
+
+    .vditor-toolbar__item .vditor-tooltipped {
+      color: var(--sg-vd-muted);
+    }
+
+    .vditor-toolbar__item .vditor-tooltipped:hover,
+    .vditor-toolbar__item .vditor-menu--current {
+      color: var(--sg-vd-accent);
+    }
+
+    /* Menus and popups (headings list, theme pickers, …) take the
+       panel token too, not stock Vditor grey. */
+    .vditor-panel,
+    .vditor-hint {
+      background-color: var(--sg-vd-panel);
+      border: 1px solid var(--sg-vd-hairline);
+      color: var(--sg-vd-fg);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .vditor-hint button:hover {
+      color: var(--sg-vd-accent);
+    }
+
+    .vditor-wysiwyg {
+      color: var(--sg-vd-fg);
+      caret-color: var(--sg-vd-accent);
+      padding: 14px 18px 96px;
+      line-height: 1.85;
+    }
+
+    .vditor-wysiwyg a {
+      color: var(--sg-vd-accent);
+    }
+
+    .vditor-wysiwyg ::selection {
+      background: rgba(245, 158, 11, 0.35);
+    }
+
+    .vditor-reset {
+      color: var(--sg-vd-fg);
+    }
+
+    /* The toolbar is one row, permanently: stock Vditor lays its
+       toolbar out with floated items, so on a phone-width viewport
+       the toolbar elements wrap into three rows and crowd out the
+       document — the document is the page's protagonist, so the
+       toolbar never wraps. It is a flex row that scrolls
+       horizontally instead, in every state (keyboard up or down,
+       phone or desktop); every toolbar entry stays present and
+       reachable by swiping, and the toolbar config in
+       vditor-init.js is unchanged. Dropdown panels would be
+       clipped by the scroll row's overflow, so the init script
+       re-anchors open panels to the viewport under the toolbar
+       (fixed positioning) — they stay fully usable. */
+    .vditor-toolbar {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+
+    .vditor-toolbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .vditor-toolbar__item {
+      float: none;
+      flex: 0 0 auto;
+    }
+
+    /* No wrap hardening is applied to .vditor-wysiwyg's root: its
+       single white-space: pre-wrap declaration is the stock form
+       the surface ships with. The !important restatement the IR
+       surface once needed is not carried over — IR's collapse was
+       a property of its dual-layer block machinery, which wysiwyg
+       does not have (see vditor-init.js). */
+  </style>
+  <!-- Pre-placed so Vditor's setContentTheme() sees the exact href it
+       would compute for the dummy asset root and leaves it alone; the
+       real dark content styles are the inlined block above (the link
+       itself resolves nowhere — every asset on this page is inlined,
+       nothing is fetched). -->
+  <link id="vditorContentTheme" rel="stylesheet" type="text/css"
+        href="shiguang-vditor-assets/dist/css/content-theme/dark.css" />
+</head>
+<body>
+  <div id="vditor"></div>
+  <script id="vditorI18nScriptzh_CN">
+// __VDITOR_I18N_JS__
+  </script>
+  <script id="vditorLuteScript">
+// __VDITOR_LUTE_JS__
+  </script>
+  <script id="vditorIconScript">
+// __VDITOR_ICON_JS__
+  </script>
+  <script>
+// __VDITOR_INDEX_JS__
+  </script>
+  <script>
+// __VDITOR_INIT_JS__
+  </script>
+</body>
+</html>

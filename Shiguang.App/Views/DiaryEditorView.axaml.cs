@@ -82,18 +82,13 @@ public partial class DiaryEditorView : UserControl
     }
 
     /// <summary>
-    /// Whether Markdown mode uses the native Avalonia text surface
-    /// (whole-source <see cref="TextBox"/>) instead of the WebView
-    /// live-render channel. Both shells set it to true: the mobile
-    /// shell since the MDLive fallback ruling (three on-device IME
-    /// failures on the WebView channel), the desktop shell since
-    /// the WebView channel proved equally unable to accept input
-    /// there (user report after PR #26 — the channel never passed
-    /// verification on ANY host; the native surface is the one
-    /// route real devices have verified). The WebView MD channel
-    /// is now unused on both shells; its removal is a separate
-    /// decision. Rich-text mode always uses the WebView, on
-    /// every host.
+    /// Whether Markdown mode may use the native Avalonia text
+    /// surface (whole-source <see cref="TextBox"/>). Both shells
+    /// set it to true, but it only takes effect as the fallback
+    /// while <see cref="UseVditorMarkdownSurface"/> is off (see
+    /// <see cref="MarkdownSurfaceSelection"/>): with Vditor
+    /// preferred, the native pane stays wired and bound but hidden.
+    /// Rich-text mode always uses the WebView, on every host.
     /// </summary>
     public static readonly StyledProperty<bool> UseNativeMarkdownSurfaceProperty =
         AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UseNativeMarkdownSurface), defaultValue: false);
@@ -106,15 +101,34 @@ public partial class DiaryEditorView : UserControl
     }
 
     /// <summary>
+    /// Whether Markdown mode uses the Vditor page (a WebView
+    /// hosting the vendored Vditor editor) instead of the native
+    /// surface. Both shells set it from
+    /// <see cref="MarkdownSurfaceSelection.PreferVditor"/> — the
+    /// production default — and it takes precedence over
+    /// <see cref="UseNativeMarkdownSurface"/> when both are set.
+    /// Rich-text mode always uses the WebView shell, on every host.
+    /// </summary>
+    public static readonly StyledProperty<bool> UseVditorMarkdownSurfaceProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UseVditorMarkdownSurface), defaultValue: false);
+
+    public bool UseVditorMarkdownSurface
+    {
+        get => GetValue(UseVditorMarkdownSurfaceProperty);
+        set => SetValue(UseVditorMarkdownSurfaceProperty, value);
+    }
+
+    /// <summary>
     /// Keyboard-slim mode (mobile editor page, keyboard up): the
     /// shell collapses its own chrome (meta chip row) and merges
     /// this view's native-Markdown toolbar row into the shell's
     /// single merged action bar, so the toolbar row inside the
     /// native pane hides and the text box reclaims its height.
-    /// Defaults to false; only the mobile shell ever sets it (the
-    /// shell forwards the format actions through
-    /// <see cref="ApplyNativeMdToolbarAction"/> instead). Desktop
-    /// hosts never set it — zero change there.
+    /// This concerns the native surface only: on the Vditor
+    /// surface the merged bar never appears and the page needs no
+    /// slimming signal — its toolbar is a single scrolling row
+    /// permanently. Defaults to false; only the mobile shell ever
+    /// sets it. Desktop hosts never set it — zero change there.
     /// </summary>
     public static readonly StyledProperty<bool> KeyboardSlimProperty =
         AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(KeyboardSlim), defaultValue: false);
@@ -137,6 +151,14 @@ public partial class DiaryEditorView : UserControl
     // 2026-12-06 device crash) and holds the work owed to the next
     // loaded page. See EditorWebViewGate for the full contract.
     private readonly EditorWebViewGate _gate = new();
+
+    // The Vditor page runs on its own gate + sync tracker: its
+    // page lifecycle is independent of the rich shell's (either
+    // adapter can be recreated while the other lives), and its save
+    // semantics are dirty-gated (see VditorDocumentSync).
+    private readonly EditorWebViewGate _vditorGate = new();
+    private readonly VditorDocumentSync _vditorSync = new();
+    private bool _isFlushingVditor;
     private DiaryEditorViewModel? _currentViewModel;
     private bool _isApplyingDocument;
     private bool _isAutoSaving;
@@ -173,11 +195,6 @@ public partial class DiaryEditorView : UserControl
     private bool _nativeApplyingHistory;
     private const int NativeHistoryLimit = 100;
 
-    // Markdown live-render channel (batch 1): the epoch of the MD
-    // document most recently pushed into the shell. md-* reports
-    // carrying any other epoch are stale and dropped (design §3.2).
-    private long _markdownEpoch;
-
     // Global theme (package F): the palette comes from the view-model
     // (which owns the theme service); the editor palette is pushed
     // into the page with the appearance apply, the preview
@@ -204,6 +221,12 @@ public partial class DiaryEditorView : UserControl
         EditorWebView.NavigationCompleted += OnWebViewNavigationCompleted;
         EditorWebView.ProcessTerminated += OnWebViewProcessTerminated;
         EditorWebView.WebMessageReceived += OnWebViewMessageReceived;
+
+        VditorWebView.AdapterCreated += OnVditorAdapterCreated;
+        VditorWebView.AdapterDestroyed += OnVditorAdapterDestroyed;
+        VditorWebView.NavigationStarted += OnVditorNavigationStarted;
+        VditorWebView.ProcessTerminated += OnVditorProcessTerminated;
+        VditorWebView.WebMessageReceived += OnVditorMessageReceived;
 
         // Native Markdown surface editing rules (list continuation,
         // auto-pairing): tunnel handlers so they can intercept Enter
@@ -247,6 +270,12 @@ public partial class DiaryEditorView : UserControl
             ApplyDocumentSurfaceState();
         }
 
+        if (change.Property == UseVditorMarkdownSurfaceProperty)
+        {
+            ApplyDocumentSurfaceState();
+            _ = ApplyVditorDocumentAsync();
+        }
+
         if (change.Property == KeyboardSlimProperty)
         {
             NativeMdToolbar.IsVisible = !change.GetNewValue<bool>();
@@ -285,6 +314,9 @@ public partial class DiaryEditorView : UserControl
             NativeMdPane.Margin = new Thickness(28, 6, 28, 26);
             NativeMdPane.BorderThickness = new Thickness(0);
             NativeMdPane.Background = null;
+            VditorPane.Margin = new Thickness(28, 6, 28, 26);
+            VditorPane.BorderThickness = new Thickness(0);
+            VditorPane.Background = null;
         }
         else
         {
@@ -310,6 +342,11 @@ public partial class DiaryEditorView : UserControl
             NativeMdPane.BorderThickness = new Thickness(1);
             NativeMdPane.CornerRadius = new CornerRadius(2);
             NativeMdPane.Background = ThemeBrush("SgSurface");
+            VditorPane.Margin = new Thickness(18, 16, 12, 12);
+            VditorPane.BorderBrush = ThemeBrush("SgBorder");
+            VditorPane.BorderThickness = new Thickness(1);
+            VditorPane.CornerRadius = new CornerRadius(2);
+            VditorPane.Background = ThemeBrush("SgSurface");
         }
     }
 
@@ -339,10 +376,11 @@ public partial class DiaryEditorView : UserControl
 
         // One-shot scripts queued against the previous view-model
         // (inserts composed for the previous entry) must never land
-        // in the new one. The owed document/appearance applies stay:
-        // their payloads are read from the NEW view-model when the
-        // flush executes.
+        // in the new one — on either page. The owed
+        // document/appearance applies stay: their payloads are read
+        // from the NEW view-model when the flush executes.
         _gate.DropQueuedScripts();
+        _vditorGate.DropQueuedScripts();
         if (_currentViewModel is null)
         {
             ResetNativeHistory();
@@ -362,6 +400,7 @@ public partial class DiaryEditorView : UserControl
         ApplyAutoSaveSettings();
         _ = ApplyCurrentDocumentAsync();
         _ = ApplyEditorAppearanceAsync();
+        _ = ApplyVditorDocumentAsync();
     }
 
     private async void OnSaveRequested(object? sender, EventArgs e)
@@ -373,13 +412,14 @@ public partial class DiaryEditorView : UserControl
 
         if (_currentViewModel.IsMarkdownMode)
         {
-            // Native surface: the binding already keeps the source in
-            // the view-model — pulling from the WebView here would
-            // overwrite the user's edits with the hidden page's stale
-            // copy. WebView-channel hosts pull as before.
-            if (!IsNativeMarkdownActive)
+            // Vditor page: pull only when the page reported edits
+            // (an unedited document is never rewritten — see
+            // VditorDocumentSync). Native surface: the binding
+            // already keeps the source in the view-model, so there
+            // is nothing to pull.
+            if (IsVditorMarkdownActive)
             {
-                _currentViewModel.AcceptPulledMarkdownSource(await GetMdSourceAsync());
+                await PullVditorValueIfDirtyAsync();
             }
 
             await _currentViewModel.SaveAsync();
@@ -392,6 +432,23 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnEditorCommandRequested(object? sender, string command)
     {
+        if (IsVditorMarkdownActive)
+        {
+            // The insert bar's commands, inserted into the
+            // Vditor page as Markdown source at its caret.
+            switch (command)
+            {
+                case EditorCommands.Divider:
+                    await ExecuteVditorScriptAsync(VditorScript.InsertValue("\n\n---\n\n"));
+                    break;
+                case EditorCommands.Code:
+                    await ExecuteVditorScriptAsync(VditorScript.InsertValue("\n```\n\n```\n"));
+                    break;
+            }
+
+            return;
+        }
+
         if (IsNativeMarkdownActive)
         {
             // Insert commands, translated to Markdown source; undo /
@@ -425,6 +482,12 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnTextInsertRequested(object? sender, string text)
     {
+        if (IsVditorMarkdownActive)
+        {
+            await ExecuteVditorScriptAsync(VditorScript.InsertValue(text));
+            return;
+        }
+
         if (IsNativeMarkdownActive)
         {
             InsertIntoNativeMd(text);
@@ -436,6 +499,12 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnImageInsertRequested(object? sender, Shiguang.Core.Attachments.EditorImageInsertResult result)
     {
+        if (IsVditorMarkdownActive)
+        {
+            await ExecuteVditorScriptAsync(VditorScript.InsertValue($"![image]({result.StoredSource})"));
+            return;
+        }
+
         if (IsNativeMarkdownActive)
         {
             // Markdown form of the same attachment insert: the stored
@@ -451,6 +520,13 @@ public partial class DiaryEditorView : UserControl
 
     private async void OnAttachmentInsertRequested(object? sender, Shiguang.Core.Attachments.EditorAttachmentInsertResult result)
     {
+        if (IsVditorMarkdownActive)
+        {
+            await ExecuteVditorScriptAsync(
+                VditorScript.InsertValue($"[附件: {result.DisplayName}]({result.StoredSource})"));
+            return;
+        }
+
         if (IsNativeMarkdownActive)
         {
             // Markdown form of the card: a labelled link the render
@@ -474,11 +550,14 @@ public partial class DiaryEditorView : UserControl
             return;
         }
 
-        // Native-surface Markdown needs no WebView page at all: the
-        // binding keeps the source in the view-model, so readiness
-        // of the (hidden) page must not gate its auto-save.
-        var nativeMd = viewModel.IsMarkdownMode && IsNativeMarkdownActive;
-        if (!viewModel.AutoSaveEnabled || _isApplyingDocument || (!nativeMd && !_gate.IsPageReady))
+        // Surface Markdown (native pane or Vditor page) is not
+        // served by the rich shell's page: the native binding / the
+        // Vditor page's own reports keep the source in the
+        // view-model, so readiness of the (hidden) shell page must
+        // not gate its auto-save.
+        var surfaceMd = viewModel.IsMarkdownMode
+            && (IsNativeMarkdownActive || IsVditorMarkdownActive);
+        if (!viewModel.AutoSaveEnabled || _isApplyingDocument || (!surfaceMd && !_gate.IsPageReady))
         {
             return;
         }
@@ -488,9 +567,9 @@ public partial class DiaryEditorView : UserControl
         {
             if (viewModel.IsMarkdownMode)
             {
-                if (!nativeMd)
+                if (IsVditorMarkdownActive)
                 {
-                    viewModel.AcceptPulledMarkdownSource(await GetMdSourceAsync());
+                    await PullVditorValueIfDirtyAsync();
                 }
 
                 await viewModel.SaveAsync(isAutoSave: true);
@@ -587,6 +666,7 @@ public partial class DiaryEditorView : UserControl
         }
 
         await ApplyCurrentDocumentAsync();
+        await ApplyVditorDocumentAsync();
     }
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -599,6 +679,7 @@ public partial class DiaryEditorView : UserControl
         if (e.PropertyName is nameof(DiaryEditorViewModel.IsMarkdownMode))
         {
             ApplyDocumentSurfaceState();
+            _ = ApplyVditorDocumentAsync();
         }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownSource))
@@ -709,43 +790,6 @@ public partial class DiaryEditorView : UserControl
                 }
 
                 break;
-
-            case EditorBridgeMessages.MdContentChanged:
-                // Only the live MD document may move the source:
-                // wrong mode, stale epoch or a non-increasing
-                // revision are dropped by the view-model.
-                if (message.Source is not null)
-                {
-                    _currentViewModel.ApplyMarkdownContentChanged(
-                        message.Epoch, message.Revision, message.Source);
-                }
-
-                break;
-
-            case EditorBridgeMessages.MdRenderRequest:
-                if (!_currentViewModel.IsMarkdownMode
-                    || message.Epoch != _markdownEpoch
-                    || message.Slice is null)
-                {
-                    return;
-                }
-
-                var rendered = _currentViewModel.RenderMarkdownBlock(message.Slice);
-                if (rendered is null)
-                {
-                    return;
-                }
-
-                var spanMapJson = JsonSerializer.Serialize(rendered.SpanMap, JsonOptions);
-                var htmlBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(rendered.Html));
-                await ExecuteEditorScriptAsync(EditorScript.ApplyMdBlockHtml(
-                    message.BlockId, message.Epoch, htmlBase64, spanMapJson));
-                break;
-
-            case EditorBridgeMessages.MdSelectionState:
-                // Accepted for protocol completeness; the MD toolbar
-                // highlighting lands with the batch-2 operators.
-                break;
         }
     }
 
@@ -768,9 +812,9 @@ public partial class DiaryEditorView : UserControl
 
         if (_currentViewModel.IsMarkdownMode)
         {
-            if (!IsNativeMarkdownActive)
+            if (IsVditorMarkdownActive)
             {
-                _currentViewModel.AcceptPulledMarkdownSource(await GetMdSourceAsync());
+                await PullVditorValueIfDirtyAsync();
             }
 
             await _currentViewModel.SaveAsync();
@@ -810,40 +854,51 @@ public partial class DiaryEditorView : UserControl
         ApplyDocumentSurfaceState();
     }
 
-    /// <summary>True while Markdown input is happening on the native surface (both shells).</summary>
+    /// <summary>
+    /// True while Markdown input is happening on the native surface.
+    /// The Vditor page takes precedence when both surfaces are
+    /// enabled (both shells set both; the switch decides).
+    /// </summary>
     private bool IsNativeMarkdownActive =>
-        UseNativeMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
+        !UseVditorMarkdownSurface && UseNativeMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
+
+    /// <summary>True while Markdown input is happening on the Vditor page.</summary>
+    private bool IsVditorMarkdownActive =>
+        UseVditorMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
 
     /// <summary>
     /// The desktop format bar drives the WebView rich channel (font
     /// pickers feed the page appearance, its buttons send exec()
-    /// scripts); on the native Markdown surface it has nothing to
-    /// act on — the surface carries its own toolbar — so it hides
-    /// while the native surface is active. Hosts that suppress the
+    /// scripts); on either Markdown surface it has nothing to act
+    /// on — each surface carries its own toolbar — so it hides
+    /// while a Markdown surface is active. Hosts that suppress the
     /// bar entirely (mobile) are unaffected.
     /// </summary>
     private void ApplyFormatBarVisibility()
     {
-        FormatBar.IsVisible = ShowFormatBar && !IsNativeMarkdownActive;
+        FormatBar.IsVisible = ShowFormatBar && !IsNativeMarkdownActive && !IsVditorMarkdownActive;
     }
 
     /// <summary>
     /// Single source of truth for which document surface is visible:
-    /// the native Markdown pane (native-surface hosts in Markdown
-    /// mode), otherwise the WebView RichPane — hidden entirely while
-    /// the mode-switch prompt is open (native-composition occlusion,
-    /// see ApplyModeSwitchPromptOverlayState). The native preview
-    /// WebView follows the same occlusion rule as the RichPane.
+    /// the Vditor page (Vditor hosts in Markdown mode), else the
+    /// native Markdown pane (fallback hosts in Markdown mode),
+    /// otherwise the WebView RichPane. Both WebView panes are hidden
+    /// entirely while the mode-switch prompt is open (native-composition
+    /// occlusion, see ApplyModeSwitchPromptOverlayState); the native
+    /// preview WebView follows the same occlusion rule as the RichPane.
     /// Becoming natively active focuses the text box so the platform
     /// raises the keyboard on entry, like any other edit page.
     /// </summary>
     private void ApplyDocumentSurfaceState()
     {
+        var vditor = IsVditorMarkdownActive;
         var native = IsNativeMarkdownActive;
         var promptOpen = _currentViewModel is { IsModeSwitchPromptOpen: true };
         var wasNativeVisible = NativeMdPane.IsVisible;
+        VditorPane.IsVisible = vditor && !promptOpen;
         NativeMdPane.IsVisible = native;
-        RichPane.IsVisible = !native && !promptOpen;
+        RichPane.IsVisible = !vditor && !native && !promptOpen;
         ApplyFormatBarVisibility();
         NativeMdPreviewWebView.IsVisible = native && _nativeMdPreviewOn && !promptOpen;
         NativeMdTextBox.IsVisible = !_nativeMdPreviewOn || !native;
@@ -851,6 +906,240 @@ public partial class DiaryEditorView : UserControl
         {
             Dispatcher.UIThread.Post(() => NativeMdTextBox.Focus());
         }
+    }
+
+    // ---- Vditor page -----------------------------------------------
+
+    private void OnVditorAdapterCreated(object? sender, WebViewAdapterEventArgs e)
+    {
+        // Same contract as the rich shell: a (re)created adapter is a
+        // brand-new navigation, so no page is scriptable until the
+        // page itself reports ready.
+        _vditorGate.MarkPageGone();
+        VditorWebView.NavigateToString(VditorShell.LoadPageHtml());
+    }
+
+    private void OnVditorAdapterDestroyed(object? sender, WebViewAdapterEventArgs e)
+    {
+        _vditorGate.MarkPageGone();
+    }
+
+    private void OnVditorNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
+    {
+        _vditorGate.MarkPageGone();
+    }
+
+    private void OnVditorProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
+    {
+        _vditorGate.MarkPageGone();
+    }
+
+    private async void OnVditorMessageReceived(object? sender, WebMessageReceivedEventArgs e)
+    {
+        if (_currentViewModel is null || string.IsNullOrWhiteSpace(e.Body))
+        {
+            return;
+        }
+
+        VditorBridgeMessage? message;
+        try
+        {
+            message = JsonSerializer.Deserialize<VditorBridgeMessage>(e.Body, JsonOptions);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (message is null)
+        {
+            return;
+        }
+
+        switch (message.Type)
+        {
+            case VditorBridgeMessages.VditorReady:
+                _vditorGate.MarkPageReady();
+                await ApplyVditorDocumentAsync();
+                break;
+
+            case VditorBridgeMessages.VditorContentChanged:
+                if (!IsVditorMarkdownActive || message.Source is null)
+                {
+                    return;
+                }
+
+                _vditorSync.NoteContentChanged();
+                if (!_vditorSync.IsApplying)
+                {
+                    // Keep the view-model's source current: entry
+                    // switches and the dirty indicator read it, and
+                    // a save that finds the page gone still saves
+                    // the latest reported text.
+                    _currentViewModel.AcceptPulledMarkdownSource(message.Source);
+                }
+
+                break;
+        }
+    }
+
+    private Task ApplyVditorDocumentAsync()
+    {
+        // Coalesced like the rich gate: repeated requests while the
+        // page is loading produce ONE apply, of the latest document.
+        _vditorGate.RequestDocumentApply();
+        return FlushVditorGateAsync();
+    }
+
+    private Task ExecuteVditorScriptAsync(string script)
+    {
+        _vditorGate.EnqueueScript(script);
+        return FlushVditorGateAsync();
+    }
+
+    /// <summary>
+    /// The Vditor counterpart of <see cref="FlushGateAsync"/>: drains
+    /// the gate page's owed work while it reports a loaded page, with
+    /// the same abort-and-retry net.
+    /// </summary>
+    private async Task FlushVditorGateAsync()
+    {
+        if (_isFlushingVditor)
+        {
+            return;
+        }
+
+        _isFlushingVditor = true;
+        try
+        {
+            while (_vditorGate.IsPageReady)
+            {
+                var work = _vditorGate.DrainWork();
+                if (work.Count == 0)
+                {
+                    break;
+                }
+
+                for (var i = 0; i < work.Count; i++)
+                {
+                    try
+                    {
+                        await ExecuteVditorWorkItemAsync(work[i]);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        var remaining = new List<EditorWorkItem>(work.Count - i);
+                        for (var j = i; j < work.Count; j++)
+                        {
+                            remaining.Add(work[j]);
+                        }
+
+                        _vditorGate.AbortWork(remaining);
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _isFlushingVditor = false;
+        }
+    }
+
+    private async Task ExecuteVditorWorkItemAsync(EditorWorkItem item)
+    {
+        switch (item.Kind)
+        {
+            case EditorWorkKind.Document:
+                if (_currentViewModel is null || !_currentViewModel.IsMarkdownMode)
+                {
+                    return;
+                }
+
+                _vditorSync.BeginApply();
+                try
+                {
+                    var payload = Convert.ToBase64String(
+                        Encoding.UTF8.GetBytes(_currentViewModel.MarkdownSource));
+                    await VditorWebView.InvokeScript(VditorScript.SetContentFromBase64(payload));
+                }
+                finally
+                {
+                    _vditorSync.EndApply();
+                }
+
+                break;
+
+            case EditorWorkKind.Script:
+                if (item.Script is not null)
+                {
+                    await VditorWebView.InvokeScript(item.Script);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The dirty-gated pull behind every save path: only a page that
+    /// reported user edits is asked for its (authoritative, possibly
+    /// normalised) value. An unedited document is never pulled, so
+    /// its stored bytes survive a save untouched.
+    /// </summary>
+    private async Task PullVditorValueIfDirtyAsync()
+    {
+        if (_currentViewModel is null || !_vditorSync.ShouldPullForSave(_vditorGate.IsPageReady))
+        {
+            return;
+        }
+
+        var value = await GetVditorValueAsync();
+        _currentViewModel.AcceptPulledMarkdownSource(value);
+        _vditorSync.NotePulled();
+    }
+
+    private async Task<string> GetVditorValueAsync()
+    {
+        if (!_vditorGate.IsPageReady || _currentViewModel is null)
+        {
+            return _currentViewModel?.MarkdownSource ?? string.Empty;
+        }
+
+        string? raw;
+        try
+        {
+            raw = await VditorWebView.InvokeScript(VditorScript.GetValue);
+        }
+        catch (InvalidOperationException)
+        {
+            // The page died without an event reaching us: believe the
+            // exception, re-pend the apply, save what the view-model
+            // holds (kept current by the page's edit reports).
+            _vditorGate.MarkPageGone();
+            _vditorGate.RequestDocumentApply();
+            return _currentViewModel.MarkdownSource;
+        }
+
+        if (string.IsNullOrEmpty(raw))
+        {
+            return _currentViewModel.MarkdownSource;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? _currentViewModel.MarkdownSource;
+        }
+        catch (JsonException)
+        {
+            return raw;
+        }
+    }
+
+    private sealed class VditorBridgeMessage
+    {
+        public string Type { get; set; } = string.Empty;
+
+        public string? Source { get; set; }
     }
 
     // ---- Native Markdown surface ----------------------------------
@@ -1097,6 +1386,15 @@ public partial class DiaryEditorView : UserControl
     private static readonly RoutedEventArgs SyntheticRoutedEventArgs = new();
 
     /// <summary>
+    /// One-shot scripts currently queued for the Vditor page
+    /// (inserts composed while no page is loaded). Exposed so the
+    /// wiring tests can prove insert routing on hosts where the
+    /// WebView never becomes ready; on device the queue drains the
+    /// moment the page reports ready.
+    /// </summary>
+    public int PendingVditorScriptCount => _vditorGate.PendingScriptCount;
+
+    /// <summary>
     /// Flips the native surface between its editing and preview
     /// halves. The preview document is rebuilt on every entry (the
     /// view-model's Markdig fragment for the current source, in the
@@ -1296,41 +1594,6 @@ public partial class DiaryEditorView : UserControl
         }
     }
 
-    private async Task<string> GetMdSourceAsync()
-    {
-        if (!_gate.IsPageReady || _currentViewModel is null)
-        {
-            return _currentViewModel?.MarkdownSource ?? string.Empty;
-        }
-
-        string? raw;
-        try
-        {
-            raw = await EditorWebView.InvokeScript(EditorScript.GetMdSource);
-        }
-        catch (InvalidOperationException)
-        {
-            _gate.MarkPageGone();
-            _gate.RequestDocumentApply();
-            _gate.RequestAppearanceApply();
-            return _currentViewModel.MarkdownSource;
-        }
-
-        if (string.IsNullOrEmpty(raw))
-        {
-            return _currentViewModel.MarkdownSource;
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? _currentViewModel.MarkdownSource;
-        }
-        catch (JsonException)
-        {
-            return raw;
-        }
-    }
-
     private string FallbackEditorHtml()
     {
         var html = _currentViewModel?.EditorHtml;
@@ -1422,25 +1685,15 @@ public partial class DiaryEditorView : UserControl
                 _isApplyingDocument = true;
                 try
                 {
-                    if (_currentViewModel.IsMarkdownMode)
-                    {
-                        // MD channel: pick the root, then load the
-                        // source into MdDocument under a fresh epoch
-                        // (in-flight replies for older epochs die on
-                        // the epoch check in the page and here).
-                        _markdownEpoch = _currentViewModel.BeginMarkdownDocument();
-                        await EditorWebView.InvokeScript(EditorScript.SetDocumentMode("markdown"));
-                        var sourcePayload = Convert.ToBase64String(
-                            Encoding.UTF8.GetBytes(_currentViewModel.MarkdownSource));
-                        await EditorWebView.InvokeScript(
-                            EditorScript.SetMarkdownDocument(sourcePayload, _markdownEpoch));
-                    }
-                    else
-                    {
-                        await EditorWebView.InvokeScript(EditorScript.SetDocumentMode("rich"));
-                        var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_currentViewModel.EditorHtml));
-                        await EditorWebView.InvokeScript(EditorScript.SetContentFromBase64(payload));
-                    }
+                    // Rich channel only: Markdown mode is served by
+                    // the Vditor page / the native surface, never by
+                    // this page, so a document apply here is always
+                    // the rich document. (In Markdown mode the flush
+                    // still runs — the owed apply simply re-pushes
+                    // the rich form the hidden page will show if the
+                    // mode flips back.)
+                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_currentViewModel.EditorHtml));
+                    await EditorWebView.InvokeScript(EditorScript.SetContentFromBase64(payload));
                 }
                 finally
                 {
@@ -1532,19 +1785,6 @@ public partial class DiaryEditorView : UserControl
 
         // Attachment channel payload (attachment-open).
         public string? AttachmentId { get; set; }
-
-        // Markdown channel payloads (md-* messages).
-        public long Epoch { get; set; }
-
-        public long Revision { get; set; }
-
-        public string? Source { get; set; }
-
-        public long BlockId { get; set; }
-
-        public string? SourceHash { get; set; }
-
-        public string? Slice { get; set; }
     }
 
     private sealed class EditorSelectionState

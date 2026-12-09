@@ -345,22 +345,33 @@
                                Background="{DynamicResource SgEditorBackground}" />
           </Border>
 
-        <!-- Native Markdown surface (UseNativeMarkdownSurface, set
-             by BOTH shells): the WebView live-render channel never
-             became usable on any real device — on Android the
-             activation entry point was unreachable and the IME
-             never engaged (MDLive fallback), and on desktop it
-             rendered blocks that accepted no input at all (user
-             report after PR #26). Markdown mode is therefore a
-             native Avalonia text surface over the whole source on
-             every shell; the platform owns focus and input here,
-             exactly as it does for every other text box in the app.
-             The WebView MD channel remains in the tree but is
-             unused on both shells, pending a removal ruling. The
-             preview half reuses the package-D preview document
-             (Markdig fragment in an HtmlDocumentBuilder document)
-             in a read-only WebView — display only, it holds no
-             edits. -->
+        <!-- Vditor pane: a second WebView hosting the vendored
+             Vditor wysiwyg editor page — the production Markdown
+             surface on both shells while
+             MarkdownSurfaceSelection.PreferVditor holds; the native
+             surface below is the fallback. The pane is hidden
+             whenever another surface is active and while the
+             mode-switch prompt is open (native-composition
+             occlusion, same rule as RichPane). -->
+        <Border x:Name="VditorPane"
+                Grid.Row="1"
+                Margin="28,6,28,26"
+                BorderThickness="0"
+                Background="Transparent"
+                IsVisible="False">
+          <web:NativeWebView x:Name="VditorWebView"
+                             Background="{DynamicResource SgEditorBackground}" />
+        </Border>
+
+        <!-- Native Markdown surface: the fallback Markdown editor
+             (whole-source Avalonia TextBox; the platform owns focus
+             and input here, exactly as it does for every other text
+             box in the app). Both shells wire it, and it becomes
+             the active surface only when the Vditor switch is off
+             (MarkdownSurfaceSelection). Its preview half reuses the
+             package-D preview document (Markdig fragment in an
+             HtmlDocumentBuilder document) in a read-only WebView —
+             display only, it holds no edits. -->
         <Border x:Name="NativeMdPane"
                 Grid.Row="1"
                 Margin="28,6,28,26"

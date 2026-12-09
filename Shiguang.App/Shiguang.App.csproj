@@ -19,6 +19,22 @@
     <EmbeddedResource Include="Assets\Editor\editor.js" />
   </ItemGroup>
 
+  <!-- The Vditor page (the production Markdown surface):
+       vendored Vditor 4.0.1 core assets, loaded through manifest
+       resources by VditorShell under the same discipline as the
+       editor shell above. Licenses: see the directory's
+       THIRD-PARTY-NOTICES.txt. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Editor\Vditor\vditor.html" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\vditor-init.js" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\index.min.js" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\index.css" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\dark.css" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\lute.min.js" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\ant.js" />
+    <EmbeddedResource Include="Assets\Editor\Vditor\zh_CN.js" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Themes.Fluent" />

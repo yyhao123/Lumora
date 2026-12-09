@@ -1,0 +1,18 @@
+Third-party assets vendored in this directory (offline, no CDN):
+
+Vditor 4.0.1 (https://github.com/Vanessa219/vditor)
+  Files: index.min.js, index.css, dark.css (dist/css/content-theme),
+         ant.js (dist/js/icons), zh_CN.js (dist/js/i18n)
+  License: MIT — see LICENSE-Vditor.txt (Copyright (c) 2019-present
+  B3log 开源, b3log.org)
+
+Lute (https://github.com/88250/lute) — the Markdown engine Vditor
+  loads at runtime; shipped inside Vditor's dist as
+  dist/js/lute/lute.min.js, vendored here unchanged.
+  License: 木兰宽松许可证第 2 版 (Mulan Permissive Software License,
+  Version 2) — see LICENSE-Lute.txt
+
+Excluded from Vditor's dist (not needed by the IR editor, keeps the
+payload at the core set measured in the spike memo): mermaid,
+graphviz, mathjax, echarts, flowchart, abcjs, markmap, plantuml,
+katex, highlight.js and the remaining optional renderers.

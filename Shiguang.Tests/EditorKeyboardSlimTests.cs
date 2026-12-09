@@ -19,8 +19,10 @@ namespace Shiguang.Tests;
 /// collapses, the native Markdown toolbar and the insert bar merge
 /// into one row with every entry preserved, rich-text mode only
 /// loses the chip row, and restoring the height brings everything
-/// back. A logic-only suite cannot see any of this — it is pure
-/// layout state.
+/// back. The Vditor surface takes part differently (no merged bar;
+/// the page's toolbar is one scrolling row permanently, so only
+/// the shell chrome slims) and has its own scenario. A logic-only
+/// suite cannot see any of this — it is pure layout state.
 /// </summary>
 public sealed class EditorKeyboardSlimTests
 {
@@ -30,6 +32,14 @@ public sealed class EditorKeyboardSlimTests
     [HostedFact]
     public void MarkdownEditor_Shrink_MergesBarsAndCollapsesChips_RestoreBringsAllBack()
     {
+        // The merged bar is the native surface's slim form; pin the
+        // surface switch for the length of this scenario (the shell
+        // default routes Markdown to the Vditor page — that path
+        // has its own scenario below).
+        var previousSurface = MarkdownSurfaceSelection.PreferVditor;
+        MarkdownSurfaceSelection.PreferVditor = false;
+        try
+        {
         RunSync(() =>
         {
             var fixture = MobileShellFixture.Create();
@@ -142,6 +152,71 @@ public sealed class EditorKeyboardSlimTests
 
             window.Close();
         });
+        }
+        finally
+        {
+            MarkdownSurfaceSelection.PreferVditor = previousSurface;
+        }
+    }
+
+    [HostedFact]
+    public void VditorMarkdownEditor_Shrink_CollapsesChips_KeepsInsertBar_NoMergedBar()
+    {
+        var previousSurface = MarkdownSurfaceSelection.PreferVditor;
+        MarkdownSurfaceSelection.PreferVditor = true;
+        try
+        {
+        RunSync(() =>
+        {
+            var fixture = MobileShellFixture.Create();
+            var (view, window) = ShowShell(fixture, 412, 915);
+
+            _ = fixture.Shell.Editor.CreateEntryForDateAsync(
+                DateOnly.FromDateTime(DateTime.Today), null, EntryEditorMode.Markdown);
+            PumpDispatcher(900);
+            Assert.True(fixture.Shell.Editor.IsEditorOpen);
+            Assert.True(fixture.Shell.Editor.DiaryEditor.IsMarkdownMode);
+
+            var chips = FindNamed<ScrollViewer>(view, "MetaChipsScroller");
+            var insertBar = FindNamed<Border>(view, "InsertBarBorder");
+            var mergedBar = FindNamed<Border>(view, "MergedBarBorder");
+            var editorView = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
+            Assert.True(editorView.UseVditorMarkdownSurface);
+            var vditorPane = FindNamed<Border>(editorView, "VditorPane");
+            Assert.True(vditorPane.IsEffectivelyVisible);
+
+            // Baseline (keyboard down): chips and insert bar in
+            // place, no merged bar.
+            Assert.True(chips.IsEffectivelyVisible);
+            Assert.True(insertBar.IsEffectivelyVisible);
+            Assert.False(mergedBar.IsEffectivelyVisible);
+
+            // Keyboard up: the shared skeleton still collapses the
+            // chip row, but the merged bar is native-only and stays
+            // away, and the insert bar stays (the sole image /
+            // attachment route on this surface). The page needs no
+            // state from the shell — its toolbar is permanently one
+            // scrolling row (pinned at page level in
+            // VditorSurfaceTests).
+            window.Height = 520;
+            PumpDispatcher(500);
+            Assert.False(chips.IsEffectivelyVisible);
+            Assert.False(mergedBar.IsEffectivelyVisible);
+            Assert.True(insertBar.IsEffectivelyVisible);
+
+            // Keyboard down: everything returns.
+            window.Height = 915;
+            PumpDispatcher(500);
+            Assert.True(chips.IsEffectivelyVisible);
+            Assert.True(insertBar.IsEffectivelyVisible);
+
+            window.Close();
+        });
+        }
+        finally
+        {
+            MarkdownSurfaceSelection.PreferVditor = previousSurface;
+        }
     }
 
     [HostedFact]

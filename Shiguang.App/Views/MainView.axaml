@@ -1111,7 +1111,8 @@
         </Grid>
       </Border>
 
-      <views:DiaryEditorView Grid.Column="2"
+      <views:DiaryEditorView x:Name="EditorView"
+                             Grid.Column="2"
                              DataContext="{Binding DiaryEditor}"
                              UseNativeMarkdownSurface="True" />
     </Grid>

@@ -89,52 +89,11 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _markdownPreviewFragment = string.Empty;
 
-    // Markdown live-render channel (batch 1): the view allocates a
-    // fresh epoch every time it pushes a document into the page;
-    // md-content-changed reports are accepted only for the current
-    // epoch with a strictly increasing revision (design §2.4/§3.2).
-    private long _markdownEpoch;
-    private long _markdownRevision;
-
-    /// <summary>The epoch of the Markdown document most recently pushed to the page.</summary>
-    public long MarkdownEpoch => _markdownEpoch;
-
     /// <summary>
-    /// Allocates the epoch for a document the view is about to push
-    /// into the page and resets the accepted revision, so reports
-    /// from any previous document (or an external reload such as a
-    /// template apply) are recognised as stale.
-    /// </summary>
-    public long BeginMarkdownDocument()
-    {
-        _markdownEpoch++;
-        _markdownRevision = 0;
-        return _markdownEpoch;
-    }
-
-    /// <summary>
-    /// Accepts one md-content-changed report. Returns false (and
-    /// changes nothing) for a stale epoch or a non-increasing
-    /// revision — out-of-order bridge delivery must never rewind the
-    /// source.
-    /// </summary>
-    public bool ApplyMarkdownContentChanged(long epoch, long revision, string source)
-    {
-        if (!IsMarkdownMode || epoch != _markdownEpoch || revision <= _markdownRevision)
-        {
-            return false;
-        }
-
-        _markdownRevision = revision;
-        MarkdownSource = source;
-        return true;
-    }
-
-    /// <summary>
-    /// Accepts a source pulled from the page through getMdSource()
-    /// (save / auto-save): the pull is synchronous with the page, so
-    /// no epoch/revision check applies, but it still flows through
-    /// the single MarkdownSource property.
+    /// Accepts a Markdown source synced from the active surface
+    /// (the Vditor page's edit reports and save-time pulls, or the
+    /// native surface's binding): every surface writes through this
+    /// single property, so the save path always reads one place.
     /// </summary>
     public void AcceptPulledMarkdownSource(string source)
     {
@@ -143,10 +102,6 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             MarkdownSource = source;
         }
     }
-
-    /// <summary>Renders one block slice for the MD channel (null when no renderer is wired).</summary>
-    public MdBlockRenderResult? RenderMarkdownBlock(string slice)
-        => _markdownRenderer?.RenderBlock(slice);
 
     /// <summary>True while the mode-switch confirmation prompt (with its degradation notice) is open.</summary>
     [ObservableProperty]

@@ -75,6 +75,15 @@ public sealed class ModeSwitchPromptLayoutTests
     [HostedFact]
     public void Prompt_MarkdownToRich_NarrowPhone_CardInsideViewport_ButtonsReachable()
     {
+        // The conversion leg below lands on the NATIVE Markdown
+        // pane and asserts exactly that; pin the surface switch
+        // (the shell default routes Markdown to the Vditor page
+        // while the gate runs). The prompt geometry itself is
+        // shared by every surface.
+        var previousSurface = MarkdownSurfaceSelection.PreferVditor;
+        MarkdownSurfaceSelection.PreferVditor = false;
+        try
+        {
         RunSync(() =>
         {
             var fixture = MobileShellFixture.Create();
@@ -110,6 +119,11 @@ public sealed class ModeSwitchPromptLayoutTests
 
             window.Close();
         });
+        }
+        finally
+        {
+            MarkdownSurfaceSelection.PreferVditor = previousSurface;
+        }
     }
 
     [HostedFact]
