@@ -17,8 +17,6 @@ namespace Shiguang.App.Views;
 /// </summary>
 public static class EditorScript
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     /// <summary>The argument-free content pull used by save / auto-save.</summary>
     public const string GetContent = "window.shiguang.getContent();";
 
@@ -36,7 +34,7 @@ public static class EditorScript
     /// whose keys the page's setTheme maps onto its CSS variables.
     /// </summary>
     public static string SetTheme(Theming.EditorPalette palette)
-        => $"window.shiguang.setTheme({JsonSerializer.Serialize(palette, JsonOptions)});";
+        => $"window.shiguang.setTheme({JsonSerializer.Serialize(palette, EditorJsonContext.Default.EditorPalette)});";
 
     /// <summary>Run one <see cref="EditorCommands"/> command in the page.</summary>
     public static string Exec(string command)
@@ -54,5 +52,5 @@ public static class EditorScript
     public static string InsertAttachment(string attachmentId, string displayName, string sizeText, string storedSource)
         => $"window.shiguang.insertAttachment({Json(attachmentId)}, {Json(displayName)}, {Json(sizeText)}, {Json(storedSource)});";
 
-    private static string Json(string value) => JsonSerializer.Serialize(value, JsonOptions);
+    private static string Json(string value) => JsonSerializer.Serialize(value, EditorJsonContext.Default.String);
 }

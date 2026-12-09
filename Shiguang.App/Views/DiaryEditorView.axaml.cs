@@ -137,7 +137,6 @@ public partial class DiaryEditorView : UserControl
         set => SetValue(KeyboardSlimProperty, value);
     }
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
 
@@ -701,7 +700,7 @@ public partial class DiaryEditorView : UserControl
         EditorBridgeMessage? message;
         try
         {
-            message = JsonSerializer.Deserialize<EditorBridgeMessage>(e.Body, JsonOptions);
+            message = JsonSerializer.Deserialize(e.Body, EditorJsonContext.Default.EditorBridgeMessage);
         }
         catch
         {
@@ -967,7 +966,7 @@ public partial class DiaryEditorView : UserControl
         VditorBridgeMessage? message;
         try
         {
-            message = JsonSerializer.Deserialize<VditorBridgeMessage>(e.Body, JsonOptions);
+            message = JsonSerializer.Deserialize(e.Body, EditorJsonContext.Default.VditorBridgeMessage);
         }
         catch
         {
@@ -1160,19 +1159,12 @@ public partial class DiaryEditorView : UserControl
 
         try
         {
-            return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? _currentViewModel.MarkdownSource;
+            return JsonSerializer.Deserialize(raw, EditorJsonContext.Default.String) ?? _currentViewModel.MarkdownSource;
         }
         catch (JsonException)
         {
             return raw;
         }
-    }
-
-    private sealed class VditorBridgeMessage
-    {
-        public string Type { get; set; } = string.Empty;
-
-        public string? Source { get; set; }
     }
 
     // ---- Native Markdown surface ----------------------------------
@@ -1618,7 +1610,7 @@ public partial class DiaryEditorView : UserControl
         try
         {
             // Most platforms JSON-encode the script result; some return the raw string.
-            return JsonSerializer.Deserialize<string>(raw, JsonOptions) ?? "<p><br></p>";
+            return JsonSerializer.Deserialize(raw, EditorJsonContext.Default.String) ?? "<p><br></p>";
         }
         catch (JsonException)
         {
@@ -1804,39 +1796,5 @@ public partial class DiaryEditorView : UserControl
             EditorCommands.Code => state.Code,
             _ => false
         };
-    }
-
-
-    private sealed class EditorBridgeMessage
-    {
-        public string Type { get; set; } = string.Empty;
-
-        public string? Html { get; set; }
-
-        public string? DataUrl { get; set; }
-
-        public EditorSelectionState? SelectionState { get; set; }
-
-        // Attachment channel payload (attachment-open).
-        public string? AttachmentId { get; set; }
-    }
-
-    private sealed class EditorSelectionState
-    {
-        public bool Heading { get; set; }
-
-        public bool Bold { get; set; }
-
-        public bool Italic { get; set; }
-
-        public bool Strike { get; set; }
-
-        public bool Bullet { get; set; }
-
-        public bool Numbered { get; set; }
-
-        public bool Quote { get; set; }
-
-        public bool Code { get; set; }
     }
 }
