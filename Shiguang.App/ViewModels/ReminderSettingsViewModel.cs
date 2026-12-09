@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
@@ -23,7 +24,7 @@ namespace Shiguang.App.ViewModels;
 /// alarms stay armed for the day the permission appears.
 /// </para>
 /// </summary>
-public sealed partial class ReminderSettingsViewModel : ViewModelBase
+public sealed partial class ReminderSettingsViewModel : LocalizedViewModelBase
 {
     private readonly ISettingsService _settingsService;
     private readonly INotificationService _notificationService;
@@ -45,7 +46,11 @@ public sealed partial class ReminderSettingsViewModel : ViewModelBase
     [ObservableProperty]
     private TimeSpan? _onThisDayTime = TimeSpan.FromMinutes(SettingKeys.DefaultOnThisDayReminderTimeMinutes);
 
-    public ReminderSettingsViewModel(ISettingsService settingsService, INotificationService notificationService)
+    public ReminderSettingsViewModel(
+        ISettingsService settingsService,
+        INotificationService notificationService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _settingsService = settingsService;
         _notificationService = notificationService;
@@ -55,7 +60,7 @@ public sealed partial class ReminderSettingsViewModel : ViewModelBase
     public bool IsSupported => _notificationService.Capability == NotificationCapability.Supported;
 
     /// <summary>Placeholder for the reminder-text box: the copy used while the box stays empty.</summary>
-    public string WritingTextPlaceholder => ReminderPolicy.DefaultWritingReminderText;
+    public string WritingTextPlaceholder => Localizer.GetString("Mobile.Settings.WritingPlaceholder");
 
     public bool HasPermissionHint => PermissionHint.Length > 0;
 
@@ -66,7 +71,7 @@ public sealed partial class ReminderSettingsViewModel : ViewModelBase
     /// </summary>
     public string PermissionHint =>
         IsSupported && _permissionState == NotificationPermissionState.Denied && (WritingEnabled || OnThisDayEnabled)
-            ? "系统通知权限未开启，提醒不会弹出。请到系统设置 → 应用 → 时光 → 通知中允许通知。"
+            ? Localizer.GetString("Mobile.Settings.Permission")
             : string.Empty;
 
     /// <summary>

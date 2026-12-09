@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.PinPadView"
              x:DataType="vm:AppLockViewModel">
   <UserControl.Styles>
@@ -56,7 +57,7 @@
       <Button Classes="pad-key" Content="0" Command="{Binding PressDigitCommand}" CommandParameter="0" />
       <Button Classes="pad-key" Content="⌫" Command="{Binding PressBackspaceCommand}" />
     </UniformGrid>
-    <Button Content="确认"
+    <Button Content="{localize:Loc Common.Confirm}"
             MinHeight="50"
             FontSize="16"
             FontWeight="SemiBold"
@@ -71,7 +72,7 @@
          settings sheet reuses this pad and never shows it). The lock
          screen auto-prompts once on its own; this button is the way
          back in after a cancel/failure fallback. -->
-    <Button Content="使用指纹 / 面容解锁"
+    <Button Content="{localize:Loc Mobile.Lock.UseBiometric}"
             MinHeight="48"
             FontSize="15"
             Background="{DynamicResource SgControlBackground}"

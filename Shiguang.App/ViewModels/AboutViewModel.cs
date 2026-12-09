@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.About;
 using Shiguang.Core.Platform;
 
@@ -28,11 +29,13 @@ public enum AboutSection
 /// the user's ruled placeholders — honest "coming soon" taps until the
 /// addresses land in <see cref="AboutLinks"/>.
 /// </summary>
-public sealed partial class AboutViewModel : ViewModelBase
+public sealed partial class AboutViewModel : LocalizedViewModelBase
 {
     private readonly IAppVersionService _versionService;
     private readonly IExternalLinkService _linkService;
     private readonly ISecureClipboardService _clipboardService;
+    private string _messageTitleKey = string.Empty;
+    private string _messageTextKey = string.Empty;
 
     [ObservableProperty]
     private AboutSection _currentSection = AboutSection.Home;
@@ -46,12 +49,6 @@ public sealed partial class AboutViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isMessageOpen;
 
-    [ObservableProperty]
-    private string _messageTitle = string.Empty;
-
-    [ObservableProperty]
-    private string _messageText = string.Empty;
-
     /// <summary>True when the message dialog is the no-mail-app fallback and must offer the mailbox with a copy button.</summary>
     [ObservableProperty]
     private bool _messageShowsEmailFallback;
@@ -59,13 +56,15 @@ public sealed partial class AboutViewModel : ViewModelBase
     public AboutViewModel(
         IAppVersionService versionService,
         IExternalLinkService linkService,
-        ISecureClipboardService clipboardService)
+        ISecureClipboardService clipboardService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _versionService = versionService;
         _linkService = linkService;
         _clipboardService = clipboardService;
-        FaqItems = new ObservableCollection<FaqItemViewModel>(
-            FaqContent.Entries.Select(entry => new FaqItemViewModel(entry)));
+        FaqItems = new ObservableCollection<FaqItemViewModel>();
+        ReloadFaq();
     }
 
     /// <summary>Raised for brief user feedback, surfaced by the shell as a toast.</summary>
@@ -81,16 +80,46 @@ public sealed partial class AboutViewModel : ViewModelBase
     public string SupportEmail => AboutLinks.SupportEmail;
 
     /// <summary>The feedback dialog's body copy, as finalized in the plan (§3 item 5).</summary>
-    public string FeedbackBodyText =>
-        "使用时光时遇到任何问题或疑问，或者有想对我们说的建议，都欢迎发邮件到我们的客服邮箱。我们会认真阅读，并尽快回复你。感谢你的支持！";
+    public string FeedbackBodyText => Localizer.GetString("About.Feedback.Body");
 
     public IReadOnlyList<ChangelogRelease> Changelog => ChangelogDocument.LoadEmbedded();
 
     public ObservableCollection<FaqItemViewModel> FaqItems { get; }
 
-    public IReadOnlyList<string> PrivacyParagraphs => PrivacyContent.Paragraphs;
+    public IReadOnlyList<string> PrivacyParagraphs =>
+        PrivacyContent.Keys.Select(key => Localizer.GetString(key)).ToArray();
 
     public IReadOnlyList<LicenseEntry> Licenses => LicenseCatalog.LoadEmbedded();
+
+    public string LicenseMetaText => SelectedLicense is null
+        ? string.Empty
+        : Localizer.GetFormatString("About.License.Meta", SelectedLicense.Version, SelectedLicense.License);
+
+    /// <summary>
+    /// The catalog's only translated note is the SQLite public-domain line.
+    /// Other notes, and the license bodies, stay in the language they were published in.
+    /// </summary>
+    public string? SelectedLicenseNote
+    {
+        get
+        {
+            var note = SelectedLicense?.Note;
+            if (string.IsNullOrEmpty(note))
+            {
+                return null;
+            }
+
+            return note.Contains("public domain", StringComparison.Ordinal)
+                ? Localizer.GetString("About.License.SqliteNote")
+                : note;
+        }
+    }
+
+    public string MessageTitle =>
+        _messageTitleKey.Length == 0 ? string.Empty : Localizer.GetString(_messageTitleKey);
+
+    public string MessageText =>
+        _messageTextKey.Length == 0 ? string.Empty : Localizer.GetString(_messageTextKey);
 
     public bool IsHomeSection => CurrentSection == AboutSection.Home;
 
@@ -109,13 +138,19 @@ public sealed partial class AboutViewModel : ViewModelBase
 
     public string SectionTitle => CurrentSection switch
     {
-        AboutSection.Changelog => "更新日志",
-        AboutSection.Faq => "常见问题",
-        AboutSection.Privacy => "隐私说明",
-        AboutSection.Licenses => "开源许可与致谢",
-        AboutSection.LicenseDetail => SelectedLicense?.Name ?? "许可详情",
-        _ => "关于"
+        AboutSection.Changelog => Localizer.GetString("About.Changelog"),
+        AboutSection.Faq => Localizer.GetString("About.Faq"),
+        AboutSection.Privacy => Localizer.GetString("About.Privacy"),
+        AboutSection.Licenses => Localizer.GetString("About.Licenses"),
+        AboutSection.LicenseDetail => SelectedLicense?.Name ?? Localizer.GetString("About.License.Detail"),
+        _ => Localizer.GetString("About.Section.Home"),
     };
+
+    protected override void OnLanguageChanged()
+    {
+        ReloadFaq();
+        base.OnLanguageChanged();
+    }
 
     partial void OnCurrentSectionChanged(AboutSection value)
     {
@@ -132,6 +167,8 @@ public sealed partial class AboutViewModel : ViewModelBase
     partial void OnSelectedLicenseChanged(LicenseEntry? value)
     {
         OnPropertyChanged(nameof(SectionTitle));
+        OnPropertyChanged(nameof(LicenseMetaText));
+        OnPropertyChanged(nameof(SelectedLicenseNote));
     }
 
     // ---- Section navigation ----
@@ -174,7 +211,7 @@ public sealed partial class AboutViewModel : ViewModelBase
             return;
         }
 
-        ShowMessage("软件官网", "官网即将上线，敬请期待");
+        ShowMessage("About.Website", "About.Website.Soon");
     }
 
     [RelayCommand]
@@ -186,7 +223,7 @@ public sealed partial class AboutViewModel : ViewModelBase
             return;
         }
 
-        ShowMessage("软件微博", "官方微博即将上线，敬请期待");
+        ShowMessage("About.Weibo", "About.Weibo.Soon");
     }
 
     // ---- Feedback ----
@@ -201,14 +238,14 @@ public sealed partial class AboutViewModel : ViewModelBase
     private async Task SendFeedbackEmailAsync()
     {
         var composed = await _linkService.ComposeEmailAsync(
-            AboutLinks.SupportEmail, AboutLinks.FeedbackEmailSubject);
+            AboutLinks.SupportEmail, Localizer.GetString("About.Feedback.Subject"));
         IsFeedbackOpen = false;
         if (!composed)
         {
             // No mail app on this device: never a dead tap — fall back to
             // showing the mailbox with a copy action (plan §3 item 5).
             MessageShowsEmailFallback = true;
-            ShowMessage("问题反馈", "没有找到可用的邮件应用。你也可以手动发邮件到我们的客服邮箱：");
+            ShowMessage("About.Feedback", "About.Feedback.NoMail");
         }
     }
 
@@ -216,15 +253,17 @@ public sealed partial class AboutViewModel : ViewModelBase
     private async Task CopySupportEmailAsync()
     {
         await _clipboardService.CopyTextAsync(AboutLinks.SupportEmail);
-        ToastRequested?.Invoke("邮箱已复制");
+        ToastRequested?.Invoke(Localizer.GetString("About.Feedback.EmailCopied"));
     }
 
     // ---- Message dialog ----
 
-    private void ShowMessage(string title, string text)
+    private void ShowMessage(string titleKey, string textKey)
     {
-        MessageTitle = title;
-        MessageText = text;
+        _messageTitleKey = titleKey;
+        _messageTextKey = textKey;
+        OnPropertyChanged(nameof(MessageTitle));
+        OnPropertyChanged(nameof(MessageText));
         IsMessageOpen = true;
     }
 
@@ -234,6 +273,24 @@ public sealed partial class AboutViewModel : ViewModelBase
         IsMessageOpen = false;
         MessageShowsEmailFallback = false;
     }
+
+    private void ReloadFaq()
+    {
+        var expanded = FaqItems.Select(item => item.IsExpanded).ToArray();
+        FaqItems.Clear();
+        var index = 0;
+        foreach (var (questionKey, answerKey) in FaqContent.Keys)
+        {
+            var item = new FaqItemViewModel(Localizer.GetString(questionKey), Localizer.GetString(answerKey));
+            if (index < expanded.Length && expanded[index])
+            {
+                item.IsExpanded = true;
+            }
+
+            FaqItems.Add(item);
+            index++;
+        }
+    }
 }
 
 /// <summary>One expandable FAQ row.</summary>
@@ -242,10 +299,10 @@ public sealed partial class FaqItemViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isExpanded;
 
-    public FaqItemViewModel(FaqEntry entry)
+    public FaqItemViewModel(string question, string answer)
     {
-        Question = entry.Question;
-        Answer = entry.Answer;
+        Question = question;
+        Answer = answer;
     }
 
     public string Question { get; }

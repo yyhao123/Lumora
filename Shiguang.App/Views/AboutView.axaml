@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
              xmlns:core="using:Shiguang.Core.About"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.AboutView"
              x:DataType="vm:AboutViewModel">
   <UserControl.Styles>
@@ -40,7 +41,7 @@
             ColumnDefinitions="Auto,*"
             Margin="4,2,4,0"
             IsVisible="{Binding IsInnerSection}">
-        <Button Content="‹ 返回"
+        <Button Content="{localize:Loc About.Back}"
                 Command="{Binding BackCommand}"
                 Background="Transparent"
                 BorderThickness="0"
@@ -92,7 +93,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenWebsiteCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="软件官网"
+                    <TextBlock Text="{localize:Loc About.Website}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -108,7 +109,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenWeiboCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="软件微博"
+                    <TextBlock Text="{localize:Loc About.Weibo}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -124,7 +125,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenChangelogCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="更新日志"
+                    <TextBlock Text="{localize:Loc About.Changelog}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -147,7 +148,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenFaqCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="常见问题"
+                    <TextBlock Text="{localize:Loc About.Faq}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -163,7 +164,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenFeedbackCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="问题反馈"
+                    <TextBlock Text="{localize:Loc About.Feedback}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -186,7 +187,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenPrivacyCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="隐私说明"
+                    <TextBlock Text="{localize:Loc About.Privacy}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -202,7 +203,7 @@
                 <Button Classes="about-row"
                         Command="{Binding OpenLicensesCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="开源许可与致谢"
+                    <TextBlock Text="{localize:Loc About.Licenses}"
                                FontSize="14"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -320,7 +321,7 @@
           <!-- ===== 开源许可与致谢：列表 ===== -->
           <StackPanel Margin="20,14,20,28"
                       IsVisible="{Binding IsLicensesSection}">
-            <TextBlock Text="时光的构建离不开以下开源组件，谨此致谢。各组件的许可证全文可点开查看。"
+            <TextBlock Text="{localize:Loc About.Licenses.Intro}"
                        Classes="about-body"
                        Margin="0,0,0,14" />
             <Border Background="{DynamicResource SgControlBackground}"
@@ -375,17 +376,12 @@
             <TextBlock Text="{Binding SelectedLicense.Name}"
                        FontSize="16"
                        FontWeight="SemiBold" />
-            <TextBlock FontSize="12.5"
-                       Foreground="{DynamicResource SgTextMuted}">
-              <Run Text="版本 " />
-              <Run Text="{Binding SelectedLicense.Version}" />
-              <Run Text=" · " />
-              <Run Text="{Binding SelectedLicense.License}" />
-              <Run Text=" 许可证" />
-            </TextBlock>
-            <TextBlock Text="{Binding SelectedLicense.Note}"
+            <TextBlock Text="{Binding LicenseMetaText}"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource SgTextMuted}" />
+            <TextBlock Text="{Binding SelectedLicenseNote}"
                        Classes="about-body"
-                       IsVisible="{Binding SelectedLicense.Note, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                       IsVisible="{Binding SelectedLicenseNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
             <SelectableTextBlock Text="{Binding SelectedLicense.FullText}"
                                  FontSize="13"
                                  LineHeight="20"
@@ -409,7 +405,7 @@
               HorizontalAlignment="Center"
               VerticalAlignment="Center">
         <StackPanel Spacing="12">
-          <TextBlock Text="问题反馈"
+          <TextBlock Text="{localize:Loc About.Feedback}"
                      FontSize="16"
                      FontWeight="SemiBold" />
           <TextBlock Text="{Binding FeedbackBodyText}"
@@ -417,7 +413,7 @@
           <TextBlock Text="{Binding SupportEmail}"
                      FontSize="13"
                      Foreground="{DynamicResource SgTextPrimary}" />
-          <TextBlock Text="小提示：邮件里请不要附带主密码、私钥或日记原文。"
+          <TextBlock Text="{localize:Loc About.Feedback.Warning}"
                      FontSize="12.5"
                      Foreground="{DynamicResource SgTextMuted}"
                      TextWrapping="Wrap" />
@@ -425,12 +421,12 @@
                       HorizontalAlignment="Right"
                       Spacing="6"
                       Margin="0,4,0,0">
-            <Button Content="取消"
+            <Button Content="{localize:Loc Common.Cancel}"
                     Command="{Binding CloseFeedbackCommand}"
                     Background="Transparent"
                     BorderThickness="0"
                     Padding="12,7" />
-            <Button Content="发送邮件 ›"
+            <Button Content="{localize:Loc About.Feedback.Send}"
                     Command="{Binding SendFeedbackEmailCommand}"
                     Background="Transparent"
                     BorderThickness="0"
@@ -466,14 +462,14 @@
                        FontSize="13.5"
                        Foreground="{DynamicResource SgTextPrimary}"
                        VerticalAlignment="Center" />
-            <Button Content="复制邮箱"
+            <Button Content="{localize:Loc About.Feedback.CopyEmail}"
                     Command="{Binding CopySupportEmailCommand}"
                     Background="{DynamicResource SgControlBackground}"
                     Foreground="{DynamicResource SgAccent}"
                     CornerRadius="8"
                     Padding="12,6" />
           </StackPanel>
-          <Button Content="知道了"
+          <Button Content="{localize:Loc About.Feedback.GotIt}"
                   Command="{Binding CloseMessageCommand}"
                   HorizontalAlignment="Right"
                   Background="Transparent"

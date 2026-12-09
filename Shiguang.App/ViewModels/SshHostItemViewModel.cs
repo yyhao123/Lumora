@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Ssh;
 
 namespace Shiguang.App.ViewModels;
@@ -25,7 +26,9 @@ public sealed class SshHostItemViewModel
 
     public DateTimeOffset UpdatedAt { get; }
 
-    public string Name => string.IsNullOrWhiteSpace(Payload.Name) ? "（未命名）" : Payload.Name;
+    public string Name => string.IsNullOrWhiteSpace(Payload.Name)
+        ? LocalizationService.Instance.GetString("Vault.UntitledHost")
+        : Payload.Name;
 
     /// <summary>First character of the name, shown in the list's letter tile.</summary>
     public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
@@ -36,5 +39,7 @@ public sealed class SshHostItemViewModel
     public bool UsesPrivateKey => Payload.AuthMethod == SshAuthMethod.PrivateKey;
 
     /// <summary>Auth-method tag shown on the row: 密码 / 私钥.</summary>
-    public string AuthMethodLabel => UsesPrivateKey ? "私钥" : "密码";
+    public string AuthMethodLabel => UsesPrivateKey
+        ? LocalizationService.Instance.GetString("Vault.Auth.PrivateKey")
+        : LocalizationService.Instance.GetString("Vault.Password");
 }
