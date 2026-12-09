@@ -1028,6 +1028,51 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Settings.Theme.EyeCare" xml:space="preserve">
     <value>护眼</value>
   </data>
+  <data name="Nav.All" xml:space="preserve">
+    <value>全部日记</value>
+  </data>
+  <data name="Nav.Timeline" xml:space="preserve">
+    <value>时间线</value>
+  </data>
+  <data name="Panel.Filter" xml:space="preserve">
+    <value>筛选</value>
+  </data>
+  <data name="Panel.Today" xml:space="preserve">
+    <value>今天</value>
+  </data>
+  <data name="Panel.Yesterday" xml:space="preserve">
+    <value>昨天</value>
+  </data>
+  <data name="Panel.Earlier" xml:space="preserve">
+    <value>更早</value>
+  </data>
+  <data name="Panel.EntryList" xml:space="preserve">
+    <value>列表</value>
+  </data>
+  <data name="Shell.WebDav.NotConfigured" xml:space="preserve">
+    <value>WebDAV 未配置</value>
+  </data>
+  <data name="Stats.Label.Entries" xml:space="preserve">
+    <value>篇数</value>
+  </data>
+  <data name="Stats.Label.Streak" xml:space="preserve">
+    <value>连续记录</value>
+  </data>
+  <data name="Stats.Label.Words" xml:space="preserve">
+    <value>总字数</value>
+  </data>
+  <data name="List.TotalFormat" xml:space="preserve">
+    <value>共 {0} 篇</value>
+  </data>
+  <data name="Search.From" xml:space="preserve">
+    <value>开始日期</value>
+  </data>
+  <data name="Search.To" xml:space="preserve">
+    <value>结束日期</value>
+  </data>
+  <data name="Diary.Editor.More" xml:space="preserve">
+    <value>更多</value>
+  </data>
   <data name="Diary.Editor.Markdown.Placeholder" xml:space="preserve">
     <value>在这里写 Markdown…</value>
   </data>

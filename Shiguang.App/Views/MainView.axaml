@@ -4,60 +4,145 @@
              xmlns:views="using:Shiguang.App.Views"
              xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.MainView"
+             x:Name="MainRoot"
              x:DataType="vm:MainViewModel">
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="SgAccentWashBrush" Color="{DynamicResource SgAccentWashColor}" />
+  </UserControl.Resources>
   <UserControl.KeyBindings>
     <KeyBinding Gesture="Ctrl+N" Command="{Binding NewDiaryCommand}" />
     <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
     <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
+    <KeyBinding Gesture="Ctrl+K" Command="{Binding FocusSearchCommand}" />
   </UserControl.KeyBindings>
   <UserControl.Styles>
+    <!-- Calendar day cells (redesign): quiet circles; today is the
+         solid amber disc, the selected day gets the amber ring. -->
     <Style Selector="Button.cal-day">
-      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
-    </Style>
-    <Style Selector="Button.cal-day.outside">
-      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
-    </Style>
-    <Style Selector="Button.cal-day.selected">
-      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector="Button.cal-day TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="FontSize" Value="12.5" />
     </Style>
     <Style Selector="Button.cal-day.outside TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
     </Style>
-    <Style Selector="Button.cal-day.selected TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+    <Style Selector="Button.cal-day.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
     </Style>
-    <Style Selector="Button.cat-row.on">
+    <Style Selector="Button.cal-day.today">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.cal-day.today TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <!-- Left navigation -->
+    <Style Selector="Button.nav-item">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.nav-item.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+    </Style>
+    <Style Selector="Button.nav-item.sel TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <!-- Category rows -->
+    <Style Selector="Border.cat-wrap">
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="2,0" />
+    </Style>
+    <Style Selector="Border.cat-wrap.on">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+    </Style>
+    <Style Selector="Border.cat-wrap.on TextBlock.cat-name">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <!-- Entry rows -->
+    <Style Selector="Button.entry-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.entry-row.sel">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+    </Style>
+    <Style Selector="Border.sel-bar">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.sel-bar.sel">
       <Setter Property="Background" Value="{DynamicResource SgAccent}" />
     </Style>
-    <Style Selector="Button.cat-row.on TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+    <!-- List-region mode tabs -->
+    <Style Selector="Button.mode-tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.mode-tab.active">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*,Auto"
-        Background="{DynamicResource SgPanelBackground}">
+
+  <Grid RowDefinitions="52,*,34"
+        Background="{DynamicResource SgWindowBackground}">
+    <!-- Title bar: brand, menu commands, WebDAV capsule. Window
+         buttons stay with the native window chrome. -->
     <Border Grid.Row="0"
-            Background="{DynamicResource SgControlBackground}"
-            BorderBrush="{DynamicResource SgBackground}"
+            Background="{DynamicResource SgChromeBackground}"
+            BorderBrush="{DynamicResource SgHairline}"
             BorderThickness="0,0,0,1">
-      <Grid RowDefinitions="32,34">
-        <DockPanel Grid.Row="0"
-                   Margin="8,0">
-          <TextBlock DockPanel.Dock="Left"
-                     VerticalAlignment="Center"
-                     Text="{localize:Loc App.Banner}"
+      <Grid ColumnDefinitions="Auto,*,Auto"
+            Margin="14,0">
+        <StackPanel Grid.Column="0"
+                    Orientation="Horizontal"
+                    Spacing="9"
+                    VerticalAlignment="Center">
+          <Border Width="29"
+                  Height="29"
+                  CornerRadius="9"
+                  Background="{DynamicResource SgAccent}">
+            <TextBlock HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Text="时"
+                       FontSize="14"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource SgOnAccent}" />
+          </Border>
+          <TextBlock VerticalAlignment="Center"
+                     Text="{localize:Loc App.Title}"
+                     FontSize="15"
                      FontWeight="SemiBold" />
-          <TextBlock DockPanel.Dock="Right"
-                     VerticalAlignment="Center"
+          <TextBlock VerticalAlignment="Center"
+                     Margin="6,1,0,0"
                      Text="{Binding StatusMessage}"
-                     Opacity="0.72" />
-        </DockPanel>
-        <Menu Grid.Row="1"
-              Background="{DynamicResource SgSurfaceAlt}">
+                     FontSize="11.5"
+                     Foreground="{DynamicResource SgTextWeak}" />
+        </StackPanel>
+        <Menu Grid.Column="1"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Background="Transparent">
           <MenuItem Header="{localize:Loc Desktop.Menu.File}">
             <MenuItem Header="{localize:Loc Desktop.Menu.NewDiary}"
                       Command="{Binding NewDiaryCommand}"
@@ -129,577 +214,900 @@
                       Command="{Binding AboutCommand}" />
           </MenuItem>
         </Menu>
+        <Button Grid.Column="2"
+                VerticalAlignment="Center"
+                Background="{DynamicResource SgSurface}"
+                BorderBrush="{DynamicResource SgHairline}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="11,4"
+                Command="{Binding OpenSyncCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Border Width="7"
+                    Height="7"
+                    VerticalAlignment="Center"
+                    CornerRadius="3.5"
+                    Background="{DynamicResource SgTextWeak}" />
+            <TextBlock VerticalAlignment="Center"
+                       Text="{localize:Loc Shell.WebDav.NotConfigured}"
+                       FontSize="12"
+                       Foreground="{DynamicResource SgTextMuted}" />
+          </StackPanel>
+        </Button>
       </Grid>
     </Border>
 
     <Grid Grid.Row="1"
-          ColumnDefinitions="44,292,*">
+          ColumnDefinitions="272,356,*">
+      <!-- Left column: navigation & organization -->
       <Border Grid.Column="0"
-              Background="{DynamicResource SgSurfaceAlt}"
-              BorderBrush="{DynamicResource SgBackground}"
+              Background="{DynamicResource SgNavBackground}"
+              BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl ItemsSource="{Binding NavigationItems}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
-                <Button Margin="2,6"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
-                        CommandParameter="{Binding}">
-                  <StackPanel HorizontalAlignment="Center"
-                              Spacing="4">
-                    <Border Width="28"
-                            Height="28"
-                            CornerRadius="6"
-                            Background="{DynamicResource SgControlHover}">
-                      <TextBlock HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
-                                 Text="{Binding Glyph}"
-                                 FontWeight="Bold" />
-                    </Border>
-                    <TextBlock HorizontalAlignment="Center"
-                               Text="{Binding Title}"
-                               FontSize="10"
-                               Opacity="0.74" />
-                  </StackPanel>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </Border>
-
-      <Border Grid.Column="1"
-              Background="{DynamicResource SgControlBackground}"
-              BorderBrush="{DynamicResource SgBackground}"
-              BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
-          <StackPanel Margin="8"
-                      Spacing="6">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Button Grid.Row="0"
+                  Margin="16,16,16,8"
+                  HorizontalAlignment="Stretch"
+                  Background="{DynamicResource SgAccent}"
+                  BorderThickness="0"
+                  CornerRadius="11"
+                  Padding="13,10"
+                  Command="{Binding WriteTodaysDiaryCommand}">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBox Grid.Column="0"
-                       x:Name="SearchTextBox"
-                       PlaceholderText="{localize:Loc Search.Placeholder}"
-                       Text="{Binding SearchKeyword, Mode=TwoWay}" />
-              <Button Grid.Column="1"
-                      Margin="6,0,0,0"
-                      Content="{localize:Loc Search.Go}"
-                      Command="{Binding SearchCommand}" />
+              <StackPanel Grid.Column="0"
+                          Orientation="Horizontal"
+                          Spacing="7">
+                <TextBlock Text="✎"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource SgOnAccent}" />
+                <TextBlock Text="{localize:Loc Panel.WriteToday}"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SgOnAccent}" />
+              </StackPanel>
+              <TextBlock Grid.Column="1"
+                         VerticalAlignment="Center"
+                         Text="Ctrl N"
+                         FontSize="11"
+                         Opacity="0.65"
+                         Foreground="{DynamicResource SgOnAccent}" />
             </Grid>
-            <Grid ColumnDefinitions="*,*"
-                  ColumnSpacing="6"
-                  RowDefinitions="Auto,Auto,Auto"
-                  RowSpacing="6">
-              <ComboBox Grid.Row="0"
-                        Grid.Column="0"
-                        HorizontalAlignment="Stretch"
-                        ItemsSource="{Binding SearchCategoryOptions}"
-                        SelectedItem="{Binding SelectedSearchCategory, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CategoryChoice">
-                    <TextBlock Text="{Binding Name}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <ComboBox Grid.Row="0"
-                        Grid.Column="1"
-                        HorizontalAlignment="Stretch"
-                        ItemsSource="{Binding SearchTagOptions}"
-                        SelectedItem="{Binding SelectedSearchTag, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TagChoice">
-                    <TextBlock Text="{Binding Name}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <ComboBox Grid.Row="1"
-                        Grid.Column="0"
-                        HorizontalAlignment="Stretch"
-                        ItemsSource="{Binding SearchMoodOptions}"
-                        SelectedItem="{Binding SelectedSearchMood, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:EntryMetaOption">
-                    <TextBlock Text="{Binding Display}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <DatePicker Grid.Row="1"
-                          Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          SelectedDate="{Binding SearchFromDate, Mode=TwoWay}" />
-              <DatePicker Grid.Row="2"
-                          Grid.Column="0"
-                          HorizontalAlignment="Stretch"
-                          SelectedDate="{Binding SearchToDate, Mode=TwoWay}" />
-              <Button Grid.Row="2"
-                      Grid.Column="1"
-                      HorizontalAlignment="Stretch"
-                      Content="{localize:Loc Search.Clear}"
-                      Command="{Binding ClearSearchCommand}" />
-            </Grid>
-            <Border IsVisible="{Binding IsSearchActive}"
-                    Background="{DynamicResource SgInputBackground}"
-                    Padding="6">
-              <ScrollViewer MaxHeight="220"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding SearchResults}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:SearchResultViewModel">
-                      <Button Margin="0,1"
-                              Padding="6,4"
-                              HorizontalAlignment="Stretch"
-                              HorizontalContentAlignment="Left"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              Command="{Binding $parent[ItemsControl].DataContext.OpenSearchResultCommand}"
-                              CommandParameter="{Binding}">
-                        <StackPanel Spacing="2">
-                          <StackPanel Orientation="Horizontal"
-                                      Spacing="6">
-                            <TextBlock Text="{Binding Title}"
-                                       FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding DateText}"
-                                       FontSize="11"
-                                       Opacity="0.6" />
-                            <TextBlock Text="{Binding MoodText}"
-                                       FontSize="11"
-                                       Opacity="0.6"
-                                       IsVisible="{Binding HasMood}" />
-                          </StackPanel>
-                          <ItemsControl ItemsSource="{Binding Segments}">
-                            <ItemsControl.ItemsPanel>
-                              <ItemsPanelTemplate>
-                                <WrapPanel MaxWidth="248" />
-                              </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="vm:SnippetSegmentViewModel">
-                                <TextBlock Text="{Binding Text}"
-                                           Classes="snippet"
-                                           Classes.hl="{Binding IsHighlight}"
-                                           FontWeight="{Binding FontWeight}"
-                                           FontSize="11" />
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </StackPanel>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </Border>
-          </StackPanel>
+          </Button>
 
-          <Border Grid.Row="1"
-                  Margin="8,0,8,8"
-                  Padding="8"
-                  Background="{DynamicResource SgInputBackground}">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <Button Grid.Column="0"
-                        Content="&lt;"
-                        MinWidth="34"
-                        Command="{Binding Calendar.PreviousMonthCommand}" />
-                <TextBlock Grid.Column="1"
-                           Text="{Binding Calendar.MonthTitle}"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           FontWeight="SemiBold" />
-                <Button Grid.Column="2"
-                        Content="&gt;"
-                        MinWidth="34"
-                        Command="{Binding Calendar.NextMonthCommand}" />
-              </Grid>
-              <Border BorderBrush="{DynamicResource SgBorderStrong}"
-                      BorderThickness="1,1,0,0">
-                <Grid RowDefinitions="24,*">
-                  <ItemsControl Grid.Row="0"
-                                ItemsSource="{Binding Calendar.WeekdayHeaders}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <UniformGrid Columns="7" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <Border Width="36" Height="24" Background="{DynamicResource SgSurfaceAlt}" BorderBrush="{DynamicResource SgBorderStrong}" BorderThickness="0,0,1,1">
-                          <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding}" Opacity="0.55" />
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <ItemsControl Grid.Row="1"
-                                ItemsSource="{Binding Calendar.Days}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <UniformGrid Columns="7" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:CalendarDayViewModel">
-                        <Button Classes="cal-day"
-                                Classes.selected="{Binding IsSelected}"
-                                Classes.outside="{Binding IsOutsideMonth}"
-                                Width="36"
-                                Height="36"
-                                Margin="0"
-                                Padding="0"
-                                CornerRadius="0"
-                                BorderThickness="0,0,1,1"
-                                Command="{Binding $parent[ItemsControl].DataContext.Calendar.SelectDateCommand}"
-                                CommandParameter="{Binding}">
-                          <Grid RowDefinitions="*,Auto">
-                            <TextBlock Grid.Row="0"
-                                       Margin="0,4,0,0"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Top"
-                                       Text="{Binding Label}" />
-                            <Border Grid.Row="1"
-                                    Width="4"
-                                    Height="4"
-                                    Margin="0,0,0,4"
-                                    CornerRadius="2"
-                                    HorizontalAlignment="Center"
-                                    Background="{DynamicResource SgAccent}"
-                                    Opacity="{Binding MarkerOpacity}" />
-                          </Grid>
-                        </Button>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </Grid>
-              </Border>
-            </StackPanel>
-          </Border>
-
-          <Border Grid.Row="2"
-                  Margin="8,0,8,8"
-                  Padding="8"
-                  Background="{DynamicResource SgInputBackground}">
-            <StackPanel Spacing="6">
-              <TextBlock Text="{localize:Loc Panel.Statistics}"
-                         FontWeight="SemiBold" />
-              <Grid ColumnDefinitions="*,*"
-                    RowDefinitions="Auto,Auto,Auto"
-                    RowSpacing="2">
-                <TextBlock Text="{Binding Statistics.EntriesText}" />
-                <TextBlock Grid.Column="1"
-                           Text="{Binding Statistics.DaysText}" />
-                <TextBlock Grid.Row="1"
-                           Text="{Binding Statistics.StreakText}" />
-                <TextBlock Grid.Row="1"
-                           Grid.Column="1"
-                           Text="{Binding Statistics.LongestText}" />
-                <TextBlock Grid.Row="2"
-                           Text="{Binding Statistics.WordsText}" />
-              </Grid>
-              <TextBlock Text="{localize:Loc Panel.OnThisDay}"
-                         FontWeight="SemiBold"
-                         IsVisible="{Binding Statistics.HasOnThisDay}" />
-              <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}"
-                            IsVisible="{Binding Statistics.HasOnThisDay}">
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="16,4,16,16"
+                        Spacing="22">
+              <ItemsControl ItemsSource="{Binding NavigationItems}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
-                    <Button Margin="0,1"
-                            Padding="4,2"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Command="{Binding $parent[ItemsControl].DataContext.Statistics.OpenEntryCommand}"
+                  <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
+                    <Button Classes="nav-item"
+                            Classes.sel="{Binding IsSelected}"
+                            Margin="0,1"
+                            Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
                             CommandParameter="{Binding}">
-                      <StackPanel Orientation="Horizontal"
-                                  Spacing="6">
-                        <TextBlock Text="{Binding DateText}"
-                                   FontSize="11"
-                                   Opacity="0.6" />
-                        <TextBlock Text="{Binding Title}"
-                                   TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="11">
+                        <TextBlock Width="22"
+                                   TextAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding Glyph}"
+                                   FontSize="15" />
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{Binding Title}"
+                                   FontSize="13.5" />
                       </StackPanel>
                     </Button>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </StackPanel>
-          </Border>
 
-          <Border Grid.Row="3"
-                  Margin="8,0,8,8"
-                  Padding="8"
-                  Background="{DynamicResource SgInputBackground}">
-            <StackPanel Spacing="8">
-              <TextBlock Text="{localize:Loc Panel.Categories}"
-                         FontWeight="SemiBold" />
-              <ScrollViewer MaxHeight="120"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0"
+                             VerticalAlignment="Center"
+                             Text="{localize:Loc Panel.Categories}"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource SgTextWeak}" />
+                  <Button Grid.Column="1"
+                          x:Name="CategoryAddToggle"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          Padding="6,0"
+                          FontSize="15"
+                          Content="+"
+                          Click="CategoryAddToggle_Click" />
+                </Grid>
+                <Border x:Name="CategoryEditor"
+                        IsVisible="False"
+                        Background="{DynamicResource SgSurface}"
+                        CornerRadius="10"
+                        Padding="9">
+                  <StackPanel Spacing="7">
+                    <TextBox x:Name="CategoryNameBox"
+                             PlaceholderText="{localize:Loc Panel.CategoryName}"
+                             Text="{Binding Categories.EditName, Mode=TwoWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Button Content="{localize:Loc Common.Add}"
+                              Command="{Binding Categories.AddCommand}" />
+                      <Button Content="{localize:Loc Panel.Rename}"
+                              Command="{Binding Categories.RenameCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
                 <ItemsControl ItemsSource="{Binding Categories.Items}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:CategoryItemViewModel">
-                      <Button Margin="0,1"
-                              Padding="6,3"
-                              HorizontalAlignment="Stretch"
-                              HorizontalContentAlignment="Left"
-                              Classes="cat-row"
+                      <Border Classes="cat-wrap"
                               Classes.on="{Binding IsSelected}"
-                              BorderThickness="0"
-                              Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
+                              Margin="0,1">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <Button Grid.Column="0"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Stretch"
+                                  Padding="8,5"
+                                  Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
+                                  CommandParameter="{Binding}">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                              <Border Grid.Column="0"
+                                      Width="7"
+                                      Height="7"
+                                      Margin="0,0,9,0"
+                                      VerticalAlignment="Center"
+                                      CornerRadius="3.5"
+                                      Background="{DynamicResource SgMidGray}" />
+                              <TextBlock Grid.Column="1"
+                                         Classes="cat-name"
+                                         VerticalAlignment="Center"
+                                         Text="{Binding Name}"
+                                         FontSize="13"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="2"
+                                         VerticalAlignment="Center"
+                                         Text="{Binding EntryCount}"
+                                         FontSize="11.5"
+                                         Foreground="{DynamicResource SgTextWeak}" />
+                            </Grid>
+                          </Button>
+                          <Button Grid.Column="1"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  Padding="5,0"
+                                  FontSize="14"
+                                  Content="⋯"
+                                  Tag="{Binding}"
+                                  Click="CategoryMore_Click" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <StackPanel Spacing="8">
+                <TextBlock Text="{localize:Loc Panel.Tags}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SgTextWeak}" />
+                <ItemsControl ItemsSource="{Binding Tags.CloudTags}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TagItemViewModel">
+                      <Border Background="{DynamicResource SgSurface}"
+                              CornerRadius="11"
+                              Padding="9,3"
+                              Margin="0,0,6,6">
+                        <TextBlock FontSize="12"
+                                   Foreground="{DynamicResource SgTextMuted}"
+                                   Text="{Binding Name, StringFormat='#{0}'}" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Statistics: quiet totals card pinned to the bottom;
+               the full statistics live on their own page, on-this-day
+               rides along under the calendar card. -->
+          <Border Grid.Row="2"
+                  Margin="16,0,16,16"
+                  Background="{DynamicResource SgSurface}"
+                  CornerRadius="12"
+                  Padding="14,12">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,*,*">
+                <StackPanel Grid.Column="0" Spacing="1">
+                  <TextBlock Text="{Binding Statistics.TotalEntries}"
+                             FontSize="17"
+                             FontWeight="Bold" />
+                  <TextBlock Text="{localize:Loc Stats.Label.Entries}"
+                             FontSize="11"
+                             Foreground="{DynamicResource SgTextWeak}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="1">
+                  <TextBlock Text="{Binding Statistics.CurrentStreak}"
+                             FontSize="17"
+                             FontWeight="Bold" />
+                  <TextBlock Text="{localize:Loc Stats.Label.Streak}"
+                             FontSize="11"
+                             Foreground="{DynamicResource SgTextWeak}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="1">
+                  <TextBlock Text="{Binding Statistics.TotalWords}"
+                             FontSize="17"
+                             FontWeight="Bold" />
+                  <TextBlock Text="{localize:Loc Stats.Label.Words}"
+                             FontSize="11"
+                             Foreground="{DynamicResource SgTextWeak}" />
+                </StackPanel>
+              </Grid>
+              <ProgressBar Minimum="0"
+                           Maximum="{Binding Statistics.LongestStreak}"
+                           Value="{Binding Statistics.CurrentStreak}"
+                           Height="3"
+                           Foreground="{DynamicResource SgAccent}"
+                           Background="{DynamicResource SgControlBackground}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Middle column: find & entries -->
+      <Border Grid.Column="1"
+              Background="{DynamicResource SgListBackground}"
+              BorderBrush="{DynamicResource SgHairline}"
+              BorderThickness="0,0,1,0">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <Grid Grid.Row="0"
+                Margin="16,14,16,0">
+            <TextBox x:Name="SearchTextBox"
+                     Padding="10,7,56,7"
+                     CornerRadius="10"
+                     PlaceholderText="{localize:Loc Search.Placeholder}"
+                     Text="{Binding SearchKeyword, Mode=TwoWay}"
+                     KeyDown="SearchTextBox_KeyDown" />
+            <Border HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Margin="0,0,8,0"
+                    Background="{DynamicResource SgSurface}"
+                    CornerRadius="6"
+                    Padding="6,1"
+                    IsHitTestVisible="False">
+              <TextBlock Text="Ctrl K"
+                         FontSize="10.5"
+                         Foreground="{DynamicResource SgTextWeak}" />
+            </Border>
+          </Grid>
+
+          <!-- Filter: one button + flyout; active conditions echo as
+               amber chips beside it. -->
+          <WrapPanel Grid.Row="1"
+                     Margin="16,10,16,0"
+                     Orientation="Horizontal">
+            <Button Background="{DynamicResource SgSurface}"
+                    BorderBrush="{DynamicResource SgHairline}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="11,5"
+                    Margin="0,0,8,6">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="▽" FontSize="11" VerticalAlignment="Center" />
+                <TextBlock Text="{localize:Loc Panel.Filter}" FontSize="12.5" />
+              </StackPanel>
+              <Button.Flyout>
+                <Flyout>
+                  <StackPanel Width="302" Spacing="9">
+                    <TextBlock Text="{localize:Loc Diary.Editor.Category}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding SearchCategoryOptions}"
+                              SelectedItem="{Binding SelectedSearchCategory, Mode=TwoWay}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CategoryChoice">
+                          <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{localize:Loc Panel.Tags}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding SearchTagOptions}"
+                              SelectedItem="{Binding SelectedSearchTag, Mode=TwoWay}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TagChoice">
+                          <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{localize:Loc Diary.Editor.Mood}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding SearchMoodOptions}"
+                              SelectedItem="{Binding SelectedSearchMood, Mode=TwoWay}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:EntryMetaOption">
+                          <TextBlock Text="{Binding Display}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="{localize:Loc Search.From}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource SgTextWeak}" />
+                        <DatePicker HorizontalAlignment="Stretch"
+                                    SelectedDate="{Binding SearchFromDate, Mode=TwoWay}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="{localize:Loc Search.To}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource SgTextWeak}" />
+                        <DatePicker HorizontalAlignment="Stretch"
+                                    SelectedDate="{Binding SearchToDate, Mode=TwoWay}" />
+                      </StackPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Spacing="8"
+                                Margin="0,4,0,0">
+                      <Button Content="{localize:Loc Search.Clear}"
+                              Command="{Binding ClearAllFiltersCommand}" />
+                      <Button Content="{localize:Loc Search.Go}"
+                              Command="{Binding SearchCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            <Border IsVisible="{Binding HasCategoryFilter}"
+                    Background="{DynamicResource SgAccentWashBrush}"
+                    CornerRadius="11"
+                    Padding="10,3,4,3"
+                    Margin="0,0,6,6"
+                    VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding CategoryFilterText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource SgAccent}" />
+                <Button Background="Transparent"
+                        BorderThickness="0"
+                        Padding="4,0"
+                        Content="×"
+                        Foreground="{DynamicResource SgAccent}"
+                        Command="{Binding ClearCategoryFilterCommand}" />
+              </StackPanel>
+            </Border>
+            <Border IsVisible="{Binding HasTagFilter}"
+                    Background="{DynamicResource SgAccentWashBrush}"
+                    CornerRadius="11"
+                    Padding="10,3,4,3"
+                    Margin="0,0,6,6"
+                    VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding TagFilterText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource SgAccent}" />
+                <Button Background="Transparent"
+                        BorderThickness="0"
+                        Padding="4,0"
+                        Content="×"
+                        Foreground="{DynamicResource SgAccent}"
+                        Command="{Binding ClearTagFilterCommand}" />
+              </StackPanel>
+            </Border>
+            <Border IsVisible="{Binding HasMoodFilter}"
+                    Background="{DynamicResource SgAccentWashBrush}"
+                    CornerRadius="11"
+                    Padding="10,3,4,3"
+                    Margin="0,0,6,6"
+                    VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding MoodFilterText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource SgAccent}" />
+                <Button Background="Transparent"
+                        BorderThickness="0"
+                        Padding="4,0"
+                        Content="×"
+                        Foreground="{DynamicResource SgAccent}"
+                        Command="{Binding ClearMoodFilterCommand}" />
+              </StackPanel>
+            </Border>
+            <Border IsVisible="{Binding HasDateFilter}"
+                    Background="{DynamicResource SgAccentWashBrush}"
+                    CornerRadius="11"
+                    Padding="10,3,4,3"
+                    Margin="0,0,6,6"
+                    VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding DateFilterText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource SgAccent}" />
+                <Button Background="Transparent"
+                        BorderThickness="0"
+                        Padding="4,0"
+                        Content="×"
+                        Foreground="{DynamicResource SgAccent}"
+                        Command="{Binding ClearDateFilterCommand}" />
+              </StackPanel>
+            </Border>
+            <Button IsVisible="{Binding HasAnyFilter}"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Padding="4,3"
+                    Margin="0,0,0,6"
+                    VerticalAlignment="Center"
+                    Content="{localize:Loc Search.Clear}"
+                    FontSize="12"
+                    Foreground="{DynamicResource SgTextMuted}"
+                    Command="{Binding ClearAllFiltersCommand}" />
+          </WrapPanel>
+
+          <!-- Calendar card: collapsible; today is the solid amber
+               disc, selected day the amber ring. -->
+          <Border Grid.Row="2"
+                  Margin="16,12,16,0"
+                  Padding="12,10"
+                  Background="{DynamicResource SgSurface}"
+                  CornerRadius="12">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <Button Grid.Column="0"
+                        x:Name="CalendarToggle"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="2,0"
+                        Click="CalendarToggle_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <TextBlock Text="{Binding Calendar.MonthTitle}"
+                               FontSize="13.5"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text="⌄"
+                               FontSize="13"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="2"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="7,0"
+                        Content="‹"
+                        FontSize="15"
+                        Command="{Binding Calendar.PreviousMonthCommand}" />
+                <Button Grid.Column="3"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="7,0"
+                        Content="›"
+                        FontSize="15"
+                        Command="{Binding Calendar.NextMonthCommand}" />
+              </Grid>
+              <StackPanel x:Name="CalendarBody"
+                          Spacing="8">
+                <ItemsControl ItemsSource="{Binding Calendar.WeekdayHeaders}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="7" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock HorizontalAlignment="Center"
+                                 Text="{Binding}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource SgTextWeak}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding Calendar.Days}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="7" Rows="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:CalendarDayViewModel">
+                      <Button Classes="cal-day"
+                              Classes.selected="{Binding IsSelected}"
+                              Classes.today="{Binding IsToday}"
+                              Classes.outside="{Binding IsOutsideMonth}"
+                              HorizontalAlignment="Center"
+                              Command="{Binding $parent[UserControl].DataContext.Calendar.SelectDateCommand}"
                               CommandParameter="{Binding}">
-                        <TextBlock Text="{Binding DisplayText}" />
+                        <Grid RowDefinitions="*,Auto">
+                          <TextBlock Grid.Row="0"
+                                     Margin="0,5,0,0"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Top"
+                                     Text="{Binding Label}" />
+                          <Border Grid.Row="1"
+                                  Width="4"
+                                  Height="4"
+                                  Margin="0,0,0,4"
+                                  CornerRadius="2"
+                                  HorizontalAlignment="Center"
+                                  Background="{DynamicResource SgAccent}"
+                                  Opacity="{Binding MarkerOpacity}" />
+                        </Grid>
                       </Button>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-              </ScrollViewer>
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBox Grid.Column="0"
-                         PlaceholderText="{localize:Loc Panel.CategoryName}"
-                         Text="{Binding Categories.EditName, Mode=TwoWay}" />
-                <Button Grid.Column="1"
-                        Margin="6,0,0,0"
-                        Content="{localize:Loc Common.Add}"
-                        Command="{Binding Categories.AddCommand}" />
-              </Grid>
-              <StackPanel Orientation="Horizontal"
-                          Spacing="6">
-                <Button Content="{localize:Loc Panel.Rename}"
-                        Command="{Binding Categories.RenameCommand}" />
-                <Button Content="{localize:Loc Common.Delete}"
-                        Command="{Binding Categories.DeleteCommand}" />
+                <StackPanel Spacing="5"
+                            IsVisible="{Binding Statistics.HasOnThisDay}">
+                  <Border Height="1"
+                          Background="{DynamicResource SgHairline}" />
+                  <TextBlock Text="{localize:Loc Panel.OnThisDay}"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource SgTextMuted}" />
+                  <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
+                        <Button Margin="0,1"
+                                Padding="4,2"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Command="{Binding $parent[UserControl].DataContext.Statistics.OpenEntryCommand}"
+                                CommandParameter="{Binding}">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding DateText}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SgTextWeak}" />
+                            <TextBlock Text="{Binding Title}"
+                                       TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
               </StackPanel>
             </StackPanel>
           </Border>
 
-          <Border Grid.Row="4"
-                  Margin="8,0,8,8"
-                  Padding="8"
-                  Background="{DynamicResource SgInputBackground}">
-            <StackPanel Spacing="8">
-              <TextBlock Text="{localize:Loc Panel.Tags}"
-                         FontWeight="SemiBold" />
-              <ScrollViewer MaxHeight="96"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding Tags.Tags}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:TagItemViewModel">
-                      <TextBlock Margin="0,2"
-                                 Text="{Binding DisplayText}"
-                                 Opacity="0.78" />
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
+          <!-- List region: mode switch + grouped entries / archive /
+               timeline; search results take over while a search runs. -->
+          <Grid Grid.Row="3"
+                Margin="16,12,16,0"
+                RowDefinitions="Auto,*">
+            <StackPanel Grid.Row="0"
+                        Orientation="Horizontal"
+                        Spacing="3"
+                        Margin="0,0,0,8">
+              <Button Classes="mode-tab"
+                      Classes.active="{Binding IsEntryListMode}"
+                      Content="{localize:Loc Panel.EntryList}"
+                      Command="{Binding ShowEntryListModeCommand}" />
+              <Button Classes="mode-tab"
+                      Classes.active="{Binding IsArchiveMode}"
+                      Content="{localize:Loc Panel.Archive}"
+                      Command="{Binding ShowArchiveModeCommand}" />
+              <Button Classes="mode-tab"
+                      Classes.active="{Binding IsTimelineMode}"
+                      Content="{localize:Loc Panel.Timeline}"
+                      Command="{Binding ShowTimelineModeCommand}" />
             </StackPanel>
-          </Border>
 
-          <Border Grid.Row="5"
-                  Margin="8,0,8,8"
-                  Padding="8"
-                  Background="{DynamicResource SgInputBackground}">
-            <Grid RowDefinitions="Auto,*"
-                  RowSpacing="8">
-              <Grid ColumnDefinitions="*,Auto,Auto"
-                    ColumnSpacing="4">
-                <TextBlock VerticalAlignment="Center"
-                           Text="{localize:Loc Panel.ArchiveTimeline}"
-                           FontWeight="SemiBold" />
-                <Button Grid.Column="1"
-                        Padding="6,2"
-                        Content="{localize:Loc Panel.Archive}"
-                        Command="{Binding ShowArchiveModeCommand}" />
-                <Button Grid.Column="2"
-                        Padding="6,2"
-                        Content="{localize:Loc Panel.Timeline}"
-                        Command="{Binding ShowTimelineModeCommand}" />
-              </Grid>
-              <ScrollViewer Grid.Row="1"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled"
-                            IsVisible="{Binding IsTimelineMode}">
-                <ItemsControl ItemsSource="{Binding Timeline.Days}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:TimelineDayViewModel">
-                      <StackPanel Margin="0,0,0,8"
-                                  Spacing="2">
-                        <TextBlock Text="{Binding DateText}"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource SgAccent}" />
-                        <ItemsControl ItemsSource="{Binding Entries}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:TimelineEntryViewModel">
-                              <Button Margin="0,1"
-                                      Padding="6,3"
-                                      HorizontalAlignment="Stretch"
-                                      HorizontalContentAlignment="Left"
-                                      Background="Transparent"
-                                      BorderThickness="0"
-                                      Command="{Binding $parent[UserControl].DataContext.Timeline.OpenEntryCommand}"
-                                      CommandParameter="{Binding}">
-                                <StackPanel Spacing="1">
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding ShowEntryGroups}">
+              <ItemsControl ItemsSource="{Binding EntryGroups}"
+                            Margin="0,0,0,14">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DiaryEntryGroupViewModel">
+                    <StackPanel Margin="0,0,0,14" Spacing="4">
+                      <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,4">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Title}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding TotalText}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource SgTextWeak}" />
+                      </Grid>
+                      <ItemsControl ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DiaryEntryListItemViewModel">
+                            <Button Classes="entry-row"
+                                    Classes.sel="{Binding IsSelected}"
+                                    Margin="0,1"
+                                    Command="{Binding $parent[UserControl].DataContext.OpenEntryListItemCommand}"
+                                    CommandParameter="{Binding}">
+                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+                                <Border Grid.Column="0"
+                                        Classes="sel-bar"
+                                        Classes.sel="{Binding IsSelected}"
+                                        Width="2.5"
+                                        CornerRadius="1.5"
+                                        Margin="0,3" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                  <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <TextBlock Text="{Binding DateText}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource SgTextWeak}" />
+                                    <Border IsVisible="{Binding IsPinned}"
+                                            Background="{DynamicResource SgAccentWashBrush}"
+                                            CornerRadius="4"
+                                            Padding="5,0">
+                                      <TextBlock Text="{Binding PinText}"
+                                                 FontSize="10"
+                                                 Foreground="{DynamicResource SgAccent}" />
+                                    </Border>
+                                  </StackPanel>
                                   <TextBlock Text="{Binding Title}"
-                                             FontSize="11"
+                                             FontSize="14.5"
+                                             FontWeight="SemiBold"
                                              TextTrimming="CharacterEllipsis" />
                                   <TextBlock Text="{Binding Snippet}"
-                                             FontSize="10"
-                                             Opacity="0.65"
+                                             FontSize="12"
+                                             Foreground="{DynamicResource SgTextMuted}"
+                                             TextWrapping="Wrap"
+                                             MaxLines="2"
                                              TextTrimming="CharacterEllipsis" />
                                   <TextBlock Text="{Binding MetaText}"
-                                             FontSize="10"
-                                             Foreground="{DynamicResource SgAccent}"
-                                             IsVisible="{Binding HasMeta}" />
+                                             FontSize="11"
+                                             Foreground="{DynamicResource SgTextWeak}"
+                                             TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
-                              </Button>
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding IsSearchActive}">
+              <ItemsControl ItemsSource="{Binding SearchResults}"
+                            Margin="0,0,0,14">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SearchResultViewModel">
+                    <Button Margin="0,1"
+                            Padding="8,6"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="10"
+                            Command="{Binding $parent[UserControl].DataContext.OpenSearchResultCommand}"
+                            CommandParameter="{Binding}">
+                      <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding Title}"
+                                     FontWeight="SemiBold"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding DateText}"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource SgTextWeak}" />
+                          <TextBlock Text="{Binding MoodText}"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource SgTextWeak}"
+                                     IsVisible="{Binding HasMood}" />
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Segments}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SnippetSegmentViewModel">
+                              <TextBlock Text="{Binding Text}"
+                                         Classes="snippet"
+                                         Classes.hl="{Binding IsHighlight}"
+                                         FontWeight="{Binding FontWeight}"
+                                         FontSize="11" />
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
                       </StackPanel>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-              <ScrollViewer Grid.Row="1"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled"
-                            IsVisible="{Binding IsArchiveMode}">
-                <TreeView x:Name="ArchiveTree"
-                          ItemsSource="{Binding Archive.Nodes}"
-                          DoubleTapped="ArchiveTree_DoubleTapped">
-                  <TreeView.ItemTemplate>
-                    <TreeDataTemplate x:DataType="vm:ArchiveNodeViewModel"
-                                      ItemsSource="{Binding Children}">
-                      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
-                            Margin="0">
-                        <ItemsControl Grid.Column="0"
-                                      ItemsSource="{Binding GuideLevels}">
-                          <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                              <StackPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                          </ItemsControl.ItemsPanel>
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                              <Border Width="10"
-                                      Height="14"
-                                      BorderBrush="{DynamicResource SgMidGray}"
-                                      BorderThickness="1,0,0,0"
-                                      Opacity="0.72" />
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Border Grid.Column="1"
-                                Width="6"
-                                Height="1"
-                                Margin="0,0,3,0"
-                                VerticalAlignment="Center"
-                                Background="{Binding ConnectorBrush}"
-                                IsVisible="{Binding ShowConnector}" />
-                        <Border Grid.Column="2"
-                                Width="12"
-                                Height="12"
-                                Margin="0,0,4,0"
-                                CornerRadius="2"
-                                Background="{Binding IconBackground}"
-                                BorderBrush="{DynamicResource SgMidGray}"
-                                BorderThickness="1"
-                                IsVisible="{Binding IsGroup}">
-                          <TextBlock HorizontalAlignment="Center"
-                                     VerticalAlignment="Center"
-                                     Text="{Binding IconText}"
-                                     FontSize="7"
-                                     FontWeight="Bold"
-                                     Foreground="{Binding IconForeground}" />
-                        </Border>
-                        <Grid Grid.Column="2"
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding IsTimelineMode}">
+              <ItemsControl ItemsSource="{Binding Timeline.Days}"
+                            Margin="0,0,0,14">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TimelineDayViewModel">
+                    <StackPanel Margin="0,0,0,10" Spacing="2">
+                      <TextBlock Text="{Binding DateText}"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource SgAccent}" />
+                      <ItemsControl ItemsSource="{Binding Entries}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TimelineEntryViewModel">
+                            <Button Margin="0,1"
+                                    Padding="6,3"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Command="{Binding $parent[UserControl].DataContext.Timeline.OpenEntryCommand}"
+                                    CommandParameter="{Binding}">
+                              <StackPanel Spacing="1">
+                                <TextBlock Text="{Binding Title}"
+                                           FontSize="12"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Snippet}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource SgTextMuted}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding MetaText}"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource SgAccent}"
+                                           IsVisible="{Binding HasMeta}" />
+                              </StackPanel>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          IsVisible="{Binding IsArchiveMode}">
+              <TreeView x:Name="ArchiveTree"
+                        ItemsSource="{Binding Archive.Nodes}"
+                        DoubleTapped="ArchiveTree_DoubleTapped">
+                <TreeView.ItemTemplate>
+                  <TreeDataTemplate x:DataType="vm:ArchiveNodeViewModel"
+                                    ItemsSource="{Binding Children}">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
+                          Margin="0">
+                      <ItemsControl Grid.Column="0"
+                                    ItemsSource="{Binding GuideLevels}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border Width="10"
+                                    Height="14"
+                                    BorderBrush="{DynamicResource SgMidGray}"
+                                    BorderThickness="1,0,0,0"
+                                    Opacity="0.72" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Border Grid.Column="1"
+                              Width="6"
+                              Height="1"
+                              Margin="0,0,3,0"
+                              VerticalAlignment="Center"
+                              Background="{Binding ConnectorBrush}"
+                              IsVisible="{Binding ShowConnector}" />
+                      <Border Grid.Column="2"
                               Width="12"
                               Height="12"
                               Margin="0,0,4,0"
-                              IsVisible="{Binding IsEntry}">
-                          <Border Width="9"
-                                  Height="11"
-                                  VerticalAlignment="Center"
-                                  HorizontalAlignment="Center"
-                                  Background="{DynamicResource SgControlHover}"
-                                  BorderBrush="{DynamicResource SgMidGray}"
-                                  BorderThickness="1" />
-                          <Border Width="4"
-                                  Height="4"
-                                  Margin="0,1,1,0"
-                                  HorizontalAlignment="Right"
-                                  VerticalAlignment="Top"
-                                  Background="{DynamicResource SgMidGray}"
-                                  BorderBrush="{DynamicResource SgMidGray}"
-                                  BorderThickness="1,1,0,0" />
-                          <Border Width="5"
-                                  Height="1"
-                                  Margin="0,3,0,0"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Top"
-                                  Background="{DynamicResource SgTextMuted}" />
-                          <Border Width="5"
-                                  Height="1"
-                                  Margin="0,6,0,0"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Top"
-                                  Background="{DynamicResource SgTextMuted}" />
-                        </Grid>
-                        <TextBlock Grid.Column="3"
+                              CornerRadius="2"
+                              Background="{Binding IconBackground}"
+                              BorderBrush="{DynamicResource SgMidGray}"
+                              BorderThickness="1"
+                              IsVisible="{Binding IsGroup}">
+                        <TextBlock HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding IconText}"
+                                   FontSize="7"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding IconForeground}" />
+                      </Border>
+                      <Grid Grid.Column="2"
+                            Width="12"
+                            Height="12"
+                            Margin="0,0,4,0"
+                            IsVisible="{Binding IsEntry}">
+                        <Border Width="9"
+                                Height="11"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Background="{DynamicResource SgControlHover}"
+                                BorderBrush="{DynamicResource SgMidGray}"
+                                BorderThickness="1" />
+                        <Border Width="4"
+                                Height="4"
+                                Margin="0,1,1,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Background="{DynamicResource SgMidGray}"
+                                BorderBrush="{DynamicResource SgMidGray}"
+                                BorderThickness="1,1,0,0" />
+                        <Border Width="5"
+                                Height="1"
+                                Margin="0,3,0,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Background="{DynamicResource SgTextMuted}" />
+                        <Border Width="5"
+                                Height="1"
+                                Margin="0,6,0,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Background="{DynamicResource SgTextMuted}" />
+                      </Grid>
+                      <TextBlock Grid.Column="3"
+                                 VerticalAlignment="Center"
+                                 Text="{Binding Title}"
+                                 Foreground="{Binding TitleForeground}"
+                                 FontSize="11"
+                                 TextTrimming="CharacterEllipsis"
+                                 IsVisible="{Binding IsGroup}" />
+                      <Grid Grid.Column="3"
+                            ColumnDefinitions="*,Auto"
+                            IsVisible="{Binding IsEntry}">
+                        <TextBlock Grid.Column="0"
                                    VerticalAlignment="Center"
                                    Text="{Binding Title}"
                                    Foreground="{Binding TitleForeground}"
                                    FontSize="11"
-                                   TextTrimming="CharacterEllipsis"
-                                   IsVisible="{Binding IsGroup}" />
-                        <Grid Grid.Column="3"
-                              ColumnDefinitions="*,Auto"
-                              IsVisible="{Binding IsEntry}">
-                          <TextBlock Grid.Column="0"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Border Grid.Column="1"
+                                Margin="4,0,0,0"
+                                Padding="3,0"
+                                MinWidth="20"
+                                Height="14"
+                                CornerRadius="2"
+                                Background="{Binding EntryBadgeBackground}"
+                                IsVisible="{Binding HasCount}">
+                          <TextBlock HorizontalAlignment="Center"
                                      VerticalAlignment="Center"
-                                     Text="{Binding Title}"
-                                     Foreground="{Binding TitleForeground}"
-                                     FontSize="11"
-                                     TextTrimming="CharacterEllipsis" />
-                          <Border Grid.Column="1"
-                                  Margin="4,0,0,0"
-                                  Padding="3,0"
-                                  MinWidth="20"
-                                  Height="14"
-                                  CornerRadius="2"
-                                  Background="{Binding EntryBadgeBackground}"
-                                  IsVisible="{Binding HasCount}">
-                            <TextBlock HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Text="{Binding CountText}"
-                                       FontSize="9"
-                                       Foreground="{Binding CountForeground}" />
-                          </Border>
-                        </Grid>
-                        <TextBlock Grid.Column="4"
-                                   Margin="4,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding CountText}"
-                                   IsVisible="{Binding IsGroup}"
-                                   FontSize="10"
-                                   Foreground="{Binding CountForeground}" />
+                                     Text="{Binding CountText}"
+                                     FontSize="9"
+                                     Foreground="{Binding CountForeground}" />
+                        </Border>
                       </Grid>
-                    </TreeDataTemplate>
-                  </TreeView.ItemTemplate>
-                </TreeView>
-              </ScrollViewer>
-            </Grid>
-          </Border>
-
-          <Button Grid.Row="6"
-                  Margin="8"
-                  HorizontalAlignment="Stretch"
-                  Content="{localize:Loc Panel.WriteToday}"
-                  Command="{Binding DiaryList.NewCommand}" />
+                      <TextBlock Grid.Column="4"
+                                 Margin="4,0,0,0"
+                                 VerticalAlignment="Center"
+                                 Text="{Binding CountText}"
+                                 IsVisible="{Binding IsGroup}"
+                                 FontSize="10"
+                                 Foreground="{Binding CountForeground}" />
+                    </Grid>
+                  </TreeDataTemplate>
+                </TreeView.ItemTemplate>
+              </TreeView>
+            </ScrollViewer>
+          </Grid>
         </Grid>
       </Border>
 
@@ -707,22 +1115,41 @@
                              DataContext="{Binding DiaryEditor}" />
     </Grid>
 
+    <!-- Status bar: save state + shell status on the left, document
+         counters on the right. -->
     <Border Grid.Row="2"
-            Background="{DynamicResource SgSurfaceAlt}"
-            BorderBrush="{DynamicResource SgBackground}"
+            Background="{DynamicResource SgChromeBackground}"
+            BorderBrush="{DynamicResource SgHairline}"
             BorderThickness="0,1,0,0"
-            Padding="10,4">
-      <DockPanel>
-        <TextBlock DockPanel.Dock="Left"
-                   Text="{localize:Loc Diary.Editor.StatusBar}" />
+            Padding="12,0">
+      <DockPanel VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Left"
+                    Orientation="Horizontal"
+                    Spacing="7"
+                    VerticalAlignment="Center">
+          <Border Width="7"
+                  Height="7"
+                  VerticalAlignment="Center"
+                  CornerRadius="3.5"
+                  Background="{DynamicResource SgSuccess}" />
+          <TextBlock Text="{Binding EditorStatus.SaveState}"
+                     FontSize="12"
+                     Foreground="{DynamicResource SgTextMuted}" />
+          <TextBlock Text="·"
+                     FontSize="12"
+                     Foreground="{DynamicResource SgTextWeak}" />
+          <TextBlock Text="{Binding StatusMessage}"
+                     FontSize="12"
+                     Foreground="{DynamicResource SgTextMuted}" />
+        </StackPanel>
         <StackPanel DockPanel.Dock="Right"
                     Orientation="Horizontal"
-                    Spacing="18">
-          <TextBlock Text="{Binding EditorStatus.SaveState}" />
-          <TextBlock Text="{Binding EditorStatus.WordCountText}" />
-          <TextBlock Text="{Binding EditorStatus.LineCountText}" />
-          <TextBlock Text="{Binding EditorStatus.AttachmentCountText}" />
-          <TextBlock Text="{Binding EditorStatus.TagCountText}" />
+                    Spacing="16"
+                    VerticalAlignment="Center">
+          <TextBlock Text="{Binding EditorStatus.WordCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />
+          <TextBlock Text="{Binding EditorStatus.LineCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />
+          <TextBlock Text="{Binding EditorStatus.AttachmentCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />
+          <TextBlock Text="{Binding EditorStatus.TagCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />
         </StackPanel>
       </DockPanel>
     </Border>
