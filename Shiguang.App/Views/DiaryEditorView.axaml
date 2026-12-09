@@ -318,19 +318,22 @@
                                Background="{DynamicResource SgEditorBackground}" />
           </Border>
 
-        <!-- Native Markdown surface (MDLive fallback, mobile hosts
-             only — UseNativeMarkdownSurface): the Android WebView
-             live-render channel never became usable on device (the
-             activation entry point was unreachable and the IME never
-             engaged), so on the mobile shell Markdown mode is a
-             native Avalonia text surface over the whole source. The
-             platform owns focus and the soft keyboard here, exactly
-             as it does for every other text box in the app. Desktop
-             hosts keep the WebView channel; this pane stays hidden
-             there. The preview half reuses the package-D preview
-             document (Markdig fragment in an HtmlDocumentBuilder
-             document) in a read-only WebView — display only, it
-             holds no edits. -->
+        <!-- Native Markdown surface (UseNativeMarkdownSurface, set
+             by BOTH shells): the WebView live-render channel never
+             became usable on any real device — on Android the
+             activation entry point was unreachable and the IME
+             never engaged (MDLive fallback), and on desktop it
+             rendered blocks that accepted no input at all (user
+             report after PR #26). Markdown mode is therefore a
+             native Avalonia text surface over the whole source on
+             every shell; the platform owns focus and input here,
+             exactly as it does for every other text box in the app.
+             The WebView MD channel remains in the tree but is
+             unused on both shells, pending a removal ruling. The
+             preview half reuses the package-D preview document
+             (Markdig fragment in an HtmlDocumentBuilder document)
+             in a read-only WebView — display only, it holds no
+             edits. -->
         <Border x:Name="NativeMdPane"
                 Grid.Row="1"
                 Margin="28,6,28,26"
