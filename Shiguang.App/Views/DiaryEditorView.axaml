@@ -50,6 +50,33 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <!-- Native MD surface paint (visual debt from the experience
+         Spike memo, "fix regardless of route"): the Fluent theme's
+         TextBox focus style writes the template's PART_BorderElement
+         directly — probe-verified on the real App theme: focusing
+         flips it to Background #FF000000, BorderBrush #FF0078D7
+         (platform accent; the Windows system accent on the user's
+         machine, hence the red frame there) and BorderThickness 2,
+         replacing the TemplateBinding, so the control's own
+         Background="Transparent" / BorderThickness="0" never stood
+         a chance and the surface fell off the paper. These scoped
+         styles re-assert the semantic brushes on the template part:
+         paper fill in every state, one-pixel amber frame on focus.
+         Caret and selection keep the theme defaults, which stay
+         readable on all three papers. -->
+    <Style Selector="TextBox#NativeMdTextBox /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
+    </Style>
+    <Style Selector="TextBox#NativeMdTextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBox#NativeMdTextBox:focus-within /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,Auto,*"
         Background="{DynamicResource SgPanelBackground}"
@@ -341,7 +368,8 @@
                 Background="Transparent"
                 IsVisible="False">
           <Grid RowDefinitions="Auto,*">
-            <Border Grid.Row="0"
+            <Border x:Name="NativeMdToolbar"
+                    Grid.Row="0"
                     Padding="6,4"
                     Background="{DynamicResource SgToolbarBackground}"
                     BorderBrush="{DynamicResource SgBorder}"
@@ -378,7 +406,7 @@
                        AcceptsReturn="True"
                        TextWrapping="Wrap"
                        BorderThickness="0"
-                       Background="Transparent"
+                       Background="{DynamicResource SgEditorBackground}"
                        Padding="12,10"
                        FontFamily="Consolas, Courier New"
                        FontSize="{Binding SelectedFontSize}"

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Reader;
 using Shiguang.App.Services;
@@ -16,6 +17,19 @@ public partial class MobileMainView : UserControl
     private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(550);
 
     private MobileMainViewModel? _viewModel;
+
+    // Keyboard-slim mode （编辑页键盘态瘦身方案）: the editor page
+    // tracks the greatest height it has ever been laid out at; when
+    // the soft keyboard's adjustResize compression shrinks it below
+    // KeyboardSlimThreshold of that maximum, the page slims (chip
+    // row collapses; in Markdown mode the insert bar and the native
+    // toolbar merge into one row) and restores when the height
+    // comes back. A keyboard compresses 40–45%, far past the 25%
+    // threshold; gesture-bar flicker (~5%) never triggers it.
+    private const double KeyboardSlimThreshold = 0.75;
+    private double _editorPageMaxHeight;
+    private bool _keyboardSlim;
+
     private DispatcherTimer? _longPressTimer;
     private MobileEntryCardViewModel? _longPressCandidate;
     private MobileExcerptCardViewModel? _longPressExcerptCandidate;
@@ -39,6 +53,7 @@ public partial class MobileMainView : UserControl
         InitializeComponent();
         AttachedToVisualTree += OnAttachedToVisualTree;
         DataContextChanged += OnDataContextChanged;
+        EditorPageGrid.SizeChanged += OnEditorPageSizeChanged;
         EntryReadingView.CloseRequested += (_, _) => _viewModel?.CloseEntryReadingCommand.Execute(null);
 
         // Card long-presses are observed here, at the shell level, not on
@@ -121,6 +136,7 @@ public partial class MobileMainView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.Editor.PropertyChanged -= OnEditorSessionPropertyChanged;
+            _viewModel.Editor.DiaryEditor.PropertyChanged -= OnDiaryEditorPropertyChanged;
             _viewModel.PropertyChanged -= OnShellPropertyChanged;
             _viewModel.AppLock.PropertyChanged -= OnAppLockPropertyChanged;
             _viewModel.ScrollToMonthRequested -= OnScrollToMonthRequested;
@@ -131,6 +147,7 @@ public partial class MobileMainView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.Editor.PropertyChanged += OnEditorSessionPropertyChanged;
+            _viewModel.Editor.DiaryEditor.PropertyChanged += OnDiaryEditorPropertyChanged;
             _viewModel.PropertyChanged += OnShellPropertyChanged;
             _viewModel.AppLock.PropertyChanged += OnAppLockPropertyChanged;
             _viewModel.ScrollToMonthRequested += OnScrollToMonthRequested;
@@ -202,6 +219,80 @@ public partial class MobileMainView : UserControl
         }
     }
 
+    private void OnDiaryEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // The merged bar only exists in Markdown mode; if the mode
+        // flips while the page is slim (edge case — the mode chip is
+        // itself collapsed in slim mode), the bars must re-resolve.
+        if (e.PropertyName == nameof(DiaryEditorViewModel.IsMarkdownMode))
+        {
+            ApplyKeyboardSlimState();
+        }
+    }
+
+    private void OnEditorPageSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var height = e.NewSize.Height;
+        if (height <= 0)
+        {
+            return;
+        }
+
+        if (height > _editorPageMaxHeight)
+        {
+            _editorPageMaxHeight = height;
+        }
+
+        var slim = _editorPageMaxHeight > 0
+            && height < _editorPageMaxHeight * KeyboardSlimThreshold;
+        if (slim != _keyboardSlim)
+        {
+            _keyboardSlim = slim;
+            ApplyKeyboardSlimState();
+        }
+    }
+
+    /// <summary>
+    /// Applies the keyboard-slim state to the editor page chrome:
+    /// the meta chip row collapses whenever the page is slim; in
+    /// Markdown mode the insert bar additionally yields to the
+    /// merged action bar and the editor view hides its own native
+    /// toolbar row (DiaryEditorView.KeyboardSlim). Rich-text mode
+    /// only loses the chip row — its insert bar is already a single
+    /// row and stays exactly as it was.
+    /// </summary>
+    private void ApplyKeyboardSlimState()
+    {
+        var slim = _keyboardSlim;
+        var markdown = _viewModel?.Editor.DiaryEditor.IsMarkdownMode ?? false;
+        MetaChipsScroller.IsVisible = !slim;
+        InsertBarBorder.IsVisible = !slim || !markdown;
+        MergedBarBorder.IsVisible = slim && markdown;
+        if (EditorHost.Content is DiaryEditorView editorView)
+        {
+            editorView.KeyboardSlim = slim;
+            SyncMergedPreviewLabel(editorView);
+        }
+    }
+
+    private void SyncMergedPreviewLabel(DiaryEditorView editorView)
+    {
+        MergedPreviewLabel.Text = LocalizationService.Instance.GetString(
+            editorView.IsNativeMdPreviewOn
+                ? "Diary.Editor.Markdown.Edit"
+                : "Diary.Editor.Markdown.Preview");
+    }
+
+    private void OnMergedFormatButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string action }
+            && EditorHost.Content is DiaryEditorView editorView)
+        {
+            editorView.ApplyNativeMdToolbarAction(action);
+            SyncMergedPreviewLabel(editorView);
+        }
+    }
+
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MobileMainViewModel.IsEntryInfoOpen)
@@ -240,6 +331,7 @@ public partial class MobileMainView : UserControl
             // the date and save state; the view's header status row is
             // desktop chrome (tag hint / editor mode labels).
             EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false, UseNativeMarkdownSurface = true };
+            ApplyKeyboardSlimState();
         }
     }
 

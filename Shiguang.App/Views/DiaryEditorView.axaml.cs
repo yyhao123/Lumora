@@ -105,6 +105,26 @@ public partial class DiaryEditorView : UserControl
 
     }
 
+    /// <summary>
+    /// Keyboard-slim mode (mobile editor page, keyboard up): the
+    /// shell collapses its own chrome (meta chip row) and merges
+    /// this view's native-Markdown toolbar row into the shell's
+    /// single merged action bar, so the toolbar row inside the
+    /// native pane hides and the text box reclaims its height.
+    /// Defaults to false; only the mobile shell ever sets it (the
+    /// shell forwards the format actions through
+    /// <see cref="ApplyNativeMdToolbarAction"/> instead). Desktop
+    /// hosts never set it — zero change there.
+    /// </summary>
+    public static readonly StyledProperty<bool> KeyboardSlimProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(KeyboardSlim), defaultValue: false);
+
+    public bool KeyboardSlim
+    {
+        get => GetValue(KeyboardSlimProperty);
+        set => SetValue(KeyboardSlimProperty, value);
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
@@ -225,6 +245,11 @@ public partial class DiaryEditorView : UserControl
         if (change.Property == UseNativeMarkdownSurfaceProperty)
         {
             ApplyDocumentSurfaceState();
+        }
+
+        if (change.Property == KeyboardSlimProperty)
+        {
+            NativeMdToolbar.IsVisible = !change.GetNewValue<bool>();
         }
     }
 
@@ -1015,6 +1040,61 @@ public partial class DiaryEditorView : UserControl
 
     private void NativeMdPreviewToggle_Click(object? sender, RoutedEventArgs e)
         => SetNativeMdPreview(!_nativeMdPreviewOn);
+
+    /// <summary>Whether the native Markdown surface is currently showing its read-only preview half.</summary>
+    public bool IsNativeMdPreviewOn => _nativeMdPreviewOn;
+
+    /// <summary>
+    /// Runs one of the native Markdown toolbar actions by name
+    /// ("bold" / "italic" / "heading" / "bullet" / "quote" /
+    /// "code" / "link" / "preview"). This is the entry point the
+    /// mobile shell's merged keyboard-slim action bar uses while
+    /// this view's own toolbar row is hidden: every action forwards
+    /// to exactly the handler the built-in toolbar buttons run, so
+    /// the editing semantics (selection handling, caret placement,
+    /// focus return) are identical. No-op unless the native
+    /// Markdown surface is the active document surface.
+    /// </summary>
+    public void ApplyNativeMdToolbarAction(string action)
+    {
+        if (!IsNativeMarkdownActive)
+        {
+            return;
+        }
+
+        // The toolbar handlers ignore their event args entirely;
+        // a shared synthetic instance stands in for the real
+        // button-click args on this forwarded path.
+        switch (action)
+        {
+            case "bold":
+                NativeMdBold_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "italic":
+                NativeMdItalic_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "heading":
+                NativeMdHeading_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "bullet":
+                NativeMdBullet_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "quote":
+                NativeMdQuote_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "code":
+                NativeMdCode_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "link":
+                NativeMdLink_Click(null, SyntheticRoutedEventArgs);
+                break;
+            case "preview":
+                SetNativeMdPreview(!_nativeMdPreviewOn);
+                break;
+        }
+    }
+
+    private static readonly RoutedEventArgs SyntheticRoutedEventArgs = new();
 
     /// <summary>
     /// Flips the native surface between its editing and preview
