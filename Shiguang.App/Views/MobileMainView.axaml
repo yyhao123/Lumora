@@ -377,6 +377,9 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
+    <Style Selector="Border.markdown-insert-tools Button.insert-tool">
+      <Setter Property="Focusable" Value="False" />
+    </Style>
     <!-- Entry info page: a full-width tappable row inside a card (weather /
          tags / attachments rows). -->
     <Style Selector="Button.info-row">
@@ -1883,10 +1886,11 @@
                 Background="{DynamicResource SgControlBackground}"
                 BorderBrush="{DynamicResource SgBackground}"
                 BorderThickness="0,0,0,1">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
             <Button Content="{localize:Loc Mobile.Nav.Back}"
                     Command="{Binding Editor.BackCommand}" />
-            <StackPanel Grid.Column="1"
+            <StackPanel x:Name="EditorDateAndStatus"
+                        Grid.Column="1"
                         Margin="10,0,0,0"
                         VerticalAlignment="Center">
               <TextBlock Text="{Binding Editor.DiaryEditor.HeaderDateText}"
@@ -1896,11 +1900,37 @@
                          FontSize="11"
                          Opacity="0.7" />
             </StackPanel>
-            <TextBlock Grid.Column="2"
-                       VerticalAlignment="Center"
-                       Text="{Binding EditorStatus.MobileWordCountText}"
-                       Opacity="0.7" />
-            <Button Grid.Column="3"
+            <TextBox x:Name="MarkdownPageTitle"
+                     Grid.Column="1"
+                     Margin="6,0"
+                     Padding="6,4"
+                     VerticalAlignment="Center"
+                     FontWeight="SemiBold"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     PlaceholderText="{localize:Loc Diary.Editor.Title}"
+                     Text="{Binding Editor.DiaryEditor.Title, Mode=TwoWay}"
+                     IsVisible="False" />
+            <StackPanel Grid.Column="2" VerticalAlignment="Center" Opacity="0.7">
+              <TextBlock Text="{Binding EditorStatus.MobileWordCountText}"
+                         HorizontalAlignment="Right" />
+              <TextBlock x:Name="MarkdownSaveStatus"
+                         Text="{Binding EditorStatus.SaveState}"
+                         FontSize="11"
+                         HorizontalAlignment="Right"
+                         IsVisible="False" />
+            </StackPanel>
+            <ToggleButton x:Name="MarkdownToolsToggle"
+                          Grid.Column="3"
+                          Margin="6,0,0,0"
+                          Content="+"
+                          FontSize="18"
+                          Focusable="False"
+                          IsVisible="False"
+                          AutomationProperties.Name="{localize:Loc Menu.Tools}"
+                          ToolTip.Tip="{localize:Loc Menu.Tools}"
+                          Click="OnMarkdownToolsClick" />
+            <Button Grid.Column="4"
                     Content="⋮"
                     FontSize="18"
                     Margin="8,0,0,0"
@@ -1955,12 +1985,7 @@
         <ContentControl x:Name="EditorHost"
                         Grid.Row="2" />
 
-        <!-- Insert bar (eDiary-style): a quick-insert row pinned to the
-             bottom of the editor page. With the activity in adjustResize
-             mode the page shrinks when the keyboard opens, so this row ends
-             up directly above the keyboard. Seven entries no longer fit
-             side by side, so the row scrolls horizontally; every button
-             stays fully reachable by swiping. -->
+        <!-- The writing page shows these insert actions on demand in Vditor. -->
         <Border x:Name="InsertBarBorder"
                 Grid.Row="3"
                 Background="{DynamicResource SgBackground}"

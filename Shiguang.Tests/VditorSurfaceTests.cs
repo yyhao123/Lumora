@@ -18,7 +18,7 @@ public sealed class VditorSurfaceTests
     // ---- Page assembly ---------------------------------------------
 
     [Fact]
-    public void Page_AssemblesWithEveryAssetInlined_AndNoMarkersLeft()
+    public void InlinePage_ContainsVendoredScriptsWithoutExternalScriptTags()
     {
         var page = VditorShell.LoadPageHtml();
 
@@ -33,7 +33,8 @@ public sealed class VditorSurfaceTests
         Assert.Contains("window.shiguangVditor", page);
         Assert.Contains("cdn: 'shiguang-vditor-assets'", page);
 
-        Assert.DoesNotContain("__VDITOR_", page);
+        Assert.DoesNotMatch(@"(?m)^\s*<script\b[^>]*\bsrc=", page);
+        Assert.DoesNotContain("href=\"index.css\"", page);
     }
 
     [Fact]

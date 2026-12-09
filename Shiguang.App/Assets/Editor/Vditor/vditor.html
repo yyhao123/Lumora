@@ -3,12 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <style>
-/* __VDITOR_INDEX_CSS__ */
-  </style>
-  <style>
-/* __VDITOR_CONTENT_DARK_CSS__ */
-  </style>
+  <link rel="stylesheet" href="index.css" />
+  <link id="vditorContentTheme" rel="stylesheet" href="shiguang-vditor-assets/dist/css/content-theme/dark.css" />
   <style>
     /* Shiguang overrides: the content sits on the app's paper
        colour with the app's ink, amber stays the only accent.
@@ -126,30 +122,13 @@
        a property of its dual-layer block machinery, which wysiwyg
        does not have (see vditor-init.js). */
   </style>
-  <!-- Pre-placed so Vditor's setContentTheme() sees the exact href it
-       would compute for the dummy asset root and leaves it alone; the
-       real dark content styles are the inlined block above (the link
-       itself resolves nowhere — every asset on this page is inlined,
-       nothing is fetched). -->
-  <link id="vditorContentTheme" rel="stylesheet" type="text/css"
-        href="shiguang-vditor-assets/dist/css/content-theme/dark.css" />
 </head>
 <body>
   <div id="vditor"></div>
-  <script id="vditorI18nScriptzh_CN">
-// __VDITOR_I18N_JS__
-  </script>
-  <script id="vditorLuteScript">
-// __VDITOR_LUTE_JS__
-  </script>
-  <script id="vditorIconScript">
-// __VDITOR_ICON_JS__
-  </script>
-  <script>
-// __VDITOR_INDEX_JS__
-  </script>
-  <script>
-// __VDITOR_INIT_JS__
-  </script>
+  <script id="vditorI18nScriptzh_CN" src="zh_CN.js"></script>
+  <script id="vditorLuteScript" src="lute.min.js"></script>
+  <script id="vditorIconScript" src="ant.js"></script>
+  <script src="index.min.js"></script>
+  <script src="vditor-init.js"></script>
 </body>
 </html>

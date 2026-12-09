@@ -19,10 +19,7 @@ namespace Shiguang.Tests;
 /// collapses, the native Markdown toolbar and the insert bar merge
 /// into one row with every entry preserved, rich-text mode only
 /// loses the chip row, and restoring the height brings everything
-/// back. The Vditor surface takes part differently (no merged bar;
-/// the page's toolbar is one scrolling row permanently, so only
-/// the shell chrome slims) and has its own scenario. A logic-only
-/// suite cannot see any of this — it is pure layout state.
+/// back. Vditor has a separate full-page layout with optional tools.
 /// </summary>
 public sealed class EditorKeyboardSlimTests
 {
@@ -160,7 +157,7 @@ public sealed class EditorKeyboardSlimTests
     }
 
     [HostedFact]
-    public void VditorMarkdownEditor_Shrink_CollapsesChips_KeepsInsertBar_NoMergedBar()
+    public void VditorMarkdownEditor_FillsThePage_AndOpensToolsOnDemand()
     {
         var previousSurface = MarkdownSurfaceSelection.PreferVditor;
         MarkdownSurfaceSelection.PreferVditor = true;
@@ -183,32 +180,46 @@ public sealed class EditorKeyboardSlimTests
             var editorView = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
             Assert.True(editorView.UseVditorMarkdownSurface);
             var vditorPane = FindNamed<Border>(editorView, "VditorPane");
+            var tools = FindNamed<Button>(view, "MarkdownToolsToggle");
+            var title = FindNamed<TextBox>(view, "MarkdownPageTitle");
+            var contentHost = FindNamed<ContentControl>(view, "EditorHost");
             Assert.True(vditorPane.IsEffectivelyVisible);
+            Assert.True(title.IsEffectivelyVisible);
+            Assert.False(FindNamed<Border>(editorView, "TitleBorder").IsEffectivelyVisible);
+            title.Text = "Markdown title";
+            PumpDispatcher(100);
+            Assert.Equal("Markdown title", fixture.Shell.Editor.DiaryEditor.Title);
 
-            // Baseline (keyboard down): chips and insert bar in
-            // place, no merged bar.
+            Assert.False(chips.IsEffectivelyVisible);
+            Assert.False(insertBar.IsEffectivelyVisible);
+            Assert.False(mergedBar.IsEffectivelyVisible);
+            Assert.Equal(contentHost.Bounds.Size, vditorPane.Bounds.Size);
+
+            ClickButton(window, tools);
             Assert.True(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
-            Assert.False(mergedBar.IsEffectivelyVisible);
+            Assert.Equal(7, insertBar.GetVisualDescendants().OfType<Button>()
+                .Count(button => button.Command is not null && !button.Focusable));
 
-            // Keyboard up: the shared skeleton still collapses the
-            // chip row, but the merged bar is native-only and stays
-            // away, and the insert bar stays (the sole image /
-            // attachment route on this surface). The page needs no
-            // state from the shell — its toolbar is permanently one
-            // scrolling row (pinned at page level in
-            // VditorSurfaceTests).
             window.Height = 520;
             PumpDispatcher(500);
             Assert.False(chips.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
-            Assert.True(insertBar.IsEffectivelyVisible);
+            Assert.False(insertBar.IsEffectivelyVisible);
+            Assert.Equal(contentHost.Bounds.Size, vditorPane.Bounds.Size);
+            var writingHeight = vditorPane.Bounds.Height;
 
-            // Keyboard down: everything returns.
-            window.Height = 915;
-            PumpDispatcher(500);
+            ClickButton(window, tools);
             Assert.True(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
+            Assert.True(vditorPane.Bounds.Height < writingHeight);
+            ClickButton(window, tools);
+            Assert.Equal(writingHeight, vditorPane.Bounds.Height);
+
+            window.Height = 915;
+            PumpDispatcher(500);
+            Assert.False(chips.IsEffectivelyVisible);
+            Assert.False(insertBar.IsEffectivelyVisible);
 
             window.Close();
         });

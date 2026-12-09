@@ -1,7 +1,5 @@
 // Shiguang Vditor page — the JavaScript half of the Vditor
-// bridge. This file is an embedded resource
-// (Assets/Editor/Vditor/vditor-init.js), inlined into vditor.html by
-// VditorShell at load time, after the vendored Vditor assets.
+// bridge. vditor.html loads this script after the vendored assets.
 //
 // Bridge protocol: the BridgeMessage table below is the JS mirror of
 // VditorBridgeMessages in Shiguang.App/Views/VditorBridge.cs. The two
@@ -14,11 +12,10 @@
 // but every one of its loaders short-circuits when an element with
 // the loader's script id already exists in the document. vditor.html
 // pre-places those exact ids (vditorLuteScript, vditorIconScript,
-// vditorI18nScriptzh_CN) with the vendored bytes inlined, and the
+// vditorI18nScriptzh_CN) for the vendored scripts, and the
 // pre-placed content-theme link carries the exact href setContentTheme
-// would compute for the dummy cdn root below — so initialisation
-// performs zero network fetches. The cdn value is a dummy prefix,
-// never a real origin.
+// would compute for the local asset root below, so initialisation
+// performs zero network fetches.
 
 (() => {
   const BridgeMessage = {

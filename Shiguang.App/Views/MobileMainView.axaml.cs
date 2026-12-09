@@ -215,17 +215,16 @@ public partial class MobileMainView : UserControl
     {
         if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsEditorOpen))
         {
+            MarkdownToolsToggle.IsChecked = false;
             EnsureEditorView();
         }
     }
 
     private void OnDiaryEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // The merged bar only exists in Markdown mode; if the mode
-        // flips while the page is slim (edge case — the mode chip is
-        // itself collapsed in slim mode), the bars must re-resolve.
         if (e.PropertyName == nameof(DiaryEditorViewModel.IsMarkdownMode))
         {
+            MarkdownToolsToggle.IsChecked = false;
             ApplyKeyboardSlimState();
         }
     }
@@ -248,25 +247,18 @@ public partial class MobileMainView : UserControl
         if (slim != _keyboardSlim)
         {
             _keyboardSlim = slim;
+            if (slim)
+            {
+                MarkdownToolsToggle.IsChecked = false;
+            }
+
             ApplyKeyboardSlimState();
         }
     }
 
     /// <summary>
-    /// Applies the keyboard-slim state to the editor page chrome:
-    /// the meta chip row collapses whenever the page is slim — that
-    /// part is shared skeleton, every surface benefits. In Markdown
-    /// mode on the NATIVE surface the insert bar additionally
-    /// yields to the merged action bar and the editor view hides
-    /// its own native toolbar row (DiaryEditorView.KeyboardSlim).
-    /// On the VDITOR surface the merged bar never appears (its
-    /// format actions forward to the native pane's handlers) and
-    /// the insert bar stays — it is the only route to image /
-    /// attachment insertion there. The page itself needs no
-    /// slimming signal: its toolbar is one scrolling row
-    /// permanently, keyboard up or down.
-    /// Rich-text mode only loses the chip row — its insert bar is
-    /// already a single row and stays exactly as it was.
+    /// Vditor keeps both accessory rows behind the tools button at any height.
+    /// Native Markdown merges its action bars when the window is short.
     /// </summary>
     private void ApplyKeyboardSlimState()
     {
@@ -274,8 +266,15 @@ public partial class MobileMainView : UserControl
         var markdown = _viewModel?.Editor.DiaryEditor.IsMarkdownMode ?? false;
         var editorView = EditorHost.Content as DiaryEditorView;
         var vditor = markdown && editorView is { UseVditorMarkdownSurface: true };
-        MetaChipsScroller.IsVisible = !slim;
-        InsertBarBorder.IsVisible = !slim || !markdown || vditor;
+        var toolsOpen = MarkdownToolsToggle.IsChecked == true;
+        MarkdownPageTitle.IsVisible = vditor;
+        MarkdownSaveStatus.IsVisible = vditor;
+        EditorDateAndStatus.IsVisible = !vditor;
+        MarkdownToolsToggle.IsVisible = vditor;
+        MarkdownToolsToggle.Content = toolsOpen ? "−" : "+";
+        MetaChipsScroller.IsVisible = vditor ? toolsOpen : !slim;
+        InsertBarBorder.Classes.Set("markdown-insert-tools", vditor);
+        InsertBarBorder.IsVisible = vditor ? toolsOpen : !slim || !markdown;
         MergedBarBorder.IsVisible = slim && markdown && !vditor;
         if (editorView is not null)
         {
@@ -283,6 +282,8 @@ public partial class MobileMainView : UserControl
             SyncMergedPreviewLabel(editorView);
         }
     }
+
+    private void OnMarkdownToolsClick(object? sender, RoutedEventArgs e) => ApplyKeyboardSlimState();
 
     private void SyncMergedPreviewLabel(DiaryEditorView editorView)
     {

@@ -23,4 +23,14 @@
   <ItemGroup>
     <ProjectReference Include="..\Shiguang.App\Shiguang.App.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\Shiguang.App\Assets\Editor\Vditor\*"
+             Exclude="..\Shiguang.App\Assets\Editor\Vditor\dark.css"
+             Link="Assets\Editor\Vditor\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Shiguang.App\Assets\Editor\Vditor\dark.css"
+             Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\css\content-theme\dark.css"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

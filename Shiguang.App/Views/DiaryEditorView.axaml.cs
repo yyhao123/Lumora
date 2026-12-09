@@ -264,6 +264,7 @@ public partial class DiaryEditorView : UserControl
         if (change.Property == UsePaperLayoutProperty)
         {
             ApplyPaperLayout();
+            ApplyDocumentSurfaceState();
         }
         if (change.Property == UseNativeMarkdownSurfaceProperty)
         {
@@ -284,10 +285,7 @@ public partial class DiaryEditorView : UserControl
 
     /// <summary>
     /// Applies the paper (desktop) or flat (mobile) writing-surface
-    /// layout. Flat mode reproduces the pre-redesign values exactly;
-    /// it runs imperatively because the two shapes differ in too many
-    /// small properties for style classes, and it re-runs on theme
-    /// flips because the brushes it sets are resolved snapshots.
+    /// layout. It re-runs on theme changes to resolve the pane brushes.
     /// </summary>
     private void ApplyPaperLayout()
     {
@@ -342,11 +340,9 @@ public partial class DiaryEditorView : UserControl
             NativeMdPane.BorderThickness = new Thickness(1);
             NativeMdPane.CornerRadius = new CornerRadius(2);
             NativeMdPane.Background = ThemeBrush("SgSurface");
-            VditorPane.Margin = new Thickness(18, 16, 12, 12);
-            VditorPane.BorderBrush = ThemeBrush("SgBorder");
-            VditorPane.BorderThickness = new Thickness(1);
-            VditorPane.CornerRadius = new CornerRadius(2);
-            VditorPane.Background = ThemeBrush("SgSurface");
+            VditorPane.Margin = new Thickness(0);
+            VditorPane.BorderThickness = new Thickness(0);
+            VditorPane.Background = null;
         }
     }
 
@@ -896,6 +892,7 @@ public partial class DiaryEditorView : UserControl
         var native = IsNativeMarkdownActive;
         var promptOpen = _currentViewModel is { IsModeSwitchPromptOpen: true };
         var wasNativeVisible = NativeMdPane.IsVisible;
+        TitleBorder.IsVisible = UsePaperLayout || !vditor;
         VditorPane.IsVisible = vditor && !promptOpen;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !vditor && !native && !promptOpen;
@@ -916,7 +913,14 @@ public partial class DiaryEditorView : UserControl
         // brand-new navigation, so no page is scriptable until the
         // page itself reports ready.
         _vditorGate.MarkPageGone();
-        VditorWebView.NavigateToString(VditorShell.LoadPageHtml());
+        if (OperatingSystem.IsWindows())
+        {
+            VditorWebView.Navigate(VditorShell.WindowsPageUri);
+        }
+        else
+        {
+            VditorWebView.NavigateToString(VditorShell.LoadPageHtml());
+        }
     }
 
     private void OnVditorAdapterDestroyed(object? sender, WebViewAdapterEventArgs e)
