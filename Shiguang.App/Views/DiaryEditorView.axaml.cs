@@ -84,12 +84,16 @@ public partial class DiaryEditorView : UserControl
     /// <summary>
     /// Whether Markdown mode uses the native Avalonia text surface
     /// (whole-source <see cref="TextBox"/>) instead of the WebView
-    /// live-render channel. Defaults to false so desktop rendering is
-    /// unchanged; the mobile shell sets it to true (MDLive fallback
-    /// ruling: three on-device IME failures on the WebView channel —
-    /// the native surface's focus and soft keyboard are owned by the
-    /// platform, like every other text box in the app). Rich-text
-    /// mode always uses the WebView, on every host.
+    /// live-render channel. Both shells set it to true: the mobile
+    /// shell since the MDLive fallback ruling (three on-device IME
+    /// failures on the WebView channel), the desktop shell since
+    /// the WebView channel proved equally unable to accept input
+    /// there (user report after PR #26 — the channel never passed
+    /// verification on ANY host; the native surface is the one
+    /// route real devices have verified). The WebView MD channel
+    /// is now unused on both shells; its removal is a separate
+    /// decision. Rich-text mode always uses the WebView, on
+    /// every host.
     /// </summary>
     public static readonly StyledProperty<bool> UseNativeMarkdownSurfaceProperty =
         AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UseNativeMarkdownSurface), defaultValue: false);
@@ -118,12 +122,36 @@ public partial class DiaryEditorView : UserControl
     private bool _isAutoSaving;
     private bool _isFlushing;
 
-    // Native Markdown surface (mobile fallback): whether the user
+    // Native Markdown surface: whether the user
     // flipped the pane to its read-only preview half. The preview
     // WebView's effective visibility also depends on the surface
     // being active and no modal prompt being open (see
     // ApplyDocumentSurfaceState).
     private bool _nativeMdPreviewOn;
+
+    // Native Markdown surface undo/redo history. The TextBox's own
+    // undo stack only records real key input; every programmatic
+    // edit this view makes (inserts, toolbar operators, Enter
+    // continuation) assigns Text and records nothing there — and
+    // the desktop Edit menu's undo/redo arrive as commands, not
+    // keys. The surface therefore keeps its own history over the
+    // view-model's MarkdownSource: every change to it that is not
+    // a history application pushes the previous source. (The
+    // recording hangs off the view-model, not the text box,
+    // because a BOUND TextBox delivers its TextChanged
+    // notifications deferred — measured in the headless probes:
+    // both insert notifications arrived in one later dispatcher
+    // pass, after the undo command had already run against an
+    // empty stack. The view-model raises PropertyChanged
+    // synchronously in its setter, and every surface edit flows
+    // through that one property.) Ctrl+Z / Ctrl+Y are
+    // tunnel-handled into the same stack, so keys and menu
+    // commands can never disagree about what "undo" means.
+    private readonly List<(string Text, int Caret)> _nativeUndoStack = [];
+    private readonly List<(string Text, int Caret)> _nativeRedoStack = [];
+    private string? _nativeHistoryShadow;
+    private bool _nativeApplyingHistory;
+    private const int NativeHistoryLimit = 100;
 
     // Markdown live-render channel (batch 1): the epoch of the MD
     // document most recently pushed into the shell. md-* reports
@@ -182,7 +210,7 @@ public partial class DiaryEditorView : UserControl
 
         if (change.Property == ShowFormatBarProperty)
         {
-            FormatBar.IsVisible = change.GetNewValue<bool>();
+            ApplyFormatBarVisibility();
         }
 
         if (change.Property == ShowHeaderBarProperty)
@@ -292,6 +320,7 @@ public partial class DiaryEditorView : UserControl
         _gate.DropQueuedScripts();
         if (_currentViewModel is null)
         {
+            ResetNativeHistory();
             return;
         }
 
@@ -303,6 +332,7 @@ public partial class DiaryEditorView : UserControl
         _currentViewModel.AttachmentInsertRequested += OnAttachmentInsertRequested;
         _currentViewModel.TextInsertRequested += OnTextInsertRequested;
         _currentViewModel.ThemePaletteChanged += OnThemePaletteChanged;
+        ResetNativeHistory();
         ApplyModeSwitchPromptOverlayState();
         ApplyAutoSaveSettings();
         _ = ApplyCurrentDocumentAsync();
@@ -339,10 +369,10 @@ public partial class DiaryEditorView : UserControl
     {
         if (IsNativeMarkdownActive)
         {
-            // The mobile insert bar's commands, translated to
-            // Markdown source. (Desktop menu commands such as undo /
-            // redo never reach a native-surface host; the TextBox
-            // handles those keys itself.)
+            // Insert commands, translated to Markdown source; undo /
+            // redo go to the text box's own undo stack (the desktop
+            // Edit menu raises them on a native-surface host too —
+            // Ctrl+Z alone is not the only route to them there).
             switch (command)
             {
                 case EditorCommands.Divider:
@@ -350,6 +380,12 @@ public partial class DiaryEditorView : UserControl
                     break;
                 case EditorCommands.Code:
                     InsertIntoNativeMd("\n```\n\n```\n", caretBack: 5);
+                    break;
+                case EditorCommands.Undo:
+                    NativeMdUndo();
+                    break;
+                case EditorCommands.Redo:
+                    NativeMdRedo();
                     break;
             }
 
@@ -515,7 +551,11 @@ public partial class DiaryEditorView : UserControl
     private async void OnEditorDocumentReloadRequested(object? sender, EventArgs e)
     {
         // A fresh document always lands on the editing half of the
-        // native surface (the preview is a deliberate detour).
+        // native surface (the preview is a deliberate detour), and
+        // its undo history starts empty — undo must never reach
+        // back into the previous document (or across a mode
+        // switch's conversion, which also reloads).
+        ResetNativeHistory();
         if (_nativeMdPreviewOn)
         {
             SetNativeMdPreview(false);
@@ -534,6 +574,11 @@ public partial class DiaryEditorView : UserControl
         if (e.PropertyName is nameof(DiaryEditorViewModel.IsMarkdownMode))
         {
             ApplyDocumentSurfaceState();
+        }
+
+        if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownSource))
+        {
+            RecordNativeHistory();
         }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
@@ -740,9 +785,22 @@ public partial class DiaryEditorView : UserControl
         ApplyDocumentSurfaceState();
     }
 
-    /// <summary>True while Markdown input is happening on the native surface (mobile fallback hosts).</summary>
+    /// <summary>True while Markdown input is happening on the native surface (both shells).</summary>
     private bool IsNativeMarkdownActive =>
         UseNativeMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
+
+    /// <summary>
+    /// The desktop format bar drives the WebView rich channel (font
+    /// pickers feed the page appearance, its buttons send exec()
+    /// scripts); on the native Markdown surface it has nothing to
+    /// act on — the surface carries its own toolbar — so it hides
+    /// while the native surface is active. Hosts that suppress the
+    /// bar entirely (mobile) are unaffected.
+    /// </summary>
+    private void ApplyFormatBarVisibility()
+    {
+        FormatBar.IsVisible = ShowFormatBar && !IsNativeMarkdownActive;
+    }
 
     /// <summary>
     /// Single source of truth for which document surface is visible:
@@ -761,6 +819,7 @@ public partial class DiaryEditorView : UserControl
         var wasNativeVisible = NativeMdPane.IsVisible;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !native && !promptOpen;
+        ApplyFormatBarVisibility();
         NativeMdPreviewWebView.IsVisible = native && _nativeMdPreviewOn && !promptOpen;
         NativeMdTextBox.IsVisible = !_nativeMdPreviewOn || !native;
         if (native && !wasNativeVisible)
@@ -769,7 +828,7 @@ public partial class DiaryEditorView : UserControl
         }
     }
 
-    // ---- Native Markdown surface (mobile fallback) ----------------
+    // ---- Native Markdown surface ----------------------------------
 
     /// <summary>
     /// Inserts text at the native surface's caret, replacing any
@@ -788,6 +847,108 @@ public partial class DiaryEditorView : UserControl
         box.SelectionStart = caret;
         box.SelectionEnd = caret;
         box.Focus();
+    }
+
+    // ---- Native Markdown surface undo/redo -------------------------
+
+    /// <summary>
+    /// Clears the native surface's history for a new document.
+    /// Runs from the reload notification, which the view-model
+    /// raises AFTER the new source is already in place — so the
+    /// load's own source change (recorded a moment earlier, before
+    /// anyone knew a load was coming) is wiped here along with the
+    /// previous document's history, and the shadow restarts at the
+    /// loaded source.
+    /// </summary>
+    private void ResetNativeHistory()
+    {
+        _nativeUndoStack.Clear();
+        _nativeRedoStack.Clear();
+        _nativeHistoryShadow = _currentViewModel?.MarkdownSource;
+    }
+
+    private void RecordNativeHistory()
+    {
+        if (!UseNativeMarkdownSurface || _currentViewModel is null)
+        {
+            return;
+        }
+
+        var source = _currentViewModel.MarkdownSource;
+        if (_nativeApplyingHistory)
+        {
+            _nativeHistoryShadow = source;
+            return;
+        }
+
+        if (_nativeHistoryShadow is not null && source != _nativeHistoryShadow)
+        {
+            if (_nativeUndoStack.Count >= NativeHistoryLimit)
+            {
+                _nativeUndoStack.RemoveAt(0);
+            }
+
+            _nativeUndoStack.Add((_nativeHistoryShadow, NativeMdTextBox.CaretIndex));
+            _nativeRedoStack.Clear();
+        }
+
+        _nativeHistoryShadow = source;
+    }
+
+    private void NativeMdUndo()
+    {
+        if (_nativeUndoStack.Count == 0)
+        {
+            return;
+        }
+
+        var state = _nativeUndoStack[^1];
+        _nativeUndoStack.RemoveAt(_nativeUndoStack.Count - 1);
+        _nativeRedoStack.Add((NativeMdTextBox.Text ?? string.Empty, NativeMdTextBox.CaretIndex));
+        ApplyNativeHistoryState(state);
+    }
+
+    private void NativeMdRedo()
+    {
+        if (_nativeRedoStack.Count == 0)
+        {
+            return;
+        }
+
+        var state = _nativeRedoStack[^1];
+        _nativeRedoStack.RemoveAt(_nativeRedoStack.Count - 1);
+        _nativeUndoStack.Add((NativeMdTextBox.Text ?? string.Empty, NativeMdTextBox.CaretIndex));
+        ApplyNativeHistoryState(state);
+    }
+
+    private void ApplyNativeHistoryState((string Text, int Caret) state)
+    {
+        _nativeApplyingHistory = true;
+        try
+        {
+            // The view-model first: its synchronous PropertyChanged
+            // is what the recorder listens to, so the application
+            // must land inside the flag's scope. The text box is set
+            // as well so the surface and the caret update now, not
+            // whenever the binding's deferred pass gets to it (the
+            // binding then writes the same value back — a no-op).
+            if (_currentViewModel is not null)
+            {
+                _currentViewModel.MarkdownSource = state.Text;
+            }
+
+            NativeMdTextBox.Text = state.Text;
+            var caret = Math.Clamp(state.Caret, 0, state.Text.Length);
+            NativeMdTextBox.SelectionStart = caret;
+            NativeMdTextBox.SelectionEnd = caret;
+        }
+        finally
+        {
+            _nativeApplyingHistory = false;
+            _nativeHistoryShadow = state.Text;
+        }
+
+        NativeMdTextBox.Focus();
     }
 
     private void ApplyNativeMdResult((string Text, int SelStart, int SelEnd) result)
@@ -886,6 +1047,33 @@ public partial class DiaryEditorView : UserControl
 
     private void OnNativeMdTextBoxKeyDown(object? sender, KeyEventArgs e)
     {
+        // Undo/redo keys go to the surface's own history (see the
+        // history fields): the TextBox's built-in stack knows
+        // nothing of the view's programmatic edits, so letting it
+        // answer Ctrl+Z would undo a different edit than the menu
+        // command does.
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
+        {
+            e.Handled = true;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                NativeMdRedo();
+            }
+            else
+            {
+                NativeMdUndo();
+            }
+
+            return;
+        }
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Y)
+        {
+            e.Handled = true;
+            NativeMdRedo();
+            return;
+        }
+
         if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None)
         {
             return;

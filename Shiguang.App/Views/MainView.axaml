@@ -1112,7 +1112,8 @@
       </Border>
 
       <views:DiaryEditorView Grid.Column="2"
-                             DataContext="{Binding DiaryEditor}" />
+                             DataContext="{Binding DiaryEditor}"
+                             UseNativeMarkdownSurface="True" />
     </Grid>
 
     <!-- Status bar: save state + shell status on the left, document
