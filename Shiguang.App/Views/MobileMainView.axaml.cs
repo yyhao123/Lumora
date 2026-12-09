@@ -254,21 +254,30 @@ public partial class MobileMainView : UserControl
 
     /// <summary>
     /// Applies the keyboard-slim state to the editor page chrome:
-    /// the meta chip row collapses whenever the page is slim; in
-    /// Markdown mode the insert bar additionally yields to the
-    /// merged action bar and the editor view hides its own native
-    /// toolbar row (DiaryEditorView.KeyboardSlim). Rich-text mode
-    /// only loses the chip row — its insert bar is already a single
-    /// row and stays exactly as it was.
+    /// the meta chip row collapses whenever the page is slim — that
+    /// part is shared skeleton, every surface benefits. In Markdown
+    /// mode on the NATIVE surface the insert bar additionally
+    /// yields to the merged action bar and the editor view hides
+    /// its own native toolbar row (DiaryEditorView.KeyboardSlim).
+    /// On the VDITOR surface the merged bar never appears (its
+    /// format actions forward to the native pane's handlers) and
+    /// the insert bar stays — it is the only route to image /
+    /// attachment insertion there. The page itself needs no
+    /// slimming signal: its toolbar is one scrolling row
+    /// permanently, keyboard up or down.
+    /// Rich-text mode only loses the chip row — its insert bar is
+    /// already a single row and stays exactly as it was.
     /// </summary>
     private void ApplyKeyboardSlimState()
     {
         var slim = _keyboardSlim;
         var markdown = _viewModel?.Editor.DiaryEditor.IsMarkdownMode ?? false;
+        var editorView = EditorHost.Content as DiaryEditorView;
+        var vditor = markdown && editorView is { UseVditorMarkdownSurface: true };
         MetaChipsScroller.IsVisible = !slim;
-        InsertBarBorder.IsVisible = !slim || !markdown;
-        MergedBarBorder.IsVisible = slim && markdown;
-        if (EditorHost.Content is DiaryEditorView editorView)
+        InsertBarBorder.IsVisible = !slim || !markdown || vditor;
+        MergedBarBorder.IsVisible = slim && markdown && !vditor;
+        if (editorView is not null)
         {
             editorView.KeyboardSlim = slim;
             SyncMergedPreviewLabel(editorView);
@@ -330,7 +339,11 @@ public partial class MobileMainView : UserControl
             // ShowHeaderBar=false: the editor page top bar already shows
             // the date and save state; the view's header status row is
             // desktop chrome (tag hint / editor mode labels).
-            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false, UseNativeMarkdownSurface = true };
+            // UseVditorMarkdownSurface: mobile Markdown routes
+            // through the Vditor page while
+            // MarkdownSurfaceSelection.PreferVditor holds; the
+            // native surface stays wired as the fallback.
+            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false, UseNativeMarkdownSurface = true, UseVditorMarkdownSurface = MarkdownSurfaceSelection.PreferVditor };
             ApplyKeyboardSlimState();
         }
     }

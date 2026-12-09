@@ -1,0 +1,110 @@
+using System.Text.Json;
+
+namespace Shiguang.App.Views;
+
+/// <summary>
+/// The C# ↔ JavaScript contract of the Vditor page — a parallel
+/// channel next to <see cref="EditorBridgeMessages"/> (the rich-text
+/// shell): the rich channel's tables stay untouched, this page
+/// carries its own. The JS mirror of this table lives at the top of
+/// <c>Assets/Editor/Vditor/vditor-init.js</c>; the protocol tests pin
+/// the two against each other. C# → JS invocations are built only by
+/// <see cref="VditorScript"/> against <c>window.shiguangVditor</c>.
+/// </summary>
+public static class VditorBridgeMessages
+{
+    /// <summary>The Vditor instance finished initialising (its <c>after</c> callback fired).</summary>
+    public const string VditorReady = "vditor-ready";
+
+    /// <summary>The user edited the document; payload carries the full current Markdown source.</summary>
+    public const string VditorContentChanged = "vditor-content-changed";
+}
+
+/// <summary>
+/// Builds every C# → JS invocation sent to the Vditor page.
+/// Arguments are JSON-encoded exactly like <see cref="EditorScript"/>:
+/// a JSON string literal is a valid JS string literal, so arbitrary
+/// user text can never break out of the call.
+/// </summary>
+public static class VditorScript
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The argument-free value pull used by save / auto-save (dirty-gated by the view).</summary>
+    public const string GetValue = "window.shiguangVditor.getValue();";
+
+    /// <summary>Push a whole document (Base64 of its UTF-8 source) into the page.</summary>
+    public static string SetContentFromBase64(string base64Payload)
+        => $"window.shiguangVditor.setContentFromBase64({Json(base64Payload)});";
+
+    /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
+    public static string InsertValue(string markdown)
+        => $"window.shiguangVditor.insertValue({Json(markdown)});";
+
+    private static string Json(string value) => JsonSerializer.Serialize(value, JsonOptions);
+}
+
+/// <summary>
+/// The dirty gate between the Vditor page and the save paths:
+/// Vditor's serializer normalises an edited document wholesale on
+/// the first save, so a document the user never touched must never
+/// be pulled back at all — pulling <c>getValue()</c> on an unedited
+/// document would rewrite its bytes with the normalised form. The
+/// view feeds this tracker from the page's messages:
+///
+///  · <see cref="NoteContentChanged"/> — the page reported a user
+///    edit (its <c>input</c> callback). Reports arriving while a
+///    document apply is in flight are dropped: a programmatic
+///    <c>setValue</c> is not an edit (Vditor also runs it with
+///    enableInput:false, so this is a second net, not the mechanism).
+///  · <see cref="BeginApply"/> / <see cref="EndApply"/> — a document
+///    push into the page. A completed apply re-baselines the tracker:
+///    the page now holds exactly the view-model's source.
+///  · <see cref="ShouldPullForSave"/> — the only question the save
+///    paths ask. Dirty + page ready → pull the authoritative value;
+///    anything else → save what the view-model already holds (its
+///    source is kept current by the content-changed reports, and an
+///    unedited document stays byte-identical by construction).
+///
+/// Pure logic, no Avalonia types; unit-tested in Shiguang.Tests.
+/// </summary>
+public sealed class VditorDocumentSync
+{
+    /// <summary>True while the page holds edits the last save has not pulled.</summary>
+    public bool IsDirty { get; private set; }
+
+    /// <summary>True while a document apply is being pushed into the page.</summary>
+    public bool IsApplying { get; private set; }
+
+    /// <summary>A document apply starts: reports from the page are stale until it lands.</summary>
+    public void BeginApply() => IsApplying = true;
+
+    /// <summary>
+    /// A document apply landed (or failed and re-pended — the caller
+    /// re-applies on the next ready transition): the tracker
+    /// re-baselines to the view-model's source.
+    /// </summary>
+    public void EndApply()
+    {
+        IsApplying = false;
+        IsDirty = false;
+    }
+
+    /// <summary>The page reported a user edit. Ignored while an apply is in flight.</summary>
+    public void NoteContentChanged()
+    {
+        if (!IsApplying)
+        {
+            IsDirty = true;
+        }
+    }
+
+    /// <summary>
+    /// A save path pulled the page's value into the view-model: the
+    /// page no longer holds unpulled edits.
+    /// </summary>
+    public void NotePulled() => IsDirty = false;
+
+    /// <summary>The save paths' only question: pull the page's value before saving?</summary>
+    public bool ShouldPullForSave(bool isPageReady) => IsDirty && isPageReady;
+}

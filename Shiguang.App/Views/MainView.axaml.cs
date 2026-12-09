@@ -19,6 +19,11 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        // The desktop shell routes Markdown mode by the same
+        // switch as mobile (MarkdownSurfaceSelection): Vditor is
+        // the production Markdown surface; the axaml-declared
+        // native surface stays wired as the fallback.
+        EditorView.UseVditorMarkdownSurface = MarkdownSurfaceSelection.PreferVditor;
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
     }

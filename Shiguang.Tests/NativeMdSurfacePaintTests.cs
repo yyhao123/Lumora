@@ -35,6 +35,16 @@ public sealed class NativeMdSurfacePaintTests
     {
         RunSync(() =>
         {
+            // The paint contract belongs to the native surface; pin
+            // the surface switch for the length of this scenario
+            // (the production default routes Markdown to the Vditor
+            // page, where the native pane stays hidden and the text
+            // box's template never applies — same premise fix as
+            // f24c5f5 for the sibling shell scenarios).
+            var previousSurface = MarkdownSurfaceSelection.PreferVditor;
+            MarkdownSurfaceSelection.PreferVditor = false;
+            try
+            {
             var fixture = MobileShellFixture.Create();
             var view = new MobileMainView { DataContext = fixture.Shell };
             var window = new Window { Content = view, Width = 412, Height = 915 };
@@ -79,6 +89,11 @@ public sealed class NativeMdSurfacePaintTests
                 accent, 24);
 
             window.Close();
+            }
+            finally
+            {
+                MarkdownSurfaceSelection.PreferVditor = previousSurface;
+            }
         });
     }
 
