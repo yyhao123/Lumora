@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -57,7 +58,7 @@ public enum SshTerminalState
 /// pumped by whichever thread first created the dispatcher). The
 /// vault and servers view-models adopted the same pattern in B4/M3.
 /// </summary>
-public sealed partial class SshTerminalViewModel : ViewModelBase
+public sealed partial class SshTerminalViewModel : LocalizedViewModelBase
 {
     private readonly ISshConnectionService _connectionService;
     private readonly IVaultSession _vaultSession;
@@ -77,11 +78,11 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
     [ObservableProperty]
     private string _addressText = string.Empty;
 
-    [ObservableProperty]
-    private string _statusText = string.Empty;
+    private string? _statusKey;
 
-    [ObservableProperty]
-    private string _errorHeadline = string.Empty;
+    private string? _errorKey;
+
+    private string _errorLiteral = string.Empty;
 
     [ObservableProperty]
     private string _errorDetail = string.Empty;
@@ -98,13 +99,39 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
     public SshTerminalViewModel(
         ISshConnectionService connectionService,
         IVaultSession vaultSession,
-        ISoftKeyboardService keyboardService)
+        ISoftKeyboardService keyboardService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _connectionService = connectionService ?? throw new ArgumentNullException(nameof(connectionService));
         _vaultSession = vaultSession ?? throw new ArgumentNullException(nameof(vaultSession));
         _keyboardService = keyboardService ?? throw new ArgumentNullException(nameof(keyboardService));
         _vaultSession.StateChanged += OnVaultStateChanged;
         IsVaultLocked = !_vaultSession.IsUnlocked;
+    }
+
+    public string StatusText => _statusKey is null ? string.Empty : Localizer.GetString(_statusKey);
+
+    public string ErrorHeadline => _errorKey is not null ? Localizer.GetString(_errorKey) : _errorLiteral;
+
+    private void SetStatus(string? key)
+    {
+        _statusKey = key;
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    private void SetErrorKey(string? key)
+    {
+        _errorKey = key;
+        _errorLiteral = string.Empty;
+        OnPropertyChanged(nameof(ErrorHeadline));
+    }
+
+    private void SetErrorLiteral(string text)
+    {
+        _errorKey = null;
+        _errorLiteral = text;
+        OnPropertyChanged(nameof(ErrorHeadline));
     }
 
     /// <summary>The view starts the terminal control with this shell.</summary>
@@ -146,7 +173,7 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
 
     public string SessionMetaText => _session is null
         ? string.Empty
-        : $"auth {_session.AuthMethodUsed} · server {_session.ServerVersion}";
+        : Localizer.GetFormatString("Ssh.SessionMeta", _session.AuthMethodUsed, _session.ServerVersion);
 
     // ---- Trust challenge presentation (plan D2) ----
 
@@ -207,11 +234,11 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
 
         DetachSession();
         _challenge = null;
-        ErrorHeadline = string.Empty;
+        SetErrorKey(null);
         ErrorDetail = string.Empty;
         ShowDiagnostics = false;
         State = SshTerminalState.Connecting;
-        StatusText = "正在连接…";
+        SetStatus("Ssh.Connecting");
         RaiseChallengeChanged();
 
         var outcome = await _connectionService
@@ -227,7 +254,7 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
             case SshSessionConnected connected:
                 AttachSession(connected.Session);
                 State = SshTerminalState.Connected;
-                StatusText = "已连接";
+                SetStatus("Ssh.Connected");
                 OnPropertyChanged(nameof(SessionMetaText));
                 SessionStarted?.Invoke(connected.Session.Connection);
                 break;
@@ -235,20 +262,22 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
             case SshSessionTrustRequired trustRequired:
                 _challenge = trustRequired.Challenge;
                 State = SshTerminalState.TrustRequired;
-                StatusText = string.Empty;
+                SetStatus(null);
                 RaiseChallengeChanged();
                 break;
 
             case SshSessionFailed failed:
-                ErrorHeadline = failed.Error.Describe();
+                // Describe() stays the exception's own copy. That text
+                // is localized in a later pass.
+                SetErrorLiteral(failed.Error.Describe());
                 ErrorDetail = failed.Error.DescribeDiagnostic();
                 State = SshTerminalState.Failed;
-                StatusText = string.Empty;
+                SetStatus(null);
                 break;
 
             case SshSessionVaultLocked:
                 State = SshTerminalState.VaultLocked;
-                StatusText = string.Empty;
+                SetStatus(null);
                 break;
 
             case SshSessionPrivateKeyError keyError:
@@ -256,32 +285,26 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
                 // to parse locally, classified per the B1 contract.
                 // Each classification gets its own actionable copy —
                 // never one generic "connection failed".
-                ErrorHeadline = keyError.Error switch
+                SetErrorKey(keyError.Error switch
                 {
-                    SshPrivateKeyError.Empty =>
-                        "这个主机条目没有保存私钥，请先在主机编辑页补上私钥。",
-                    SshPrivateKeyError.UnsupportedFormat =>
-                        "私钥格式不受支持：请使用 OpenSSH 或 PEM 格式（PuTTY .ppk 请先导出为 OpenSSH 格式）。",
-                    SshPrivateKeyError.PassphraseRequired =>
-                        "这把私钥已加密，但条目里没有填写私钥口令，请补上口令后再连接。",
-                    SshPrivateKeyError.WrongPassphrase =>
-                        "私钥口令不正确，无法解密这把私钥。",
-                    SshPrivateKeyError.UnsupportedKeyType =>
-                        "这把私钥的算法不受支持，请改用 RSA、ECDSA 或 Ed25519 私钥。",
-                    SshPrivateKeyError.CorruptKey =>
-                        "私钥内容已损坏或不完整，无法解析，请重新粘贴或导入。",
-                    _ => "私钥无法使用，请检查主机条目里的私钥设置。",
-                };
+                    SshPrivateKeyError.Empty => "Ssh.KeyError.Empty",
+                    SshPrivateKeyError.UnsupportedFormat => "Ssh.KeyError.Unsupported",
+                    SshPrivateKeyError.PassphraseRequired => "Ssh.KeyError.PassphraseRequired",
+                    SshPrivateKeyError.WrongPassphrase => "Ssh.KeyError.WrongPassphrase",
+                    SshPrivateKeyError.UnsupportedKeyType => "Ssh.KeyError.UnsupportedType",
+                    SshPrivateKeyError.CorruptKey => "Ssh.KeyError.Corrupt",
+                    _ => "Ssh.KeyError.Unusable",
+                });
                 ErrorDetail = string.Empty;
                 State = SshTerminalState.Failed;
-                StatusText = string.Empty;
+                SetStatus(null);
                 break;
 
             case SshSessionEntryUnavailable:
-                ErrorHeadline = "主机条目不可用（可能已被删除或数据损坏）。";
+                SetErrorKey("Ssh.Error.EntryUnavailable");
                 ErrorDetail = string.Empty;
                 State = SshTerminalState.Failed;
-                StatusText = string.Empty;
+                SetStatus(null);
                 break;
         }
 
@@ -308,7 +331,7 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
 
         _challenge = null;
         State = SshTerminalState.Connecting;
-        StatusText = "正在连接…";
+        SetStatus("Ssh.Connecting");
         RaiseChallengeChanged();
 
         var outcome = await _connectionService
@@ -329,7 +352,7 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
         // challenge is simply dropped. A later connect will present
         // the same key and challenge again.
         _challenge = null;
-        ErrorHeadline = "已取消：未信任该服务器的主机密钥，未建立连接。";
+        SetErrorKey("Ssh.Error.TrustRejected");
         ErrorDetail = string.Empty;
         State = SshTerminalState.Failed;
         RaiseChallengeChanged();
@@ -368,7 +391,7 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
 
         DetachSession();
         State = SshTerminalState.Disconnected;
-        StatusText = "已断开";
+        SetStatus("Ssh.Disconnected");
         SessionEnded?.Invoke();
         OnPropertyChanged(nameof(CanReconnect));
     }
@@ -432,7 +455,7 @@ public sealed partial class SshTerminalViewModel : ViewModelBase
 
             DetachSession();
             State = SshTerminalState.Disconnected;
-            StatusText = "连接已断开";
+            SetStatus("Ssh.ConnectionLost");
             SessionEnded?.Invoke();
             OnPropertyChanged(nameof(CanReconnect));
         });

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="using:Shiguang.App.Views"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.ReaderView"
              Focusable="True">
   <Panel x:Name="RootPanel">
@@ -25,7 +26,7 @@
     </ScrollViewer>
 
     <TextBlock x:Name="LoadingText"
-               Text="正在排版…"
+               Text="{localize:Loc Reader.Typesetting}"
                FontSize="14"
                HorizontalAlignment="Center"
                VerticalAlignment="Center"
@@ -81,7 +82,7 @@
               Height="44"
               Margin="8,0">
           <Button x:Name="PrevChapterButton"
-                  Content="上一章"
+                  Content="{localize:Loc Reader.PrevChapter}"
                   FontSize="12.5"
                   Background="Transparent"
                   BorderThickness="0"
@@ -93,7 +94,7 @@
                   Maximum="1"
                   VerticalAlignment="Center" />
           <Button x:Name="NextChapterButton2"
-                  Content="下一章"
+                  Content="{localize:Loc Reader.NextChapter}"
                   FontSize="12.5"
                   Background="Transparent"
                   BorderThickness="0"
@@ -110,7 +111,7 @@
                   VerticalContentAlignment="Center">
             <StackPanel Spacing="2" HorizontalAlignment="Center">
               <TextBlock Text="☰" FontSize="17" HorizontalAlignment="Center" />
-              <TextBlock Text="目录" FontSize="10.5" HorizontalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Reader.Catalogue}" FontSize="10.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="NightButton"
@@ -121,7 +122,7 @@
                   VerticalContentAlignment="Center">
             <StackPanel Spacing="2" HorizontalAlignment="Center">
               <TextBlock Text="☾" FontSize="17" HorizontalAlignment="Center" />
-              <TextBlock Text="夜间" FontSize="10.5" HorizontalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Reader.Menu.Night}" FontSize="10.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="SettingsButton"
@@ -132,7 +133,7 @@
                   VerticalContentAlignment="Center">
             <StackPanel Spacing="2" HorizontalAlignment="Center">
               <TextBlock Text="⚙" FontSize="17" HorizontalAlignment="Center" />
-              <TextBlock Text="设置" FontSize="10.5" HorizontalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Settings.Title}" FontSize="10.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="BookmarksButton"
@@ -143,7 +144,7 @@
                   VerticalContentAlignment="Center">
             <StackPanel Spacing="2" HorizontalAlignment="Center">
               <TextBlock Text="⚑" FontSize="17" HorizontalAlignment="Center" />
-              <TextBlock Text="书签" FontSize="10.5" HorizontalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Reader.Menu.Bookmark}" FontSize="10.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="ExcerptsButton"
@@ -153,8 +154,8 @@
                   HorizontalContentAlignment="Center"
                   VerticalContentAlignment="Center">
             <StackPanel Spacing="2" HorizontalAlignment="Center">
-              <TextBlock Text="摘" FontSize="16" HorizontalAlignment="Center" />
-              <TextBlock Text="书摘" FontSize="10.5" HorizontalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Reader.Menu.ExcerptMark}" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Reader.Menu.Excerpt}" FontSize="10.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
         </Grid>
@@ -185,7 +186,7 @@
                       Spacing="8"
                       VerticalAlignment="Center">
             <TextBlock x:Name="BookmarksTitle"
-                       Text="书签"
+                       Text="{localize:Loc Reader.Menu.Bookmark}"
                        FontSize="15"
                        FontWeight="SemiBold"
                        VerticalAlignment="Center" />
@@ -195,7 +196,7 @@
           </StackPanel>
           <Button x:Name="AddBookmarkButton2"
                   Grid.Column="1"
-                  Content="＋ 添加书签"
+                  Content="{localize:Loc Reader.AddBookmark}"
                   FontSize="13"
                   Background="Transparent"
                   BorderThickness="0"
@@ -224,7 +225,7 @@
                       Spacing="8"
                       VerticalAlignment="Center">
             <TextBlock x:Name="ExcerptsTitle"
-                       Text="书摘"
+                       Text="{localize:Loc Reader.Menu.Excerpt}"
                        FontSize="15"
                        FontWeight="SemiBold"
                        VerticalAlignment="Center" />
@@ -260,7 +261,7 @@
               CornerRadius="10">
         <Grid ColumnDefinitions="*,*">
           <Button x:Name="SelectionCopyButton"
-                  Content="复制"
+                  Content="{localize:Loc Vault.Copy}"
                   FontSize="13.5"
                   Background="Transparent"
                   BorderThickness="0"
@@ -268,7 +269,7 @@
                   VerticalContentAlignment="Center" />
           <Button x:Name="SelectionExcerptButton"
                   Grid.Column="1"
-                  Content="存书摘"
+                  Content="{localize:Loc Reader.SaveExcerpt}"
                   FontSize="13.5"
                   Background="Transparent"
                   BorderThickness="0"

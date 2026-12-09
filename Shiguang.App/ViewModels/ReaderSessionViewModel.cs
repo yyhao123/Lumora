@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Reader;
 using Shiguang.Core.Entities;
@@ -26,7 +27,7 @@ namespace Shiguang.App.ViewModels;
 /// move and the table is provably identical (§7.2, determinism
 /// test), so the derived page is the same page.
 /// </summary>
-public sealed class ReaderSessionViewModel : ViewModelBase
+public sealed class ReaderSessionViewModel : LocalizedViewModelBase
 {
     private const string FontSizeKey = "reader.fontSize";
     private const string LineTierKey = "reader.lineSpacingTier";
@@ -66,6 +67,8 @@ public sealed class ReaderSessionViewModel : ViewModelBase
     private TimeSpan? _t2FirstPage;
     private TimeSpan? _t3ChapterComplete;
     private bool _settingsLoaded;
+    private string? _statusKey;
+    private object?[] _statusArgs = [];
 
     public ReaderSessionViewModel(
         IReaderRepository repository,
@@ -74,7 +77,9 @@ public sealed class ReaderSessionViewModel : ViewModelBase
         IWindowBrightnessService brightness,
         IKeepScreenOnService keepScreenOn,
         IImmersiveModeService immersive,
-        ISecureClipboardService? clipboard = null)
+        ISecureClipboardService? clipboard = null,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _library = library ?? throw new ArgumentNullException(nameof(library));
@@ -114,7 +119,21 @@ public sealed class ReaderSessionViewModel : ViewModelBase
 
     public int CurrentCharOffset => _charOffset;
 
-    public string? StatusMessage { get; private set; }
+    public string? StatusMessage => _statusKey is null
+        ? null
+        : Localizer.GetFormatString(_statusKey, _statusArgs);
+
+    private void SetStatus(string? key, params object?[] args)
+    {
+        _statusKey = key;
+        _statusArgs = args;
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        StateChanged?.Invoke();
+        base.OnLanguageChanged();
+    }
 
     public ReaderDisplaySettings DisplaySettings { get; private set; } = new();
 
@@ -352,14 +371,14 @@ public sealed class ReaderSessionViewModel : ViewModelBase
         _openStopwatch = Stopwatch.StartNew();
         _t1TextReady = _t2FirstPage = _t3ChapterComplete = null;
         LastOpenTimings = null;
-        StatusMessage = null;
+        SetStatus(null);
         try
         {
             await LoadSettingsOnceAsync();
             var book = await _repository.GetBookAsync(bookId);
             if (book is null)
             {
-                StatusMessage = "这本书已经不在书架上了。";
+                SetStatus("Reader.Error.Gone");
                 SessionClosed?.Invoke();
                 return;
             }
@@ -439,7 +458,7 @@ public sealed class ReaderSessionViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"打开失败：{ex.Message}";
+            SetStatus("Reader.Error.Open", ex.Message);
             SessionClosed?.Invoke();
         }
     }
@@ -1436,7 +1455,7 @@ public sealed class ReaderSessionViewModel : ViewModelBase
             await _clipboard.CopyTextAsync(text);
         }
 
-        ToastRequested?.Invoke("已复制");
+        ToastRequested?.Invoke(Localizer.GetString("Reader.Toast.Copied"));
     }
 
     /// <summary>
@@ -1470,7 +1489,7 @@ public sealed class ReaderSessionViewModel : ViewModelBase
         });
         Excerpts = await _repository.ListExcerptsAsync(_book.Id);
         ClearSelection();
-        ToastRequested?.Invoke("已存为书摘");
+        ToastRequested?.Invoke(Localizer.GetString("Reader.Toast.Saved"));
     }
 
     public async Task DeleteExcerptAsync(Guid excerptId)
@@ -1493,7 +1512,7 @@ public sealed class ReaderSessionViewModel : ViewModelBase
             await _clipboard.CopyTextAsync(excerpt.Text);
         }
 
-        ToastRequested?.Invoke("已复制");
+        ToastRequested?.Invoke(Localizer.GetString("Reader.Toast.Copied"));
     }
 
     /// <summary>

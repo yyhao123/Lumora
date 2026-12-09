@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Reader;
 
@@ -26,7 +27,9 @@ public sealed class ReaderBookItemViewModel
 
     public bool HasAuthor => !string.IsNullOrWhiteSpace(Book.Author);
 
-    public string CoverGlyph => Book.Title.Length > 0 ? Book.Title[..1] : "书";
+    public string CoverGlyph => Book.Title.Length > 0
+        ? Book.Title[..1]
+        : LocalizationService.Instance.GetString("Reader.Cover.Fallback");
 
     public string FormatLabel => Book.Format == ReaderFormats.Epub ? "EPUB" : "TXT";
 
@@ -34,23 +37,25 @@ public sealed class ReaderBookItemViewModel
     public double? ProgressFraction { get; }
 
     public string ProgressText => ProgressFraction is { } fraction
-        ? $"已读 {(int)Math.Round(fraction * 100)}%"
-        : "未开始";
+        ? LocalizationService.Instance.GetFormatString("Reader.Progress.Read", (int)Math.Round(fraction * 100))
+        : LocalizationService.Instance.GetString("Reader.Progress.Unread");
 
-    public string MetaLine =>
-        $"{FormatLabel} · {Book.ChapterCount} 章 · {FormatCharCount(Book.TotalChars)}";
+    public string MetaLine => LocalizationService.Instance.GetFormatString(
+        "Reader.Meta.Line", FormatLabel, Book.ChapterCount, FormatCharCount(Book.TotalChars));
 
     public string DetailMetaLine
     {
         get
         {
+            var localizer = LocalizationService.Instance;
             var encoding = Book.Format == ReaderFormats.Txt && Book.EncodingName is not null
-                ? $" · 编码 {DisplayEncoding(Book.EncodingName)}"
+                ? " · " + localizer.GetFormatString("Reader.Meta.Encoding", DisplayEncoding(Book.EncodingName))
                 : string.Empty;
             var toc = Book.TocEntryCount is > 0
-                ? $" · 目录 {Book.TocMatchedCount ?? 0}/{Book.TocEntryCount}"
+                ? " · " + localizer.GetFormatString("Reader.Meta.Toc", Book.TocMatchedCount ?? 0, Book.TocEntryCount)
                 : string.Empty;
-            return $"{MetaLine}{encoding}{toc} · 管道 v{Book.TextPipelineVersion}";
+            var pipeline = " · " + localizer.GetFormatString("Reader.Meta.Pipeline", Book.TextPipelineVersion);
+            return $"{MetaLine}{encoding}{toc}{pipeline}";
         }
     }
 
@@ -71,8 +76,9 @@ public sealed class ReaderBookItemViewModel
 
     private static string FormatCharCount(long chars)
     {
+        var localizer = LocalizationService.Instance;
         return chars >= 10_000
-            ? $"{chars / 10_000d:0.#} 万字"
-            : $"{chars} 字";
+            ? localizer.GetFormatString("Reader.Chars.Wan", chars / 10_000d)
+            : localizer.GetFormatString("Reader.Chars", chars);
     }
 }

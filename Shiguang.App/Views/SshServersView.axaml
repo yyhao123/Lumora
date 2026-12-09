@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.SshServersView"
              x:DataType="vm:SshServersViewModel">
   <Panel>
@@ -9,7 +10,7 @@
     <ScrollViewer IsVisible="{Binding IsLockedPage}">
       <StackPanel Margin="20,16"
                   Spacing="12">
-        <TextBlock Text="服务器"
+        <TextBlock Text="{localize:Loc Vault.ServerBadge}"
                    FontSize="20"
                    FontWeight="SemiBold" />
         <TextBlock Text="{Binding LockedGuidanceText}"
@@ -22,12 +23,12 @@
             <TextBox Text="{Binding UnlockPassword}"
                      PasswordChar="●"
                      RevealPassword="{Binding ShowUnlockPassword}"
-                     PlaceholderText="主密码"
+                     PlaceholderText="{localize:Loc Vault.Master}"
                      Background="{DynamicResource SgControlBackground}"
                      CornerRadius="8"
                      Padding="12,10" />
             <CheckBox Grid.Column="1"
-                      Content="显示"
+                      Content="{localize:Loc Vault.Show}"
                       IsChecked="{Binding ShowUnlockPassword}"
                       Margin="10,0,0,0"
                       VerticalAlignment="Center" />
@@ -36,7 +37,7 @@
                      Foreground="{DynamicResource SgDanger}"
                      FontSize="13"
                      TextWrapping="Wrap" />
-          <Button Content="解锁"
+          <Button Content="{localize:Loc Vault.Unlock}"
                   Command="{Binding UnlockCommand}"
                   Background="{DynamicResource SgAccent}"
                   Foreground="{DynamicResource SgOnAccent}"
@@ -55,12 +56,12 @@
       <Grid Grid.Row="0"
             ColumnDefinitions="*,Auto"
             Margin="16,12,16,0">
-        <TextBlock Text="服务器"
+        <TextBlock Text="{localize:Loc Vault.ServerBadge}"
                    FontSize="20"
                    FontWeight="SemiBold"
                    VerticalAlignment="Center" />
         <Button Grid.Column="1"
-                Content="立即上锁"
+                Content="{localize:Loc Vault.LockNow}"
                 Command="{Binding LockCommand}"
                 Background="{DynamicResource SgControlBackground}"
                 Foreground="{DynamicResource SgTextPrimary}"
@@ -71,7 +72,7 @@
       <ScrollViewer Grid.Row="1"
                     Margin="0,10,0,0">
         <StackPanel>
-          <TextBlock Text="还没有主机，点下方「＋ 新增主机」添加第一台服务器。"
+          <TextBlock Text="{localize:Loc Ssh.Empty}"
                      Foreground="{DynamicResource SgTextMuted}"
                      FontSize="13"
                      Margin="20,8"
@@ -122,7 +123,7 @@
                     <!-- Connect (B3): opens the terminal page for this
                          host; the connection lifecycle lives there. -->
                     <Button Grid.Column="2"
-                            Content="连接"
+                            Content="{localize:Loc Ssh.Connect}"
                             Background="{DynamicResource SgAccent}"
                             Foreground="{DynamicResource SgOnAccent}"
                             FontWeight="SemiBold"
@@ -132,7 +133,7 @@
                             Command="{Binding $parent[UserControl].((vm:SshServersViewModel)DataContext).ConnectCommand}"
                             CommandParameter="{Binding}" />
                     <Button Grid.Column="3"
-                            Content="编辑"
+                            Content="{localize:Loc Common.Edit}"
                             Background="{DynamicResource SgSurface}"
                             Foreground="{DynamicResource SgTextPrimary}"
                             CornerRadius="8"
@@ -149,7 +150,7 @@
         </StackPanel>
       </ScrollViewer>
       <Button Grid.Row="2"
-              Content="＋ 新增主机"
+              Content="{localize:Loc Ssh.AddHost}"
               Command="{Binding OpenNewHostCommand}"
               Background="{DynamicResource SgAccent}"
               Foreground="{DynamicResource SgOnAccent}"
@@ -169,38 +170,38 @@
                    FontSize="20"
                    FontWeight="SemiBold" />
         <TextBox Text="{Binding FormName}"
-                 PlaceholderText="名称（如：Orange Pi 家里）"
+                 PlaceholderText="{localize:Loc Ssh.NamePlaceholder}"
                  Background="{DynamicResource SgControlBackground}"
                  CornerRadius="8"
                  Padding="12,10" />
         <TextBox Text="{Binding FormHost}"
-                 PlaceholderText="主机地址（IP 或域名）"
+                 PlaceholderText="{localize:Loc Ssh.HostPlaceholder}"
                  Background="{DynamicResource SgControlBackground}"
                  CornerRadius="8"
                  Padding="12,10" />
         <Grid ColumnDefinitions="*,*"
               ColumnSpacing="10">
           <TextBox Text="{Binding FormPortText}"
-                   PlaceholderText="端口"
+                   PlaceholderText="{localize:Loc Ssh.Port}"
                    Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
           <TextBox Grid.Column="1"
                    Text="{Binding FormUsername}"
-                   PlaceholderText="用户名"
+                   PlaceholderText="{localize:Loc Vault.Username}"
                    Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
         </Grid>
         <StackPanel Orientation="Horizontal"
                     Spacing="8">
-          <Button Content="密码"
+          <Button Content="{localize:Loc Vault.Password}"
                   Command="{Binding SetPasswordAuthCommand}"
                   Background="{Binding PasswordAuthBackground}"
                   Foreground="{Binding PasswordAuthForeground}"
                   CornerRadius="999"
                   Padding="14,6" />
-          <Button Content="私钥"
+          <Button Content="{localize:Loc Vault.Auth.PrivateKey}"
                   Command="{Binding SetPrivateKeyAuthCommand}"
                   Background="{Binding PrivateKeyAuthBackground}"
                   Foreground="{Binding PrivateKeyAuthForeground}"
@@ -214,12 +215,12 @@
           <TextBox Text="{Binding FormPassword}"
                    PasswordChar="●"
                    RevealPassword="{Binding ShowFormPassword}"
-                   PlaceholderText="登录密码"
+                   PlaceholderText="{localize:Loc Ssh.LoginPassword}"
                    Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
           <CheckBox Grid.Column="1"
-                    Content="显示"
+                    Content="{localize:Loc Vault.Show}"
                     IsChecked="{Binding ShowFormPassword}"
                     Margin="10,0,0,0"
                     VerticalAlignment="Center" />
@@ -234,14 +235,14 @@
         <StackPanel Spacing="12"
                     IsVisible="{Binding IsPrivateKeyAuth}">
           <TextBox Text="{Binding FormPrivateKey}"
-                   PlaceholderText="粘贴私钥文本（OpenSSH / PEM 格式）"
+                   PlaceholderText="{localize:Loc Ssh.KeyPlaceholder}"
                    AcceptsReturn="True"
                    TextWrapping="NoWrap"
                    Height="130"
                    Background="{DynamicResource SgControlBackground}"
                    CornerRadius="8"
                    Padding="12,10" />
-          <Button Content="从文件导入私钥"
+          <Button Content="{localize:Loc Ssh.ImportKeyFile}"
                   Command="{Binding ImportPrivateKeyFileCommand}"
                   HorizontalAlignment="Left"
                   Background="{DynamicResource SgControlBackground}"
@@ -256,24 +257,24 @@
             <TextBox Text="{Binding FormPrivateKeyPassphrase}"
                      PasswordChar="●"
                      RevealPassword="{Binding ShowFormPassphrase}"
-                     PlaceholderText="私钥口令（未加密可留空）"
+                     PlaceholderText="{localize:Loc Ssh.PassphrasePlaceholder}"
                      Background="{DynamicResource SgControlBackground}"
                      CornerRadius="8"
                      Padding="12,10" />
             <CheckBox Grid.Column="1"
-                      Content="显示"
+                      Content="{localize:Loc Vault.Show}"
                       IsChecked="{Binding ShowFormPassphrase}"
                       Margin="10,0,0,0"
                       VerticalAlignment="Center" />
           </Grid>
-          <TextBlock Text="私钥只保存在保险库的加密条目中；导入的源文件不会留下副本。"
+          <TextBlock Text="{localize:Loc Ssh.KeyStorageHint}"
                      Foreground="{DynamicResource SgTextMuted}"
                      FontSize="12"
                      TextWrapping="Wrap" />
         </StackPanel>
 
         <TextBox Text="{Binding FormNotes}"
-                 PlaceholderText="备注（可选）"
+                 PlaceholderText="{localize:Loc Ssh.NotesPlaceholder}"
                  AcceptsReturn="True"
                  Height="64"
                  Background="{DynamicResource SgControlBackground}"
@@ -293,7 +294,7 @@
                   CornerRadius="8"
                   Padding="14,12" />
           <Button Grid.Column="1"
-                  Content="取消"
+                  Content="{localize:Loc Common.Cancel}"
                   Command="{Binding BackToListCommand}"
                   Background="{DynamicResource SgControlBackground}"
                   Foreground="{DynamicResource SgTextPrimary}"
@@ -301,7 +302,7 @@
                   Padding="0,12"
                   HorizontalContentAlignment="Center" />
           <Button Grid.Column="2"
-                  Content="保存"
+                  Content="{localize:Loc Common.Save}"
                   Command="{Binding SaveHostCommand}"
                   Background="{DynamicResource SgAccent}"
                   Foreground="{DynamicResource SgOnAccent}"

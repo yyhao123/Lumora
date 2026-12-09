@@ -4020,7 +4020,7 @@
                   Fill="{DynamicResource SgTextPrimary}" />
           </Button>
           <TextBlock Grid.Column="1"
-                     Text="服务器"
+                     Text="{localize:Loc Vault.ServerBadge}"
                      FontSize="17"
                      FontWeight="SemiBold"
                      VerticalAlignment="Center"
@@ -4184,7 +4184,7 @@
                   Fill="{DynamicResource SgTextPrimary}" />
           </Button>
           <TextBlock Grid.Column="1"
-                     Text="小说阅读"
+                     Text="{localize:Loc Window.ReaderShelf}"
                      FontSize="17"
                      FontWeight="SemiBold"
                      VerticalAlignment="Center"

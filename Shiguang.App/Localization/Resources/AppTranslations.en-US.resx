@@ -1788,4 +1788,469 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="About.Privacy.Sync" xml:space="preserve">
     <value>Sync today. This version does not yet offer cloud sync (WebDAV is planned). Backup export on the Me page is something you run and keep yourself. Exported files do not pass through us.</value>
   </data>
+  <data name="Ssh.Card.None" xml:space="preserve">
+    <value>No vault yet · credentials are stored encrypted</value>
+  </data>
+  <data name="Ssh.Card.Unlocked" xml:space="preserve">
+    <value>{0} hosts · unlocked</value>
+  </data>
+  <data name="Ssh.Card.Locked" xml:space="preserve">
+    <value>Locked · unlock the vault to manage</value>
+  </data>
+  <data name="Ssh.Locked.NoVault" xml:space="preserve">
+    <value>There is no vault yet. SSH host addresses and credentials are stored as encrypted vault entries. Create a vault in Password Manager, then come back to add a host.</value>
+  </data>
+  <data name="Ssh.Locked.Locked" xml:space="preserve">
+    <value>The vault is locked. While it is locked, no host information is shown — not the name, and not the address. Enter the master password to view and manage hosts.</value>
+  </data>
+  <data name="Ssh.Edit.Existing" xml:space="preserve">
+    <value>Edit host</value>
+  </data>
+  <data name="Ssh.Edit.New" xml:space="preserve">
+    <value>New host</value>
+  </data>
+  <data name="Ssh.Empty" xml:space="preserve">
+    <value>No hosts yet. Tap “＋ New host” below to add the first server.</value>
+  </data>
+  <data name="Ssh.Connect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="Ssh.AddHost" xml:space="preserve">
+    <value>＋ New host</value>
+  </data>
+  <data name="Ssh.NamePlaceholder" xml:space="preserve">
+    <value>Name (for example, Orange Pi at home)</value>
+  </data>
+  <data name="Ssh.HostPlaceholder" xml:space="preserve">
+    <value>Host (IP or domain)</value>
+  </data>
+  <data name="Ssh.Port" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="Ssh.LoginPassword" xml:space="preserve">
+    <value>Login password</value>
+  </data>
+  <data name="Ssh.KeyPlaceholder" xml:space="preserve">
+    <value>Paste a private key (OpenSSH / PEM)</value>
+  </data>
+  <data name="Ssh.ImportKeyFile" xml:space="preserve">
+    <value>Import private key from file</value>
+  </data>
+  <data name="Ssh.PassphrasePlaceholder" xml:space="preserve">
+    <value>Key passphrase (leave empty if unencrypted)</value>
+  </data>
+  <data name="Ssh.KeyStorageHint" xml:space="preserve">
+    <value>The private key is stored only in an encrypted vault entry. The source file you imported is not kept.</value>
+  </data>
+  <data name="Ssh.NotesPlaceholder" xml:space="preserve">
+    <value>Notes (optional)</value>
+  </data>
+  <data name="Ssh.Disconnect" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="Ssh.Connecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="Ssh.Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="Ssh.Disconnected" xml:space="preserve">
+    <value>Disconnected</value>
+  </data>
+  <data name="Ssh.ConnectionLost" xml:space="preserve">
+    <value>Connection closed</value>
+  </data>
+  <data name="Ssh.Trust.FirstTitle" xml:space="preserve">
+    <value>First connection to this server</value>
+  </data>
+  <data name="Ssh.Trust.FirstBody" xml:space="preserve">
+    <value>Shiguang has not seen this server's host key before. Before trusting it, check through another channel, such as the server console, that the fingerprint below matches the server.</value>
+  </data>
+  <data name="Ssh.Trust.Accept" xml:space="preserve">
+    <value>Trust and connect</value>
+  </data>
+  <data name="Ssh.Trust.ChangedTitle" xml:space="preserve">
+    <value>Host key has changed</value>
+  </data>
+  <data name="Ssh.Trust.ChangedBody" xml:space="preserve">
+    <value>This server's host key does not match the one you trusted before. That happens when a server is reinstalled or its key is replaced, but it can also mean someone is impersonating the server. Refuse the connection unless you know the server was rebuilt or its key was changed.</value>
+  </data>
+  <data name="Ssh.Trust.Previous" xml:space="preserve">
+    <value>Previously trusted key</value>
+  </data>
+  <data name="Ssh.Trust.FirstSeen" xml:space="preserve">
+    <value>First trusted </value>
+  </data>
+  <data name="Ssh.Trust.Current" xml:space="preserve">
+    <value>Key the server reports now</value>
+  </data>
+  <data name="Ssh.Trust.Reject" xml:space="preserve">
+    <value>Refuse connection</value>
+  </data>
+  <data name="Ssh.Trust.AcceptNew" xml:space="preserve">
+    <value>Accept the new key and connect</value>
+  </data>
+  <data name="Ssh.VaultLocked.Title" xml:space="preserve">
+    <value>Vault is locked</value>
+  </data>
+  <data name="Ssh.VaultLocked.Body" xml:space="preserve">
+    <value>Reconnecting reads the credentials from the vault again. Unlock the vault first.</value>
+  </data>
+  <data name="Ssh.Diagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Ssh.Reconnect" xml:space="preserve">
+    <value>Reconnect</value>
+  </data>
+  <data name="Ssh.GoUnlock" xml:space="preserve">
+    <value>Unlock vault</value>
+  </data>
+  <data name="Ssh.Key.Putty" xml:space="preserve">
+    <value>This is a PuTTY .ppk key and cannot be used directly. Export it as OpenSSH in PuTTYgen, then paste it.</value>
+  </data>
+  <data name="Ssh.Key.Unrecognized" xml:space="preserve">
+    <value>This private key was not recognized. Paste an OpenSSH or PEM private key.</value>
+  </data>
+  <data name="Ssh.Key.OpenSsh" xml:space="preserve">
+    <value>OpenSSH format. The header does not say whether it is encrypted. If it is, enter the passphrase below.</value>
+  </data>
+  <data name="Ssh.Key.Pkcs8Encrypted" xml:space="preserve">
+    <value>PEM (PKCS#8), encrypted. Enter the passphrase below.</value>
+  </data>
+  <data name="Ssh.Key.Pkcs8Plain" xml:space="preserve">
+    <value>PEM (PKCS#8), not encrypted.</value>
+  </data>
+  <data name="Ssh.Key.PemEncrypted" xml:space="preserve">
+    <value>Traditional PEM, encrypted. Enter the passphrase below.</value>
+  </data>
+  <data name="Ssh.Key.PemPlain" xml:space="preserve">
+    <value>Traditional PEM, not encrypted.</value>
+  </data>
+  <data name="Ssh.Error.ReadFile" xml:space="preserve">
+    <value>Could not read the selected file. Try again, or paste the key instead.</value>
+  </data>
+  <data name="Ssh.Error.EmptyFile" xml:space="preserve">
+    <value>The selected file has no usable private key.</value>
+  </data>
+  <data name="Ssh.Error.PortNumber" xml:space="preserve">
+    <value>The port must be a number.</value>
+  </data>
+  <data name="Ssh.Error.Putty" xml:space="preserve">
+    <value>The private key is PuTTY .ppk and cannot be used. Export it as OpenSSH first.</value>
+  </data>
+  <data name="Ssh.Error.UnsupportedKey" xml:space="preserve">
+    <value>This private-key format is not supported. Paste an OpenSSH or PEM private key.</value>
+  </data>
+  <data name="Ssh.Error.NameRequired" xml:space="preserve">
+    <value>Enter a name.</value>
+  </data>
+  <data name="Ssh.Error.HostRequired" xml:space="preserve">
+    <value>Enter a host address.</value>
+  </data>
+  <data name="Ssh.Error.HostSpace" xml:space="preserve">
+    <value>The host address cannot contain spaces.</value>
+  </data>
+  <data name="Ssh.Error.PortRange" xml:space="preserve">
+    <value>The port must be between 1 and 65535.</value>
+  </data>
+  <data name="Ssh.Error.UsernameRequired" xml:space="preserve">
+    <value>Enter a username.</value>
+  </data>
+  <data name="Ssh.Error.PasswordRequired" xml:space="preserve">
+    <value>Password authentication requires a password.</value>
+  </data>
+  <data name="Ssh.Error.KeyRequired" xml:space="preserve">
+    <value>Private-key authentication requires a private key.</value>
+  </data>
+  <data name="Ssh.Error.UnknownAuth" xml:space="preserve">
+    <value>Unknown authentication method.</value>
+  </data>
+  <data name="Ssh.Saved" xml:space="preserve">
+    <value>Host saved</value>
+  </data>
+  <data name="Ssh.Deleted" xml:space="preserve">
+    <value>Host deleted</value>
+  </data>
+  <data name="Ssh.Picker.Title" xml:space="preserve">
+    <value>Import private key</value>
+  </data>
+  <data name="Ssh.Picker.FileType" xml:space="preserve">
+    <value>Private key file</value>
+  </data>
+  <data name="Ssh.KeyError.Empty" xml:space="preserve">
+    <value>This host has no private key saved. Add one on the host edit page.</value>
+  </data>
+  <data name="Ssh.KeyError.Unsupported" xml:space="preserve">
+    <value>This private-key format is not supported. Use OpenSSH or PEM. Export PuTTY .ppk keys as OpenSSH first.</value>
+  </data>
+  <data name="Ssh.KeyError.PassphraseRequired" xml:space="preserve">
+    <value>This private key is encrypted, but the entry has no passphrase. Add the passphrase, then connect.</value>
+  </data>
+  <data name="Ssh.KeyError.WrongPassphrase" xml:space="preserve">
+    <value>The private-key passphrase is wrong, so the key cannot be decrypted.</value>
+  </data>
+  <data name="Ssh.KeyError.UnsupportedType" xml:space="preserve">
+    <value>This key algorithm is not supported. Use an RSA, ECDSA, or Ed25519 key.</value>
+  </data>
+  <data name="Ssh.KeyError.Corrupt" xml:space="preserve">
+    <value>The private key is damaged or incomplete and could not be parsed. Paste or import it again.</value>
+  </data>
+  <data name="Ssh.KeyError.Unusable" xml:space="preserve">
+    <value>The private key cannot be used. Check the key settings on this host.</value>
+  </data>
+  <data name="Ssh.Error.EntryUnavailable" xml:space="preserve">
+    <value>This host entry is unavailable. It may have been deleted, or the data is damaged.</value>
+  </data>
+  <data name="Ssh.Error.TrustRejected" xml:space="preserve">
+    <value>Cancelled. The server's host key was not trusted, so no connection was made.</value>
+  </data>
+  <data name="Ssh.SessionMeta" xml:space="preserve">
+    <value>auth {0} · server {1}</value>
+  </data>
+  <data name="Reader.Import" xml:space="preserve">
+    <value>Import book</value>
+  </data>
+  <data name="Reader.Empty" xml:space="preserve">
+    <value>The shelf is empty. Tap “Import book” at the top right to import a TXT or EPUB novel.</value>
+  </data>
+  <data name="Reader.Encoding" xml:space="preserve">
+    <value>Encoding</value>
+  </data>
+  <data name="Reader.Encoding.Auto" xml:space="preserve">
+    <value>Auto-detect</value>
+  </data>
+  <data name="Reader.MergeLines" xml:space="preserve">
+    <value>Merge hard line breaks (common in web novels)</value>
+  </data>
+  <data name="Reader.ReanalyzeHint" xml:space="preserve">
+    <value>After changing the encoding or line-break merging, tap “Recognize again” and check the chapter count before importing.</value>
+  </data>
+  <data name="Reader.Reanalyze" xml:space="preserve">
+    <value>Recognize again</value>
+  </data>
+  <data name="Reader.ConfirmImport" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="Reader.BackToShelf" xml:space="preserve">
+    <value>‹ Back to shelf</value>
+  </data>
+  <data name="Reader.Damage" xml:space="preserve">
+    <value>This file may be damaged: the byte check failed during import, so some text may be missing or garbled.</value>
+  </data>
+  <data name="Reader.Start" xml:space="preserve">
+    <value>Start reading</value>
+  </data>
+  <data name="Reader.Reprocess" xml:space="preserve">
+    <value>Reprocess with the current pipeline</value>
+  </data>
+  <data name="Reader.Reidentify.Title" xml:space="preserve">
+    <value>Recognize encoding again (TXT)</value>
+  </data>
+  <data name="Reader.Reidentify.Hint" xml:space="preserve">
+    <value>If this book opens as garbled text, the encoding was probably wrong. Pick another encoding and recognize it again. This resets the book's reading progress and bookmarks.</value>
+  </data>
+  <data name="Reader.Reidentify.Button" xml:space="preserve">
+    <value>Recognize again…</value>
+  </data>
+  <data name="Reader.Reidentify.Confirm" xml:space="preserve">
+    <value>Recognize again? This book's reading progress and bookmarks will be cleared.</value>
+  </data>
+  <data name="Reader.Reidentify.Do" xml:space="preserve">
+    <value>Recognize again</value>
+  </data>
+  <data name="Reader.DeleteBook" xml:space="preserve">
+    <value>Delete this book…</value>
+  </data>
+  <data name="Reader.DeleteConfirm" xml:space="preserve">
+    <value>Delete this book? The file and reading progress are deleted together. This does not go to the recycle bin and cannot be undone.</value>
+  </data>
+  <data name="Reader.ConfirmDelete" xml:space="preserve">
+    <value>Confirm delete</value>
+  </data>
+  <data name="Reader.Typesetting" xml:space="preserve">
+    <value>Typesetting…</value>
+  </data>
+  <data name="Reader.PrevChapter" xml:space="preserve">
+    <value>Previous</value>
+  </data>
+  <data name="Reader.NextChapter" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="Reader.Catalogue" xml:space="preserve">
+    <value>Contents</value>
+  </data>
+  <data name="Reader.Menu.Night" xml:space="preserve">
+    <value>Night</value>
+  </data>
+  <data name="Reader.Menu.Bookmark" xml:space="preserve">
+    <value>Bookmarks</value>
+  </data>
+  <data name="Reader.Menu.Excerpt" xml:space="preserve">
+    <value>Excerpts</value>
+  </data>
+  <data name="Reader.Menu.ExcerptMark" xml:space="preserve">
+    <value>Ex</value>
+  </data>
+  <data name="Reader.AddBookmark" xml:space="preserve">
+    <value>＋ Add bookmark</value>
+  </data>
+  <data name="Reader.SaveExcerpt" xml:space="preserve">
+    <value>Save excerpt</value>
+  </data>
+  <data name="Reader.ChapterEnd" xml:space="preserve">
+    <value>— End of chapter —</value>
+  </data>
+  <data name="Reader.BookmarkCount" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Reader.BookmarkEmpty" xml:space="preserve">
+    <value>No bookmarks yet. When you reach a place you like, tap “＋ Add bookmark” above to keep it.</value>
+  </data>
+  <data name="Reader.ExcerptCount" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Reader.ExcerptEmpty" xml:space="preserve">
+    <value>No excerpts yet. Long-press a passage in the text, then tap “Save excerpt” to keep it here.</value>
+  </data>
+  <data name="Reader.Brightness" xml:space="preserve">
+    <value>Brightness</value>
+  </data>
+  <data name="Reader.FontSize" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="Reader.Spacing.Compact" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="Reader.Spacing.Normal" xml:space="preserve">
+    <value>Medium</value>
+  </data>
+  <data name="Reader.Spacing.Loose" xml:space="preserve">
+    <value>Loose</value>
+  </data>
+  <data name="Reader.LineSpacing" xml:space="preserve">
+    <value>Line</value>
+  </data>
+  <data name="Reader.ParagraphSpacing" xml:space="preserve">
+    <value>Paragraph</value>
+  </data>
+  <data name="Reader.Margin" xml:space="preserve">
+    <value>Margin</value>
+  </data>
+  <data name="Reader.PageTurn" xml:space="preserve">
+    <value>Turn</value>
+  </data>
+  <data name="Reader.Page.Slide" xml:space="preserve">
+    <value>Slide</value>
+  </data>
+  <data name="Reader.Page.Scroll" xml:space="preserve">
+    <value>Scroll</value>
+  </data>
+  <data name="Reader.Page.None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Reader.Auto" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="Reader.Auto.Slow" xml:space="preserve">
+    <value>Slow</value>
+  </data>
+  <data name="Reader.Auto.Fast" xml:space="preserve">
+    <value>Fast</value>
+  </data>
+  <data name="Reader.Theme.Day" xml:space="preserve">
+    <value>Day</value>
+  </data>
+  <data name="Reader.Cover.Fallback" xml:space="preserve">
+    <value>B</value>
+  </data>
+  <data name="Reader.Progress.Read" xml:space="preserve">
+    <value>Read {0}%</value>
+  </data>
+  <data name="Reader.Progress.Unread" xml:space="preserve">
+    <value>Not started</value>
+  </data>
+  <data name="Reader.Meta.Line" xml:space="preserve">
+    <value>{0} · {1} chapters · {2}</value>
+  </data>
+  <data name="Reader.Chars" xml:space="preserve">
+    <value>{0} characters</value>
+  </data>
+  <data name="Reader.Chars.Wan" xml:space="preserve">
+    <value>{0:0.#} × 10,000 characters</value>
+  </data>
+  <data name="Reader.Meta.Encoding" xml:space="preserve">
+    <value>Encoding {0}</value>
+  </data>
+  <data name="Reader.Meta.Toc" xml:space="preserve">
+    <value>Contents {0}/{1}</value>
+  </data>
+  <data name="Reader.Meta.Pipeline" xml:space="preserve">
+    <value>pipeline v{0}</value>
+  </data>
+  <data name="Reader.Preview.Title" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Reader.Preview.TocRate" xml:space="preserve">
+    <value>Title/contents match {0}</value>
+  </data>
+  <data name="Reader.Preview.Damaged" xml:space="preserve">
+    <value>File may be damaged (byte check failed)</value>
+  </data>
+  <data name="Reader.ChapterCount" xml:space="preserve">
+    <value>{0} chapters</value>
+  </data>
+  <data name="Reader.ChapterMeta" xml:space="preserve">
+    <value>{0} · {1} chapters</value>
+  </data>
+  <data name="Reader.Status.Imported" xml:space="preserve">
+    <value>Imported {0} ({1} chapters)</value>
+  </data>
+  <data name="Reader.Status.Deleted" xml:space="preserve">
+    <value>Deleted {0}</value>
+  </data>
+  <data name="Reader.Status.Reidentified" xml:space="preserve">
+    <value>{0} was recognized again as {1}. Reading progress and bookmarks were reset.</value>
+  </data>
+  <data name="Reader.Status.Reprocessed" xml:space="preserve">
+    <value>{0} was reprocessed with the current pipeline (v{1})</value>
+  </data>
+  <data name="Reader.Error.Load" xml:space="preserve">
+    <value>Could not load the shelf: {0}</value>
+  </data>
+  <data name="Reader.Error.ReadFile" xml:space="preserve">
+    <value>Could not read the file: {0}</value>
+  </data>
+  <data name="Reader.Error.Import" xml:space="preserve">
+    <value>Import failed: {0}</value>
+  </data>
+  <data name="Reader.Error.Analyze" xml:space="preserve">
+    <value>Recognition failed: {0}</value>
+  </data>
+  <data name="Reader.Error.Delete" xml:space="preserve">
+    <value>Could not delete: {0}</value>
+  </data>
+  <data name="Reader.Error.Reidentify" xml:space="preserve">
+    <value>Could not recognize again: {0}</value>
+  </data>
+  <data name="Reader.Error.Reprocess" xml:space="preserve">
+    <value>Could not reprocess: {0}</value>
+  </data>
+  <data name="Reader.Picker.Title" xml:space="preserve">
+    <value>Import novel</value>
+  </data>
+  <data name="Reader.Picker.FileType" xml:space="preserve">
+    <value>Book file</value>
+  </data>
+  <data name="Reader.Error.Gone" xml:space="preserve">
+    <value>This book is no longer on the shelf.</value>
+  </data>
+  <data name="Reader.Error.Open" xml:space="preserve">
+    <value>Could not open: {0}</value>
+  </data>
+  <data name="Reader.Toast.Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Reader.Toast.Saved" xml:space="preserve">
+    <value>Saved as an excerpt</value>
+  </data>
 </root>
