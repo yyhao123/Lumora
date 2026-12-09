@@ -118,6 +118,11 @@
                     Orientation="Horizontal"
                     Spacing="9"
                     VerticalAlignment="Center">
+          <ToggleButton x:Name="WorkspaceSidebar"
+                        IsChecked="True"
+                        Padding="8,4"
+                        Content="{localize:Loc Desktop.Workspace.Sidebar}"
+                        ToolTip.Tip="{localize:Loc Desktop.Workspace.Sidebar}" />
           <Border Width="29"
                   Height="29"
                   CornerRadius="9"
@@ -238,9 +243,11 @@
     </Border>
 
     <Grid Grid.Row="1"
-          ColumnDefinitions="272,356,*">
+          ColumnDefinitions="Auto,Auto,*">
       <!-- Left column: navigation & organization -->
-      <Border Grid.Column="0"
+      <Border x:Name="NavigationPane"
+              Grid.Column="0"
+              Width="272"
               Background="{DynamicResource SgNavBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
@@ -461,7 +468,9 @@
       </Border>
 
       <!-- Middle column: find & entries -->
-      <Border Grid.Column="1"
+      <Border x:Name="EntryListPane"
+              Grid.Column="1"
+              Width="356"
               Background="{DynamicResource SgListBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">

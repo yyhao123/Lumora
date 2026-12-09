@@ -37,7 +37,7 @@ public sealed class DesktopMarkdownSurfaceTests
     private const string MdSource = "# 桌面 MD\n\n第一段。";
 
     [HostedFact]
-    public void DesktopEditor_IsVditorSurfaceHost_MdEntryOpensOnVditorPane()
+    public void DesktopMarkdownEntry_OpensInWideWorkspace_WithSidebarAndPropertiesOnDemand()
     {
         RunSync(() =>
         {
@@ -61,6 +61,45 @@ public sealed class DesktopMarkdownSurfaceTests
             var formatBar = editorView.GetVisualDescendants().OfType<Border>()
                 .Single(border => border.Name == "FormatBar");
             Assert.False(formatBar.IsEffectivelyVisible);
+
+            var navigation = FindPane(view, "NavigationPane");
+            var entries = FindPane(view, "EntryListPane");
+            var paper = FindPane(editorView, "PaperCard");
+            var title = editorView.GetVisualDescendants().OfType<TextBox>()
+                .Single(field => field.Name == "WorkspaceDocumentTitle");
+            var properties = editorView.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "WorkspaceProperties");
+            Assert.False(navigation.IsEffectivelyVisible);
+            Assert.False(entries.IsEffectivelyVisible);
+            Assert.False(FindPane(editorView, "TitleBorder").IsEffectivelyVisible);
+            Assert.False(FindPane(editorView, "MetaBar").IsEffectivelyVisible);
+            Assert.True(title.IsEffectivelyVisible);
+            Assert.Equal(editorView.Bounds.Width, paper.Bounds.Width);
+            var workspace = editorView.GetVisualDescendants().OfType<Grid>()
+                .Single(grid => grid.Name == "EditorLayoutRoot");
+            var documentColor = Avalonia.Media.Color.Parse(fixture.Shell.DiaryEditor.CurrentPalette.Background);
+            Assert.Equal(documentColor, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(workspace.Background).Color);
+            var stageBackground = FindPane(editorView, "StageBorder").Background;
+            Assert.Equal(documentColor, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(stageBackground).Color);
+            title.Text = "新标题";
+            Assert.Equal("新标题", fixture.Shell.DiaryEditor.Title);
+
+            Click(window, properties);
+            Assert.True(FindPane(editorView, "MetaBar").IsEffectivelyVisible);
+            Click(window, properties);
+            Assert.False(FindPane(editorView, "MetaBar").IsEffectivelyVisible);
+
+            fixture.Shell.FocusSearchCommand.Execute(null);
+            PumpDispatcher(100);
+            Assert.True(navigation.IsEffectivelyVisible);
+            Assert.True(entries.IsEffectivelyVisible);
+            var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "SearchTextBox");
+            Assert.True(search.IsFocused);
+            var sidebar = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "WorkspaceSidebar");
+            Click(window, sidebar);
+            Assert.False(navigation.IsEffectivelyVisible);
+            Assert.False(entries.IsEffectivelyVisible);
 
             window.Close();
         });
@@ -131,6 +170,10 @@ public sealed class DesktopMarkdownSurfaceTests
             var formatBar = editorView.GetVisualDescendants().OfType<Border>()
                 .Single(border => border.Name == "FormatBar");
             Assert.True(formatBar.IsEffectivelyVisible);
+            Assert.True(FindPane(view, "NavigationPane").IsEffectivelyVisible);
+            Assert.True(FindPane(view, "EntryListPane").IsEffectivelyVisible);
+            Assert.True(FindPane(editorView, "TitleBorder").IsEffectivelyVisible);
+            Assert.Equal(828, FindPane(editorView, "PaperCard").MaxWidth);
 
             window.Close();
         });
@@ -166,8 +209,16 @@ public sealed class DesktopMarkdownSurfaceTests
         PumpDispatcher(600);
     }
 
-    private static Border FindPane(DiaryEditorView editorView, string name) =>
-        editorView.GetVisualDescendants().OfType<Border>().Single(border => border.Name == name);
+    private static Border FindPane(Visual view, string name) =>
+        view.GetVisualDescendants().OfType<Border>().Single(border => border.Name == name);
+
+    private static void Click(Window window, Button button)
+    {
+        var center = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
+        window.MouseDown(center, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(center, Avalonia.Input.MouseButton.Left);
+        PumpDispatcher(100);
+    }
 
     private static (MainView View, Window Window) ShowShell(DesktopShellFixture fixture)
     {

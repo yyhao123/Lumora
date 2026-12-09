@@ -32,5 +32,8 @@
     <Content Include="..\Shiguang.App\Assets\Editor\Vditor\dark.css"
              Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\css\content-theme\dark.css"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Mermaid\mermaid.min.js;Assets\Mermaid\LICENSE-Mermaid.txt"
+             Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\js\mermaid\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

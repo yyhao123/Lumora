@@ -56,6 +56,144 @@
     editor.setValue(source, true);
   }
 
+  const mermaidFence = '```mermaid';
+
+  function unwrapPastedFlowchart(text) {
+    const opening = mermaidFence + '\n';
+    const closing = '\n```';
+    const snippet = text.replace(/\r\n/g, '\n').trim();
+    if (!snippet.startsWith(opening)) {
+      return null;
+    }
+
+    const copies = snippet.slice(opening.length).split('\n' + opening).map(copy => copy.trim());
+    const last = copies[copies.length - 1];
+    const closed = last.endsWith(closing);
+    const diagram = closed ? last.slice(0, -closing.length).trimEnd() : last;
+    const recoverable = copies.length === 1 ? closed : copies.length === 2 && copies[0] === diagram;
+    return recoverable && /^(flowchart|graph)\s/.test(diagram) && !/^\s*```/m.test(diagram)
+      ? opening + diagram + closing
+      : null;
+  }
+
+  function mermaidPasteMarkdown(markdown) {
+    if (!markdown.includes(mermaidFence)) {
+      return null;
+    }
+
+    const lute = editor.vditor.lute;
+    const page = document.createElement('template');
+    page.innerHTML = lute.Md2VditorDOM(markdown);
+    let found = false;
+    let unwrapped = false;
+    for (const code of page.content.querySelectorAll('[data-type="code-block"] > pre.vditor-wysiwyg__pre > code')) {
+      const mermaid = code.classList.contains('language-mermaid');
+      found ||= mermaid;
+      if (code.className && !mermaid) {
+        continue;
+      }
+
+      const flowchart = unwrapPastedFlowchart(code.textContent);
+      if (flowchart) {
+        const replacement = document.createElement('template');
+        replacement.innerHTML = lute.Md2VditorDOM(flowchart);
+        code.parentElement.parentElement.replaceWith(replacement.content);
+        unwrapped = true;
+      }
+    }
+
+    return unwrapped ? lute.VditorDOM2Md(page.innerHTML) : found ? markdown : null;
+  }
+
+  function enableMermaidPaste() {
+    const surface = editor.vditor.wysiwyg.element;
+    const forwarded = new WeakSet();
+    surface.addEventListener('paste', event => {
+      const clipboard = event.clipboardData;
+      if (forwarded.has(event) || !clipboard || clipboard.files.length > 0) {
+        return;
+      }
+
+      const plain = clipboard.getData('text/plain');
+      const html = clipboard.getData('text/html');
+      if (!plain.includes(mermaidFence) && !html.includes('language-mermaid')) {
+        return;
+      }
+
+      const selection = window.getSelection();
+      const anchor = selection?.anchorNode;
+      if (!anchor || !surface.contains(anchor)) {
+        return;
+      }
+
+      const code = (anchor instanceof Element ? anchor : anchor.parentElement)?.closest('pre > code');
+      const codeBlock = code?.closest('[data-type="code-block"]');
+      const mermaidCode = code?.classList.contains('language-mermaid');
+      if (code && (!codeBlock || (code.className && !mermaidCode))) {
+        return;
+      }
+
+      const rich = html ? editor.vditor.lute.HTML2Md(Lute.Sanitize(html)) : '';
+      const markdown = mermaidPasteMarkdown(rich) ?? mermaidPasteMarkdown(plain);
+      if (markdown === null) {
+        return;
+      }
+
+      let destination = surface;
+      let pasteText = markdown;
+      if (codeBlock) {
+        const current = code.textContent.trim();
+        const currentDiagram = mermaidCode
+          ? mermaidFence + '\n' + current + '\n```'
+          : unwrapPastedFlowchart(current);
+        const sameDiagram = currentDiagram === markdown.trim();
+        if (selection.toString().trim() !== current && !sameDiagram) {
+          return;
+        }
+
+        if (mermaidCode) {
+          if (sameDiagram) {
+            const preview = code.parentElement.nextElementSibling;
+            if (preview?.querySelector('svg')) {
+              const range = document.createRange();
+              range.selectNode(codeBlock);
+              range.collapse(false);
+              selection.removeAllRanges();
+              selection.addRange(range);
+              code.parentElement.style.display = 'none';
+              preview.style.display = '';
+            }
+
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+          }
+
+          const flowchart = unwrapPastedFlowchart(markdown);
+          if (!flowchart) {
+            return;
+          }
+          destination = code;
+          pasteText = flowchart.slice(mermaidFence.length + 1, -'\n```'.length);
+        } else {
+          const range = document.createRange();
+          range.selectNode(codeBlock);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+
+      // Vditor otherwise treats a clipboard <pre> as literal code before looking at Markdown.
+      const data = new DataTransfer();
+      data.setData('text/plain', pasteText);
+      const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+      forwarded.add(paste);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      destination.dispatchEvent(paste);
+    }, true);
+  }
+
   // Toolbar dropdown panels (headings …) live inside toolbar
   // items, and the toolbar is a permanently single-row horizontal
   // scroller (see vditor.html) whose overflow would clip them.
@@ -112,6 +250,7 @@
     cache: { enable: false },
     counter: { enable: false },
     preview: {
+      maxWidth: 1080,
       theme: { current: 'dark', path: 'shiguang-vditor-assets/dist/css/content-theme' },
       hljs: { enable: false, style: 'github' }
     },
@@ -123,6 +262,9 @@
     ],
     after() {
       armPanelReanchoring();
+      if (location.protocol === 'file:') {
+        enableMermaidPaste();
+      }
 
       if (pendingSource !== null) {
         const source = pendingSource;
@@ -138,6 +280,16 @@
   });
 
   window.shiguangVditor = {
+    setTheme(palette) {
+      const style = document.documentElement.style;
+      style.setProperty('--sg-vd-bg', palette.background);
+      style.setProperty('--sg-vd-fg', palette.foreground);
+      style.setProperty('--sg-vd-muted', palette.muted);
+      style.setProperty('--sg-vd-accent', palette.accent);
+      style.setProperty('--sg-vd-panel', palette.codeBackground);
+      style.setProperty('--sg-vd-hairline', palette.codeBorder);
+      style.setProperty('--sg-vd-divider', palette.divider);
+    },
     setContentFromBase64(value) {
       const source = decodeBase64Utf8(value);
       if (editor && editor.vditor && editor.vditor.lute) {

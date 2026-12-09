@@ -33,14 +33,14 @@ public sealed class DesktopShellStructureTests
             var fixture = DesktopShellFixture.Create();
             var (view, window) = ShowShell(fixture);
 
-            // Three-column body: 272 / 356 / *.
-            var body = view.GetVisualDescendants().OfType<Grid>()
-                .FirstOrDefault(grid =>
-                    grid.ColumnDefinitions.Count == 3
-                    && grid.ColumnDefinitions[0].Width.Value == 272
-                    && grid.ColumnDefinitions[1].Width.Value == 356
-                    && grid.ColumnDefinitions[2].Width.IsStar);
-            Assert.NotNull(body);
+            var navigation = view.GetVisualDescendants().OfType<Border>()
+                .Single(pane => pane.Name == "NavigationPane");
+            var entries = view.GetVisualDescendants().OfType<Border>()
+                .Single(pane => pane.Name == "EntryListPane");
+            Assert.True(navigation.IsEffectivelyVisible);
+            Assert.True(entries.IsEffectivelyVisible);
+            Assert.Equal(272, navigation.Bounds.Width);
+            Assert.Equal(356, entries.Bounds.Width);
 
             // The write-today CTA carries the shell's write command.
             var cta = view.GetVisualDescendants().OfType<Button>()
@@ -77,7 +77,7 @@ public sealed class DesktopShellStructureTests
             // header (date text block) and no Save button anywhere in
             // the format bar (auto-save replaced it).
             var editor = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
-            Assert.NotNull(editor);
+            Assert.Equal(2, Grid.GetColumn(editor));
             Assert.DoesNotContain(
                 editor.GetVisualDescendants().OfType<Button>(),
                 button => button.Content as string == "保存");

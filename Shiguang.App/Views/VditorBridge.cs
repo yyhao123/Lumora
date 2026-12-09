@@ -37,6 +37,9 @@ public static class VditorScript
     public static string SetContentFromBase64(string base64Payload)
         => $"window.shiguangVditor.setContentFromBase64({Json(base64Payload)});";
 
+    public static string SetTheme(Theming.EditorPalette palette)
+        => $"window.shiguangVditor.setTheme({JsonSerializer.Serialize(palette, JsonOptions)});";
+
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";

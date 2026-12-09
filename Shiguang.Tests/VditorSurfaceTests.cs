@@ -82,6 +82,15 @@ public sealed class VditorSurfaceTests
         Assert.DoesNotContain("https://", init);
     }
 
+    [Fact]
+    public void VendoredMermaidAdapter_UsesStrictModeAndTextFallback()
+    {
+        var bundle = VditorShell.LoadVendoredAssetText("index.min.js");
+        Assert.Contains("securityLevel:\"strict\",altFontFamily:\"sans-serif\"", bundle);
+        Assert.DoesNotContain("securityLevel:\"loose\"", bundle);
+        Assert.Contains("e.textContent=t,e.title=String(i.message||i)", bundle);
+    }
+
     // ---- Bridge contract -------------------------------------------
 
     [Fact]
@@ -106,6 +115,15 @@ public sealed class VditorSurfaceTests
     {
         var script = VditorScript.SetContentFromBase64("PHA+PC9wPg==");
         Assert.Equal("window.shiguangVditor.setContentFromBase64(\"PHA\\u002BPC9wPg==\");", script);
+    }
+
+    [Fact]
+    public void VditorScript_SetTheme_UsesTheAppEditorPalette()
+    {
+        var script = VditorScript.SetTheme(Shiguang.App.Theming.EditorPalette.EyeCare);
+        Assert.StartsWith("window.shiguangVditor.setTheme(", script);
+        Assert.Contains("\"background\":\"#F3EAD0\"", script);
+        Assert.Contains("\"foreground\":\"#38301F\"", script);
     }
 
     [Fact]

@@ -77,9 +77,21 @@
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
+    <Style Selector="Grid#EditorLayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+    </Style>
+    <Style Selector="Grid#EditorLayoutRoot.document-workspace">
+      <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
+    </Style>
+    <Style Selector="Border#StageBorder">
+      <Setter Property="Background" Value="{DynamicResource SgEditorStageBackground}" />
+    </Style>
+    <Style Selector="Grid#EditorLayoutRoot.flat-editor Border#StageBorder">
+      <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
+    </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,Auto,Auto,*"
-        Background="{DynamicResource SgPanelBackground}"
+  <Grid x:Name="EditorLayoutRoot"
+        RowDefinitions="Auto,Auto,Auto,*"
         IsEnabled="{Binding HasSelection}">
     <!-- Entry header (redesign): save state dot + date + meta on the
          left; mode segment, pin / favorite toggles and the "⋯" menu
@@ -89,7 +101,7 @@
     <Border x:Name="HeaderBar"
             Grid.Row="0"
             Padding="16,10,16,4">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto">
         <Border Grid.Column="0"
                 Width="8"
                 Height="8"
@@ -97,17 +109,32 @@
                 VerticalAlignment="Center"
                 CornerRadius="4"
                 Background="{DynamicResource SgSuccess}" />
-        <TextBlock Grid.Column="1"
+        <TextBlock x:Name="EditorHeaderDate"
+                   Grid.Column="1"
                    VerticalAlignment="Center"
                    Text="{Binding HeaderDateText}"
                    FontSize="14"
                    FontWeight="SemiBold" />
-        <TextBlock Grid.Column="2"
+        <TextBlock x:Name="EditorHeaderMeta"
+                   Grid.Column="2"
                    Margin="10,0,0,0"
                    VerticalAlignment="Center"
                    Text="{Binding HeaderMetaText}"
                    FontSize="12"
                    Foreground="{DynamicResource SgTextMuted}" />
+        <TextBox x:Name="WorkspaceDocumentTitle"
+                 Grid.Column="3"
+                 Margin="0,0,10,0"
+                 Padding="6,4"
+                 VerticalAlignment="Center"
+                 FontSize="16"
+                 FontWeight="SemiBold"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 IsVisible="False"
+                 PlaceholderText="{localize:Loc Diary.Editor.Title}"
+                 Text="{Binding Title, Mode=TwoWay}"
+                 ToolTip.Tip="{Binding HeaderDateText}" />
         <Border Grid.Column="4"
                 VerticalAlignment="Center"
                 Background="{DynamicResource SgSurface}"
@@ -143,7 +170,16 @@
                 FontSize="15"
                 Click="FavoriteToggle_Click"
                 ToolTip.Tip="{localize:Loc Diary.Editor.Favorite}" />
-        <Button Grid.Column="7"
+        <ToggleButton x:Name="WorkspaceProperties"
+                      Grid.Column="7"
+                      Margin="4,0"
+                      Padding="7,4"
+                      VerticalAlignment="Center"
+                      IsVisible="False"
+                      Content="{localize:Loc Desktop.Workspace.Properties}"
+                      ToolTip.Tip="{localize:Loc Desktop.Workspace.Properties}"
+                      Click="WorkspaceProperties_Click" />
+        <Button Grid.Column="8"
                 Background="Transparent"
                 BorderThickness="0"
                 MinWidth="30"
@@ -310,13 +346,9 @@
       </StackPanel>
     </Border>
 
-    <!-- Writing stage: the paper is the only solid card in the UI
-         (centered, 780 text column). Flat mode (UsePaperLayout=false,
-         the mobile shell) restores the pre-redesign full-bleed layout
-         via ApplyPaperLayout in the code-behind. -->
+    <!-- Desktop rich text uses a centered paper card. Vditor fills the writing stage. -->
     <Border x:Name="StageBorder"
-            Grid.Row="3"
-            Background="{DynamicResource SgEditorStageBackground}">
+            Grid.Row="3">
       <Border x:Name="PaperCard"
               MaxWidth="828"
               Margin="0,18"

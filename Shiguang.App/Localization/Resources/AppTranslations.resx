@@ -214,6 +214,12 @@
   <data name="Desktop.Menu.View" xml:space="preserve">
     <value>视图(_V)</value>
   </data>
+  <data name="Desktop.Workspace.Sidebar" xml:space="preserve">
+    <value>侧栏</value>
+  </data>
+  <data name="Desktop.Workspace.Properties" xml:space="preserve">
+    <value>属性</value>
+  </data>
   <data name="Desktop.Menu.WriteToday" xml:space="preserve">
     <value>写今天的日记(_W)</value>
   </data>

@@ -24,6 +24,12 @@ public partial class MainView : UserControl
         // the production Markdown surface; the axaml-declared
         // native surface stays wired as the fallback.
         EditorView.UseVditorMarkdownSurface = MarkdownSurfaceSelection.PreferVditor;
+        WorkspaceSidebar.IsCheckedChanged += (_, _) =>
+        {
+            var showSidebar = WorkspaceSidebar.IsChecked == true;
+            NavigationPane.IsVisible = showSidebar;
+            EntryListPane.IsVisible = showSidebar;
+        };
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
     }
@@ -74,11 +80,13 @@ public partial class MainView : UserControl
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
         _viewModel.PropertyChanged += OnShellPropertyChanged;
+        ApplyWorkspaceLayout();
         BuildFormatMenus();
     }
 
     private void OnFocusSearchRequested(object? sender, EventArgs e)
     {
+        WorkspaceSidebar.IsChecked = true;
         SearchTextBox.Focus();
         SearchTextBox.SelectAll();
     }
@@ -498,10 +506,24 @@ public partial class MainView : UserControl
 
     private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(DiaryEditorViewModel.IsMarkdownMode))
+        {
+            ApplyWorkspaceLayout();
+        }
+
         if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
         {
             RefreshFormatMenuChecks();
         }
+    }
+
+    private void ApplyWorkspaceLayout()
+    {
+        var documentWorkspace = EditorView.UseVditorMarkdownSurface
+            && _viewModel?.DiaryEditor.IsMarkdownMode == true;
+        NavigationPane.Width = documentWorkspace ? 208 : 272;
+        EntryListPane.Width = documentWorkspace ? 280 : 356;
+        WorkspaceSidebar.IsChecked = !documentWorkspace;
     }
 
     private void RefreshFormatMenuChecks()

@@ -11,6 +11,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Theming;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Services;
+using Shiguang.Infrastructure.Data;
 
 namespace Shiguang.App.Views;
 
@@ -66,11 +67,8 @@ public partial class DiaryEditorView : UserControl
     }
 
     /// <summary>
-    /// Desktop redesign: the writing surface is a centered paper card
-    /// on a darker stage. Defaults to true (desktop); the mobile shell
-    /// sets it to false and <see cref="ApplyPaperLayout"/> restores the
-    /// pre-redesign full-bleed layout value-for-value, so the mobile
-    /// editor is untouched by the redesign.
+    /// Enables the desktop paper card for rich text and the document
+    /// workspace for Vditor. Mobile uses its own full-width layout.
     /// </summary>
     public static readonly StyledProperty<bool> UsePaperLayoutProperty =
         AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UsePaperLayout), defaultValue: true);
@@ -205,15 +203,7 @@ public partial class DiaryEditorView : UserControl
         InitializeComponent();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
-        // Flat mode sets resolved brush snapshots; re-resolve them when
-        // the app theme flips so the mobile surface follows the palette.
-        ActualThemeVariantChanged += (_, _) =>
-        {
-            if (!UsePaperLayout)
-            {
-                ApplyPaperLayout();
-            }
-        };
+        ActualThemeVariantChanged += (_, _) => ApplyPaperLayout();
 
         EditorWebView.AdapterCreated += OnWebViewAdapterCreated;
         EditorWebView.AdapterDestroyed += OnWebViewAdapterDestroyed;
@@ -248,7 +238,7 @@ public partial class DiaryEditorView : UserControl
         base.OnPropertyChanged(change);
         if (change.Property == ShowMetaBarProperty)
         {
-            MetaBar.IsVisible = change.GetNewValue<bool>();
+            ApplyMetaBarVisibility();
         }
 
         if (change.Property == ShowFormatBarProperty)
@@ -263,7 +253,6 @@ public partial class DiaryEditorView : UserControl
 
         if (change.Property == UsePaperLayoutProperty)
         {
-            ApplyPaperLayout();
             ApplyDocumentSurfaceState();
         }
         if (change.Property == UseNativeMarkdownSurfaceProperty)
@@ -289,9 +278,12 @@ public partial class DiaryEditorView : UserControl
     /// </summary>
     private void ApplyPaperLayout()
     {
-        if (UsePaperLayout)
+        var workspace = IsDesktopMarkdownWorkspace;
+        var paperCard = UsePaperLayout && !workspace;
+        EditorLayoutRoot.Classes.Set("document-workspace", workspace);
+        EditorLayoutRoot.Classes.Set("flat-editor", !paperCard);
+        if (paperCard)
         {
-            StageBorder.Background = ThemeBrush("SgEditorStageBackground");
             PaperCard.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
             PaperCard.Background = ThemeBrush("SgEditorBackground");
             PaperCard.CornerRadius = new CornerRadius(18);
@@ -318,7 +310,6 @@ public partial class DiaryEditorView : UserControl
         }
         else
         {
-            StageBorder.Background = ThemeBrush("SgEditorBackground");
             PaperCard.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
             PaperCard.Background = null;
             PaperCard.CornerRadius = new CornerRadius(0);
@@ -862,6 +853,17 @@ public partial class DiaryEditorView : UserControl
     private bool IsVditorMarkdownActive =>
         UseVditorMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
 
+    private bool IsDesktopMarkdownWorkspace => UsePaperLayout && IsVditorMarkdownActive;
+
+    private void ApplyMetaBarVisibility()
+    {
+        var workspace = IsDesktopMarkdownWorkspace;
+        WorkspaceProperties.IsVisible = workspace && ShowMetaBar;
+        MetaBar.IsVisible = ShowMetaBar && (!workspace || WorkspaceProperties.IsChecked == true);
+    }
+
+    private void WorkspaceProperties_Click(object? sender, RoutedEventArgs e) => ApplyMetaBarVisibility();
+
     /// <summary>
     /// The desktop format bar drives the WebView rich channel (font
     /// pickers feed the page appearance, its buttons send exec()
@@ -892,7 +894,18 @@ public partial class DiaryEditorView : UserControl
         var native = IsNativeMarkdownActive;
         var promptOpen = _currentViewModel is { IsModeSwitchPromptOpen: true };
         var wasNativeVisible = NativeMdPane.IsVisible;
-        TitleBorder.IsVisible = UsePaperLayout || !vditor;
+        var desktopWorkspace = IsDesktopMarkdownWorkspace;
+        EditorHeaderDate.IsVisible = !desktopWorkspace;
+        EditorHeaderMeta.IsVisible = !desktopWorkspace;
+        WorkspaceDocumentTitle.IsVisible = desktopWorkspace;
+        if (!desktopWorkspace)
+        {
+            WorkspaceProperties.IsChecked = false;
+        }
+
+        ApplyPaperLayout();
+        ApplyMetaBarVisibility();
+        TitleBorder.IsVisible = !vditor;
         VditorPane.IsVisible = vditor && !promptOpen;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !vditor && !native && !promptOpen;
@@ -964,6 +977,7 @@ public partial class DiaryEditorView : UserControl
         {
             case VditorBridgeMessages.VditorReady:
                 _vditorGate.MarkPageReady();
+                _vditorGate.RequestAppearanceApply();
                 await ApplyVditorDocumentAsync();
                 break;
 
@@ -1063,8 +1077,14 @@ public partial class DiaryEditorView : UserControl
                 _vditorSync.BeginApply();
                 try
                 {
-                    var payload = Convert.ToBase64String(
-                        Encoding.UTF8.GetBytes(_currentViewModel.MarkdownSource));
+                    var source = _currentViewModel.MarkdownSource;
+                    if (OperatingSystem.IsWindows())
+                    {
+                        // Recover pasted Mermaid in the editor without dirtying the saved entry.
+                        source = MarkdownMermaidRecovery.RecoverNestedFlowcharts(source);
+                    }
+
+                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
                     await VditorWebView.InvokeScript(VditorScript.SetContentFromBase64(payload));
                 }
                 finally
@@ -1074,6 +1094,9 @@ public partial class DiaryEditorView : UserControl
 
                 break;
 
+            case EditorWorkKind.Appearance:
+                await VditorWebView.InvokeScript(VditorScript.SetTheme(CurrentPalette()));
+                break;
             case EditorWorkKind.Script:
                 if (item.Script is not null)
                 {
@@ -1545,7 +1568,8 @@ public partial class DiaryEditorView : UserControl
     private Task ApplyEditorAppearanceAsync()
     {
         _gate.RequestAppearanceApply();
-        return FlushGateAsync();
+        _vditorGate.RequestAppearanceApply();
+        return Task.WhenAll(FlushGateAsync(), FlushVditorGateAsync());
     }
 
     private async Task<string> GetEditorHtmlAsync()

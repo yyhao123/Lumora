@@ -12,7 +12,12 @@ Lute (https://github.com/88250/lute) — the Markdown engine Vditor
   License: 木兰宽松许可证第 2 版 (Mulan Permissive Software License,
   Version 2) — see LICENSE-Lute.txt
 
-Excluded from Vditor's dist (not needed by the IR editor, keeps the
-payload at the core set measured in the spike memo): mermaid,
-graphviz, mathjax, echarts, flowchart, abcjs, markmap, plantuml,
-katex, highlight.js and the remaining optional renderers.
+Mermaid 11.17.2 (https://github.com/mermaid-js/mermaid)
+  The Windows desktop distribution includes the upstream browser bundle
+  and its MIT license from Shiguang.Desktop/Assets/Mermaid. Vditor loads
+  it on demand. The vendored Vditor bundle enables Mermaid's strict mode
+  and displays the source as text on rendering errors.
+
+Excluded from the offline distribution: graphviz, mathjax, echarts,
+flowchart.js, abcjs, markmap, plantuml, katex, highlight.js and the
+remaining optional renderers.

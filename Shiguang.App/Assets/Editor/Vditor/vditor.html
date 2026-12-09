@@ -6,12 +6,7 @@
   <link rel="stylesheet" href="index.css" />
   <link id="vditorContentTheme" rel="stylesheet" href="shiguang-vditor-assets/dist/css/content-theme/dark.css" />
   <style>
-    /* Shiguang overrides: the content sits on the app's paper
-       colour with the app's ink, amber stays the only accent.
-       Values mirror the dark定版 tokens the rich shell uses
-       (--sg-bg / --sg-fg in editor.html), extended to Vditor's own
-       chrome — toolbar, menus and popups take the same palette,
-       so the page reads as one surface with the rest of the app. */
+    /* Dark defaults before the host sends the active editor palette. */
     :root {
       --sg-vd-bg: #2F3335;
       --sg-vd-fg: #E7EBEF;
@@ -19,6 +14,7 @@
       --sg-vd-accent: #F59E0B;
       --sg-vd-panel: #26292B;
       --sg-vd-hairline: #171A1C;
+      --sg-vd-divider: #50565A;
     }
 
     html, body {
@@ -33,13 +29,20 @@
     }
 
     .vditor {
+      --border-color: var(--sg-vd-hairline);
+      --second-color: var(--sg-vd-muted);
+      --textarea-background-color: var(--sg-vd-bg);
+      --textarea-text-color: var(--sg-vd-fg);
+      --toolbar-icon-color: var(--sg-vd-muted);
+      --toolbar-icon-hover-color: var(--sg-vd-accent);
+      --heading-border-color: var(--sg-vd-divider);
       border: 0;
       background-color: var(--sg-vd-bg);
       color: var(--sg-vd-fg);
     }
 
     .vditor-toolbar {
-      background-color: var(--sg-vd-panel);
+      background-color: var(--sg-vd-bg);
       border-bottom: 1px solid var(--sg-vd-hairline);
       padding-left: 6px;
     }
@@ -68,9 +71,16 @@
     }
 
     .vditor-wysiwyg {
-      color: var(--sg-vd-fg);
+      /* Vditor writes wrapper padding on resize. Keep the inset inside
+         the editable so the blank area also takes focus. */
+      padding: 0 !important;
+    }
+
+    #vditor .vditor-wysiwyg > pre.vditor-reset {
+      background-color: transparent;
       caret-color: var(--sg-vd-accent);
-      padding: 14px 18px 96px;
+      padding: 14px 18px 28px;
+      padding-inline: max(18px, calc((100% - 1080px) / 2));
       line-height: 1.85;
     }
 
@@ -84,6 +94,31 @@
 
     .vditor-reset {
       color: var(--sg-vd-fg);
+      --blockquote-border-color: var(--sg-vd-divider);
+      --blockquote-text-color: var(--sg-vd-muted);
+    }
+
+    .vditor-reset h1,
+    .vditor-reset h2 {
+      border-bottom-color: var(--sg-vd-divider);
+    }
+
+    .vditor-reset hr {
+      background-color: var(--sg-vd-divider);
+    }
+
+    .vditor-reset table tr {
+      background-color: transparent;
+    }
+
+    .vditor-reset table tbody tr:nth-child(2n),
+    .vditor-reset code:not(.hljs):not(.highlight-chroma) {
+      background-color: var(--sg-vd-panel);
+    }
+
+    .vditor-reset table td,
+    .vditor-reset table th {
+      border-color: var(--sg-vd-divider);
     }
 
     /* The toolbar is one row, permanently: stock Vditor lays its
