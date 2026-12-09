@@ -20,6 +20,14 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="SgBackground" Color="#242729" />
+          <SolidColorBrush x:Key="SgWindowBackground" Color="#141618" />
+          <SolidColorBrush x:Key="SgChromeBackground" Color="#17191C" />
+          <SolidColorBrush x:Key="SgNavBackground" Color="#1A1D20" />
+          <SolidColorBrush x:Key="SgListBackground" Color="#1E2125" />
+          <SolidColorBrush x:Key="SgEditorStageBackground" Color="#22252A" />
+          <SolidColorBrush x:Key="SgTextWeak" Color="#787F88" />
+          <SolidColorBrush x:Key="SgSuccess" Color="#7BC47F" />
+          <SolidColorBrush x:Key="SgHairline" Color="#0DFFFFFF" />
           <SolidColorBrush x:Key="SgPanelBackground" Color="#2B2F31" />
           <SolidColorBrush x:Key="SgSurface" Color="#2E3234" />
           <SolidColorBrush x:Key="SgSurfaceAlt" Color="#353A3D" />
@@ -52,6 +60,14 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="SgBackground" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="SgWindowBackground" Color="#E7E2D6" />
+          <SolidColorBrush x:Key="SgChromeBackground" Color="#ECE8DD" />
+          <SolidColorBrush x:Key="SgNavBackground" Color="#F0EBE0" />
+          <SolidColorBrush x:Key="SgListBackground" Color="#F4F0E6" />
+          <SolidColorBrush x:Key="SgEditorStageBackground" Color="#F7F3EA" />
+          <SolidColorBrush x:Key="SgTextWeak" Color="#8A8F93" />
+          <SolidColorBrush x:Key="SgSuccess" Color="#4C9A52" />
+          <SolidColorBrush x:Key="SgHairline" Color="#14000000" />
           <SolidColorBrush x:Key="SgPanelBackground" Color="#FBFAF7" />
           <SolidColorBrush x:Key="SgSurface" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SgSurfaceAlt" Color="#EDEAE2" />
@@ -84,6 +100,14 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.EyeCare}">
           <SolidColorBrush x:Key="SgBackground" Color="#EFE3C2" />
+          <SolidColorBrush x:Key="SgWindowBackground" Color="#E0CFA3" />
+          <SolidColorBrush x:Key="SgChromeBackground" Color="#E6D8AE" />
+          <SolidColorBrush x:Key="SgNavBackground" Color="#EADFB6" />
+          <SolidColorBrush x:Key="SgListBackground" Color="#EEE3BE" />
+          <SolidColorBrush x:Key="SgEditorStageBackground" Color="#F1E8C6" />
+          <SolidColorBrush x:Key="SgTextWeak" Color="#8A7956" />
+          <SolidColorBrush x:Key="SgSuccess" Color="#557C36" />
+          <SolidColorBrush x:Key="SgHairline" Color="#14000000" />
           <SolidColorBrush x:Key="SgPanelBackground" Color="#F5EDD4" />
           <SolidColorBrush x:Key="SgSurface" Color="#F7F0DA" />
           <SolidColorBrush x:Key="SgSurfaceAlt" Color="#EFE3C0" />

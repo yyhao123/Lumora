@@ -17,10 +17,14 @@ public sealed class TagPanelViewModel : LocalizedViewModelBase
 
     public ObservableCollection<TagItemViewModel> Tags { get; } = [];
 
+    /// <summary>Real tags only (no "all entries" pseudo row) — the desktop tag cloud (redesign) renders these as capsules.</summary>
+    public ObservableCollection<TagItemViewModel> CloudTags { get; } = [];
+
     public async Task LoadAsync()
     {
         var tags = await _tagRepository.ListAsync();
         Tags.Clear();
+        CloudTags.Clear();
         Tags.Add(new TagItemViewModel(new DiaryTag
         {
             Name = Localizer.GetString("Panel.AllEntries"),
@@ -29,6 +33,7 @@ public sealed class TagPanelViewModel : LocalizedViewModelBase
         foreach (var tag in tags)
         {
             Tags.Add(new TagItemViewModel(tag));
+            CloudTags.Add(new TagItemViewModel(tag));
         }
     }
 

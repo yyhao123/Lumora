@@ -239,7 +239,7 @@ public partial class MobileMainView : UserControl
             // ShowHeaderBar=false: the editor page top bar already shows
             // the date and save state; the view's header status row is
             // desktop chrome (tag hint / editor mode labels).
-            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UseNativeMarkdownSurface = true };
+            EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false, UseNativeMarkdownSurface = true };
         }
     }
 
