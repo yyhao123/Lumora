@@ -1,3 +1,5 @@
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
@@ -246,7 +248,7 @@ public sealed class SshTerminalViewModelTests
         Assert.Equal(SshTerminalState.TrustRequired, viewModel.State);
         Assert.True(viewModel.ChallengeIsChanged);
         Assert.Equal(FingerprintB, viewModel.ChallengeOldFingerprint);
-        Assert.Contains("2026-09-01", viewModel.ChallengeOldFirstSeenText);
+        Assert.Equal(UiFormat.DateTime(LocalizationService.Instance, oldFirstSeen), viewModel.ChallengeOldFirstSeenText);
         Assert.Equal(FingerprintA, viewModel.ChallengeFingerprint);
 
         viewModel.RejectTrustCommand.Execute(null);

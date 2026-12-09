@@ -1,4 +1,6 @@
+using FuX.Core.Aot.Localization;
 using Microsoft.Data.Sqlite;
+using Shiguang.App.Localization;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Entities;
 using Shiguang.Infrastructure.Data;
@@ -122,7 +124,7 @@ public sealed class RecycleBinTests
 
         var item = Assert.Single(viewModel.Items);
         Assert.Equal("gone", item.Title);
-        Assert.Equal("2026-06-02", item.DiaryDateText);
+        Assert.Equal(UiFormat.Date(LocalizationService.Instance, new DateOnly(2026, 6, 2)), item.DiaryDateText);
         Assert.True(viewModel.HasItems);
         Assert.False(viewModel.IsEmpty);
     }

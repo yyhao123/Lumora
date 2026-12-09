@@ -20,7 +20,7 @@ public sealed class EntryMarkdownExporterTests
         var markdown = EntryMarkdownExporter.Build(entry, ["英语", "单词"]);
 
         Assert.Contains("# 单词本", markdown);
-        Assert.Contains("- 日期：2026-04-13 周一", markdown);
+        Assert.Contains("- 日期：2026年4月13日 周一", markdown);
         Assert.Contains("- 心情：平静", markdown);
         Assert.Contains("- 天气：晴", markdown);
         Assert.Contains("- 标签：英语、单词", markdown);

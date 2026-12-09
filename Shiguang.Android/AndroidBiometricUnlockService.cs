@@ -5,6 +5,7 @@ using Android.Content;
 using Android.Hardware.Biometrics;
 using Android.Hardware.Fingerprints;
 using Android.OS;
+using Shiguang.App.Localization;
 using Shiguang.Core.Platform;
 using BiometricPrompt = Android.Hardware.Biometrics.BiometricPrompt;
 
@@ -159,7 +160,7 @@ public sealed class AndroidBiometricUnlockService : IBiometricUnlockService
                 var callback = new PromptCallback(Complete);
                 var builder = new BiometricPrompt.Builder(activity)
                     .SetTitle(title)
-                    .SetSubtitle("验证指纹或面容以解锁")
+                    .SetSubtitle(LocalizationBootstrap.Ensure().GetString("Mobile.Lock.BioSubtitle"))
                     .SetNegativeButton(negativeButtonText, executor, new NegativeButtonListener(Complete));
                 if (OperatingSystem.IsAndroidVersionAtLeast(30))
                 {

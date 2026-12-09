@@ -1,3 +1,5 @@
+using FuX.Core.Aot.Localization;
+
 namespace Shiguang.Core.Reader;
 
 /// <summary>
@@ -81,9 +83,9 @@ public sealed record ReaderImportPreview(
 }
 
 /// <summary>
-/// An import failure the user can act on. The message is user-facing
-/// Chinese, finalized at the throw site (encrypted EPUB, unsupported
-/// format, corrupt file) — view-models show it verbatim and never log
+/// An import failure the user can act on. <see cref="ForKey"/> resolves
+/// the message for the current language and keeps the resource key so the
+/// shelf can show it again after a language change. View-models never log
 /// book content alongside it.
 /// </summary>
 public sealed class ReaderImportException : Exception
@@ -95,4 +97,34 @@ public sealed class ReaderImportException : Exception
     public ReaderImportException(string message, Exception innerException) : base(message, innerException)
     {
     }
+
+    private ReaderImportException(string message, string localizationKey, Exception? inner)
+        : base(message, inner)
+    {
+        LocalizationKey = localizationKey;
+    }
+
+    /// <summary>Resource key when this failure was raised through <see cref="ForKey"/>.</summary>
+    public string? LocalizationKey { get; }
+
+    public static ReaderImportException ForKey(string key, Exception? inner = null) =>
+        new(LocalizationService.Instance.GetString(key), key, inner);
+}
+
+/// <summary>Resource keys for import failures and pipeline warnings shown on the shelf.</summary>
+public static class ReaderUserText
+{
+    public const string Unsupported = "Reader.ImportError.Unsupported";
+
+    public const string EpubDamaged = "Reader.ImportError.EpubDamaged";
+
+    public const string EpubDrm = "Reader.ImportError.EpubDrm";
+
+    public const string TxtOnly = "Reader.ImportError.TxtOnly";
+
+    public const string BookGone = "Reader.Error.Gone";
+
+    public const string WarningToc = "Reader.Warning.TocUnmatched";
+
+    public const string WarningEncoding = "Reader.Warning.Undecodable";
 }

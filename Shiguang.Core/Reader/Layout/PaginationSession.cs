@@ -22,7 +22,11 @@ public sealed class PaginationSession : IDisposable
     /// <summary>Font size of the 「本章含图」 placeholder label (visual spec §1.4: 12 sp).</summary>
     public const double PlaceholderFontSize = 12;
 
-    /// <summary>Default placeholder label text (visual spec §1.4).</summary>
+    /// <summary>
+    /// Default placeholder label (visual spec §1.4). This string is the
+    /// text the layout engine measures and draws for the image row, so it
+    /// stays the stored label. A translation would be a different measured line.
+    /// </summary>
     public const string PlaceholderText = "本章含图";
 
     private readonly LayoutFingerprint _fingerprint;

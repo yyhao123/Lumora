@@ -28,7 +28,7 @@ public sealed class MobileEntryCardViewModel
         Snippet = entry.Snippet;
         Title = ResolveTitle(entry.Title, entry.Snippet);
         MetaText = entry.MetaText;
-        DateText = $"{date:yyyy-MM-dd}";
+        DateText = UiFormat.Date(LocalizationService.Instance, date);
         FooterText = BuildFooterText(date, entry.UpdatedAt);
         IsPinned = entry.IsPinned;
         IsFavorite = entry.IsFavorite;
@@ -41,7 +41,7 @@ public sealed class MobileEntryCardViewModel
         SortTimestamp = entry.UpdatedAt;
         Snippet = BuildSnippet(entry.Content);
         Title = ResolveTitle(entry.Title, Snippet);
-        DateText = $"{entry.DiaryDate:yyyy-MM-dd}";
+        DateText = UiFormat.Date(LocalizationService.Instance, entry.DiaryDate);
         FooterText = BuildFooterText(entry.DiaryDate, entry.UpdatedAt);
         IsPinned = entry.IsPinned;
         IsFavorite = entry.IsFavorite;
@@ -194,7 +194,7 @@ public sealed class MobileTimelineDayViewModel
         IEnumerable<MobileExcerptCardViewModel> excerpts)
     {
         Date = date;
-        DateText = $"{date:yyyy-MM-dd}";
+        DateText = UiFormat.Date(LocalizationService.Instance, date);
         Entries = new ObservableCollection<MobileEntryCardViewModel>(entries);
         Excerpts = new ObservableCollection<MobileExcerptCardViewModel>(excerpts);
 

@@ -151,7 +151,7 @@ public static class TxtBookScanner
         var warnings = new List<string>();
         if (!tilingExact)
         {
-            warnings.Add("文件包含无法按所选编码解码的字节，可能是文件损坏或编码选择不对；已按最佳努力导入，书内偏移可信度降级。");
+            warnings.Add(ReaderUserText.WarningEncoding);
         }
 
         return new TxtScanResult(assembler.TotalChars, assembler.EmittedCount, tilingExact, warnings);

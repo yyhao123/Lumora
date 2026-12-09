@@ -24,7 +24,7 @@ public static class ReaderBookPipeline
             return ReaderFormats.Epub;
         }
 
-        throw new ReaderImportException("只支持 TXT 和 EPUB 格式的小说文件。");
+        throw ReaderImportException.ForKey(ReaderUserText.Unsupported);
     }
 
     public static async Task<ReaderPipelineResult> RunAsync(

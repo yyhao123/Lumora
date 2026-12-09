@@ -14,26 +14,6 @@ public static class UiFormat
 {
     public const string UntitledSentinel = "Untitled";
 
-    private static readonly Dictionary<string, string> MoodKeys = new(StringComparer.Ordinal)
-    {
-        ["开心"] = "Diary.Mood.Happy",
-        ["平静"] = "Diary.Mood.Calm",
-        ["难过"] = "Diary.Mood.Sad",
-        ["疲惫"] = "Diary.Mood.Tired",
-        ["兴奋"] = "Diary.Mood.Excited",
-        ["焦虑"] = "Diary.Mood.Anxious",
-    };
-
-    private static readonly Dictionary<string, string> WeatherKeys = new(StringComparer.Ordinal)
-    {
-        ["晴"] = "Diary.Weather.Sunny",
-        ["多云"] = "Diary.Weather.Cloudy",
-        ["阴"] = "Diary.Weather.Overcast",
-        ["雨"] = "Diary.Weather.Rain",
-        ["雪"] = "Diary.Weather.Snow",
-        ["风"] = "Diary.Weather.Wind",
-    };
-
     public static string Title(IFuXLocalizer localizer, string? title)
     {
         return string.IsNullOrWhiteSpace(title) || title == UntitledSentinel
@@ -42,10 +22,10 @@ public static class UiFormat
     }
 
     public static string Mood(IFuXLocalizer localizer, string stored) =>
-        Map(localizer, stored, MoodKeys);
+        Map(localizer, DiaryMoods.ResourceKey(stored), stored);
 
     public static string Weather(IFuXLocalizer localizer, string stored) =>
-        Map(localizer, stored, WeatherKeys);
+        Map(localizer, DiaryWeathers.ResourceKey(stored), stored);
 
     public static string Date(IFuXLocalizer localizer, DateOnly date) =>
         localizer.GetFormatString("Format.Date", date.ToDateTime(TimeOnly.MinValue));
@@ -76,8 +56,6 @@ public static class UiFormat
     private static CultureInfo Culture(IFuXLocalizer localizer) =>
         localizer.CurrentLanguage.GetCultureInfo();
 
-    private static string Map(IFuXLocalizer localizer, string stored, Dictionary<string, string> keys)
-    {
-        return keys.TryGetValue(stored, out var key) ? localizer.GetString(key) : stored;
-    }
+    private static string Map(IFuXLocalizer localizer, string? key, string stored) =>
+        key is null ? stored : localizer.GetString(key);
 }

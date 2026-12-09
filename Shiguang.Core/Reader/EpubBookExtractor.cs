@@ -109,7 +109,7 @@ public static class EpubBookExtractor
         }
         catch (Exception ex) when (ex is EpubReaderException or InvalidDataException or IOException)
         {
-            throw new ReaderImportException("这本 EPUB 已损坏或格式不受支持，无法导入。", ex);
+            throw ReaderImportException.ForKey(ReaderUserText.EpubDamaged, ex);
         }
 
         using (book)
@@ -132,7 +132,7 @@ public static class EpubBookExtractor
                 }
                 catch (Exception ex) when (ex is EpubReaderException or IOException)
                 {
-                    throw new ReaderImportException("这本 EPUB 已损坏或格式不受支持，无法导入。", ex);
+                    throw ReaderImportException.ForKey(ReaderUserText.EpubDamaged, ex);
                 }
 
                 if (string.IsNullOrWhiteSpace(xhtml))
@@ -183,7 +183,7 @@ public static class EpubBookExtractor
 
             if (tocEntryCount > 0 && tocMatched == 0)
             {
-                warnings.Add("未能把目录标题对应到任何章节，目录可能不完整。");
+                warnings.Add(ReaderUserText.WarningToc);
             }
 
             return new EpubExtractResult(
@@ -211,8 +211,7 @@ public static class EpubBookExtractor
             {
                 if (entry.FullName.Equals("META-INF/encryption.xml", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new ReaderImportException(
-                        "这本 EPUB 带有 DRM 加密，时光无法读取加密书籍；请导入无加密的版本。");
+                    throw ReaderImportException.ForKey(ReaderUserText.EpubDrm);
                 }
             }
         }
@@ -222,7 +221,7 @@ public static class EpubBookExtractor
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException)
         {
-            throw new ReaderImportException("这本 EPUB 已损坏或格式不受支持，无法导入。", ex);
+            throw ReaderImportException.ForKey(ReaderUserText.EpubDamaged, ex);
         }
     }
 

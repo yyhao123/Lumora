@@ -33,7 +33,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
     /// <summary>Encoding choices on the import screen: label → web name (null = auto-detect).</summary>
     public static IReadOnlyList<(string Label, string? WebName)> ImportEncodingChoices { get; } =
     [
-        ("自动识别", null),
+        ("", null),
         ("UTF-8", "utf-8"),
         ("GBK", "gbk"),
         ("UTF-16", "utf-16"),
@@ -71,6 +71,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
     private string? _errorLiteral;
     private string? _statusKey;
     private object?[] _statusArgs = [];
+    private readonly List<string> _importWarningKeys = [];
 
     public ReaderShelfViewModel(
         IReaderRepository repository,
@@ -100,7 +101,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         set
         {
             string? webName = null;
-            if (value != Localizer.GetString("Reader.Encoding.Auto") && value != "自动识别")
+            if (value != Localizer.GetString("Reader.Encoding.Auto"))
             {
                 foreach (var (label, name) in ImportEncodingChoices)
                 {
@@ -146,6 +147,39 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(ErrorMessage));
     }
 
+    private void ShowImportFailure(ReaderImportException ex)
+    {
+        if (!string.IsNullOrEmpty(ex.LocalizationKey))
+        {
+            SetError(ex.LocalizationKey);
+        }
+        else
+        {
+            SetErrorLiteral(ex.Message);
+        }
+    }
+
+    private void ReplaceImportWarnings(IReadOnlyList<string> warnings)
+    {
+        _importWarningKeys.Clear();
+        _importWarningKeys.AddRange(warnings);
+        PublishImportWarnings();
+    }
+
+    private void PublishImportWarnings()
+    {
+        ImportWarnings.Clear();
+        foreach (var warning in _importWarningKeys)
+        {
+            ImportWarnings.Add(LocalizeNotice(warning));
+        }
+    }
+
+    private string LocalizeNotice(string value) =>
+        value.StartsWith("Reader.", StringComparison.Ordinal) && !value.Contains(' ')
+            ? Localizer.GetString(value)
+            : value;
+
     private void SetStatus(string key, params object?[] args)
     {
         _statusKey = key;
@@ -172,6 +206,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
 
         PendingDelete = pendingDelete;
         PendingReidentify = pendingReidentify;
+        PublishImportWarnings();
         OnPropertyChanged(nameof(ImportEncodingLabels));
         OnPropertyChanged(nameof(SelectedEncodingLabel));
         base.OnLanguageChanged();
@@ -386,7 +421,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         }
         catch (ReaderImportException ex)
         {
-            SetErrorLiteral(ex.Message);
+            ShowImportFailure(ex);
             await DiscardStagedAsync().ConfigureAwait(true);
         }
         catch (Exception ex)
@@ -417,7 +452,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         }
         catch (ReaderImportException ex)
         {
-            SetErrorLiteral(ex.Message);
+            ShowImportFailure(ex);
         }
         catch (Exception ex)
         {
@@ -433,11 +468,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
     {
         var preview = await _library.AnalyzeAsync(_stagedPath!, BuildImportOptions()).ConfigureAwait(true);
         ImportPreview = preview;
-        ImportWarnings.Clear();
-        foreach (var warning in preview.Warnings)
-        {
-            ImportWarnings.Add(warning);
-        }
+        ReplaceImportWarnings(preview.Warnings);
     }
 
     private ReaderImportOptions BuildImportOptions()
@@ -471,7 +502,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         }
         catch (ReaderImportException ex)
         {
-            SetErrorLiteral(ex.Message);
+            ShowImportFailure(ex);
         }
         catch (Exception ex)
         {
@@ -632,7 +663,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         }
         catch (ReaderImportException ex)
         {
-            SetErrorLiteral(ex.Message);
+            ShowImportFailure(ex);
         }
         catch (Exception ex)
         {
@@ -665,7 +696,7 @@ public sealed partial class ReaderShelfViewModel : LocalizedViewModelBase
         }
         catch (ReaderImportException ex)
         {
-            SetErrorLiteral(ex.Message);
+            ShowImportFailure(ex);
         }
         catch (Exception ex)
         {

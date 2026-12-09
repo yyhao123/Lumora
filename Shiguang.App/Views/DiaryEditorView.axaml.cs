@@ -505,12 +505,18 @@ public partial class DiaryEditorView : UserControl
             EditorScript.InsertImage(result.DisplaySource, "image", result.StoredSource));
     }
 
+    private static string AttachmentMarkdown(Shiguang.Core.Attachments.EditorAttachmentInsertResult result)
+    {
+        var label = LocalizationService.Instance.GetFormatString("Export.Attachment", result.DisplayName);
+        return $"[{label}]({result.StoredSource})";
+    }
+
     private async void OnAttachmentInsertRequested(object? sender, Shiguang.Core.Attachments.EditorAttachmentInsertResult result)
     {
         if (IsVditorMarkdownActive)
         {
             await ExecuteVditorScriptAsync(
-                VditorScript.InsertValue($"[附件: {result.DisplayName}]({result.StoredSource})"));
+                VditorScript.InsertValue(AttachmentMarkdown(result)));
             return;
         }
 
@@ -518,7 +524,7 @@ public partial class DiaryEditorView : UserControl
         {
             // Markdown form of the card: a labelled link the render
             // pipeline resolves exactly like the rich channel's card.
-            InsertIntoNativeMd($"[附件: {result.DisplayName}]({result.StoredSource})");
+            InsertIntoNativeMd(AttachmentMarkdown(result));
             return;
         }
 

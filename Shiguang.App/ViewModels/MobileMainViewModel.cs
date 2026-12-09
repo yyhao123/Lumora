@@ -43,7 +43,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private int _selectedTab;
 
     [ObservableProperty]
-    private string _statusMessage = "Loading diaries...";
+    private string _statusMessage = LocalizationService.Instance.GetString("Shell.Status.Loading");
 
     [ObservableProperty]
     private bool _isCalendarOpen;
@@ -736,15 +736,19 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             // item #2) stays visible in the status line instead of
             // failing silently when the user taps share/export.
             StatusMessage = _capabilityStatus.HasWarnings
-                ? $"部分功能不可用：{_capabilityStatus.Summary}"
-                : "Ready";
+                ? LocalizationService.Instance.GetFormatString(
+                    "Mobile.Status.Capabilities",
+                    string.Join(
+                        LocalizationService.Instance.GetString("Mobile.Status.WarningSeparator"),
+                        _capabilityStatus.Warnings.Select(warning => LocalizationService.Instance.GetString(warning))))
+                : LocalizationService.Instance.GetString("Shell.Status.Ready");
             CrashLog.Step("MobileMainViewModel.InitializeAsync completed");
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileMainViewModel.InitializeAsync", ex);
             CrashLog.Step("MobileMainViewModel.InitializeAsync FAILED");
-            StatusMessage = $"Failed to load data: {ex.Message}";
+            StatusMessage = LocalizationService.Instance.GetFormatString("Shell.Status.LoadFailed", ex.Message);
         }
     }
 
@@ -1066,7 +1070,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         await Favorites.RefreshFavoritesAsync();
         await Statistics.LoadAsync();
         await Categories.LoadAsync();
-        StatusMessage = "Saved";
+        StatusMessage = LocalizationService.Instance.GetString("Shell.Status.Saved");
     }
 
     private async Task OnEntryAutoSavedAsync(Core.Entities.DiaryEntry entry)

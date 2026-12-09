@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
+using Shiguang.Core.Entries;
 
 namespace Shiguang.Core.Services;
 
@@ -26,44 +28,48 @@ namespace Shiguang.Core.Services;
 /// </summary>
 public static partial class EntryMarkdownExporter
 {
-    private static readonly string[] WeekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-
-    public static string Build(DiaryEntry entry, IReadOnlyList<string> tagNames)
+    public static string Build(DiaryEntry entry, IReadOnlyList<string> tagNames, IFuXLocalizer? localizer = null)
     {
+        var text = localizer ?? LocalizationService.Instance;
         var builder = new StringBuilder();
-        var title = string.IsNullOrWhiteSpace(entry.Title) ? "无标题" : entry.Title.Trim();
+        var title = string.IsNullOrWhiteSpace(entry.Title) ? text.GetString("Export.Untitled") : entry.Title.Trim();
         builder.Append("# ").Append(title).Append("\n\n");
 
         var date = entry.DiaryDate;
-        builder.Append("- 日期：").Append(date.ToString("yyyy-MM-dd")).Append(' ').Append(WeekdayNames[(int)date.DayOfWeek]).Append('\n');
+        var culture = text.CurrentLanguage.GetCultureInfo();
+        var weekday = culture.DateTimeFormat.GetAbbreviatedDayName(date.DayOfWeek);
+        var dateText = text.GetFormatString("Format.Date", date.ToDateTime(TimeOnly.MinValue));
+        builder.Append("- ").Append(text.GetString("Export.Date")).Append(dateText).Append(' ').Append(weekday).Append('\n');
         if (!string.IsNullOrWhiteSpace(entry.Mood))
         {
-            builder.Append("- 心情：").Append(entry.Mood.Trim()).Append('\n');
+            builder.Append("- ").Append(text.GetString("Export.Mood")).Append(DisplayMeta(text, entry.Mood, DiaryMoods.ResourceKey)).Append('\n');
         }
 
         if (!string.IsNullOrWhiteSpace(entry.Weather))
         {
-            builder.Append("- 天气：").Append(entry.Weather.Trim()).Append('\n');
+            builder.Append("- ").Append(text.GetString("Export.Weather")).Append(DisplayMeta(text, entry.Weather, DiaryWeathers.ResourceKey)).Append('\n');
         }
 
         if (tagNames.Count > 0)
         {
-            builder.Append("- 标签：").Append(string.Join("、", tagNames)).Append('\n');
+            builder.Append("- ").Append(text.GetString("Export.Tags"))
+                .Append(string.Join(text.GetString("Export.TagSeparator"), tagNames)).Append('\n');
         }
 
         builder.Append("\n---\n\n");
-        builder.Append(ConvertBody(entry.Content));
+        builder.Append(ConvertBody(entry.Content, text));
         builder.Append('\n');
         return builder.ToString();
     }
 
-    public static string ConvertBody(string? content)
+    public static string ConvertBody(string? content, IFuXLocalizer? localizer = null)
     {
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
         }
 
+        var text = localizer ?? LocalizationService.Instance;
         var trimmed = content.Trim();
         if (!trimmed.StartsWith('<'))
         {
@@ -88,7 +94,7 @@ public static partial class EntryMarkdownExporter
             var tag = match.Value;
             var stored = ImageStoredSourceRegex().Match(tag).Groups["src"].Value;
             var source = stored.Length > 0 ? stored : ImageSourceRegex().Match(tag).Groups["src"].Value;
-            return $"\n\n![图片]({source})\n\n";
+            return $"\n\n![{text.GetString("Export.Image")}]({source})\n\n";
         });
 
         // Attachment cards (Phase 2 package C): degrade to a labelled
@@ -104,7 +110,7 @@ public static partial class EntryMarkdownExporter
                 name = name[..sizeSuffix.Index].Trim();
             }
 
-            return $"\n\n[附件: {WebUtility.HtmlDecode(name)}]({match.Groups["href"].Value})\n\n";
+            return $"\n\n[{text.GetFormatString("Export.Attachment", WebUtility.HtmlDecode(name))}]({match.Groups["href"].Value})\n\n";
         });
 
         // Ordered lists first: their items are numbered before the
@@ -147,16 +153,22 @@ public static partial class EntryMarkdownExporter
         html = LineBreakRegex().Replace(html, "\n");
         html = BlockEndRegex().Replace(html, "\n\n");
 
-        var text = WebUtility.HtmlDecode(StripTags(html));
-        text = MultiNewlineRegex().Replace(text, "\n\n").Trim();
+        var decoded = WebUtility.HtmlDecode(StripTags(html));
+        decoded = MultiNewlineRegex().Replace(decoded, "\n\n").Trim();
 
         // Restore the fenced code blocks extracted above.
         for (var i = 0; i < preBlocks.Count; i++)
         {
-            text = text.Replace($"{i}", preBlocks[i]);
+            decoded = decoded.Replace($"{i}", preBlocks[i]);
         }
 
-        return text;
+        return decoded;
+    }
+
+    private static string DisplayMeta(IFuXLocalizer localizer, string stored, Func<string?, string?> resourceKey)
+    {
+        var trimmed = stored.Trim();
+        return resourceKey(trimmed) is { } key ? localizer.GetString(key) : trimmed;
     }
 
     private static string StripTags(string html)

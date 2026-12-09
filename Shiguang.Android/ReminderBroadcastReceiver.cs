@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
+using Shiguang.App.Localization;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
 using Shiguang.Infrastructure.Data;
@@ -73,6 +75,8 @@ public sealed class ReminderBroadcastReceiver : BroadcastReceiver
     private static async Task HandleAsync(Context context, string action)
     {
         var options = StorageOptions.CreateDefault();
+        var dataDirectory = Path.GetDirectoryName(options.DatabasePath);
+        LocalizationBootstrap.Ensure(dataDirectory is null ? null : Path.Combine(dataDirectory, "language.json"));
         var settings = new SqliteSettingsService(options);
 
         var writingEnabled = await settings.GetAsync(
@@ -120,7 +124,7 @@ public sealed class ReminderBroadcastReceiver : BroadcastReceiver
             context,
             ReminderNotifier.WritingChannelId,
             ReminderNotifier.WritingNotificationId,
-            "写作提醒",
+            ReminderPolicy.WritingNotificationTitle(),
             ReminderPolicy.ComposeWritingReminderBody(customText, streak),
             target: null);
         EarlyLog.Mark(context, $"reminder-receiver: writing reminder posted (streak={streak})");
@@ -142,7 +146,7 @@ public sealed class ReminderBroadcastReceiver : BroadcastReceiver
             context,
             ReminderNotifier.OnThisDayChannelId,
             ReminderNotifier.OnThisDayNotificationId,
-            "往年今日",
+            ReminderPolicy.OnThisDayNotificationTitle(),
             ReminderPolicy.ComposeOnThisDayBody(digest),
             target: ReminderNotifier.TargetOnThisDay);
         EarlyLog.Mark(context, $"reminder-receiver: on-this-day push posted (entries={digest.TotalCount}, years={digest.DistinctYears})");
