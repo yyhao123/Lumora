@@ -153,12 +153,14 @@ public sealed class SshHostEntryPayload
 
     public byte[] Serialize()
     {
-        return JsonSerializer.SerializeToUtf8Bytes(this);
+        // Source-generated metadata (trimming phase 2): byte-identical
+        // to the reflection call this replaces — see SshJsonContext.
+        return JsonSerializer.SerializeToUtf8Bytes(this, SshJsonContext.Default.SshHostEntryPayload);
     }
 
     public static SshHostEntryPayload Deserialize(byte[] plaintext)
     {
-        return JsonSerializer.Deserialize<SshHostEntryPayload>(plaintext)
+        return JsonSerializer.Deserialize(plaintext, SshJsonContext.Default.SshHostEntryPayload)
             ?? throw new InvalidDataException("SSH host entry payload is empty.");
     }
 }

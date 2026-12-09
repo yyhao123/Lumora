@@ -45,12 +45,14 @@ public sealed class PasswordEntryPayload
 
     public byte[] Serialize()
     {
-        return JsonSerializer.SerializeToUtf8Bytes(this);
+        // Source-generated metadata (trimming phase 2): byte-identical
+        // to the reflection call this replaces — see VaultJsonContext.
+        return JsonSerializer.SerializeToUtf8Bytes(this, VaultJsonContext.Default.PasswordEntryPayload);
     }
 
     public static PasswordEntryPayload Deserialize(byte[] plaintext)
     {
-        return JsonSerializer.Deserialize<PasswordEntryPayload>(plaintext)
+        return JsonSerializer.Deserialize(plaintext, VaultJsonContext.Default.PasswordEntryPayload)
             ?? throw new InvalidDataException("Vault entry payload is empty.");
     }
 

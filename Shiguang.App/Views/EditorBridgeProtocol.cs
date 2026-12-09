@@ -82,3 +82,46 @@ public static class EditorCommands
     public const string Code = "code";
     public const string Divider = "divider";
 }
+
+/// <summary>
+/// Wire shape of one JS → C# message on the rich-text channel
+/// (discriminated by <see cref="Type"/>; see
+/// <see cref="EditorBridgeMessages"/>). Deserialized with the
+/// source-generated <see cref="EditorJsonContext"/> (Web defaults —
+/// the same options the reflection call used before trimming
+/// phase 2). Moved out of DiaryEditorView so the generated context
+/// can name the type.
+/// </summary>
+public sealed class EditorBridgeMessage
+{
+    public string Type { get; set; } = string.Empty;
+
+    public string? Html { get; set; }
+
+    public string? DataUrl { get; set; }
+
+    public EditorSelectionState? SelectionState { get; set; }
+
+    // Attachment channel payload (attachment-open).
+    public string? AttachmentId { get; set; }
+}
+
+/// <summary>Wire shape of the selection-state payload (toolbar highlighting booleans keyed by command).</summary>
+public sealed class EditorSelectionState
+{
+    public bool Heading { get; set; }
+
+    public bool Bold { get; set; }
+
+    public bool Italic { get; set; }
+
+    public bool Strike { get; set; }
+
+    public bool Bullet { get; set; }
+
+    public bool Numbered { get; set; }
+
+    public bool Quote { get; set; }
+
+    public bool Code { get; set; }
+}

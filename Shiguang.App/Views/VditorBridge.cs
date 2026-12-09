@@ -28,8 +28,6 @@ public static class VditorBridgeMessages
 /// </summary>
 public static class VditorScript
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     /// <summary>The argument-free value pull used by save / auto-save (dirty-gated by the view).</summary>
     public const string GetValue = "window.shiguangVditor.getValue();";
 
@@ -38,13 +36,13 @@ public static class VditorScript
         => $"window.shiguangVditor.setContentFromBase64({Json(base64Payload)});";
 
     public static string SetTheme(Theming.EditorPalette palette)
-        => $"window.shiguangVditor.setTheme({JsonSerializer.Serialize(palette, JsonOptions)});";
+        => $"window.shiguangVditor.setTheme({JsonSerializer.Serialize(palette, EditorJsonContext.Default.EditorPalette)});";
 
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";
 
-    private static string Json(string value) => JsonSerializer.Serialize(value, JsonOptions);
+    private static string Json(string value) => JsonSerializer.Serialize(value, EditorJsonContext.Default.String);
 }
 
 /// <summary>
@@ -110,4 +108,20 @@ public sealed class VditorDocumentSync
 
     /// <summary>The save paths' only question: pull the page's value before saving?</summary>
     public bool ShouldPullForSave(bool isPageReady) => IsDirty && isPageReady;
+}
+
+/// <summary>
+/// Wire shape of one JS → C# message on the Vditor channel
+/// (discriminated by <see cref="Type"/>; see
+/// <see cref="VditorBridgeMessages"/>). Deserialized with the
+/// source-generated <see cref="EditorJsonContext"/> (Web defaults —
+/// the same options the reflection call used before trimming
+/// phase 2). Moved out of DiaryEditorView so the generated context
+/// can name the type.
+/// </summary>
+public sealed class VditorBridgeMessage
+{
+    public string Type { get; set; } = string.Empty;
+
+    public string? Source { get; set; }
 }

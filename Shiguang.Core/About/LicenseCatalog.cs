@@ -24,11 +24,6 @@ public static class LicenseCatalog
     /// <summary>Logical name of the embedded license catalog resource.</summary>
     public const string ResourceName = "Shiguang.Core.About.licenses.json";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
     public static IReadOnlyList<LicenseEntry> LoadEmbedded()
     {
         var assembly = typeof(LicenseCatalog).Assembly;
@@ -41,7 +36,10 @@ public static class LicenseCatalog
 
     public static IReadOnlyList<LicenseEntry> Parse(string json)
     {
-        var entries = JsonSerializer.Deserialize<List<LicenseEntryDto>>(json, JsonOptions)
+        // Source-generated metadata (trimming phase 2) carrying the
+        // same case-insensitive option the reflection call used —
+        // see LicenseJsonContext.
+        var entries = JsonSerializer.Deserialize(json, LicenseJsonContext.Default.ListLicenseEntryDto)
             ?? throw new InvalidOperationException("License catalog JSON did not parse.");
         return entries
             .Select(entry => new LicenseEntry(
@@ -52,18 +50,19 @@ public static class LicenseCatalog
                 entry.FullText ?? string.Empty))
             .ToList();
     }
+}
 
-    private sealed class LicenseEntryDto
-    {
-        public string? Name { get; set; }
+/// <summary>Wire shape of one licenses.json element; mapped onto <see cref="LicenseEntry"/> by <see cref="LicenseCatalog.Parse"/>.</summary>
+internal sealed class LicenseEntryDto
+{
+    public string? Name { get; set; }
 
-        public string? Version { get; set; }
+    public string? Version { get; set; }
 
-        public string? License { get; set; }
+    public string? License { get; set; }
 
-        public string? Note { get; set; }
+    public string? Note { get; set; }
 
-        [JsonPropertyName("fullText")]
-        public string? FullText { get; set; }
-    }
+    [JsonPropertyName("fullText")]
+    public string? FullText { get; set; }
 }
