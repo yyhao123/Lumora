@@ -1034,4 +1034,31 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Mobile.Templates.NewEntryMode" xml:space="preserve">
     <value>新建为</value>
   </data>
+  <data name="Mobile.Editor.Attachment" xml:space="preserve">
+    <value>附件</value>
+  </data>
+  <data name="Mobile.Editor.Photo" xml:space="preserve">
+    <value>拍照</value>
+  </data>
+  <data name="Desktop.Menu.Attachment" xml:space="preserve">
+    <value>附件</value>
+  </data>
+  <data name="Dialog.InsertAttachment" xml:space="preserve">
+    <value>插入附件</value>
+  </data>
+  <data name="Dialog.FileTypeAllFiles" xml:space="preserve">
+    <value>所有文件</value>
+  </data>
+  <data name="Shell.Status.AttachmentInserted" xml:space="preserve">
+    <value>已插入附件</value>
+  </data>
+  <data name="Shell.Status.AttachmentTooLarge" xml:space="preserve">
+    <value>文件超过 25 MB 上限，未插入</value>
+  </data>
+  <data name="Diary.Editor.FileAttached" xml:space="preserve">
+    <value>（已附加文件）</value>
+  </data>
+  <data name="Diary.Editor.Attachment.OpenFailed" xml:space="preserve">
+    <value>（无法打开附件）</value>
+  </data>
 </root>

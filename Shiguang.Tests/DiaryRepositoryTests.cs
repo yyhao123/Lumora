@@ -100,7 +100,7 @@ public sealed class DiaryRepositoryTests
 
             await using var versionCommand = connection.CreateCommand();
             versionCommand.CommandText = "PRAGMA user_version;";
-            Assert.Equal(11L, (long)(await versionCommand.ExecuteScalarAsync())!);
+            Assert.Equal(12L, (long)(await versionCommand.ExecuteScalarAsync())!);
 
             await using var bookCommand = connection.CreateCommand();
             bookCommand.CommandText = "SELECT COUNT(*) FROM DiaryBooks WHERE Id = $id;";

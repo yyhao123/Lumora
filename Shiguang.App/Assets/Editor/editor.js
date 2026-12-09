@@ -285,6 +285,7 @@ var ShiguangMdCore = (() => {
     PasteImage: 'paste-image',
     DropImage: 'drop-image',
     SelectionState: 'selection-state',
+    AttachmentOpen: 'attachment-open',
     MdContentChanged: 'md-content-changed',
     MdRenderRequest: 'md-render-request',
     MdSelectionState: 'md-selection-state'
@@ -456,6 +457,19 @@ var ShiguangMdCore = (() => {
       notifyChange();
       notifySelectionState();
     },
+    insertAttachment(id, name, sizeText, href) {
+      editor.focus();
+      const escapeHtml = value => String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+      const label = sizeText ? `${escapeHtml(name)}（${escapeHtml(sizeText)}）` : escapeHtml(name);
+      document.execCommand('insertHTML', false,
+        `<p><a class="shiguang-attachment" data-shiguang-attachment="${escapeHtml(id)}" href="${escapeHtml(href)}">${label}</a></p><p><br></p>`);
+      notifyChange();
+      notifySelectionState();
+    },
     setDocumentMode(mode) {
       mdSetDocumentMode(mode);
     },
@@ -476,6 +490,23 @@ var ShiguangMdCore = (() => {
     }
   };
 
+  // Attachment cards are anchors, but following the href inside the
+  // WebView goes nowhere (the stored path is relative to the data
+  // directory, not to this page): hand the tap to C# instead, which
+  // opens the file through the platform seam.
+  editor.addEventListener('click', event => {
+    const target = event.target;
+    const card = target && target.closest ? target.closest('a.shiguang-attachment') : null;
+    if (!card) {
+      return;
+    }
+
+    event.preventDefault();
+    postMessage({
+      type: BridgeMessage.AttachmentOpen,
+      attachmentId: card.getAttribute('data-shiguang-attachment') || ''
+    });
+  });
   editor.addEventListener('input', notifyChange);
   editor.addEventListener('keyup', notifySelectionState);
   editor.addEventListener('mouseup', notifySelectionState);

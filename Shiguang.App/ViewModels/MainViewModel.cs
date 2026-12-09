@@ -549,6 +549,48 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
     }
 
+    [RelayCommand]
+    private async Task InsertAttachmentAsync()
+    {
+        if (!DiaryEditor.HasEntry)
+        {
+            SetStatus("Shell.Status.OpenEntryFirst");
+            return;
+        }
+
+        var files = await _filePickerService.PickFilesAsync(
+            new FilePickerRequest(Localizer.GetString("Dialog.InsertAttachment"), ["*.*"], Localizer.GetString("Dialog.FileTypeAllFiles")));
+        var path = files.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            // Check the size before reading: the pick path is
+            // whole-file-in-memory by design, valid only under the
+            // attachment cap.
+            if (new FileInfo(path).Length > Shiguang.Core.Attachments.AttachmentLimits.MaxFileSizeBytes)
+            {
+                SetStatus("Shell.Status.AttachmentTooLarge");
+                return;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(path);
+            var result = await DiaryEditor.InsertAttachmentFromFileAsync(bytes, Path.GetFileName(path));
+            SetStatus(result is null ? "Shell.Status.InsertFailed" : "Shell.Status.AttachmentInserted");
+        }
+        catch (Shiguang.Core.Attachments.AttachmentTooLargeException)
+        {
+            SetStatus("Shell.Status.AttachmentTooLarge");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Shell.Status.InsertFailedDetail", ex.Message);
+        }
+    }
+
     // ---- Format menu (font family / size are set directly on DiaryEditor) ----
 
     [RelayCommand]

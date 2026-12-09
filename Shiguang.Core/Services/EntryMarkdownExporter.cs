@@ -91,6 +91,22 @@ public static partial class EntryMarkdownExporter
             return $"\n\n![图片]({source})\n\n";
         });
 
+        // Attachment cards (Phase 2 package C): degrade to a labelled
+        // link with the file name as the placeholder text, mirroring
+        // the image form. Runs before the generic link pass so the
+        // card is not flattened into a bare [name (size)](href) link.
+        html = AttachmentCardRegex().Replace(html, match =>
+        {
+            var name = StripTags(match.Groups["text"].Value).Trim();
+            var sizeSuffix = CardSizeSuffixRegex().Match(name);
+            if (sizeSuffix.Success)
+            {
+                name = name[..sizeSuffix.Index].Trim();
+            }
+
+            return $"\n\n[附件: {WebUtility.HtmlDecode(name)}]({match.Groups["href"].Value})\n\n";
+        });
+
         // Ordered lists first: their items are numbered before the
         // generic list-item pass turns every remaining <li> into a
         // bullet. Nested lists flatten into the parent sequence.
@@ -156,6 +172,14 @@ public static partial class EntryMarkdownExporter
 
     [GeneratedRegex("<img[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex ImageTagRegex();
+
+    [GeneratedRegex("<a\\b[^>]*class=\"shiguang-attachment\"[^>]*href=\"(?<href>[^\"]*)\"[^>]*>(?<text>.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AttachmentCardRegex();
+
+    // The size suffix baked into a stored card's text: "（1.2 MB）"
+    // (full-width or half-width parentheses, size-shaped content).
+    [GeneratedRegex("\\s*[（(][0-9]+(?:\\.[0-9]+)?\\s*(?:B|KB|MB|GB)[）)]\\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex CardSizeSuffixRegex();
 
     [GeneratedRegex("data-shiguang-src=\"(?<src>[^\"]*)\"", RegexOptions.IgnoreCase)]
     private static partial Regex ImageStoredSourceRegex();

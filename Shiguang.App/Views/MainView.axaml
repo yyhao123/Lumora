@@ -107,6 +107,8 @@
           <MenuItem Header="{localize:Loc Desktop.Menu.Insert}">
             <MenuItem Header="{localize:Loc Desktop.Menu.Image}"
                       Command="{Binding InsertImageCommand}" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.Attachment}"
+                      Command="{Binding InsertAttachmentCommand}" />
           </MenuItem>
           <MenuItem Header="{localize:Loc Desktop.Menu.Format}">
             <MenuItem Header="{localize:Loc Desktop.Menu.FontFamily}"

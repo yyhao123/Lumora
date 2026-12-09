@@ -82,6 +82,23 @@
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--sg-fg) 8%, transparent);
     }
 
+    /* Attachment cards (Phase 2 package C): a stored anchor rendered
+       as a tappable card — accent spine like blockquote, panel fill,
+       no underline. The tap is intercepted in editor.js and handed
+       to the host; the href is never followed inside the WebView. */
+    #editor a.shiguang-attachment {
+      display: block;
+      padding: 10px 14px;
+      border-left: 3px solid var(--sg-accent);
+      border-radius: 4px;
+      background: var(--sg-code-bg);
+      box-shadow: 0 0 0 1px var(--sg-code-border);
+      color: var(--sg-fg);
+      text-decoration: none;
+      cursor: pointer;
+      word-break: break-all;
+    }
+
     #editor.dragover {
       box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sg-accent) 75%, transparent);
       background: color-mix(in srgb, var(--sg-accent) 6%, transparent);
