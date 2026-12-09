@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
@@ -21,7 +22,7 @@ namespace Shiguang.App.ViewModels;
 /// in <see cref="BiometricUnlockPolicy"/>; the PIN logic below is
 /// untouched by it.
 /// </summary>
-public sealed partial class AppLockViewModel : ViewModelBase
+public sealed partial class AppLockViewModel : LocalizedViewModelBase
 {
     private enum PadPurpose
     {
@@ -42,6 +43,9 @@ public sealed partial class AppLockViewModel : ViewModelBase
     private string _pendingNewPin = string.Empty;
     private PadPurpose _purpose = PadPurpose.Unlock;
     private string _buffer = string.Empty;
+    private string _padTitleKey = string.Empty;
+    private string _padErrorKey = string.Empty;
+    private string _statusKey = "Mobile.Lock.Off";
 
     [ObservableProperty]
     private bool _isLocked;
@@ -53,22 +57,23 @@ public sealed partial class AppLockViewModel : ViewModelBase
     private bool _isPinSheetOpen;
 
     [ObservableProperty]
-    private string _padTitle = string.Empty;
-
-    [ObservableProperty]
-    private string _padError = string.Empty;
-
-    [ObservableProperty]
-    private string _statusMessage = "应用锁未开启";
-
-    [ObservableProperty]
     private bool _isBiometricEnabled;
 
-    public AppLockViewModel(ISettingsService settingsService, IBiometricUnlockService biometricService)
+    public AppLockViewModel(
+        ISettingsService settingsService,
+        IBiometricUnlockService biometricService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _settingsService = settingsService;
         _biometricService = biometricService;
     }
+
+    public string PadTitle => _padTitleKey.Length == 0 ? string.Empty : Localizer.GetString(_padTitleKey);
+
+    public string PadError => _padErrorKey.Length == 0 ? string.Empty : Localizer.GetString(_padErrorKey);
+
+    public string StatusMessage => Localizer.GetString(_statusKey);
 
     /// <summary>Filled/empty dots reflecting the current pad input (always MaxLength dots).</summary>
     public string PinDots =>
@@ -84,7 +89,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
     public bool ShowCancel => _purpose != PadPurpose.Unlock;
 
     /// <summary>Label of the pad's bottom-left key: blank in unlock mode (CancelPad no-ops there).</summary>
-    public string CancelLabel => ShowCancel ? "取消" : string.Empty;
+    public string CancelLabel => ShowCancel ? Localizer.GetString("Common.Cancel") : string.Empty;
 
     // ---- Biometric presentation state (availability is re-read live on
     // every use; these properties project the latest reading) ----
@@ -98,16 +103,18 @@ public sealed partial class AppLockViewModel : ViewModelBase
     /// <summary>True when the row offers the on/off toggle (biometrics usable right now).</summary>
     public bool CanToggleBiometric => HasPin && BiometricPresentation == BiometricSettingPresentation.Toggle;
 
-    public string BiometricToggleLabel => IsBiometricEnabled ? "关闭生物识别解锁" : "开启生物识别解锁";
+    public string BiometricToggleLabel => IsBiometricEnabled
+        ? Localizer.GetString("Mobile.Lock.BioOff")
+        : Localizer.GetString("Mobile.Lock.BioOn");
 
     public string BiometricSettingHint => _biometricAvailability switch
     {
         BiometricAvailability.Available => IsBiometricEnabled
-            ? "已开启：锁定时可用指纹或面容解锁，失败时仍使用 PIN。"
-            : "开启后，锁定时可用指纹或面容快速解锁。",
-        BiometricAvailability.NoneEnrolled => "尚未录入指纹或面容：请先在系统设置中录入，再开启生物识别解锁。",
-        BiometricAvailability.NoHardware => "此设备不支持生物识别，无法开启。",
-        BiometricAvailability.TemporarilyUnavailable => "生物识别暂时不可用，暂时无法开启。",
+            ? Localizer.GetString("Mobile.Lock.BioHintOn")
+            : Localizer.GetString("Mobile.Lock.BioHintOff"),
+        BiometricAvailability.NoneEnrolled => Localizer.GetString("Mobile.Lock.BioNone"),
+        BiometricAvailability.NoHardware => Localizer.GetString("Mobile.Lock.BioNoHardware"),
+        BiometricAvailability.TemporarilyUnavailable => Localizer.GetString("Mobile.Lock.BioUnavailable"),
         _ => string.Empty,
     };
 
@@ -154,11 +161,6 @@ public sealed partial class AppLockViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowBiometricUnlock));
     }
 
-    partial void OnPadErrorChanged(string value)
-    {
-        OnPropertyChanged(nameof(HasPadError));
-    }
-
     /// <summary>
     /// Loads the persisted PIN record and locks the shell when one exists.
     /// Called once by the mobile shell during startup; the desktop shell
@@ -175,11 +177,11 @@ public sealed partial class AppLockViewModel : ViewModelBase
             var biometricFlag = await _settingsService.GetAsync(SettingKeys.AppLockBiometricEnabled, false);
             IsBiometricEnabled = BiometricUnlockPolicy.IsEffective(HasPin, biometricFlag);
             RefreshBiometricAvailability();
-            StatusMessage = HasPin ? "应用锁已开启" : "应用锁未开启";
+            SetStatus(HasPin ? "Mobile.Lock.On" : "Mobile.Lock.Off");
             if (HasPin)
             {
                 _autoPromptedThisLockEpisode = false;
-                BeginPad(PadPurpose.Unlock, "输入 PIN 解锁");
+                BeginPad(PadPurpose.Unlock, "Mobile.Lock.EnterUnlock");
                 IsLocked = true;
             }
 
@@ -205,7 +207,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
             return;
         }
 
-        BeginPad(PadPurpose.SetNew, "设置 PIN（4–6 位数字）");
+        BeginPad(PadPurpose.SetNew, "Mobile.Lock.SetNew");
         IsPinSheetOpen = true;
     }
 
@@ -217,7 +219,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
             return;
         }
 
-        BeginPad(PadPurpose.VerifyForChange, "输入当前 PIN");
+        BeginPad(PadPurpose.VerifyForChange, "Mobile.Lock.EnterCurrent");
         IsPinSheetOpen = true;
     }
 
@@ -229,7 +231,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
             return;
         }
 
-        BeginPad(PadPurpose.VerifyForDisable, "输入当前 PIN 以关闭应用锁");
+        BeginPad(PadPurpose.VerifyForDisable, "Mobile.Lock.EnterToDisable");
         IsPinSheetOpen = true;
     }
 
@@ -254,7 +256,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
             return;
         }
 
-        BeginPad(PadPurpose.VerifyForBiometricEnable, "输入 PIN 以开启生物识别解锁");
+        BeginPad(PadPurpose.VerifyForBiometricEnable, "Mobile.Lock.EnterForBio");
         IsPinSheetOpen = true;
     }
 
@@ -265,18 +267,18 @@ public sealed partial class AppLockViewModel : ViewModelBase
             await _settingsService.SetAsync(SettingKeys.AppLockBiometricEnabled, enabled);
             IsBiometricEnabled = enabled;
             SetBuffer(string.Empty);
-            PadError = string.Empty;
+            SetPadError(string.Empty);
             if (closeSheet)
             {
                 IsPinSheetOpen = false;
             }
 
-            StatusMessage = enabled ? "生物识别解锁已开启" : "生物识别解锁已关闭";
+            SetStatus(enabled ? "Mobile.Lock.BioEnabled" : "Mobile.Lock.BioDisabled");
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("AppLockViewModel.PersistBiometricEnabledAsync", ex);
-            FailAttempt("保存失败，请重试");
+            FailAttempt("Mobile.Lock.SaveFailed");
         }
     }
 
@@ -290,7 +292,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
             return;
         }
 
-        PadError = string.Empty;
+        SetPadError(string.Empty);
         SetBuffer(_buffer + digit);
     }
 
@@ -299,7 +301,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
     {
         if (_buffer.Length > 0)
         {
-            PadError = string.Empty;
+            SetPadError(string.Empty);
             SetBuffer(_buffer[..^1]);
         }
     }
@@ -314,7 +316,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
 
         _pendingNewPin = string.Empty;
         SetBuffer(string.Empty);
-        PadError = string.Empty;
+        SetPadError(string.Empty);
         IsPinSheetOpen = false;
     }
 
@@ -335,7 +337,7 @@ public sealed partial class AppLockViewModel : ViewModelBase
                 }
                 else
                 {
-                    FailAttempt("PIN 不正确，请重试");
+                    FailAttempt("Mobile.Lock.Wrong");
                 }
 
                 break;
@@ -347,26 +349,26 @@ public sealed partial class AppLockViewModel : ViewModelBase
                 }
                 else
                 {
-                    FailAttempt("PIN 不正确，请重试");
+                    FailAttempt("Mobile.Lock.Wrong");
                 }
 
                 break;
 
             case PadPurpose.SetNew:
                 _pendingNewPin = _buffer;
-                BeginPad(PadPurpose.ConfirmNew, "再次输入以确认");
+                BeginPad(PadPurpose.ConfirmNew, "Mobile.Lock.ConfirmNew");
                 break;
 
             case PadPurpose.ConfirmNew:
                 if (_buffer == _pendingNewPin)
                 {
-                    await PersistPinAsync(AppLockPin.CreateHash(_buffer), "应用锁已开启");
+                    await PersistPinAsync(AppLockPin.CreateHash(_buffer), "Mobile.Lock.On");
                 }
                 else
                 {
                     _pendingNewPin = string.Empty;
-                    BeginPad(PadPurpose.SetNew, "设置 PIN（4–6 位数字）");
-                    PadError = "两次输入不一致，请重新设置";
+                    BeginPad(PadPurpose.SetNew, "Mobile.Lock.SetNew");
+                    SetPadError("Mobile.Lock.Mismatch");
                 }
 
                 break;
@@ -374,11 +376,11 @@ public sealed partial class AppLockViewModel : ViewModelBase
             case PadPurpose.VerifyForChange:
                 if (AppLockPin.Verify(_buffer, _storedHash))
                 {
-                    BeginPad(PadPurpose.SetNew, "输入新 PIN（4–6 位数字）");
+                    BeginPad(PadPurpose.SetNew, "Mobile.Lock.EnterNew");
                 }
                 else
                 {
-                    FailAttempt("PIN 不正确，请重试");
+                    FailAttempt("Mobile.Lock.Wrong");
                 }
 
                 break;
@@ -386,11 +388,11 @@ public sealed partial class AppLockViewModel : ViewModelBase
             case PadPurpose.VerifyForDisable:
                 if (AppLockPin.Verify(_buffer, _storedHash))
                 {
-                    await PersistPinAsync(string.Empty, "应用锁已关闭");
+                    await PersistPinAsync(string.Empty, "Mobile.Lock.Closed");
                 }
                 else
                 {
-                    FailAttempt("PIN 不正确，请重试");
+                    FailAttempt("Mobile.Lock.Wrong");
                 }
 
                 break;
@@ -419,14 +421,14 @@ public sealed partial class AppLockViewModel : ViewModelBase
             }
             _pendingNewPin = string.Empty;
             SetBuffer(string.Empty);
-            PadError = string.Empty;
+            SetPadError(string.Empty);
             IsPinSheetOpen = false;
-            StatusMessage = successMessage;
+            SetStatus(successMessage);
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("AppLockViewModel.PersistPinAsync", ex);
-            FailAttempt("保存失败，请重试");
+            FailAttempt("Mobile.Lock.SaveFailed");
         }
     }
 
@@ -479,7 +481,9 @@ public sealed partial class AppLockViewModel : ViewModelBase
         _biometricAttemptInFlight = true;
         try
         {
-            var outcome = await _biometricService.AuthenticateAsync("解锁时光", "使用 PIN");
+            var outcome = await _biometricService.AuthenticateAsync(
+                Localizer.GetString("Mobile.Lock.PromptTitle"),
+                Localizer.GetString("Mobile.Lock.PromptCancel"));
             CrashLog.Step($"AppLock biometric attempt finished (outcome={outcome})");
             if (BiometricUnlockPolicy.UnlocksApp(outcome) && IsLocked)
             {
@@ -501,25 +505,39 @@ public sealed partial class AppLockViewModel : ViewModelBase
     private void CompleteUnlock()
     {
         SetBuffer(string.Empty);
-        PadError = string.Empty;
+        SetPadError(string.Empty);
         IsLocked = false;
     }
 
-    private void BeginPad(PadPurpose purpose, string title)
+    private void SetStatus(string key)
+    {
+        _statusKey = key;
+        OnPropertyChanged(nameof(StatusMessage));
+    }
+
+    private void SetPadError(string key)
+    {
+        _padErrorKey = key;
+        OnPropertyChanged(nameof(PadError));
+        OnPropertyChanged(nameof(HasPadError));
+    }
+
+    private void BeginPad(PadPurpose purpose, string titleKey)
     {
         _purpose = purpose;
-        PadTitle = title;
-        PadError = string.Empty;
+        _padTitleKey = titleKey;
+        SetPadError(string.Empty);
         SetBuffer(string.Empty);
+        OnPropertyChanged(nameof(PadTitle));
         OnPropertyChanged(nameof(ShowCancel));
         OnPropertyChanged(nameof(CancelLabel));
         OnPropertyChanged(nameof(ShowBiometricUnlock));
     }
 
-    private void FailAttempt(string message)
+    private void FailAttempt(string messageKey)
     {
         SetBuffer(string.Empty);
-        PadError = message;
+        SetPadError(messageKey);
     }
 
     private void SetBuffer(string value)

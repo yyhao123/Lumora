@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -51,7 +52,7 @@ public enum VaultListFilter
 /// affinity errors; with no context captured (unit tests) the work
 /// simply runs inline and deterministically.
 /// </summary>
-public sealed partial class VaultViewModel : ViewModelBase
+public sealed partial class VaultViewModel : LocalizedViewModelBase
 {
     private readonly IVaultSession _session;
     private readonly IPasswordVaultRepository _repository;
@@ -63,15 +64,14 @@ public sealed partial class VaultViewModel : ViewModelBase
     private int _revealVersion;
     private bool _generatorReturnToEdit;
     private Guid? _editingId;
+    private string? _errorKey;
+    private object?[] _errorArgs = [];
 
     [ObservableProperty]
     private VaultPage _page = VaultPage.Unlock;
 
     [ObservableProperty]
     private bool _isBusy;
-
-    [ObservableProperty]
-    private string _errorMessage = string.Empty;
 
     // ---- Create ----
 
@@ -183,12 +183,38 @@ public sealed partial class VaultViewModel : ViewModelBase
     public VaultViewModel(
         IVaultSession session,
         IPasswordVaultRepository repository,
-        ISecureClipboardService clipboard)
+        ISecureClipboardService clipboard,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _session = session;
         _repository = repository;
         _clipboard = clipboard;
         _session.StateChanged += OnSessionStateChanged;
+    }
+
+    public string ErrorMessage => _errorKey is null
+        ? string.Empty
+        : Localizer.GetFormatString(_errorKey, _errorArgs);
+
+    private void SetError(string? key, params object?[] args)
+    {
+        _errorKey = key;
+        _errorArgs = args;
+        OnPropertyChanged(nameof(ErrorMessage));
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        ApplyFilter();
+        var hosts = SshHostEntries.ToList();
+        SshHostEntries.Clear();
+        foreach (var host in hosts)
+        {
+            SshHostEntries.Add(host);
+        }
+
+        base.OnLanguageChanged();
     }
 
     /// <summary>Short-lived confirmations (copied / saved / deleted), surfaced by the shell as a toast.</summary>
@@ -222,12 +248,14 @@ public sealed partial class VaultViewModel : ViewModelBase
     public bool HasVault => _session.HasVault;
 
     public string EntryCardStatusText => !_session.HasVault
-        ? "尚未创建 · 独立主密码加密"
+        ? Localizer.GetString("Vault.Card.None")
         : _session.IsUnlocked
-            ? $"{_allEntries.Count} 条 · 已解锁"
-            : "已锁定 · 输入主密码进入";
+            ? Localizer.GetFormatString("Vault.Card.Unlocked", _allEntries.Count)
+            : Localizer.GetString("Vault.Card.Locked");
 
-    public string EntryCardActionText => _session.HasVault ? "进入" : "创建保险库";
+    public string EntryCardActionText => _session.HasVault
+        ? Localizer.GetString("Vault.Enter")
+        : Localizer.GetString("Vault.CreateTitle");
 
     // ---- Page visibility switches for the overlay ----
 
@@ -248,10 +276,10 @@ public sealed partial class VaultViewModel : ViewModelBase
     public bool IsListEmpty => Page == VaultPage.List && Entries.Count == 0;
 
     public string CreatePasswordStrengthText =>
-        $"强度：{PasswordStrength.Evaluate(CreatePassword).Label}";
+        Localizer.GetFormatString("Vault.Strength", StrengthLabel(CreatePassword));
 
     public string GeneratorStrengthText =>
-        $"强度：{PasswordStrength.Evaluate(GeneratedText).Label}";
+        Localizer.GetFormatString("Vault.Strength", StrengthLabel(GeneratedText));
 
     public string AllFilterBackground => Filter == VaultListFilter.All ? "#F59E0B" : "#3A3F42";
 
@@ -279,7 +307,27 @@ public sealed partial class VaultViewModel : ViewModelBase
 
     public string DetailFavoriteGlyph => SelectedEntry?.FavoriteGlyph ?? "☆";
 
-    public string DeleteButtonText => ConfirmingDelete ? "确认删除？" : "删除";
+    public string DeleteButtonText => ConfirmingDelete
+        ? Localizer.GetString("Vault.ConfirmDelete")
+        : Localizer.GetString("Common.Delete");
+
+    private string StrengthLabel(string? password)
+    {
+        if (string.IsNullOrEmpty(password))
+        {
+            return Localizer.GetString("Vault.Strength.Empty");
+        }
+
+        var key = PasswordStrength.Evaluate(password).Score switch
+        {
+            0 => "Vault.Strength.VeryWeak",
+            1 => "Vault.Strength.Weak",
+            2 => "Vault.Strength.Fair",
+            3 => "Vault.Strength.Strong",
+            _ => "Vault.Strength.VeryStrong",
+        };
+        return Localizer.GetString(key);
+    }
 
     partial void OnPageChanged(VaultPage value)
     {
@@ -367,7 +415,7 @@ public sealed partial class VaultViewModel : ViewModelBase
     /// <summary>Called by the shell every time the vault overlay opens.</summary>
     public async Task PrepareAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         await _session.InitializeAsync();
         if (!_session.HasVault)
         {
@@ -456,7 +504,7 @@ public sealed partial class VaultViewModel : ViewModelBase
 
                 // A search keyword can mirror an entry title/username.
                 SearchText = string.Empty;
-                ErrorMessage = string.Empty;
+                SetError(null);
                 IsBusy = false;
 
                 StopCountdown();
@@ -482,16 +530,16 @@ public sealed partial class VaultViewModel : ViewModelBase
     [RelayCommand]
     private async Task CreateVaultAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         if (CreatePassword.Length < PasswordStrength.MinMasterPasswordLength)
         {
-            ErrorMessage = $"主密码至少 {PasswordStrength.MinMasterPasswordLength} 个字符（建议用 4 个以上词组成的口令短语）";
+            SetError("Vault.Error.MasterShort", PasswordStrength.MinMasterPasswordLength);
             return;
         }
 
         if (CreatePassword != CreatePasswordConfirm)
         {
-            ErrorMessage = "两次输入的主密码不一致";
+            SetError("Vault.Error.MasterMismatch");
             return;
         }
 
@@ -505,7 +553,7 @@ public sealed partial class VaultViewModel : ViewModelBase
             Page = VaultPage.List;
             StartCountdown();
             RefreshEntryCard();
-            ToastRequested?.Invoke("保险库已创建");
+            ToastRequested?.Invoke(Localizer.GetString("Vault.Created"));
         }
         finally
         {
@@ -516,7 +564,7 @@ public sealed partial class VaultViewModel : ViewModelBase
     [RelayCommand]
     private async Task UnlockAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         UnlockWaitText = string.Empty;
         IsBusy = true;
         try
@@ -532,13 +580,13 @@ public sealed partial class VaultViewModel : ViewModelBase
                     RefreshEntryCard();
                     break;
                 case VaultUnlockResult.WrongPassword:
-                    ErrorMessage = "主密码不正确";
+                    SetError("Vault.Error.WrongMaster");
                     break;
                 case VaultUnlockResult.Throttled:
-                    ErrorMessage = "尝试次数过多，请稍后再试";
+                    SetError("Vault.Error.Throttled");
                     break;
                 default:
-                    ErrorMessage = "保险库不存在";
+                    SetError("Vault.Error.Missing");
                     break;
             }
         }
@@ -566,7 +614,9 @@ public sealed partial class VaultViewModel : ViewModelBase
                 return;
             }
 
-            UnlockWaitText = $"连续输错已触发保护，请等待 {Math.Ceiling(remaining.TotalSeconds):0} 秒";
+            UnlockWaitText = Localizer.GetFormatString(
+                "Vault.Error.Wait",
+                Math.Ceiling(remaining.TotalSeconds).ToString("0"));
             await Task.Delay(500);
         }
     }
@@ -574,7 +624,7 @@ public sealed partial class VaultViewModel : ViewModelBase
     [RelayCommand]
     private void OpenChangePassword()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         ChangeCurrentPassword = string.Empty;
         ChangeNewPassword = string.Empty;
         ChangeNewPasswordConfirm = string.Empty;
@@ -584,16 +634,16 @@ public sealed partial class VaultViewModel : ViewModelBase
     [RelayCommand]
     private async Task ChangeMasterPasswordAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         if (ChangeNewPassword.Length < PasswordStrength.MinMasterPasswordLength)
         {
-            ErrorMessage = $"新主密码至少 {PasswordStrength.MinMasterPasswordLength} 个字符";
+            SetError("Vault.Error.NewShort", PasswordStrength.MinMasterPasswordLength);
             return;
         }
 
         if (ChangeNewPassword != ChangeNewPasswordConfirm)
         {
-            ErrorMessage = "两次输入的新主密码不一致";
+            SetError("Vault.Error.NewMismatch");
             return;
         }
 
@@ -602,7 +652,7 @@ public sealed partial class VaultViewModel : ViewModelBase
         {
             if (!await _session.ChangeMasterPasswordAsync(ChangeCurrentPassword, ChangeNewPassword))
             {
-                ErrorMessage = "当前主密码不正确";
+                SetError("Vault.Error.CurrentWrong");
                 return;
             }
 
@@ -610,7 +660,7 @@ public sealed partial class VaultViewModel : ViewModelBase
             ChangeNewPassword = string.Empty;
             ChangeNewPasswordConfirm = string.Empty;
             Page = VaultPage.List;
-            ToastRequested?.Invoke("主密码已修改");
+            ToastRequested?.Invoke(Localizer.GetString("Vault.MasterChanged"));
         }
         finally
         {
@@ -748,7 +798,7 @@ public sealed partial class VaultViewModel : ViewModelBase
 
         await _clipboard.CopySensitiveTextAsync(item.Payload.Password);
         await MarkUsedAsync(item);
-        ToastRequested?.Invoke("密码已复制，30 秒后自动从剪贴板清除");
+        ToastRequested?.Invoke(Localizer.GetString("Vault.CopiedPassword"));
     }
 
     // ---- Detail ----
@@ -788,7 +838,7 @@ public sealed partial class VaultViewModel : ViewModelBase
         {
             await _clipboard.CopyTextAsync(SelectedEntry.Payload.Username);
             _session.Touch();
-            ToastRequested?.Invoke("用户名已复制");
+            ToastRequested?.Invoke(Localizer.GetString("Vault.CopiedUsername"));
         }
     }
 
@@ -814,7 +864,8 @@ public sealed partial class VaultViewModel : ViewModelBase
         OnPropertyChanged(nameof(SelectedEntry));
         OnPropertyChanged(nameof(DetailFavoriteGlyph));
         ApplyFilter();
-        ToastRequested?.Invoke(SelectedEntry.Payload.IsFavorite ? "已收藏" : "已取消收藏");
+        ToastRequested?.Invoke(Localizer.GetString(
+            SelectedEntry.Payload.IsFavorite ? "Mobile.Card.Favorited" : "Mobile.Card.Unfavorited"));
     }
 
     [RelayCommand]
@@ -839,7 +890,7 @@ public sealed partial class VaultViewModel : ViewModelBase
         ApplyFilter();
         RefreshEntryCard();
         Page = VaultPage.List;
-        ToastRequested?.Invoke("已删除");
+        ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Deleted"));
     }
 
     private async Task MarkUsedAsync(VaultEntryItemViewModel item)
@@ -880,7 +931,7 @@ public sealed partial class VaultViewModel : ViewModelBase
         EditNotes = string.Empty;
         EditIsFavorite = false;
         ShowEditPassword = false;
-        ErrorMessage = string.Empty;
+        SetError(null);
         Page = VaultPage.Edit;
     }
 
@@ -900,7 +951,7 @@ public sealed partial class VaultViewModel : ViewModelBase
         EditNotes = SelectedEntry.Payload.Notes;
         EditIsFavorite = SelectedEntry.Payload.IsFavorite;
         ShowEditPassword = false;
-        ErrorMessage = string.Empty;
+        SetError(null);
         Page = VaultPage.Edit;
     }
 
@@ -913,10 +964,10 @@ public sealed partial class VaultViewModel : ViewModelBase
     [RelayCommand]
     private async Task SaveEntryAsync()
     {
-        ErrorMessage = string.Empty;
+        SetError(null);
         if (string.IsNullOrWhiteSpace(EditTitle) && string.IsNullOrWhiteSpace(EditUsername))
         {
-            ErrorMessage = "请至少填写名称或用户名";
+            SetError("Vault.Error.NeedName");
             return;
         }
 
@@ -957,7 +1008,7 @@ public sealed partial class VaultViewModel : ViewModelBase
         ApplyFilter();
         RefreshEntryCard();
         Page = VaultPage.Detail;
-        ToastRequested?.Invoke("已保存");
+        ToastRequested?.Invoke(Localizer.GetString("Shell.Status.Saved"));
     }
 
     // ---- Generator ----
@@ -1104,7 +1155,7 @@ public sealed partial class VaultViewModel : ViewModelBase
                     remaining = TimeSpan.Zero;
                 }
 
-                var text = $"已解锁 · {remaining.Minutes:00}:{remaining.Seconds:00} 后自动上锁";
+                var text = Localizer.GetFormatString("Vault.Session", remaining.Minutes, remaining.Seconds);
                 PostToUi(() => SessionStatusText = text);
                 await Task.Delay(1000, cancellationToken);
             }

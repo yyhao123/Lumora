@@ -1,6 +1,7 @@
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -39,12 +40,17 @@ public enum MobileProfilePage
 /// profile page's own state: navigation between its pages, the header
 /// statistics, the nickname, the book summary and the backup export.
 /// </summary>
-public sealed partial class MobileProfileViewModel : ViewModelBase
+public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
     private readonly IDiaryTagRepository _tagRepository;
     private readonly ISettingsService _settingsService;
     private readonly IExportFileService _exportFileService;
+    private int? _companionDays;
+    private DateTimeOffset? _bookCreatedAt;
+    private int _bookDays;
+    private string? _backupKey;
+    private object?[] _backupArgs = [];
 
     [ObservableProperty]
     private MobileProfilePage _currentPage = MobileProfilePage.Home;
@@ -54,9 +60,6 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _editNicknameText = string.Empty;
-
-    [ObservableProperty]
-    private string _companionText = "本地记录";
 
     [ObservableProperty]
     private int _totalEntries;
@@ -74,25 +77,37 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
     private int _bookEntryCount;
 
     [ObservableProperty]
-    private string _bookAgeText = string.Empty;
-
-    [ObservableProperty]
-    private string _backupStatusText = string.Empty;
-
-    [ObservableProperty]
     private bool _isExporting;
 
     public MobileProfileViewModel(
         IDiaryRepository diaryRepository,
         IDiaryTagRepository tagRepository,
         ISettingsService settingsService,
-        IExportFileService exportFileService)
+        IExportFileService exportFileService,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _tagRepository = tagRepository;
         _settingsService = settingsService;
         _exportFileService = exportFileService;
     }
+
+    public string CompanionText => _companionDays is null
+        ? Localizer.GetString("Mobile.Profile.Companion")
+        : Localizer.GetFormatString("Mobile.Profile.CompanionDays", _companionDays.Value);
+
+    public string StreakText => Localizer.GetFormatString("Mobile.Profile.StreakDays", CurrentStreak);
+
+    public string BookEntryCountText => Localizer.GetFormatString("Mobile.Profile.BookEntries", BookEntryCount);
+
+    public string BookAgeText => _bookCreatedAt is null
+        ? string.Empty
+        : Localizer.GetFormatString("Mobile.Profile.BookAge", _bookCreatedAt.Value.LocalDateTime, _bookDays);
+
+    public string BackupStatusText => _backupKey is null
+        ? string.Empty
+        : Localizer.GetFormatString(_backupKey, _backupArgs);
 
     public bool IsHomePage => CurrentPage == MobileProfilePage.Home;
 
@@ -116,8 +131,6 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
 
     /// <summary>Any sub-page showing (the shell hides the FAB while one is up).</summary>
     public bool IsSubPageOpen => CurrentPage != MobileProfilePage.Home;
-
-    public string StreakText => $"{CurrentStreak} 天";
 
     /// <summary>Raised for brief user feedback, surfaced by the shell as a toast.</summary>
     public event Action<string>? ToastRequested;
@@ -154,13 +167,15 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
             TotalEntries = entries.Count;
             FavoriteCount = entries.Count(entry => entry.IsFavorite);
             CurrentStreak = ComputeCurrentStreak(entries.Select(entry => entry.DiaryDate).ToHashSet(), today);
-            CompanionText = BuildCompanionText(entries.Select(entry => entry.DiaryDate), today);
+            _companionDays = CompanionDays(entries.Select(entry => entry.DiaryDate), today);
+            OnPropertyChanged(nameof(CompanionText));
 
             var book = await _diaryRepository.GetDefaultBookAsync();
             BookName = book.Name;
             BookEntryCount = entries.Count(entry => entry.BookId == book.Id);
-            var bookDays = Math.Max(1, DateOnly.FromDateTime(DateTime.Now).DayNumber - DateOnly.FromDateTime(book.CreatedAt.LocalDateTime).DayNumber + 1);
-            BookAgeText = $"创建于 {book.CreatedAt.LocalDateTime:yyyy-MM-dd} · 已使用 {bookDays} 天";
+            _bookCreatedAt = book.CreatedAt;
+            _bookDays = Math.Max(1, DateOnly.FromDateTime(DateTime.Now).DayNumber - DateOnly.FromDateTime(book.CreatedAt.LocalDateTime).DayNumber + 1);
+            OnPropertyChanged(nameof(BookAgeText));
         }
         catch (Exception ex)
         {
@@ -201,19 +216,27 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
         return streak;
     }
 
-    private static string BuildCompanionText(IEnumerable<DateOnly> entryDates, DateOnly today)
+    private static int? CompanionDays(IEnumerable<DateOnly> entryDates, DateOnly today)
     {
         var dates = entryDates as IReadOnlyCollection<DateOnly> ?? entryDates.ToList();
         if (dates.Count == 0)
         {
-            return "本地记录";
+            return null;
         }
 
         var earliest = dates.Min();
 
         // Inclusive count: the day of the first entry is day 1.
-        var days = Math.Max(1, today.DayNumber - earliest.DayNumber + 1);
-        return $"本地记录 · 已陪伴 {days} 天";
+        return Math.Max(1, today.DayNumber - earliest.DayNumber + 1);
+    }
+
+    partial void OnBookEntryCountChanged(int value) => OnPropertyChanged(nameof(BookEntryCountText));
+
+    private void SetBackup(string? key, params object?[] args)
+    {
+        _backupKey = key;
+        _backupArgs = args;
+        OnPropertyChanged(nameof(BackupStatusText));
     }
 
     // ---- Sub-page navigation ----
@@ -290,7 +313,7 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
         await _settingsService.SetAsync(SettingKeys.ProfileNickname, nickname);
         Nickname = nickname;
         CurrentPage = MobileProfilePage.Home;
-        ToastRequested?.Invoke("昵称已保存");
+        ToastRequested?.Invoke(Localizer.GetString("Mobile.Profile.NicknameSaved"));
     }
 
     // ---- Backup export ----
@@ -315,14 +338,17 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
             var entries = await _diaryRepository.ListAsync();
             if (entries.Count == 0)
             {
-                BackupStatusText = "还没有日记可以导出。";
+                SetBackup("Mobile.Backup.Nothing");
                 return;
             }
 
             var tagNames = await _tagRepository.GetTagNamesByEntryAsync();
             var builder = new StringBuilder();
-            builder.Append("# 时光日记备份\n\n");
-            builder.Append($"导出时间：{DateTime.Now:yyyy-MM-dd HH:mm} · 共 {entries.Count} 篇\n\n");
+            builder.Append("# ");
+            builder.Append(Localizer.GetString("Mobile.Backup.FileTitle"));
+            builder.Append("\n\n");
+            builder.Append(Localizer.GetFormatString("Mobile.Backup.FileMeta", DateTime.Now, entries.Count));
+            builder.Append("\n\n");
             foreach (var entry in entries.OrderBy(entry => entry.DiaryDate).ThenBy(entry => entry.CreatedAt))
             {
                 builder.Append(EntryMarkdownExporter.Build(entry, tagNames.GetValueOrDefault(entry.Id, [])));
@@ -331,18 +357,20 @@ public sealed partial class MobileProfileViewModel : ViewModelBase
 
             var fileName = $"Shiguang-Backup-{DateTime.Now:yyyyMMdd-HHmm}.md";
             var path = await _exportFileService.SaveTextFileAsync(fileName, builder.ToString());
-            BackupStatusText = path is null
-                ? "导出失败，请稍后重试。"
-                : $"已导出 {entries.Count} 篇日记到 {path}";
-            if (path is not null)
+            if (path is null)
             {
-                ToastRequested?.Invoke("备份已导出");
+                SetBackup("Mobile.Backup.Failed");
+            }
+            else
+            {
+                SetBackup("Mobile.Backup.Done", entries.Count, path);
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Backup.Toast"));
             }
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileProfileViewModel.ExportBackupAsync", ex);
-            BackupStatusText = "导出失败，请稍后重试。";
+            SetBackup("Mobile.Backup.Failed");
         }
         finally
         {

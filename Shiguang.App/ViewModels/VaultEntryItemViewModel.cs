@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Shiguang.Core.Vault;
 
 namespace Shiguang.App.ViewModels;
@@ -22,7 +23,9 @@ public sealed class VaultEntryItemViewModel
 
     public DateTimeOffset UpdatedAt { get; }
 
-    public string Title => string.IsNullOrWhiteSpace(Payload.Title) ? "（无标题）" : Payload.Title;
+    public string Title => string.IsNullOrWhiteSpace(Payload.Title)
+        ? LocalizationService.Instance.GetString("Vault.Untitled")
+        : Payload.Title;
 
     /// <summary>First character of the title, shown in the list's letter tile.</summary>
     public string Initial => Title.Length > 0 ? Title[..1].ToUpperInvariant() : "?";

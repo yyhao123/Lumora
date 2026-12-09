@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
@@ -10,34 +11,54 @@ namespace Shiguang.App.ViewModels;
 /// <summary>One row of the recycle bin: a soft-deleted entry with its original date and deletion time.</summary>
 public sealed partial class RecycleBinItemViewModel : ObservableObject
 {
-    public RecycleBinItemViewModel(DiaryEntry entry)
+    private readonly IFuXLocalizer _localizer;
+    private readonly DateTimeOffset? _deletedAt;
+
+    public RecycleBinItemViewModel(DiaryEntry entry, IFuXLocalizer localizer)
     {
+        _localizer = localizer;
         EntryId = entry.Id;
-        Title = string.IsNullOrWhiteSpace(entry.Title) ? "无标题" : entry.Title.Trim();
+        _storedTitle = entry.Title;
         DiaryDateText = entry.DiaryDate.ToString("yyyy-MM-dd");
-        DeletedAtText = entry.DeletedAt is { } deletedAt
-            ? $"删除于 {deletedAt.LocalDateTime:MM-dd HH:mm}"
-            : string.Empty;
+        _deletedAt = entry.DeletedAt;
     }
 
     public Guid EntryId { get; }
 
-    public string Title { get; }
+    private readonly string _storedTitle;
 
-    /// <summary>The date the entry belongs to （原日期）.</summary>
+    public string Title => string.IsNullOrWhiteSpace(_storedTitle)
+        ? _localizer.GetString("Mobile.Recycle.Untitled")
+        : _storedTitle.Trim();
+
+    /// <summary>The date the entry belongs to （原日期）, as yyyy-MM-dd.</summary>
     public string DiaryDateText { get; }
 
+    public string OriginalDateText => _localizer.GetFormatString("Mobile.Recycle.OriginalDate", DiaryDateText);
+
     /// <summary>When the entry was soft-deleted, in local time.</summary>
-    public string DeletedAtText { get; }
+    public string DeletedAtText => _deletedAt is { } deletedAt
+        ? _localizer.GetFormatString("Mobile.Recycle.DeletedAt", deletedAt.LocalDateTime)
+        : string.Empty;
 
     /// <summary>Two-step guard for the destructive action: first tap arms, second tap purges.</summary>
     [ObservableProperty]
     private bool _confirmingDelete;
 
-    public string DeleteButtonText => ConfirmingDelete ? "确认彻底删除？" : "彻底删除";
+    public string DeleteButtonText => ConfirmingDelete
+        ? _localizer.GetString("Mobile.Recycle.ConfirmPurge")
+        : _localizer.GetString("Mobile.Recycle.Purge");
 
     partial void OnConfirmingDeleteChanged(bool value)
     {
+        OnPropertyChanged(nameof(DeleteButtonText));
+    }
+
+    public void RefreshTexts()
+    {
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(OriginalDateText));
+        OnPropertyChanged(nameof(DeletedAtText));
         OnPropertyChanged(nameof(DeleteButtonText));
     }
 }
@@ -50,14 +71,15 @@ public sealed partial class RecycleBinItemViewModel : ObservableObject
 /// shell opens this page from the 我的 tab and refreshes the diary lists
 /// in response to <see cref="Mutated"/>.
 /// </summary>
-public sealed partial class MobileRecycleBinViewModel : ViewModelBase
+public sealed partial class MobileRecycleBinViewModel : LocalizedViewModelBase
 {
     private readonly IDiaryRepository _diaryRepository;
 
     [ObservableProperty]
     private bool _confirmingEmpty;
 
-    public MobileRecycleBinViewModel(IDiaryRepository diaryRepository)
+    public MobileRecycleBinViewModel(IDiaryRepository diaryRepository, IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
     }
@@ -68,7 +90,19 @@ public sealed partial class MobileRecycleBinViewModel : ViewModelBase
 
     public bool IsEmpty => Items.Count == 0;
 
-    public string EmptyButtonText => ConfirmingEmpty ? "确认清空回收站？" : "清空回收站";
+    public string EmptyButtonText => ConfirmingEmpty
+        ? Localizer.GetString("Mobile.Recycle.ConfirmEmpty")
+        : Localizer.GetString("Mobile.Recycle.EmptyBin");
+
+    protected override void OnLanguageChanged()
+    {
+        foreach (var item in Items)
+        {
+            item.RefreshTexts();
+        }
+
+        base.OnLanguageChanged();
+    }
 
     /// <summary>Raised for brief user feedback （已恢复 / 已彻底删除 …), surfaced by the shell as a toast.</summary>
     public event Action<string>? ToastRequested;
@@ -89,7 +123,7 @@ public sealed partial class MobileRecycleBinViewModel : ViewModelBase
             Items.Clear();
             foreach (var entry in deleted)
             {
-                Items.Add(new RecycleBinItemViewModel(entry));
+                Items.Add(new RecycleBinItemViewModel(entry, Localizer));
             }
 
             ConfirmingEmpty = false;
@@ -113,7 +147,7 @@ public sealed partial class MobileRecycleBinViewModel : ViewModelBase
         await _diaryRepository.RestoreAsync(item.EntryId);
         await RefreshAsync();
         Mutated?.Invoke(this, EventArgs.Empty);
-        ToastRequested?.Invoke("已恢复");
+        ToastRequested?.Invoke(Localizer.GetString("Mobile.Recycle.Restored"));
     }
 
     [RelayCommand]
@@ -141,7 +175,7 @@ public sealed partial class MobileRecycleBinViewModel : ViewModelBase
         await _diaryRepository.DeletePermanentlyAsync(item.EntryId);
         await RefreshAsync();
         Mutated?.Invoke(this, EventArgs.Empty);
-        ToastRequested?.Invoke("已彻底删除");
+        ToastRequested?.Invoke(Localizer.GetString("Mobile.Recycle.Purged"));
     }
 
     [RelayCommand]
@@ -170,6 +204,6 @@ public sealed partial class MobileRecycleBinViewModel : ViewModelBase
 
         await RefreshAsync();
         Mutated?.Invoke(this, EventArgs.Empty);
-        ToastRequested?.Invoke("回收站已清空");
+        ToastRequested?.Invoke(Localizer.GetString("Mobile.Recycle.Emptied"));
     }
 }

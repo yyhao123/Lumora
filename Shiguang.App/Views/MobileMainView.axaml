@@ -925,7 +925,7 @@
                            Foreground="{DynamicResource SgTextMuted}" />
               </StackPanel>
               <Button Grid.Column="2"
-                      Content="编辑 ›"
+                      Content="{localize:Loc Mobile.Profile.Edit}"
                       Background="Transparent"
                       Foreground="{DynamicResource SgTextMuted}"
                       FontSize="12"
@@ -937,7 +937,7 @@
             <Grid ColumnDefinitions="Auto,Auto,Auto,*">
               <StackPanel Orientation="Horizontal"
                           Spacing="3">
-                <TextBlock Text="日记："
+                <TextBlock Text="{localize:Loc Mobile.Profile.Diary}"
                            Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            VerticalAlignment="Center" />
@@ -950,7 +950,7 @@
                           Orientation="Horizontal"
                           Spacing="3"
                           Margin="16,0,0,0">
-                <TextBlock Text="收藏："
+                <TextBlock Text="{localize:Loc Mobile.Profile.Favorites}"
                            Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            VerticalAlignment="Center" />
@@ -963,7 +963,7 @@
                           Orientation="Horizontal"
                           Spacing="3"
                           Margin="16,0,0,0">
-                <TextBlock Text="连续记录："
+                <TextBlock Text="{localize:Loc Mobile.Profile.Streak}"
                            Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12"
                            VerticalAlignment="Center" />
@@ -974,7 +974,7 @@
                            VerticalAlignment="Center" />
               </StackPanel>
               <Button Grid.Column="3"
-                      Content="统计 ›"
+                      Content="{localize:Loc Mobile.Profile.Statistics}"
                       Background="Transparent"
                       Foreground="{DynamicResource SgTextMuted}"
                       FontSize="12"
@@ -1002,15 +1002,15 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="3"
                             VerticalAlignment="Center">
-                  <TextBlock Text="WebDAV 同步"
+                  <TextBlock Text="{localize:Loc Mobile.Profile.WebDav}"
                              FontSize="13.5"
                              FontWeight="SemiBold" />
-                  <TextBlock Text="尚未配置 · 将在后续版本提供"
+                  <TextBlock Text="{localize:Loc Mobile.Profile.WebDavStatus}"
                              FontSize="10.5"
                              Foreground="{DynamicResource SgTextMuted}" />
                 </StackPanel>
                 <Button Grid.Column="1"
-                        Content="去了解"
+                        Content="{localize:Loc Mobile.Profile.LearnMore}"
                         Background="{DynamicResource SgAccent}"
                         Foreground="{DynamicResource SgOnAccent}"
                         FontWeight="SemiBold"
@@ -1035,7 +1035,7 @@
                           Stretch="Uniform"
                           Fill="{DynamicResource SgAccent}"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="密码管理器"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.Vault}"
                                FontSize="11.5"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -1053,7 +1053,7 @@
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="服务器"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.Servers}"
                                FontSize="11.5"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -1071,7 +1071,7 @@
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="回收站"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.Recycle}"
                                FontSize="11.5"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -1088,7 +1088,7 @@
                           StrokeThickness="1.7"
                           StrokeLineCap="Round"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="设置"
+                    <TextBlock Text="{localize:Loc Settings.Title}"
                                FontSize="11.5"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -1106,7 +1106,7 @@
                           StrokeLineCap="Round"
                           StrokeJoin="Round"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="小说阅读"
+                    <TextBlock Text="{localize:Loc Window.ReaderShelf}"
                                FontSize="11.5"
                                HorizontalAlignment="Center" />
                   </StackPanel>
@@ -1122,11 +1122,11 @@
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenBookCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="日记本管理"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.Books}"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
-                               Text="本地 · 1 个本子 ›"
+                               Text="{localize:Loc Mobile.Profile.OneBook}"
                                FontSize="11"
                                Foreground="{DynamicResource SgTextMuted}"
                                VerticalAlignment="Center" />
@@ -1137,7 +1137,7 @@
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenBackupCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="数据备份与恢复"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.Backup}"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -1151,16 +1151,16 @@
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenAppLockCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="应用锁 PIN"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.AppLock}"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1"
                                 VerticalAlignment="Center">
-                      <TextBlock Text="已开启 ›"
+                      <TextBlock Text="{localize:Loc Mobile.Profile.PinOn}"
                                  FontSize="11"
                                  Foreground="{DynamicResource SgTextMuted}"
                                  IsVisible="{Binding AppLock.HasPin}" />
-                      <TextBlock Text="未开启 ›"
+                      <TextBlock Text="{localize:Loc Mobile.Profile.PinOff}"
                                  FontSize="11"
                                  Foreground="{DynamicResource SgTextMuted}"
                                  IsVisible="{Binding AppLock.HasNoPin}" />
@@ -1178,7 +1178,7 @@
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenAppearanceCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="外观"
+                    <TextBlock Text="{localize:Loc Mobile.Profile.Appearance}"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1"
@@ -1201,7 +1201,7 @@
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenAboutCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="关于时光"
+                    <TextBlock Text="{localize:Loc Settings.About}"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -1213,7 +1213,7 @@
               </StackPanel>
             </Border>
 
-            <TextBlock Text="数据只存于本机与你自己的云盘，安心记录"
+            <TextBlock Text="{localize:Loc Mobile.Profile.Footer}"
                        FontSize="10.5"
                        Foreground="{DynamicResource SgTextFaint}"
                        HorizontalAlignment="Center" />
@@ -1228,10 +1228,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="设置"
+                         Text="{localize:Loc Settings.Title}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1247,14 +1247,14 @@
                     RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
                     RowSpacing="10">
                 <TextBlock VerticalAlignment="Center"
-                           Text="编辑器字体" />
+                           Text="{localize:Loc Settings.EditorFontFamily}" />
                 <ComboBox Grid.Column="1"
                           HorizontalAlignment="Stretch"
                           ItemsSource="{Binding Settings.FontFamilies}"
                           SelectedItem="{Binding Settings.EditorFontFamily, Mode=TwoWay}" />
                 <TextBlock Grid.Row="1"
                            VerticalAlignment="Center"
-                           Text="字体大小" />
+                           Text="{localize:Loc Settings.EditorFontSize}" />
                 <ComboBox Grid.Row="1"
                           Grid.Column="1"
                           HorizontalAlignment="Stretch"
@@ -1262,13 +1262,13 @@
                           SelectedItem="{Binding Settings.EditorFontSize, Mode=TwoWay}" />
                 <TextBlock Grid.Row="2"
                            VerticalAlignment="Center"
-                           Text="自动保存" />
+                           Text="{localize:Loc Mobile.Settings.AutoSave}" />
                 <ToggleSwitch Grid.Row="2"
                               Grid.Column="1"
                               IsChecked="{Binding Settings.AutoSaveEnabled, Mode=TwoWay}" />
                 <TextBlock Grid.Row="3"
                            VerticalAlignment="Center"
-                           Text="保存间隔（秒）" />
+                           Text="{localize:Loc Mobile.Settings.Interval}" />
                 <ComboBox Grid.Row="3"
                           Grid.Column="1"
                           HorizontalAlignment="Stretch"
@@ -1315,7 +1315,7 @@
                              TextWrapping="Wrap" />
                 </StackPanel>
               </Grid>
-              <Button Content="保存设置"
+              <Button Content="{localize:Loc Mobile.Settings.Save}"
                       HorizontalAlignment="Stretch"
                       Command="{Binding Settings.SaveCommand}" />
               <TextBlock Text="{Binding StatusMessage}"
@@ -1332,15 +1332,15 @@
                       Margin="0,14,0,0"
                       IsVisible="{Binding Reminders.IsSupported}">
                 <StackPanel Spacing="10">
-                  <TextBlock Text="每日提醒"
+                  <TextBlock Text="{localize:Loc Mobile.Settings.Reminders}"
                              FontWeight="SemiBold"
                              FontSize="16" />
                   <Grid ColumnDefinitions="*,Auto">
                     <StackPanel VerticalAlignment="Center"
                                 Spacing="1">
-                      <TextBlock Text="写作提醒"
+                      <TextBlock Text="{localize:Loc Mobile.Settings.Writing}"
                                  FontSize="13.5" />
-                      <TextBlock Text="到点时今天还没写日记才会提醒，已写则不打扰。"
+                      <TextBlock Text="{localize:Loc Mobile.Settings.WritingHint}"
                                  Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="11.5"
                                  TextWrapping="Wrap" />
@@ -1352,7 +1352,7 @@
                   <Grid ColumnDefinitions="110,*"
                         IsVisible="{Binding Reminders.WritingEnabled}">
                     <TextBlock VerticalAlignment="Center"
-                               Text="提醒时间"
+                               Text="{localize:Loc Mobile.Settings.WritingTime}"
                                FontSize="13.5" />
                     <TimePicker Grid.Column="1"
                                 HorizontalAlignment="Stretch"
@@ -1360,7 +1360,7 @@
                   </Grid>
                   <StackPanel Spacing="4"
                               IsVisible="{Binding Reminders.WritingEnabled}">
-                    <TextBlock Text="提醒语（留空用默认文案）"
+                    <TextBlock Text="{localize:Loc Mobile.Settings.WritingText}"
                                FontSize="13.5" />
                     <TextBox Text="{Binding Reminders.WritingText, Mode=TwoWay}"
                              PlaceholderText="{Binding Reminders.WritingTextPlaceholder}"
@@ -1371,9 +1371,9 @@
                   <Grid ColumnDefinitions="*,Auto">
                     <StackPanel VerticalAlignment="Center"
                                 Spacing="1">
-                      <TextBlock Text="往年今日推送"
+                      <TextBlock Text="{localize:Loc Mobile.Settings.OnThisDay}"
                                  FontSize="13.5" />
-                      <TextBlock Text="早晨推送往年同日的日记，没有记录的日子不推送。"
+                      <TextBlock Text="{localize:Loc Mobile.Settings.OnThisDayHint}"
                                  Foreground="{DynamicResource SgTextMuted}"
                                  FontSize="11.5"
                                  TextWrapping="Wrap" />
@@ -1385,7 +1385,7 @@
                   <Grid ColumnDefinitions="110,*"
                         IsVisible="{Binding Reminders.OnThisDayEnabled}">
                     <TextBlock VerticalAlignment="Center"
-                               Text="推送时间"
+                               Text="{localize:Loc Mobile.Settings.PushTime}"
                                FontSize="13.5" />
                     <TimePicker Grid.Column="1"
                                 HorizontalAlignment="Stretch"
@@ -1408,7 +1408,7 @@
                 <Button Classes="profile-row"
                         Command="{Binding Profile.OpenAboutCommand}">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="关于时光"
+                    <TextBlock Text="{localize:Loc Settings.About}"
                                FontSize="13.5"
                                VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
@@ -1430,10 +1430,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="日记本管理"
+                         Text="{localize:Loc Mobile.Profile.Books}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1452,13 +1452,13 @@
                   <TextBlock Text="{Binding Profile.BookName}"
                              FontSize="16"
                              FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Profile.BookEntryCount, StringFormat='共 {0} 篇日记'}"
+                  <TextBlock Text="{Binding Profile.BookEntryCountText}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="13" />
                   <TextBlock Text="{Binding Profile.BookAgeText}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="13" />
-                  <TextBlock Text="时光目前只有一个本地日记本，所有日记都保存在这里；用下面的分类整理它们。"
+                  <TextBlock Text="{localize:Loc Mobile.Profile.BookHint}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12"
                              TextWrapping="Wrap" />
@@ -1468,7 +1468,7 @@
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="8">
-                  <TextBlock Text="分类管理"
+                  <TextBlock Text="{localize:Loc Mobile.Profile.Categories}"
                              FontWeight="SemiBold"
                              FontSize="16" />
                   <ItemsControl ItemsSource="{Binding Categories.Items}">
@@ -1484,18 +1484,18 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBox PlaceholderText="分类名称"
+                    <TextBox PlaceholderText="{localize:Loc Panel.CategoryName}"
                              Text="{Binding Categories.EditName, Mode=TwoWay}" />
                     <Button Grid.Column="1"
                             Margin="8,0,0,0"
-                            Content="添加"
+                            Content="{localize:Loc Common.Add}"
                             Command="{Binding Categories.AddCommand}" />
                   </Grid>
                   <StackPanel Orientation="Horizontal"
                               Spacing="8">
-                    <Button Content="重命名"
+                    <Button Content="{localize:Loc Panel.Rename}"
                             Command="{Binding Categories.RenameCommand}" />
-                    <Button Content="删除"
+                    <Button Content="{localize:Loc Common.Delete}"
                             Command="{Binding Categories.DeleteCommand}" />
                   </StackPanel>
                 </StackPanel>
@@ -1512,10 +1512,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="数据备份与恢复"
+                         Text="{localize:Loc Mobile.Profile.Backup}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1527,11 +1527,11 @@
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24"
                         Spacing="12">
-              <TextBlock Text="把全部日记导出为一个 Markdown 备份文件，保存到下载目录的 ShiguangExports 文件夹。你可以再把它存到自己的云盘或电脑上。"
+              <TextBlock Text="{localize:Loc Mobile.Backup.Hint}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <Button Content="导出全部日记"
+              <Button Content="{localize:Loc Mobile.Backup.Export}"
                       Command="{Binding Profile.ExportBackupCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -1543,7 +1543,7 @@
               <TextBlock Text="{Binding Profile.BackupStatusText}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <TextBlock Text="恢复（从备份文件导入）将在后续版本提供，请妥善保管导出的备份文件。"
+              <TextBlock Text="{localize:Loc Mobile.Backup.Future}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
@@ -1559,10 +1559,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="应用锁"
+                         Text="{localize:Loc Mobile.Lock.PageTitle}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1578,16 +1578,16 @@
                          Opacity="0.7"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <Button Content="设置 PIN"
+              <Button Content="{localize:Loc Mobile.Lock.Set}"
                       HorizontalAlignment="Stretch"
                       IsVisible="{Binding AppLock.HasNoPin}"
                       Command="{Binding AppLock.BeginSetPinCommand}" />
               <StackPanel Orientation="Horizontal"
                           Spacing="8"
                           IsVisible="{Binding AppLock.HasPin}">
-                <Button Content="修改 PIN"
+                <Button Content="{localize:Loc Mobile.Lock.Change}"
                         Command="{Binding AppLock.BeginChangePinCommand}" />
-                <Button Content="关闭应用锁"
+                <Button Content="{localize:Loc Mobile.Lock.Disable}"
                         Command="{Binding AppLock.BeginDisablePinCommand}" />
               </StackPanel>
               <!-- Biometric unlock: an opt-in shortcut over the PIN.
@@ -1607,7 +1607,7 @@
                            FontSize="12"
                            TextWrapping="Wrap" />
               </StackPanel>
-              <TextBlock Text="应用锁只锁屏，不加密日记内容；需要加密保存的账号密码请使用密码管理器。"
+              <TextBlock Text="{localize:Loc Mobile.Lock.Hint}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
@@ -1628,10 +1628,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="外观"
+                         Text="{localize:Loc Mobile.Profile.Appearance}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1658,7 +1658,7 @@
                                    FontSize="13.5"
                                    VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1"
-                                   Text="使用中"
+                                   Text="{localize:Loc Mobile.Appearance.InUse}"
                                    FontSize="11"
                                    Foreground="{DynamicResource SgAccent}"
                                    VerticalAlignment="Center"
@@ -1684,10 +1684,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="WebDAV 同步"
+                         Text="{localize:Loc Mobile.Profile.WebDav}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1699,14 +1699,14 @@
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24"
                         Spacing="12">
-              <TextBlock Text="同步功能将在后续版本提供。届时你可以把日记同步到自己的 WebDAV 云盘，数据始终由你自己保管。"
+              <TextBlock Text="{localize:Loc Mobile.Sync.Body}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <TextBlock Text="现在的数据完整保存在本机。想提前留一份备份，可以先导出全部日记，手动存到云盘。"
+              <TextBlock Text="{localize:Loc Mobile.Sync.Now}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <Button Content="去导出备份"
+              <Button Content="{localize:Loc Mobile.Backup.GoExport}"
                       Command="{Binding Profile.OpenBackupCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -1727,10 +1727,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="编辑昵称"
+                         Text="{localize:Loc Mobile.Nickname.Title}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1743,11 +1743,11 @@
             <StackPanel Margin="12,12,12,24"
                         Spacing="12">
               <TextBox Text="{Binding Profile.EditNicknameText, Mode=TwoWay}"
-                       PlaceholderText="昵称"
+                       PlaceholderText="{localize:Loc Mobile.Nickname.Placeholder}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
-              <Button Content="保存"
+              <Button Content="{localize:Loc Common.Save}"
                       Command="{Binding Profile.SaveNicknameCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -1768,10 +1768,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="关于时光"
+                         Text="{localize:Loc Settings.About}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1793,10 +1793,10 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto">
-              <Button Content="&lt; 返回"
+              <Button Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
-                         Text="回收站"
+                         Text="{localize:Loc Mobile.Profile.Recycle}"
                          FontSize="16"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center"
@@ -1814,7 +1814,7 @@
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24">
-              <TextBlock Text="回收站是空的"
+              <TextBlock Text="{localize:Loc Mobile.Recycle.EmptyState}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          Margin="2,8"
@@ -1833,7 +1833,7 @@
                                    TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal"
                                     Spacing="10">
-                          <TextBlock Text="{Binding DiaryDateText, StringFormat='原日期 {0}'}"
+                          <TextBlock Text="{Binding OriginalDateText}"
                                      FontSize="12"
                                      Foreground="{DynamicResource SgTextMuted}" />
                           <TextBlock Text="{Binding DeletedAtText}"
@@ -1843,7 +1843,7 @@
                         <StackPanel Orientation="Horizontal"
                                     Spacing="8"
                                     Margin="0,3,0,0">
-                          <Button Content="恢复"
+                          <Button Content="{localize:Loc Mobile.Recycle.Restore}"
                                   Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).RecycleBin.RestoreCommand}"
                                   CommandParameter="{Binding}"
                                   Background="{DynamicResource SgSurface}"
@@ -1863,7 +1863,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="彻底删除后无法恢复。"
+              <TextBlock Text="{localize:Loc Mobile.Recycle.Irreversible}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="11"
                          IsVisible="{Binding RecycleBin.HasItems}" />
@@ -3264,7 +3264,7 @@
                   HorizontalAlignment="Center"
                   StrokeThickness="1.8"
                   StrokeLineCap="Round" />
-            <TextBlock Text="我的"
+            <TextBlock Text="{localize:Loc Mobile.Tab.Me}"
                        HorizontalAlignment="Center"
                        FontSize="12" />
           </StackPanel>
@@ -3294,13 +3294,13 @@
                   Fill="{DynamicResource SgTextPrimary}" />
           </Button>
           <TextBlock Grid.Column="1"
-                     Text="密码管理器"
+                     Text="{localize:Loc Mobile.Profile.Vault}"
                      FontSize="17"
                      FontWeight="SemiBold"
                      VerticalAlignment="Center"
                      Margin="4,0,0,0" />
           <Button Grid.Column="2"
-                  Content="立即上锁"
+                  Content="{localize:Loc Vault.LockNow}"
                   Command="{Binding Vault.LockCommand}"
                   Background="{DynamicResource SgControlBackground}"
                   Foreground="{DynamicResource SgTextPrimary}"
@@ -3314,10 +3314,10 @@
           <ScrollViewer IsVisible="{Binding Vault.IsCreatePage}">
             <StackPanel Margin="20,16"
                         Spacing="12">
-              <TextBlock Text="创建保险库"
+              <TextBlock Text="{localize:Loc Vault.CreateTitle}"
                          FontSize="20"
                          FontWeight="SemiBold" />
-              <TextBlock Text="设置一个主密码。它是打开保险库的唯一钥匙，与应用锁 PIN 完全独立；忘记主密码将无法找回，请务必牢记。"
+              <TextBlock Text="{localize:Loc Vault.CreateHint}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="13"
                          TextWrapping="Wrap" />
@@ -3325,12 +3325,12 @@
                 <TextBox Text="{Binding Vault.CreatePassword}"
                          PasswordChar="●"
                          RevealPassword="{Binding Vault.ShowCreatePassword}"
-                         PlaceholderText="主密码（至少 8 个字符）"
+                         PlaceholderText="{localize:Loc Vault.MasterPlaceholder}"
                          Background="{DynamicResource SgControlBackground}"
                          CornerRadius="8"
                          Padding="12,10" />
                 <CheckBox Grid.Column="1"
-                          Content="显示"
+                          Content="{localize:Loc Vault.Show}"
                           IsChecked="{Binding Vault.ShowCreatePassword}"
                           Margin="10,0,0,0"
                           VerticalAlignment="Center" />
@@ -3341,7 +3341,7 @@
               <TextBox Text="{Binding Vault.CreatePasswordConfirm}"
                        PasswordChar="●"
                        RevealPassword="{Binding Vault.ShowCreatePassword}"
-                       PlaceholderText="再次输入主密码"
+                       PlaceholderText="{localize:Loc Vault.ConfirmMaster}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
@@ -3349,7 +3349,7 @@
                          Foreground="{DynamicResource SgDanger}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <Button Content="创建保险库"
+              <Button Content="{localize:Loc Vault.CreateTitle}"
                       Command="{Binding Vault.CreateVaultCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -3358,7 +3358,7 @@
                       Padding="0,12"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" />
-              <TextBlock Text="建议使用 4 个以上不相关词组成的口令短语：好记，且足够强。"
+              <TextBlock Text="{localize:Loc Vault.PassphraseHint}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
@@ -3369,19 +3369,19 @@
           <ScrollViewer IsVisible="{Binding Vault.IsUnlockPage}">
             <StackPanel Margin="20,16"
                         Spacing="12">
-              <TextBlock Text="解锁保险库"
+              <TextBlock Text="{localize:Loc Vault.UnlockTitle}"
                          FontSize="20"
                          FontWeight="SemiBold" />
               <Grid ColumnDefinitions="*,Auto">
                 <TextBox Text="{Binding Vault.UnlockPassword}"
                          PasswordChar="●"
                          RevealPassword="{Binding Vault.ShowUnlockPassword}"
-                         PlaceholderText="主密码"
+                         PlaceholderText="{localize:Loc Vault.Master}"
                          Background="{DynamicResource SgControlBackground}"
                          CornerRadius="8"
                          Padding="12,10" />
                 <CheckBox Grid.Column="1"
-                          Content="显示"
+                          Content="{localize:Loc Vault.Show}"
                           IsChecked="{Binding Vault.ShowUnlockPassword}"
                           Margin="10,0,0,0"
                           VerticalAlignment="Center" />
@@ -3394,7 +3394,7 @@
                          Foreground="{DynamicResource SgAccent}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <Button Content="解锁"
+              <Button Content="{localize:Loc Vault.Unlock}"
                       Command="{Binding Vault.UnlockCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -3403,7 +3403,7 @@
                       Padding="0,12"
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" />
-              <TextBlock Text="解锁后 5 分钟无操作将自动上锁；切换到后台超过 1 分钟也会上锁。忘记主密码无法找回——数据以主密码加密保存，没有任何后门。"
+              <TextBlock Text="{localize:Loc Vault.UnlockHint}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
@@ -3426,31 +3426,31 @@
                         Margin="16,10,16,0"
                         Spacing="10">
               <TextBox Text="{Binding Vault.SearchText}"
-                       PlaceholderText="搜索名称或用户名"
+                       PlaceholderText="{localize:Loc Vault.Search}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,9" />
               <StackPanel Orientation="Horizontal"
                           Spacing="8">
-                <Button Content="全部"
+                <Button Content="{localize:Loc Vault.Filter.All}"
                         Command="{Binding Vault.SetFilterAllCommand}"
                         Background="{Binding Vault.AllFilterBackground}"
                         Foreground="{Binding Vault.AllFilterForeground}"
                         CornerRadius="999"
                         Padding="14,6" />
-                <Button Content="收藏"
+                <Button Content="{localize:Loc Vault.Filter.Favorites}"
                         Command="{Binding Vault.SetFilterFavoritesCommand}"
                         Background="{Binding Vault.FavoritesFilterBackground}"
                         Foreground="{Binding Vault.FavoritesFilterForeground}"
                         CornerRadius="999"
                         Padding="14,6" />
-                <Button Content="最近使用"
+                <Button Content="{localize:Loc Vault.Filter.Recent}"
                         Command="{Binding Vault.SetFilterRecentCommand}"
                         Background="{Binding Vault.RecentFilterBackground}"
                         Foreground="{Binding Vault.RecentFilterForeground}"
                         CornerRadius="999"
                         Padding="14,6" />
-                <Button Content="改主密码"
+                <Button Content="{localize:Loc Vault.ChangeMaster}"
                         Command="{Binding Vault.OpenChangePasswordCommand}"
                         Background="{DynamicResource SgControlBackground}"
                         Foreground="{DynamicResource SgTextMuted}"
@@ -3461,7 +3461,7 @@
             <ScrollViewer Grid.Row="2"
                           Margin="0,10,0,0">
               <StackPanel>
-                <TextBlock Text="还没有条目，点下方「＋ 新建条目」添加第一个账号。"
+                <TextBlock Text="{localize:Loc Vault.Empty}"
                            Foreground="{DynamicResource SgTextMuted}"
                            FontSize="13"
                            Margin="20,8"
@@ -3539,7 +3539,7 @@
                      connect action here, connecting belongs to the
                      server page (B3). -->
                 <StackPanel IsVisible="{Binding Vault.HasSshHostEntries}">
-                  <TextBlock Text="服务器（SSH）"
+                  <TextBlock Text="{localize:Loc Window.Servers}"
                              FontSize="13"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource SgTextMuted}"
@@ -3577,7 +3577,7 @@
                                         CornerRadius="999"
                                         Padding="8,2"
                                         VerticalAlignment="Center">
-                                  <TextBlock Text="服务器"
+                                  <TextBlock Text="{localize:Loc Vault.ServerBadge}"
                                              Foreground="{DynamicResource SgAccent}"
                                              FontSize="10.5" />
                                 </Border>
@@ -3595,7 +3595,7 @@
                                          FontSize="12" />
                             </StackPanel>
                             <Button Grid.Column="2"
-                                    Content="编辑"
+                                    Content="{localize:Loc Common.Edit}"
                                     Background="{DynamicResource SgSurface}"
                                     Foreground="{DynamicResource SgTextPrimary}"
                                     CornerRadius="8"
@@ -3615,7 +3615,7 @@
                   ColumnDefinitions="*,*"
                   Margin="16,8,16,14"
                   ColumnSpacing="10">
-              <Button Content="＋ 新建条目"
+              <Button Content="{localize:Loc Vault.NewEntry}"
                       Command="{Binding Vault.OpenNewEntryCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -3625,7 +3625,7 @@
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" />
               <Button Grid.Column="1"
-                      Content="生成器"
+                      Content="{localize:Loc Vault.Generator}"
                       Command="{Binding Vault.OpenGeneratorFromListCommand}"
                       Background="{DynamicResource SgControlBackground}"
                       Foreground="{DynamicResource SgTextPrimary}"
@@ -3645,7 +3645,7 @@
                         Padding="0"
                         HorizontalAlignment="Left"
                         Command="{Binding Vault.BackToListCommand}">
-                  <TextBlock Text="‹ 返回列表"
+                  <TextBlock Text="{localize:Loc Vault.BackToList}"
                              Foreground="{DynamicResource SgAccent}"
                              FontSize="14" />
                 </Button>
@@ -3665,7 +3665,7 @@
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
-                  <TextBlock Text="用户名"
+                  <TextBlock Text="{localize:Loc Vault.Username}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <Grid ColumnDefinitions="*,Auto">
@@ -3674,7 +3674,7 @@
                                VerticalAlignment="Center"
                                TextWrapping="Wrap" />
                     <Button Grid.Column="1"
-                            Content="复制"
+                            Content="{localize:Loc Vault.Copy}"
                             Command="{Binding Vault.CopyDetailUsernameCommand}"
                             Background="{DynamicResource SgSurface}"
                             Foreground="{DynamicResource SgAccent}"
@@ -3687,7 +3687,7 @@
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
-                  <TextBlock Text="密码"
+                  <TextBlock Text="{localize:Loc Vault.Password}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <Grid ColumnDefinitions="*,Auto,Auto">
@@ -3696,14 +3696,14 @@
                                VerticalAlignment="Center"
                                TextWrapping="Wrap" />
                     <Button Grid.Column="1"
-                            Content="显示"
+                            Content="{localize:Loc Vault.Show}"
                             Command="{Binding Vault.ToggleDetailPasswordCommand}"
                             Background="{DynamicResource SgSurface}"
                             Foreground="{DynamicResource SgTextPrimary}"
                             CornerRadius="8"
                             Padding="12,7" />
                     <Button Grid.Column="2"
-                            Content="复制"
+                            Content="{localize:Loc Vault.Copy}"
                             Command="{Binding Vault.CopyDetailPasswordCommand}"
                             Background="{DynamicResource SgSurface}"
                             Foreground="{DynamicResource SgAccent}"
@@ -3711,7 +3711,7 @@
                             Padding="12,7"
                             Margin="8,0,0,0" />
                   </Grid>
-                  <TextBlock Text="复制后 30 秒自动从剪贴板清除；显示的密码 30 秒后自动隐藏。"
+                  <TextBlock Text="{localize:Loc Vault.CopyHint}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="11"
                              TextWrapping="Wrap" />
@@ -3721,7 +3721,7 @@
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
-                  <TextBlock Text="网址"
+                  <TextBlock Text="{localize:Loc Vault.Url}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Url}"
@@ -3733,7 +3733,7 @@
                       CornerRadius="12"
                       Padding="14">
                 <StackPanel Spacing="4">
-                  <TextBlock Text="备注"
+                  <TextBlock Text="{localize:Loc Vault.Notes}"
                              Foreground="{DynamicResource SgTextMuted}"
                              FontSize="12" />
                   <TextBlock Text="{Binding Vault.SelectedEntry.Payload.Notes}"
@@ -3743,7 +3743,7 @@
               </Border>
               <Grid ColumnDefinitions="*,*"
                     ColumnSpacing="10">
-                <Button Content="编辑"
+                <Button Content="{localize:Loc Common.Edit}"
                         Command="{Binding Vault.OpenEditEntryCommand}"
                         Background="{DynamicResource SgAccent}"
                         Foreground="{DynamicResource SgOnAccent}"
@@ -3770,12 +3770,12 @@
             <StackPanel Margin="16,10"
                         Spacing="10">
               <TextBox Text="{Binding Vault.EditTitle}"
-                       PlaceholderText="名称（如 招商银行）"
+                       PlaceholderText="{localize:Loc Vault.TitlePlaceholder}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.EditUsername}"
-                       PlaceholderText="用户名 / 账号"
+                       PlaceholderText="{localize:Loc Vault.UsernamePlaceholder}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
@@ -3783,17 +3783,17 @@
                 <TextBox Text="{Binding Vault.EditPassword}"
                          PasswordChar="●"
                          RevealPassword="{Binding Vault.ShowEditPassword}"
-                         PlaceholderText="密码"
+                         PlaceholderText="{localize:Loc Vault.Password}"
                          Background="{DynamicResource SgControlBackground}"
                          CornerRadius="8"
                          Padding="12,10" />
                 <CheckBox Grid.Column="1"
-                          Content="显示"
+                          Content="{localize:Loc Vault.Show}"
                           IsChecked="{Binding Vault.ShowEditPassword}"
                           Margin="10,0,0,0"
                           VerticalAlignment="Center" />
                 <Button Grid.Column="2"
-                        Content="生成"
+                        Content="{localize:Loc Vault.Generate}"
                         Command="{Binding Vault.OpenGeneratorFromEditCommand}"
                         Background="{DynamicResource SgSurface}"
                         Foreground="{DynamicResource SgAccent}"
@@ -3803,18 +3803,18 @@
                         VerticalAlignment="Center" />
               </Grid>
               <TextBox Text="{Binding Vault.EditUrl}"
-                       PlaceholderText="网址（可选）"
+                       PlaceholderText="{localize:Loc Vault.UrlPlaceholder}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.EditNotes}"
-                       PlaceholderText="备注（可选）"
+                       PlaceholderText="{localize:Loc Vault.NotesPlaceholder}"
                        AcceptsReturn="True"
                        MinHeight="72"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
-              <CheckBox Content="收藏此条目"
+              <CheckBox Content="{localize:Loc Vault.FavoriteEntry}"
                         IsChecked="{Binding Vault.EditIsFavorite}" />
               <TextBlock Text="{Binding Vault.ErrorMessage}"
                          Foreground="{DynamicResource SgDanger}"
@@ -3822,7 +3822,7 @@
                          TextWrapping="Wrap" />
               <Grid ColumnDefinitions="*,*"
                     ColumnSpacing="10">
-                <Button Content="取消"
+                <Button Content="{localize:Loc Common.Cancel}"
                         Command="{Binding Vault.CancelEditCommand}"
                         Background="{DynamicResource SgControlBackground}"
                         Foreground="{DynamicResource SgTextPrimary}"
@@ -3831,7 +3831,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center" />
                 <Button Grid.Column="1"
-                        Content="保存"
+                        Content="{localize:Loc Common.Save}"
                         Command="{Binding Vault.SaveEntryCommand}"
                         Background="{DynamicResource SgAccent}"
                         Foreground="{DynamicResource SgOnAccent}"
@@ -3852,19 +3852,19 @@
                       Padding="0"
                       HorizontalAlignment="Left"
                       Command="{Binding Vault.BackFromGeneratorCommand}">
-                <TextBlock Text="‹ 返回"
+                <TextBlock Text="{localize:Loc Vault.Back}"
                            Foreground="{DynamicResource SgAccent}"
                            FontSize="14" />
               </Button>
               <StackPanel Orientation="Horizontal"
                           Spacing="8">
-                <Button Content="随机密码"
+                <Button Content="{localize:Loc Vault.Random}"
                         Command="{Binding Vault.SetGeneratorPasswordModeCommand}"
                         Background="{Binding Vault.PasswordModeBackground}"
                         Foreground="{Binding Vault.PasswordModeForeground}"
                         CornerRadius="999"
                         Padding="16,7" />
-                <Button Content="口令短语"
+                <Button Content="{localize:Loc Vault.Passphrase}"
                         Command="{Binding Vault.SetGeneratorPassphraseModeCommand}"
                         Background="{Binding Vault.PassphraseModeBackground}"
                         Foreground="{Binding Vault.PassphraseModeForeground}"
@@ -3886,40 +3886,40 @@
               </Border>
               <StackPanel Spacing="8"
                           IsVisible="{Binding !Vault.GeneratorPassphraseMode}">
-                <TextBlock Text="长度"
+                <TextBlock Text="{localize:Loc Vault.Length}"
                            Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12" />
                 <Slider Minimum="8"
                         Maximum="64"
                         Value="{Binding Vault.GeneratorLength}" />
                 <WrapPanel>
-                  <CheckBox Content="大写 A-Z"
+                  <CheckBox Content="{localize:Loc Vault.Upper}"
                             IsChecked="{Binding Vault.GeneratorUppercase}"
                             Margin="0,0,14,0" />
-                  <CheckBox Content="小写 a-z"
+                  <CheckBox Content="{localize:Loc Vault.Lower}"
                             IsChecked="{Binding Vault.GeneratorLowercase}"
                             Margin="0,0,14,0" />
-                  <CheckBox Content="数字"
+                  <CheckBox Content="{localize:Loc Vault.Digits}"
                             IsChecked="{Binding Vault.GeneratorDigits}"
                             Margin="0,0,14,0" />
-                  <CheckBox Content="符号"
+                  <CheckBox Content="{localize:Loc Vault.Symbols}"
                             IsChecked="{Binding Vault.GeneratorSymbols}" />
                 </WrapPanel>
               </StackPanel>
               <StackPanel Spacing="8"
                           IsVisible="{Binding Vault.GeneratorPassphraseMode}">
-                <TextBlock Text="词数"
+                <TextBlock Text="{localize:Loc Vault.WordCount}"
                            Foreground="{DynamicResource SgTextMuted}"
                            FontSize="12" />
                 <Slider Minimum="3"
                         Maximum="8"
                         Value="{Binding Vault.GeneratorWordCount}" />
-                <CheckBox Content="包含一个数字"
+                <CheckBox Content="{localize:Loc Vault.IncludeNumber}"
                           IsChecked="{Binding Vault.GeneratorIncludeNumber}" />
               </StackPanel>
               <Grid ColumnDefinitions="*,*"
                     ColumnSpacing="10">
-                <Button Content="换一个"
+                <Button Content="{localize:Loc Vault.Regenerate}"
                         Command="{Binding Vault.RefreshGeneratedCommand}"
                         Background="{DynamicResource SgControlBackground}"
                         Foreground="{DynamicResource SgTextPrimary}"
@@ -3928,7 +3928,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center" />
                 <Button Grid.Column="1"
-                        Content="使用此密码"
+                        Content="{localize:Loc Vault.UsePassword}"
                         Command="{Binding Vault.UseGeneratedCommand}"
                         Background="{DynamicResource SgAccent}"
                         Foreground="{DynamicResource SgOnAccent}"
@@ -3949,32 +3949,32 @@
                       Padding="0"
                       HorizontalAlignment="Left"
                       Command="{Binding Vault.BackToListCommand}">
-                <TextBlock Text="‹ 返回列表"
+                <TextBlock Text="{localize:Loc Vault.BackToList}"
                            Foreground="{DynamicResource SgAccent}"
                            FontSize="14" />
               </Button>
-              <TextBlock Text="修改主密码"
+              <TextBlock Text="{localize:Loc Vault.ChangeTitle}"
                          FontSize="20"
                          FontWeight="SemiBold" />
-              <TextBlock Text="只重新加密保险库钥匙，条目数据不需要逐条重加密，瞬间完成。"
+              <TextBlock Text="{localize:Loc Vault.ChangeHint}"
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
               <TextBox Text="{Binding Vault.ChangeCurrentPassword}"
                        PasswordChar="●"
-                       PlaceholderText="当前主密码"
+                       PlaceholderText="{localize:Loc Vault.CurrentMaster}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.ChangeNewPassword}"
                        PasswordChar="●"
-                       PlaceholderText="新主密码（至少 8 个字符）"
+                       PlaceholderText="{localize:Loc Vault.NewMaster}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
               <TextBox Text="{Binding Vault.ChangeNewPasswordConfirm}"
                        PasswordChar="●"
-                       PlaceholderText="再次输入新主密码"
+                       PlaceholderText="{localize:Loc Vault.ConfirmNewMaster}"
                        Background="{DynamicResource SgControlBackground}"
                        CornerRadius="8"
                        Padding="12,10" />
@@ -3982,7 +3982,7 @@
                          Foreground="{DynamicResource SgDanger}"
                          FontSize="13"
                          TextWrapping="Wrap" />
-              <Button Content="确认修改"
+              <Button Content="{localize:Loc Vault.ConfirmChange}"
                       Command="{Binding Vault.ChangeMasterPasswordCommand}"
                       Background="{DynamicResource SgAccent}"
                       Foreground="{DynamicResource SgOnAccent}"
@@ -4228,7 +4228,7 @@
       <StackPanel VerticalAlignment="Center"
                   Margin="32,0"
                   Spacing="20">
-        <TextBlock Text="时光"
+        <TextBlock Text="{localize:Loc App.Title}"
                    HorizontalAlignment="Center"
                    FontSize="26"
                    FontWeight="SemiBold" />

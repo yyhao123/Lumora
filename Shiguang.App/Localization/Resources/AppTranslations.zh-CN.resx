@@ -1112,4 +1112,680 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Diary.Editor.Attachment.OpenFailed" xml:space="preserve">
     <value>（无法打开附件）</value>
   </data>
+  <data name="Mobile.Tab.Me" xml:space="preserve">
+    <value>我的</value>
+  </data>
+  <data name="Mobile.Profile.Edit" xml:space="preserve">
+    <value>编辑 ›</value>
+  </data>
+  <data name="Mobile.Profile.Diary" xml:space="preserve">
+    <value>日记：</value>
+  </data>
+  <data name="Mobile.Profile.Favorites" xml:space="preserve">
+    <value>收藏：</value>
+  </data>
+  <data name="Mobile.Profile.Streak" xml:space="preserve">
+    <value>连续记录：</value>
+  </data>
+  <data name="Mobile.Profile.StreakDays" xml:space="preserve">
+    <value>{0} 天</value>
+  </data>
+  <data name="Mobile.Profile.Statistics" xml:space="preserve">
+    <value>统计 ›</value>
+  </data>
+  <data name="Mobile.Profile.WebDav" xml:space="preserve">
+    <value>WebDAV 同步</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus" xml:space="preserve">
+    <value>尚未配置 · 将在后续版本提供</value>
+  </data>
+  <data name="Mobile.Profile.LearnMore" xml:space="preserve">
+    <value>去了解</value>
+  </data>
+  <data name="Mobile.Profile.Vault" xml:space="preserve">
+    <value>密码管理器</value>
+  </data>
+  <data name="Mobile.Profile.Servers" xml:space="preserve">
+    <value>服务器</value>
+  </data>
+  <data name="Mobile.Profile.Recycle" xml:space="preserve">
+    <value>回收站</value>
+  </data>
+  <data name="Mobile.Profile.Books" xml:space="preserve">
+    <value>日记本管理</value>
+  </data>
+  <data name="Mobile.Profile.OneBook" xml:space="preserve">
+    <value>本地 · 1 个本子 ›</value>
+  </data>
+  <data name="Mobile.Profile.Backup" xml:space="preserve">
+    <value>数据备份与恢复</value>
+  </data>
+  <data name="Mobile.Profile.AppLock" xml:space="preserve">
+    <value>应用锁 PIN</value>
+  </data>
+  <data name="Mobile.Profile.PinOn" xml:space="preserve">
+    <value>已开启 ›</value>
+  </data>
+  <data name="Mobile.Profile.PinOff" xml:space="preserve">
+    <value>未开启 ›</value>
+  </data>
+  <data name="Mobile.Profile.Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Mobile.Profile.Footer" xml:space="preserve">
+    <value>数据只存于本机与你自己的云盘，安心记录</value>
+  </data>
+  <data name="Mobile.Profile.Companion" xml:space="preserve">
+    <value>本地记录</value>
+  </data>
+  <data name="Mobile.Profile.CompanionDays" xml:space="preserve">
+    <value>本地记录 · 已陪伴 {0} 天</value>
+  </data>
+  <data name="Mobile.Profile.NicknameSaved" xml:space="preserve">
+    <value>昵称已保存</value>
+  </data>
+  <data name="Mobile.Profile.BookEntries" xml:space="preserve">
+    <value>共 {0} 篇日记</value>
+  </data>
+  <data name="Mobile.Profile.BookAge" xml:space="preserve">
+    <value>创建于 {0:yyyy-MM-dd} · 已使用 {1} 天</value>
+  </data>
+  <data name="Mobile.Profile.BookHint" xml:space="preserve">
+    <value>时光目前只有一个本地日记本，所有日记都保存在这里；用下面的分类整理它们。</value>
+  </data>
+  <data name="Mobile.Profile.Categories" xml:space="preserve">
+    <value>分类管理</value>
+  </data>
+  <data name="Mobile.Settings.AutoSave" xml:space="preserve">
+    <value>自动保存</value>
+  </data>
+  <data name="Mobile.Settings.Interval" xml:space="preserve">
+    <value>保存间隔（秒）</value>
+  </data>
+  <data name="Mobile.Settings.Save" xml:space="preserve">
+    <value>保存设置</value>
+  </data>
+  <data name="Mobile.Settings.Reminders" xml:space="preserve">
+    <value>每日提醒</value>
+  </data>
+  <data name="Mobile.Settings.Writing" xml:space="preserve">
+    <value>写作提醒</value>
+  </data>
+  <data name="Mobile.Settings.WritingHint" xml:space="preserve">
+    <value>到点时今天还没写日记才会提醒，已写则不打扰。</value>
+  </data>
+  <data name="Mobile.Settings.WritingTime" xml:space="preserve">
+    <value>提醒时间</value>
+  </data>
+  <data name="Mobile.Settings.WritingText" xml:space="preserve">
+    <value>提醒语（留空用默认文案）</value>
+  </data>
+  <data name="Mobile.Settings.WritingPlaceholder" xml:space="preserve">
+    <value>今天还没写日记，来记录一下今天吧。</value>
+  </data>
+  <data name="Mobile.Settings.OnThisDay" xml:space="preserve">
+    <value>往年今日推送</value>
+  </data>
+  <data name="Mobile.Settings.OnThisDayHint" xml:space="preserve">
+    <value>早晨推送往年同日的日记，没有记录的日子不推送。</value>
+  </data>
+  <data name="Mobile.Settings.PushTime" xml:space="preserve">
+    <value>推送时间</value>
+  </data>
+  <data name="Mobile.Settings.Permission" xml:space="preserve">
+    <value>系统通知权限未开启，提醒不会弹出。请到系统设置 → 应用 → 时光 → 通知中允许通知。</value>
+  </data>
+  <data name="Mobile.Backup.Hint" xml:space="preserve">
+    <value>把全部日记导出为一个 Markdown 备份文件，保存到下载目录的 ShiguangExports 文件夹。你可以再把它存到自己的云盘或电脑上。</value>
+  </data>
+  <data name="Mobile.Backup.Export" xml:space="preserve">
+    <value>导出全部日记</value>
+  </data>
+  <data name="Mobile.Backup.Nothing" xml:space="preserve">
+    <value>还没有日记可以导出。</value>
+  </data>
+  <data name="Mobile.Backup.Failed" xml:space="preserve">
+    <value>导出失败，请稍后重试。</value>
+  </data>
+  <data name="Mobile.Backup.Done" xml:space="preserve">
+    <value>已导出 {0} 篇日记到 {1}</value>
+  </data>
+  <data name="Mobile.Backup.Toast" xml:space="preserve">
+    <value>备份已导出</value>
+  </data>
+  <data name="Mobile.Backup.Future" xml:space="preserve">
+    <value>恢复（从备份文件导入）将在后续版本提供，请妥善保管导出的备份文件。</value>
+  </data>
+  <data name="Mobile.Backup.FileTitle" xml:space="preserve">
+    <value>时光日记备份</value>
+  </data>
+  <data name="Mobile.Backup.FileMeta" xml:space="preserve">
+    <value>导出时间：{0:yyyy-MM-dd HH:mm} · 共 {1} 篇</value>
+  </data>
+  <data name="Mobile.Backup.GoExport" xml:space="preserve">
+    <value>去导出备份</value>
+  </data>
+  <data name="Mobile.Sync.Body" xml:space="preserve">
+    <value>同步功能将在后续版本提供。届时你可以把日记同步到自己的 WebDAV 云盘，数据始终由你自己保管。</value>
+  </data>
+  <data name="Mobile.Sync.Now" xml:space="preserve">
+    <value>现在的数据完整保存在本机。想提前留一份备份，可以先导出全部日记，手动存到云盘。</value>
+  </data>
+  <data name="Mobile.Nickname.Title" xml:space="preserve">
+    <value>编辑昵称</value>
+  </data>
+  <data name="Mobile.Nickname.Placeholder" xml:space="preserve">
+    <value>昵称</value>
+  </data>
+  <data name="Mobile.Appearance.InUse" xml:space="preserve">
+    <value>使用中</value>
+  </data>
+  <data name="Mobile.Lock.PageTitle" xml:space="preserve">
+    <value>应用锁</value>
+  </data>
+  <data name="Mobile.Lock.Set" xml:space="preserve">
+    <value>设置 PIN</value>
+  </data>
+  <data name="Mobile.Lock.Change" xml:space="preserve">
+    <value>修改 PIN</value>
+  </data>
+  <data name="Mobile.Lock.Disable" xml:space="preserve">
+    <value>关闭应用锁</value>
+  </data>
+  <data name="Mobile.Lock.Hint" xml:space="preserve">
+    <value>应用锁只锁屏，不加密日记内容；需要加密保存的账号密码请使用密码管理器。</value>
+  </data>
+  <data name="Mobile.Lock.Off" xml:space="preserve">
+    <value>应用锁未开启</value>
+  </data>
+  <data name="Mobile.Lock.On" xml:space="preserve">
+    <value>应用锁已开启</value>
+  </data>
+  <data name="Mobile.Lock.Closed" xml:space="preserve">
+    <value>应用锁已关闭</value>
+  </data>
+  <data name="Mobile.Lock.BioOff" xml:space="preserve">
+    <value>关闭生物识别解锁</value>
+  </data>
+  <data name="Mobile.Lock.BioOn" xml:space="preserve">
+    <value>开启生物识别解锁</value>
+  </data>
+  <data name="Mobile.Lock.BioHintOn" xml:space="preserve">
+    <value>已开启：锁定时可用指纹或面容解锁，失败时仍使用 PIN。</value>
+  </data>
+  <data name="Mobile.Lock.BioHintOff" xml:space="preserve">
+    <value>开启后，锁定时可用指纹或面容快速解锁。</value>
+  </data>
+  <data name="Mobile.Lock.BioNone" xml:space="preserve">
+    <value>尚未录入指纹或面容：请先在系统设置中录入，再开启生物识别解锁。</value>
+  </data>
+  <data name="Mobile.Lock.BioNoHardware" xml:space="preserve">
+    <value>此设备不支持生物识别，无法开启。</value>
+  </data>
+  <data name="Mobile.Lock.BioUnavailable" xml:space="preserve">
+    <value>生物识别暂时不可用，暂时无法开启。</value>
+  </data>
+  <data name="Mobile.Lock.BioEnabled" xml:space="preserve">
+    <value>生物识别解锁已开启</value>
+  </data>
+  <data name="Mobile.Lock.BioDisabled" xml:space="preserve">
+    <value>生物识别解锁已关闭</value>
+  </data>
+  <data name="Mobile.Lock.SaveFailed" xml:space="preserve">
+    <value>保存失败，请重试</value>
+  </data>
+  <data name="Mobile.Lock.EnterUnlock" xml:space="preserve">
+    <value>输入 PIN 解锁</value>
+  </data>
+  <data name="Mobile.Lock.SetNew" xml:space="preserve">
+    <value>设置 PIN（4–6 位数字）</value>
+  </data>
+  <data name="Mobile.Lock.ConfirmNew" xml:space="preserve">
+    <value>再次输入以确认</value>
+  </data>
+  <data name="Mobile.Lock.EnterCurrent" xml:space="preserve">
+    <value>输入当前 PIN</value>
+  </data>
+  <data name="Mobile.Lock.EnterToDisable" xml:space="preserve">
+    <value>输入当前 PIN 以关闭应用锁</value>
+  </data>
+  <data name="Mobile.Lock.EnterForBio" xml:space="preserve">
+    <value>输入 PIN 以开启生物识别解锁</value>
+  </data>
+  <data name="Mobile.Lock.EnterNew" xml:space="preserve">
+    <value>输入新 PIN（4–6 位数字）</value>
+  </data>
+  <data name="Mobile.Lock.Wrong" xml:space="preserve">
+    <value>PIN 不正确，请重试</value>
+  </data>
+  <data name="Mobile.Lock.Mismatch" xml:space="preserve">
+    <value>两次输入不一致，请重新设置</value>
+  </data>
+  <data name="Mobile.Lock.PromptTitle" xml:space="preserve">
+    <value>解锁时光</value>
+  </data>
+  <data name="Mobile.Lock.PromptCancel" xml:space="preserve">
+    <value>使用 PIN</value>
+  </data>
+  <data name="Mobile.Lock.UseBiometric" xml:space="preserve">
+    <value>使用指纹 / 面容解锁</value>
+  </data>
+  <data name="Mobile.Recycle.EmptyState" xml:space="preserve">
+    <value>回收站是空的</value>
+  </data>
+  <data name="Mobile.Recycle.OriginalDate" xml:space="preserve">
+    <value>原日期 {0}</value>
+  </data>
+  <data name="Mobile.Recycle.DeletedAt" xml:space="preserve">
+    <value>删除于 {0:MM-dd HH:mm}</value>
+  </data>
+  <data name="Mobile.Recycle.Untitled" xml:space="preserve">
+    <value>无标题</value>
+  </data>
+  <data name="Mobile.Recycle.Restore" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="Mobile.Recycle.Purge" xml:space="preserve">
+    <value>彻底删除</value>
+  </data>
+  <data name="Mobile.Recycle.ConfirmPurge" xml:space="preserve">
+    <value>确认彻底删除？</value>
+  </data>
+  <data name="Mobile.Recycle.Restored" xml:space="preserve">
+    <value>已恢复</value>
+  </data>
+  <data name="Mobile.Recycle.Purged" xml:space="preserve">
+    <value>已彻底删除</value>
+  </data>
+  <data name="Mobile.Recycle.EmptyBin" xml:space="preserve">
+    <value>清空回收站</value>
+  </data>
+  <data name="Mobile.Recycle.ConfirmEmpty" xml:space="preserve">
+    <value>确认清空回收站？</value>
+  </data>
+  <data name="Mobile.Recycle.Emptied" xml:space="preserve">
+    <value>回收站已清空</value>
+  </data>
+  <data name="Mobile.Recycle.Irreversible" xml:space="preserve">
+    <value>彻底删除后无法恢复。</value>
+  </data>
+  <data name="Vault.LockNow" xml:space="preserve">
+    <value>立即上锁</value>
+  </data>
+  <data name="Vault.CreateTitle" xml:space="preserve">
+    <value>创建保险库</value>
+  </data>
+  <data name="Vault.CreateHint" xml:space="preserve">
+    <value>设置一个主密码。它是打开保险库的唯一钥匙，与应用锁 PIN 完全独立；忘记主密码将无法找回，请务必牢记。</value>
+  </data>
+  <data name="Vault.MasterPlaceholder" xml:space="preserve">
+    <value>主密码（至少 8 个字符）</value>
+  </data>
+  <data name="Vault.Show" xml:space="preserve">
+    <value>显示</value>
+  </data>
+  <data name="Vault.Strength" xml:space="preserve">
+    <value>强度：{0}</value>
+  </data>
+  <data name="Vault.Strength.Empty" xml:space="preserve">
+    <value>未输入</value>
+  </data>
+  <data name="Vault.Strength.VeryWeak" xml:space="preserve">
+    <value>很弱</value>
+  </data>
+  <data name="Vault.Strength.Weak" xml:space="preserve">
+    <value>弱</value>
+  </data>
+  <data name="Vault.Strength.Fair" xml:space="preserve">
+    <value>中</value>
+  </data>
+  <data name="Vault.Strength.Strong" xml:space="preserve">
+    <value>强</value>
+  </data>
+  <data name="Vault.Strength.VeryStrong" xml:space="preserve">
+    <value>很强</value>
+  </data>
+  <data name="Vault.ConfirmMaster" xml:space="preserve">
+    <value>再次输入主密码</value>
+  </data>
+  <data name="Vault.PassphraseHint" xml:space="preserve">
+    <value>建议使用 4 个以上不相关词组成的口令短语：好记，且足够强。</value>
+  </data>
+  <data name="Vault.UnlockTitle" xml:space="preserve">
+    <value>解锁保险库</value>
+  </data>
+  <data name="Vault.Master" xml:space="preserve">
+    <value>主密码</value>
+  </data>
+  <data name="Vault.Unlock" xml:space="preserve">
+    <value>解锁</value>
+  </data>
+  <data name="Vault.UnlockHint" xml:space="preserve">
+    <value>解锁后 5 分钟无操作将自动上锁；切换到后台超过 1 分钟也会上锁。忘记主密码无法找回——数据以主密码加密保存，没有任何后门。</value>
+  </data>
+  <data name="Vault.Search" xml:space="preserve">
+    <value>搜索名称或用户名</value>
+  </data>
+  <data name="Vault.Filter.All" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="Vault.Filter.Favorites" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="Vault.Filter.Recent" xml:space="preserve">
+    <value>最近使用</value>
+  </data>
+  <data name="Vault.ChangeMaster" xml:space="preserve">
+    <value>改主密码</value>
+  </data>
+  <data name="Vault.Empty" xml:space="preserve">
+    <value>还没有条目，点下方「＋ 新建条目」添加第一个账号。</value>
+  </data>
+  <data name="Vault.NewEntry" xml:space="preserve">
+    <value>＋ 新建条目</value>
+  </data>
+  <data name="Vault.Generator" xml:space="preserve">
+    <value>生成器</value>
+  </data>
+  <data name="Vault.BackToList" xml:space="preserve">
+    <value>‹ 返回列表</value>
+  </data>
+  <data name="Vault.Username" xml:space="preserve">
+    <value>用户名</value>
+  </data>
+  <data name="Vault.Copy" xml:space="preserve">
+    <value>复制</value>
+  </data>
+  <data name="Vault.Password" xml:space="preserve">
+    <value>密码</value>
+  </data>
+  <data name="Vault.CopyHint" xml:space="preserve">
+    <value>复制后 30 秒自动从剪贴板清除；显示的密码 30 秒后自动隐藏。</value>
+  </data>
+  <data name="Vault.Url" xml:space="preserve">
+    <value>网址</value>
+  </data>
+  <data name="Vault.Notes" xml:space="preserve">
+    <value>备注</value>
+  </data>
+  <data name="Vault.TitlePlaceholder" xml:space="preserve">
+    <value>名称（如 招商银行）</value>
+  </data>
+  <data name="Vault.UsernamePlaceholder" xml:space="preserve">
+    <value>用户名 / 账号</value>
+  </data>
+  <data name="Vault.Generate" xml:space="preserve">
+    <value>生成</value>
+  </data>
+  <data name="Vault.UrlPlaceholder" xml:space="preserve">
+    <value>网址（可选）</value>
+  </data>
+  <data name="Vault.NotesPlaceholder" xml:space="preserve">
+    <value>备注（可选）</value>
+  </data>
+  <data name="Vault.FavoriteEntry" xml:space="preserve">
+    <value>收藏此条目</value>
+  </data>
+  <data name="Vault.Back" xml:space="preserve">
+    <value>‹ 返回</value>
+  </data>
+  <data name="Vault.Random" xml:space="preserve">
+    <value>随机密码</value>
+  </data>
+  <data name="Vault.Passphrase" xml:space="preserve">
+    <value>口令短语</value>
+  </data>
+  <data name="Vault.Length" xml:space="preserve">
+    <value>长度</value>
+  </data>
+  <data name="Vault.Upper" xml:space="preserve">
+    <value>大写 A-Z</value>
+  </data>
+  <data name="Vault.Lower" xml:space="preserve">
+    <value>小写 a-z</value>
+  </data>
+  <data name="Vault.Digits" xml:space="preserve">
+    <value>数字</value>
+  </data>
+  <data name="Vault.Symbols" xml:space="preserve">
+    <value>符号</value>
+  </data>
+  <data name="Vault.WordCount" xml:space="preserve">
+    <value>词数</value>
+  </data>
+  <data name="Vault.IncludeNumber" xml:space="preserve">
+    <value>包含一个数字</value>
+  </data>
+  <data name="Vault.Regenerate" xml:space="preserve">
+    <value>换一个</value>
+  </data>
+  <data name="Vault.UsePassword" xml:space="preserve">
+    <value>使用此密码</value>
+  </data>
+  <data name="Vault.ChangeTitle" xml:space="preserve">
+    <value>修改主密码</value>
+  </data>
+  <data name="Vault.ChangeHint" xml:space="preserve">
+    <value>只重新加密保险库钥匙，条目数据不需要逐条重加密，瞬间完成。</value>
+  </data>
+  <data name="Vault.CurrentMaster" xml:space="preserve">
+    <value>当前主密码</value>
+  </data>
+  <data name="Vault.NewMaster" xml:space="preserve">
+    <value>新主密码（至少 8 个字符）</value>
+  </data>
+  <data name="Vault.ConfirmNewMaster" xml:space="preserve">
+    <value>再次输入新主密码</value>
+  </data>
+  <data name="Vault.ConfirmChange" xml:space="preserve">
+    <value>确认修改</value>
+  </data>
+  <data name="Vault.Card.None" xml:space="preserve">
+    <value>尚未创建 · 独立主密码加密</value>
+  </data>
+  <data name="Vault.Card.Unlocked" xml:space="preserve">
+    <value>{0} 条 · 已解锁</value>
+  </data>
+  <data name="Vault.Card.Locked" xml:space="preserve">
+    <value>已锁定 · 输入主密码进入</value>
+  </data>
+  <data name="Vault.Enter" xml:space="preserve">
+    <value>进入</value>
+  </data>
+  <data name="Vault.ConfirmDelete" xml:space="preserve">
+    <value>确认删除？</value>
+  </data>
+  <data name="Vault.Error.MasterShort" xml:space="preserve">
+    <value>主密码至少 {0} 个字符（建议用 4 个以上词组成的口令短语）</value>
+  </data>
+  <data name="Vault.Error.MasterMismatch" xml:space="preserve">
+    <value>两次输入的主密码不一致</value>
+  </data>
+  <data name="Vault.Created" xml:space="preserve">
+    <value>保险库已创建</value>
+  </data>
+  <data name="Vault.Error.WrongMaster" xml:space="preserve">
+    <value>主密码不正确</value>
+  </data>
+  <data name="Vault.Error.Throttled" xml:space="preserve">
+    <value>尝试次数过多，请稍后再试</value>
+  </data>
+  <data name="Vault.Error.Missing" xml:space="preserve">
+    <value>保险库不存在</value>
+  </data>
+  <data name="Vault.Error.Wait" xml:space="preserve">
+    <value>连续输错已触发保护，请等待 {0} 秒</value>
+  </data>
+  <data name="Vault.Error.NewShort" xml:space="preserve">
+    <value>新主密码至少 {0} 个字符</value>
+  </data>
+  <data name="Vault.Error.NewMismatch" xml:space="preserve">
+    <value>两次输入的新主密码不一致</value>
+  </data>
+  <data name="Vault.Error.CurrentWrong" xml:space="preserve">
+    <value>当前主密码不正确</value>
+  </data>
+  <data name="Vault.MasterChanged" xml:space="preserve">
+    <value>主密码已修改</value>
+  </data>
+  <data name="Vault.CopiedPassword" xml:space="preserve">
+    <value>密码已复制，30 秒后自动从剪贴板清除</value>
+  </data>
+  <data name="Vault.CopiedUsername" xml:space="preserve">
+    <value>用户名已复制</value>
+  </data>
+  <data name="Vault.Error.NeedName" xml:space="preserve">
+    <value>请至少填写名称或用户名</value>
+  </data>
+  <data name="Vault.Session" xml:space="preserve">
+    <value>已解锁 · {0:00}:{1:00} 后自动上锁</value>
+  </data>
+  <data name="Vault.Untitled" xml:space="preserve">
+    <value>（无标题）</value>
+  </data>
+  <data name="Vault.UntitledHost" xml:space="preserve">
+    <value>（未命名）</value>
+  </data>
+  <data name="Vault.Auth.PrivateKey" xml:space="preserve">
+    <value>私钥</value>
+  </data>
+  <data name="Vault.HostMissing" xml:space="preserve">
+    <value>主机不存在或保险库已锁定</value>
+  </data>
+  <data name="Vault.ServerBadge" xml:space="preserve">
+    <value>服务器</value>
+  </data>
+  <data name="About.Back" xml:space="preserve">
+    <value>‹ 返回</value>
+  </data>
+  <data name="About.Website" xml:space="preserve">
+    <value>软件官网</value>
+  </data>
+  <data name="About.Weibo" xml:space="preserve">
+    <value>软件微博</value>
+  </data>
+  <data name="About.Changelog" xml:space="preserve">
+    <value>更新日志</value>
+  </data>
+  <data name="About.Faq" xml:space="preserve">
+    <value>常见问题</value>
+  </data>
+  <data name="About.Feedback" xml:space="preserve">
+    <value>问题反馈</value>
+  </data>
+  <data name="About.Privacy" xml:space="preserve">
+    <value>隐私说明</value>
+  </data>
+  <data name="About.Licenses" xml:space="preserve">
+    <value>开源许可与致谢</value>
+  </data>
+  <data name="About.Licenses.Intro" xml:space="preserve">
+    <value>时光的构建离不开以下开源组件，谨此致谢。各组件的许可证全文可点开查看。</value>
+  </data>
+  <data name="About.License.Meta" xml:space="preserve">
+    <value>版本 {0} · {1} 许可证</value>
+  </data>
+  <data name="About.License.SqliteNote" xml:space="preserve">
+    <value>其底层 SQLite 本体为公共领域（public domain）。</value>
+  </data>
+  <data name="About.License.Detail" xml:space="preserve">
+    <value>许可详情</value>
+  </data>
+  <data name="About.Section.Home" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="About.Feedback.Body" xml:space="preserve">
+    <value>使用时光时遇到任何问题或疑问，或者有想对我们说的建议，都欢迎发邮件到我们的客服邮箱。我们会认真阅读，并尽快回复你。感谢你的支持！</value>
+  </data>
+  <data name="About.Feedback.Warning" xml:space="preserve">
+    <value>小提示：邮件里请不要附带主密码、私钥或日记原文。</value>
+  </data>
+  <data name="About.Feedback.Send" xml:space="preserve">
+    <value>发送邮件 ›</value>
+  </data>
+  <data name="About.Feedback.CopyEmail" xml:space="preserve">
+    <value>复制邮箱</value>
+  </data>
+  <data name="About.Feedback.GotIt" xml:space="preserve">
+    <value>知道了</value>
+  </data>
+  <data name="About.Feedback.EmailCopied" xml:space="preserve">
+    <value>邮箱已复制</value>
+  </data>
+  <data name="About.Feedback.Subject" xml:space="preserve">
+    <value>时光 Shiguang 问题反馈</value>
+  </data>
+  <data name="About.Website.Soon" xml:space="preserve">
+    <value>官网即将上线，敬请期待</value>
+  </data>
+  <data name="About.Weibo.Soon" xml:space="preserve">
+    <value>官方微博即将上线，敬请期待</value>
+  </data>
+  <data name="About.Feedback.NoMail" xml:space="preserve">
+    <value>没有找到可用的邮件应用。你也可以手动发邮件到我们的客服邮箱：</value>
+  </data>
+  <data name="About.Faq.MasterPassword.Question" xml:space="preserve">
+    <value>保险库的主密码忘了怎么办？</value>
+  </data>
+  <data name="About.Faq.MasterPassword.Answer" xml:space="preserve">
+    <value>无法找回——这是有意的设计决定。主密码经 Argon2id 派生出加密密钥，开发者与任何服务器都不持有它，保险库条目只能由主密码解开。当前版本没有提供单独重置保险库的入口，忘记主密码后，保险库中的条目将无法再被解密打开，请务必牢记主密码。
+另外请区分两个概念：应用锁的 PIN 只是进入应用的门锁，忘记 PIN 不影响数据本身；主密码才是保险库加密的钥匙，两者完全独立。</value>
+  </data>
+  <data name="About.Faq.HostFingerprint.Question" xml:space="preserve">
+    <value>SSH 连接时弹出「主机指纹」确认是什么意思？</value>
+  </data>
+  <data name="About.Faq.HostFingerprint.Answer" xml:space="preserve">
+    <value>这是 SSH 的首次信任（TOFU）机制。每台服务器都有一把主机密钥，它的 SHA256 指纹就像服务器的身份证号。首次连接时，时光还没有记录过这台服务器的指纹，需要你核对后确认信任；确认后指纹会保存在本机，之后每次连接都会自动比对，指纹对不上就拦截连接，防止你连到冒充的服务器。</value>
+  </data>
+  <data name="About.Faq.FingerprintChanged.Question" xml:space="preserve">
+    <value>提示「主机指纹已变更」该怎么办？</value>
+  </data>
+  <data name="About.Faq.FingerprintChanged.Answer" xml:space="preserve">
+    <value>先不要急着点信任。指纹变更可能来自正当原因——服务器重装系统、管理员更换了主机密钥；也可能是连接被劫持。建议先通过其他渠道（服务商控制台、管理员、或在服务器本机执行 ssh-keygen 查看指纹）核实新指纹确实属于你的服务器，确认是本人或管理员的操作之后，再接受新指纹。无法核实时不要接受。</value>
+  </data>
+  <data name="About.Faq.Storage.Question" xml:space="preserve">
+    <value>我的日记和密码都存在哪儿？</value>
+  </data>
+  <data name="About.Faq.Storage.Answer" xml:space="preserve">
+    <value>都保存在这台设备的应用数据目录里，不经过任何服务器。日记以本地数据库形式存储；保险库中的条目更进一步，是经 AES-256-GCM 加密后的密文，没有主密码解不开。卸载应用或清除应用数据会一并删除这些数据，重要内容请用「我」页的导出功能自行备份。</value>
+  </data>
+  <data name="About.Faq.Migration.Question" xml:space="preserve">
+    <value>换手机了，数据怎么迁移？</value>
+  </data>
+  <data name="About.Faq.Migration.Answer" xml:space="preserve">
+    <value>当前版本可以用「我」页的备份导出，把全部日记导成一个 Markdown 文件，在新设备上留存查阅。需要如实说明：WebDAV 同步尚未上线，应用内还没有一键迁入新设备的功能——同步功能上线后，这条说明会随版本更新。</value>
+  </data>
+  <data name="About.Faq.Restore.Question" xml:space="preserve">
+    <value>删除的日记能恢复吗？</value>
+  </data>
+  <data name="About.Faq.Restore.Answer" xml:space="preserve">
+    <value>可以，在回收站里恢复。日记删除后先进入回收站，恢复后回到原位置；一旦在回收站里彻底删除或清空回收站，条目即永久删除、无法恢复。目前版本中，条目引用的附件文件不会随条目一同清理，这一点会在后续版本完善。</value>
+  </data>
+  <data name="About.Faq.SshSecrets.Question" xml:space="preserve">
+    <value>SSH 的密码和私钥存在哪里？</value>
+  </data>
+  <data name="About.Faq.SshSecrets.Answer" xml:space="preserve">
+    <value>只存在保险库的密文里，和其他保险库条目一样经 AES-256-GCM 加密保存。每次连接时才在内存中临时解密出凭据供本次连接使用，连接流程结束后即从内存抹除；保险库上锁时，服务器列表不可见，也不能发起新连接。</value>
+  </data>
+  <data name="About.Faq.AuthRejected.Question" xml:space="preserve">
+    <value>为什么连接服务器失败、提示认证被拒绝？</value>
+  </data>
+  <data name="About.Faq.AuthRejected.Answer" xml:space="preserve">
+    <value>可以按这个顺序自查：① 确认服务器地址、端口填写无误，手机网络能到达这台服务器；② 确认账号、密码无误（注意大小写与多余空格）；③ 使用私钥登录时，确认私钥格式受支持（OpenSSH / PKCS#8 / PEM，PuTTY 的 .ppk 需先导出转换）、加密私钥的口令填写正确；④ 留意错误提示的类别——网络不可达、认证被拒绝、主机指纹变更是三种完全不同的问题；⑤ 用同一账号在电脑上试连一次，能连通说明服务器与凭据无误，问题多半出在手机端的填写上。</value>
+  </data>
+  <data name="About.Privacy.Local" xml:space="preserve">
+    <value>本地优先。你的日记、设置与保险库数据都保存在这台设备的应用数据目录中，时光没有服务器端存储，不经手你的内容。</value>
+  </data>
+  <data name="About.Privacy.NoAccount" xml:space="preserve">
+    <value>无账号、不收集。当前版本没有账号体系，不收集使用统计，不包含行为分析组件，你的使用过程不会被上报到任何地方。</value>
+  </data>
+  <data name="About.Privacy.Vault" xml:space="preserve">
+    <value>保险库的加密方式。主密码经 Argon2id 算法派生密钥，保险库条目以 AES-256-GCM 加密存储。主密码不以任何形式离开这台设备，我们无法读取、也无法替你找回。</value>
+  </data>
+  <data name="About.Privacy.Ssh" xml:space="preserve">
+    <value>SSH 凭据。服务器的密码与私钥只保存在保险库的密文中，连接时才在内存中临时解密、使用后抹除；服务器的主机指纹保存在本机，仅用于连接时的身份比对。</value>
+  </data>
+  <data name="About.Privacy.Sync" xml:space="preserve">
+    <value>同步现状。当前版本尚未提供云同步（WebDAV 在规划中）。「我」页的备份导出由你手动完成、手动保管，导出文件不经过我们。</value>
+  </data>
 </root>

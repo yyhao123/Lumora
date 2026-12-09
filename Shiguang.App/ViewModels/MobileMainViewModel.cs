@@ -690,7 +690,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IsServersOpen = true;
         if (!await Servers.EditHostByIdAsync(hostId))
         {
-            await ShowToastAsync("主机不存在或保险库已锁定");
+            await ShowToastAsync(LocalizationService.Instance.GetString("Vault.HostMissing"));
         }
     }
 
