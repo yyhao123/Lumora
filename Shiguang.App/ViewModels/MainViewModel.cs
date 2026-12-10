@@ -830,6 +830,89 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
     }
 
+    // ---- Insert menu: tables (phase 1) ----
+    // The table commands run on the active document surface
+    // through the one editor-command channel (rich: JS exec;
+    // Vditor: insertValue / page tableOp; native: source
+    // transform). The row/column/delete commands are no-ops
+    // outside a table — the menu hides them there — so no guard
+    // beyond an open entry is needed.
+
+    [RelayCommand]
+    private void InsertTable()
+    {
+        if (!DiaryEditor.HasEntry)
+        {
+            SetStatus("Shell.Status.OpenEntryFirst");
+            return;
+        }
+
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableInsert);
+    }
+
+    [RelayCommand]
+    private void InsertTableRowAbove()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableRowAbove);
+        }
+    }
+
+    [RelayCommand]
+    private void InsertTableRowBelow()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableRowBelow);
+        }
+    }
+
+    [RelayCommand]
+    private void InsertTableColumnLeft()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableColumnLeft);
+        }
+    }
+
+    [RelayCommand]
+    private void InsertTableColumnRight()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableColumnRight);
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteTableRow()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableRowDelete);
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteTableColumn()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableColumnDelete);
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteTable()
+    {
+        if (DiaryEditor.HasEntry)
+        {
+            DiaryEditor.RequestEditorCommand(EditorCommands.TableDelete);
+        }
+    }
+
     // ---- Format menu (font family / size are set directly on DiaryEditor) ----
 
     [RelayCommand]

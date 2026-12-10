@@ -75,6 +75,23 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     }
 
     /// <summary>
+    /// Whether the caret sits inside a table on the active surface
+    /// (tables phase 1). The view aggregates the three surfaces'
+    /// table-state reports into this one property and mirrors it
+    /// onto the view-model, so the desktop Insert menu and the
+    /// mobile insert bar bind one flag for the table-operation
+    /// group's visibility. Defaults to false.
+    /// </summary>
+    public static readonly StyledProperty<bool> IsCaretInTableProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(IsCaretInTable), defaultValue: false);
+
+    public bool IsCaretInTable
+    {
+        get => GetValue(IsCaretInTableProperty);
+        set => SetValue(IsCaretInTableProperty, value);
+    }
+
+    /// <summary>
     /// Enables the desktop paper card for rich text and the document
     /// workspace for Vditor. Mobile uses its own full-width layout.
     /// </summary>
@@ -163,10 +180,13 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         InitializeComponent();
         _richSurface = new RichTextSurfaceAdapter(EditorWebView, this);
         _richSurface.SelectionStateChanged += (_, state) => ApplyToolbarState(state);
+        _richSurface.TableStateChanged += OnSurfaceTableStateChanged;
         _vditorSurface = new VditorSurfaceAdapter(VditorWebView, this, () => IsVditorMarkdownActive);
+        _vditorSurface.TableStateChanged += OnSurfaceTableStateChanged;
         _nativeSurface = new NativeMarkdownSurfaceAdapter(
             NativeMdTextBox, NativeMdPreviewWebView, NativeMdPreviewToggle, this,
             () => UseNativeMarkdownSurface, () => IsNativeMarkdownActive);
+        _nativeSurface.TableStateChanged += OnSurfaceTableStateChanged;
         _nativeSurface.PreviewStateChanged += (_, _) => ApplyDocumentSurfaceState();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
@@ -179,6 +199,55 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(SettingKeys.DefaultAutoSaveIntervalSeconds) };
         _autoSaveTimer.Tick += OnAutoSaveTimerTick;
         _autoSaveTimer.Start();
+    }
+
+    /// <summary>
+    /// One surface reported the caret entering or leaving a table.
+    /// Only the active surface's report counts — a hidden page's
+    /// stale state must never flip the operation group.
+    /// </summary>
+    private void OnSurfaceTableStateChanged(object? sender, bool inTable)
+    {
+        if (!ReferenceEquals(sender, ActiveSurface))
+        {
+            return;
+        }
+
+        SetCaretInTable(inTable);
+    }
+
+    /// <summary>
+    /// Re-asks the active surface for its in-table state (surface
+    /// switches, mode switches and entry loads): the event channel
+    /// only fires on change, so a switch needs an explicit query.
+    /// </summary>
+    private async Task RefreshTableStateAsync()
+    {
+        bool inTable;
+        try
+        {
+            inTable = await ActiveSurface.IsCaretInTableAsync();
+        }
+        catch
+        {
+            inTable = false;
+        }
+
+        SetCaretInTable(inTable);
+    }
+
+    private void SetCaretInTable(bool value)
+    {
+        if (IsCaretInTable == value && _currentViewModel?.IsCaretInTable == value)
+        {
+            return;
+        }
+
+        IsCaretInTable = value;
+        if (_currentViewModel is not null)
+        {
+            _currentViewModel.IsCaretInTable = value;
+        }
     }
 
     DiaryEditorViewModel? IDocumentSurfaceHost.ViewModel => _currentViewModel;
@@ -351,6 +420,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         if (_currentViewModel is null)
         {
             _nativeSurface.ResetHistory();
+            SetCaretInTable(false);
             return;
         }
 
@@ -363,6 +433,8 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         _currentViewModel.TextInsertRequested += OnTextInsertRequested;
         _currentViewModel.ThemePaletteChanged += OnThemePaletteChanged;
         _nativeSurface.ResetHistory();
+        SetCaretInTable(false);
+        _ = RefreshTableStateAsync();
         ApplyModeSwitchPromptOverlayState();
         ApplyAutoSaveSettings();
         _ = _richSurface.ApplyDocumentAsync();
@@ -464,6 +536,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         await _nativeSurface.OnDocumentReloadedAsync();
         await _richSurface.OnDocumentReloadedAsync();
         await _vditorSurface.OnDocumentReloadedAsync();
+        await RefreshTableStateAsync();
     }
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -477,6 +550,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         {
             ApplyDocumentSurfaceState();
             _ = _vditorSurface.ApplyDocumentAsync();
+            _ = RefreshTableStateAsync();
         }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownSource))

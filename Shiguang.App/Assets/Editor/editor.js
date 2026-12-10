@@ -37,7 +37,15 @@
     Numbered: 'numbered',
     Quote: 'quote',
     Code: 'code',
-    Divider: 'divider'
+    Divider: 'divider',
+    TableInsert: 'insert-table',
+    TableRowAbove: 'insert-table-row-above',
+    TableRowBelow: 'insert-table-row-below',
+    TableColumnLeft: 'insert-table-column-left',
+    TableColumnRight: 'insert-table-column-right',
+    TableRowDelete: 'delete-table-row',
+    TableColumnDelete: 'delete-table-column',
+    TableDelete: 'delete-table'
   };
 
   function postMessage(message) {
@@ -97,13 +105,189 @@
         bullet: listAncestor === 'ul',
         numbered: listAncestor === 'ol',
         quote: blockTag === 'blockquote',
-        code: blockTag === 'pre'
+        code: blockTag === 'pre',
+        inTable: findAncestorTag(anchor, ['table']) !== null
       }
     });
   }
 
   function decodeBase64(value) {
     return decodeURIComponent(escape(window.atob(value)));
+  }
+
+  // ---- Tables (phase 1) ------------------------------------------
+  // Row/column/delete operations are direct DOM edits (there is no
+  // execCommand for them), so they are NOT on execCommand's undo
+  // stack: Ctrl+Z after one undoes the last text edit instead.
+  // The change notification still fires (exec() calls
+  // notifyChange), so auto-save always takes the current DOM and
+  // no data is lost — the difference is behaviour, stated, not
+  // hidden. InsertTable uses insertHTML, which IS undoable.
+  function caretCell() {
+    const selection = document.getSelection();
+    if (!selection || !selection.anchorNode) {
+      return null;
+    }
+    let node = selection.anchorNode.nodeType === Node.TEXT_NODE
+      ? selection.anchorNode.parentElement
+      : selection.anchorNode;
+    while (node && node !== editor) {
+      if (node.tagName === 'TD' || node.tagName === 'TH') {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function placeCaretAtStart(node) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    range.collapse(true);
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function emptyRowLike(row) {
+    const clone = row.cloneNode(false);
+    Array.from(row.cells).forEach(() => {
+      const cell = document.createElement('td');
+      cell.innerHTML = '<br>';
+      clone.appendChild(cell);
+    });
+    return clone;
+  }
+
+  function insertTableRow(above) {
+    const cell = caretCell();
+    if (!cell) {
+      return;
+    }
+    const row = cell.parentElement;
+    const fresh = emptyRowLike(row);
+    if (above) {
+      row.parentElement.insertBefore(fresh, row);
+    } else {
+      row.parentElement.insertBefore(fresh, row.nextSibling);
+    }
+    placeCaretAtStart(fresh.cells[0]);
+  }
+
+  function insertTableColumn(left) {
+    const cell = caretCell();
+    if (!cell) {
+      return;
+    }
+    const index = cell.cellIndex;
+    const table = cell.closest('table');
+    Array.from(table.rows).forEach(row => {
+      const fresh = document.createElement(row.cells[0].tagName === 'TH' && row.rowIndex === 0 ? 'th' : 'td');
+      fresh.innerHTML = '<br>';
+      const anchor = row.cells[index];
+      if (left) {
+        row.insertBefore(fresh, anchor);
+      } else {
+        row.insertBefore(fresh, anchor ? anchor.nextSibling : null);
+      }
+    });
+    const target = table.rows[cell.parentElement.rowIndex].cells[left ? index : index + 1];
+    if (target) {
+      placeCaretAtStart(target);
+    }
+  }
+
+  function deleteTableRow() {
+    const cell = caretCell();
+    if (!cell) {
+      return;
+    }
+    const row = cell.parentElement;
+    const table = cell.closest('table');
+    const rowIndex = row.rowIndex;
+    row.remove();
+    if (table.rows.length === 0) {
+      removeTable(table);
+      return;
+    }
+    const survivor = table.rows[Math.min(rowIndex, table.rows.length - 1)];
+    if (survivor && survivor.cells[0]) {
+      placeCaretAtStart(survivor.cells[0]);
+    }
+  }
+
+  function deleteTableColumn() {
+    const cell = caretCell();
+    if (!cell) {
+      return;
+    }
+    const index = cell.cellIndex;
+    const table = cell.closest('table');
+    Array.from(table.rows).forEach(row => {
+      if (row.cells[index]) {
+        row.cells[index].remove();
+      }
+    });
+    if (table.rows.length === 0 || table.rows[0].cells.length === 0) {
+      removeTable(table);
+      return;
+    }
+    const row = table.rows[cell.parentElement.rowIndex] || table.rows[table.rows.length - 1];
+    const survivor = row.cells[Math.min(index, row.cells.length - 1)];
+    if (survivor) {
+      placeCaretAtStart(survivor);
+    }
+  }
+
+  function removeTable(table) {
+    // Leave an empty paragraph where the table was so the caret
+    // has somewhere to land (and the document keeps its shape).
+    const paragraph = document.createElement('p');
+    paragraph.innerHTML = '<br>';
+    table.parentElement.insertBefore(paragraph, table);
+    table.remove();
+    placeCaretAtStart(paragraph);
+  }
+
+  function insertTable() {
+    const cells = '<td><br></td><td><br></td><td><br></td>';
+    const row = `<tr>${cells}</tr>`;
+    document.execCommand('insertHTML', false,
+      `<table><tbody><tr><td id="__sg_table_anchor__"><br></td><td><br></td><td><br></td></tr>${row}${row}</tbody></table><p><br></p>`);
+    const anchor = editor.querySelector('#__sg_table_anchor__');
+    if (anchor) {
+      anchor.removeAttribute('id');
+      placeCaretAtStart(anchor);
+    }
+  }
+
+  // Tab inside a table cell moves between cells instead of leaving
+  // the editor; Tab in the last cell appends a row (the common
+  // editor behaviour). Shift+Tab moves backwards.
+  function handleTableTab(event) {
+    const cell = caretCell();
+    if (!cell) {
+      return false;
+    }
+    event.preventDefault();
+    const table = cell.closest('table');
+    const cells = Array.from(table.querySelectorAll('td, th'));
+    const index = cells.indexOf(cell);
+    if (event.shiftKey) {
+      if (index > 0) {
+        placeCaretAtStart(cells[index - 1]);
+      }
+      return true;
+    }
+    if (index < cells.length - 1) {
+      placeCaretAtStart(cells[index + 1]);
+      return true;
+    }
+    const lastRow = table.rows[table.rows.length - 1];
+    const fresh = emptyRowLike(lastRow);
+    lastRow.parentElement.appendChild(fresh);
+    placeCaretAtStart(fresh.cells[0]);
+    return true;
   }
 
   // The exec() command table: one handler per EditorCommand value.
@@ -121,7 +305,20 @@
     [EditorCommand.Numbered]: () => document.execCommand('insertOrderedList'),
     [EditorCommand.Quote]: () => document.execCommand('formatBlock', false, 'blockquote'),
     [EditorCommand.Code]: () => document.execCommand('insertHTML', false, '<pre><code>code</code></pre><p><br></p>'),
-    [EditorCommand.Divider]: () => document.execCommand('insertHTML', false, '<hr /><p><br></p>')
+    [EditorCommand.Divider]: () => document.execCommand('insertHTML', false, '<hr /><p><br></p>'),
+    [EditorCommand.TableInsert]: () => insertTable(),
+    [EditorCommand.TableRowAbove]: () => insertTableRow(true),
+    [EditorCommand.TableRowBelow]: () => insertTableRow(false),
+    [EditorCommand.TableColumnLeft]: () => insertTableColumn(true),
+    [EditorCommand.TableColumnRight]: () => insertTableColumn(false),
+    [EditorCommand.TableRowDelete]: () => deleteTableRow(),
+    [EditorCommand.TableColumnDelete]: () => deleteTableColumn(),
+    [EditorCommand.TableDelete]: () => {
+      const cell = caretCell();
+      if (cell) {
+        removeTable(cell.closest('table'));
+      }
+    }
   };
 
   // The host-callable surface. C# invokes exactly these functions,
@@ -135,6 +332,9 @@
     getContent() {
       ensureDocumentShape();
       return editor.innerHTML;
+    },
+    isCaretInTable() {
+      return caretCell() !== null;
     },
     setAppearance(fontFamily, fontSize) {
       const family = fontFamily === 'Default'
@@ -226,6 +426,12 @@
   editor.addEventListener('input', notifyChange);
   editor.addEventListener('keyup', notifySelectionState);
   editor.addEventListener('mouseup', notifySelectionState);
+  editor.addEventListener('keydown', event => {
+    if (event.key === 'Tab' && handleTableTab(event)) {
+      notifyChange();
+      notifySelectionState();
+    }
+  });
   editor.addEventListener('focus', notifySelectionState);
   document.addEventListener('selectionchange', () => {
     if (document.activeElement === editor) {

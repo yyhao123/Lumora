@@ -199,6 +199,32 @@
                       Command="{Binding InsertImageCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Attachment}"
                       Command="{Binding InsertAttachmentCommand}" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.Table}">
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableInsert}"
+                        Command="{Binding InsertTableCommand}" />
+              <Separator IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableRowAbove}"
+                        Command="{Binding InsertTableRowAboveCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableRowBelow}"
+                        Command="{Binding InsertTableRowBelowCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableColumnLeft}"
+                        Command="{Binding InsertTableColumnLeftCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableColumnRight}"
+                        Command="{Binding InsertTableColumnRightCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableRowDelete}"
+                        Command="{Binding DeleteTableRowCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableColumnDelete}"
+                        Command="{Binding DeleteTableColumnCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+              <MenuItem Header="{localize:Loc Desktop.Menu.TableDelete}"
+                        Command="{Binding DeleteTableCommand}"
+                        IsVisible="{Binding DiaryEditor.IsCaretInTable}" />
+            </MenuItem>
           </MenuItem>
           <MenuItem Header="{localize:Loc Desktop.Menu.Format}">
             <MenuItem Header="{localize:Loc Desktop.Menu.FontFamily}"

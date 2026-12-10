@@ -81,6 +81,19 @@ public static class EditorCommands
     public const string Quote = "quote";
     public const string Code = "code";
     public const string Divider = "divider";
+
+    // Tables (phase 1): insert + row/column/delete operations.
+    // The rich surface runs them as JS DOM operations (see
+    // ExecHandlers in editor.js); the Markdown surfaces translate
+    // the same names to source transforms.
+    public const string TableInsert = "insert-table";
+    public const string TableRowAbove = "insert-table-row-above";
+    public const string TableRowBelow = "insert-table-row-below";
+    public const string TableColumnLeft = "insert-table-column-left";
+    public const string TableColumnRight = "insert-table-column-right";
+    public const string TableRowDelete = "delete-table-row";
+    public const string TableColumnDelete = "delete-table-column";
+    public const string TableDelete = "delete-table";
 }
 
 /// <summary>
@@ -124,4 +137,7 @@ public sealed class EditorSelectionState
     public bool Quote { get; set; }
 
     public bool Code { get; set; }
+
+    /// <summary>Whether the caret sits inside a &lt;table&gt; (tables phase 1: drives the table-operation group's visibility).</summary>
+    public bool InTable { get; set; }
 }

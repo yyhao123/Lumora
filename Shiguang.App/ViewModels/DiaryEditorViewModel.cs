@@ -77,6 +77,15 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _editorModeText = string.Empty;
 
+    /// <summary>
+    /// Whether the caret sits inside a table (tables phase 1).
+    /// Written by the hosting view from the active surface's table
+    /// state; read by the desktop Insert menu and the mobile insert
+    /// bar to show the table-operation group only while in a table.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isCaretInTable;
+
     /// <summary>True while the open entry is authored as Markdown source (Phase 2 package D).</summary>
     [ObservableProperty]
     private bool _isMarkdownMode;

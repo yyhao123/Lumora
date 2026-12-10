@@ -110,6 +110,26 @@
       padding-left: 18px;
     }
 
+    /* Tables (phase 1): dark bordered, Sg semantic colours; the
+       table never overflows the editing width — cells wrap. */
+    #editor table {
+      border-collapse: collapse;
+      max-width: 100%;
+      margin: 0 0 14px;
+    }
+
+    #editor th,
+    #editor td {
+      border: 1px solid var(--sg-divider);
+      padding: 6px 10px;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+
+    #editor th {
+      background: var(--sg-code-bg);
+    }
+
   </style>
 </head>
 <body>

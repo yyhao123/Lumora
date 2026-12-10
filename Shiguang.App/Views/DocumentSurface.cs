@@ -98,6 +98,21 @@ public interface IDocumentSurface
     /// <summary>Insert plain text at the surface's caret.</summary>
     Task InsertTextAsync(string text);
 
+    /// <summary>
+    /// Whether the caret currently sits inside a table (tables
+    /// phase 1: the table-operation group shows only while this is
+    /// true). The WebView surfaces answer from the live page; the
+    /// native surface from its caret and source.
+    /// </summary>
+    Task<bool> IsCaretInTableAsync();
+
+    /// <summary>
+    /// Raised when the caret's in-table state changes. The host
+    /// view listens on every surface and reflects the active
+    /// surface's state onto the table-operation group's visibility.
+    /// </summary>
+    event EventHandler<bool>? TableStateChanged;
+
     /// <summary>Insert an uploaded image at the surface's caret, in the surface's own form.</summary>
     Task InsertImageAsync(EditorImageInsertResult result);
 

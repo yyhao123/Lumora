@@ -205,6 +205,33 @@
   <data name="Desktop.Menu.ShowFavorites" xml:space="preserve">
     <value>只看收藏(_F)</value>
   </data>
+  <data name="Desktop.Menu.Table" xml:space="preserve">
+    <value>表格</value>
+  </data>
+  <data name="Desktop.Menu.TableInsert" xml:space="preserve">
+    <value>插入表格</value>
+  </data>
+  <data name="Desktop.Menu.TableRowAbove" xml:space="preserve">
+    <value>在上方插入行</value>
+  </data>
+  <data name="Desktop.Menu.TableRowBelow" xml:space="preserve">
+    <value>在下方插入行</value>
+  </data>
+  <data name="Desktop.Menu.TableColumnLeft" xml:space="preserve">
+    <value>在左侧插入列</value>
+  </data>
+  <data name="Desktop.Menu.TableColumnRight" xml:space="preserve">
+    <value>在右侧插入列</value>
+  </data>
+  <data name="Desktop.Menu.TableRowDelete" xml:space="preserve">
+    <value>删除行</value>
+  </data>
+  <data name="Desktop.Menu.TableColumnDelete" xml:space="preserve">
+    <value>删除列</value>
+  </data>
+  <data name="Desktop.Menu.TableDelete" xml:space="preserve">
+    <value>删除表格</value>
+  </data>
   <data name="Desktop.Menu.Tools" xml:space="preserve">
     <value>工具(_T)</value>
   </data>
@@ -816,6 +843,30 @@
   </data>
   <data name="Mobile.Editor.WordCount" xml:space="preserve">
     <value>字数 {0}</value>
+  </data>
+  <data name="Mobile.Editor.Table" xml:space="preserve">
+    <value>表格</value>
+  </data>
+  <data name="Mobile.Editor.TableRowAbove" xml:space="preserve">
+    <value>上方插行</value>
+  </data>
+  <data name="Mobile.Editor.TableRowBelow" xml:space="preserve">
+    <value>下方插行</value>
+  </data>
+  <data name="Mobile.Editor.TableColumnLeft" xml:space="preserve">
+    <value>左侧插列</value>
+  </data>
+  <data name="Mobile.Editor.TableColumnRight" xml:space="preserve">
+    <value>右侧插列</value>
+  </data>
+  <data name="Mobile.Editor.TableRowDelete" xml:space="preserve">
+    <value>删除行</value>
+  </data>
+  <data name="Mobile.Editor.TableColumnDelete" xml:space="preserve">
+    <value>删除列</value>
+  </data>
+  <data name="Mobile.Editor.TableDelete" xml:space="preserve">
+    <value>删除表</value>
   </data>
   <data name="Mobile.Excerpt.Badge" xml:space="preserve">
     <value>书摘</value>

@@ -205,6 +205,33 @@
   <data name="Desktop.Menu.ShowFavorites" xml:space="preserve">
     <value>Show _Favorites</value>
   </data>
+  <data name="Desktop.Menu.Table" xml:space="preserve">
+    <value>Table</value>
+  </data>
+  <data name="Desktop.Menu.TableInsert" xml:space="preserve">
+    <value>Insert Table</value>
+  </data>
+  <data name="Desktop.Menu.TableRowAbove" xml:space="preserve">
+    <value>Insert Row Above</value>
+  </data>
+  <data name="Desktop.Menu.TableRowBelow" xml:space="preserve">
+    <value>Insert Row Below</value>
+  </data>
+  <data name="Desktop.Menu.TableColumnLeft" xml:space="preserve">
+    <value>Insert Column Left</value>
+  </data>
+  <data name="Desktop.Menu.TableColumnRight" xml:space="preserve">
+    <value>Insert Column Right</value>
+  </data>
+  <data name="Desktop.Menu.TableRowDelete" xml:space="preserve">
+    <value>Delete Row</value>
+  </data>
+  <data name="Desktop.Menu.TableColumnDelete" xml:space="preserve">
+    <value>Delete Column</value>
+  </data>
+  <data name="Desktop.Menu.TableDelete" xml:space="preserve">
+    <value>Delete Table</value>
+  </data>
   <data name="Desktop.Menu.Tools" xml:space="preserve">
     <value>_Tools</value>
   </data>
@@ -816,6 +843,30 @@
   </data>
   <data name="Mobile.Editor.WordCount" xml:space="preserve">
     <value>Words {0}</value>
+  </data>
+  <data name="Mobile.Editor.Table" xml:space="preserve">
+    <value>Table</value>
+  </data>
+  <data name="Mobile.Editor.TableRowAbove" xml:space="preserve">
+    <value>Row Above</value>
+  </data>
+  <data name="Mobile.Editor.TableRowBelow" xml:space="preserve">
+    <value>Row Below</value>
+  </data>
+  <data name="Mobile.Editor.TableColumnLeft" xml:space="preserve">
+    <value>Column Left</value>
+  </data>
+  <data name="Mobile.Editor.TableColumnRight" xml:space="preserve">
+    <value>Column Right</value>
+  </data>
+  <data name="Mobile.Editor.TableRowDelete" xml:space="preserve">
+    <value>Delete Row</value>
+  </data>
+  <data name="Mobile.Editor.TableColumnDelete" xml:space="preserve">
+    <value>Delete Column</value>
+  </data>
+  <data name="Mobile.Editor.TableDelete" xml:space="preserve">
+    <value>Delete Table</value>
   </data>
   <data name="Mobile.Excerpt.Badge" xml:space="preserve">
     <value>Excerpt</value>

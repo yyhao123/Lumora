@@ -49,8 +49,8 @@ public static class HtmlDocumentBuilder
                 a { color: {{palette.Accent}}; }
                 img { display: block; max-width: 100%; margin: 14px 0; border-radius: 4px; }
                 ul, ol { margin: 0 0 14px 20px; padding-left: 18px; }
-                table { border-collapse: collapse; margin: 0 0 14px; }
-                th, td { border: 1px solid {{palette.Divider}}; padding: 6px 10px; }
+                table { border-collapse: collapse; margin: 0 0 14px; max-width: 100%; }
+                th, td { border: 1px solid {{palette.Divider}}; padding: 6px 10px; word-break: break-word; overflow-wrap: anywhere; }
               </style>
             </head>
             <body>
