@@ -14,17 +14,19 @@ namespace Shiguang.Core.Services;
 /// content is HTML, and the converter covers the constructs the editor
 /// produces — paragraphs, line breaks, headings, bold / italic /
 /// strikethrough, ordered and unordered lists, quotes, code blocks,
-/// inline code, links, dividers and images (kept as their stored
-/// "attachments/…" relative reference). Legacy plain-text / markdown
-/// content (not starting with '&lt;') passes through unchanged.
+/// inline code, links, dividers, images (kept as their stored
+/// "attachments/…" relative reference) and tables (HTML
+/// &lt;table&gt; → GFM pipe table, first row as header).
+/// Legacy plain-text / markdown content (not starting with '&lt;')
+/// passes through unchanged.
 ///
 /// <see cref="ConvertBody"/> is also the rich-text → Markdown
 /// conversion used by the editor's mode switch (Phase 2 package D).
 /// Its degradation rules are the documented contract of that switch:
 /// inline styles with no Markdown equivalent (underline, text color,
 /// font size) are dropped keeping the text; nested lists are
-/// flattened; tables (not producible by the editor today) degrade to
-/// pipe-separated text lines.
+/// flattened; tables convert to GFM pipe tables (first row as the
+/// header row, cell pipes escaped, empty cells kept).
 /// </summary>
 public static partial class EntryMarkdownExporter
 {
@@ -128,9 +130,16 @@ public static partial class EntryMarkdownExporter
             return lines.Append('\n').ToString();
         });
 
-        // Tables degrade to pipe-separated text lines (the editor
-        // cannot produce tables yet; this keeps cell text readable
-        // instead of running it together when foreign HTML appears).
+        // Tables (phase 1): an HTML <table> becomes a GFM pipe
+        // table — the first row is the header row (even with no
+        // <th>), then a separator row; cell pipes are escaped and
+        // empty cells keep their slot. Inline formatting inside a
+        // cell converts with the same passes as body text. Runs
+        // before those passes so they still apply inside cells.
+        html = TableRegex().Replace(html, match => ConvertTable(match.Groups["body"].Value));
+
+        // Stray cells outside a <table> (malformed foreign HTML)
+        // keep the old degradation: pipe-separated text lines.
         html = TableCellEndRegex().Replace(html, " | ");
         html = TableRowEndRegex().Replace(html, "\n");
 
@@ -163,6 +172,79 @@ public static partial class EntryMarkdownExporter
         }
 
         return decoded;
+    }
+
+    private static string ConvertTable(string tableBody)
+    {
+        var rows = new List<List<string>>();
+        foreach (Match row in TableRowRegex().Matches(tableBody))
+        {
+            var cells = new List<string>();
+            foreach (Match cell in TableCellRegex().Matches(row.Groups["body"].Value))
+            {
+                cells.Add(ConvertTableCell(cell.Groups["body"].Value));
+            }
+
+            if (cells.Count > 0)
+            {
+                rows.Add(cells);
+            }
+        }
+
+        if (rows.Count == 0)
+        {
+            // No parsable rows (malformed table): keep the old
+            // pipe-separated-text degradation for its content.
+            var fallback = TableCellEndRegex().Replace(tableBody, " | ");
+            return TableRowEndRegex().Replace(fallback, "\n");
+        }
+
+        var columnCount = rows.Max(row => row.Count);
+        var lines = new StringBuilder();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var cells = rows[i];
+            while (cells.Count < columnCount)
+            {
+                cells.Add(string.Empty);
+            }
+
+            lines.Append("| ").Append(string.Join(" | ", cells.Take(columnCount))).Append(" |");
+            if (i == 0)
+            {
+                lines.Append('\n').Append("| ")
+                    .Append(string.Join(" | ", Enumerable.Repeat("---", columnCount)))
+                    .Append(" |");
+            }
+
+            if (i < rows.Count - 1)
+            {
+                lines.Append('\n');
+            }
+        }
+
+        return "\n\n" + lines + "\n\n";
+    }
+
+    /// <summary>
+    /// One table cell's inner HTML → Markdown cell text: the same
+    /// inline passes as body text, then line breaks become spaces,
+    /// remaining tags drop, and a literal pipe is escaped so the
+    /// cell never splits the row.
+    /// </summary>
+    private static string ConvertTableCell(string cellHtml)
+    {
+        var text = cellHtml;
+        text = LinkRegex().Replace(text, match =>
+            $"[{StripTags(match.Groups["text"].Value).Trim()}]({match.Groups["href"].Value})");
+        text = BoldRegex().Replace(text, "**$1**");
+        text = ItalicRegex().Replace(text, "*$1*");
+        text = StrikeRegex().Replace(text, "~~$1~~");
+        text = InlineCodeRegex().Replace(text, "`$1`");
+        text = LineBreakRegex().Replace(text, " ");
+        text = StripTags(text);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+        return text.Replace("|", "\\|", StringComparison.Ordinal).Trim();
     }
 
     private static string DisplayMeta(IFuXLocalizer localizer, string stored, Func<string?, string?> resourceKey)
@@ -210,6 +292,15 @@ public static partial class EntryMarkdownExporter
 
     [GeneratedRegex("<ol[^>]*>(?<body>.*?)</ol>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex OrderedListRegex();
+
+    [GeneratedRegex("<table[^>]*>(?<body>.*?)</table>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex TableRegex();
+
+    [GeneratedRegex("<tr[^>]*>(?<body>.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex TableRowRegex();
+
+    [GeneratedRegex("<t[dh][^>]*>(?<body>.*?)</t[dh]>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex TableCellRegex();
 
     [GeneratedRegex("</t[dh]>", RegexOptions.IgnoreCase)]
     private static partial Regex TableCellEndRegex();

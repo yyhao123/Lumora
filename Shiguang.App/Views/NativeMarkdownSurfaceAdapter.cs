@@ -1,9 +1,11 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using FuX.Core.Aot.Localization;
 using Shiguang.Core.Attachments;
+using Shiguang.Core.Text;
 
 namespace Shiguang.App.Views;
 
@@ -76,6 +78,10 @@ public sealed class NativeMarkdownSurfaceAdapter : IDocumentSurface
         // before the TextBox applies them.
         _textBox.AddHandler(InputElement.KeyDownEvent, OnTextBoxKeyDown, RoutingStrategies.Tunnel);
         _textBox.AddHandler(InputElement.TextInputEvent, OnTextBoxTextInput, RoutingStrategies.Tunnel);
+
+        // Tables phase 1: the caret moving in or out of a pipe
+        // table flips the table-operation group's visibility.
+        _textBox.PropertyChanged += OnTextBoxPropertyChanged;
     }
 
     /// <summary>
@@ -84,10 +90,20 @@ public sealed class NativeMarkdownSurfaceAdapter : IDocumentSurface
     /// </summary>
     public event EventHandler? PreviewStateChanged;
 
+    /// <summary>Tables phase 1: raised when the caret enters or leaves a pipe table.</summary>
+    public event EventHandler<bool>? TableStateChanged;
+
+    private bool _lastInTable;
+
     public DocumentSurfaceKind Kind => DocumentSurfaceKind.NativeMarkdown;
 
     /// <summary>The source is bound into the view-model, so auto-save never waits on this surface.</summary>
     public bool IsReadyForAutoSave => true;
+
+    /// <summary>Whether the caret currently sits inside a pipe table (pure source check, no page involved).</summary>
+    public Task<bool> IsCaretInTableAsync()
+        => Task.FromResult(MarkdownTableEditing.IsCaretInTable(
+            _textBox.Text ?? string.Empty, _textBox.CaretIndex));
 
     /// <summary>Whether the surface is currently showing its read-only preview half.</summary>
     public bool IsPreviewOn => _previewOn;
@@ -130,6 +146,30 @@ public sealed class NativeMarkdownSurfaceAdapter : IDocumentSurface
                 break;
             case EditorCommands.Code:
                 Insert("\n```\n\n```\n", caretBack: 5);
+                break;
+            case EditorCommands.TableInsert:
+                ApplyTableEdit(MarkdownTableEditing.TryInsertTable);
+                break;
+            case EditorCommands.TableRowAbove:
+                ApplyTableEdit(MarkdownTableEditing.TryInsertRowAbove);
+                break;
+            case EditorCommands.TableRowBelow:
+                ApplyTableEdit(MarkdownTableEditing.TryInsertRowBelow);
+                break;
+            case EditorCommands.TableColumnLeft:
+                ApplyTableEdit(MarkdownTableEditing.TryInsertColumnLeft);
+                break;
+            case EditorCommands.TableColumnRight:
+                ApplyTableEdit(MarkdownTableEditing.TryInsertColumnRight);
+                break;
+            case EditorCommands.TableRowDelete:
+                ApplyTableEdit(MarkdownTableEditing.TryDeleteRow);
+                break;
+            case EditorCommands.TableColumnDelete:
+                ApplyTableEdit(MarkdownTableEditing.TryDeleteColumn);
+                break;
+            case EditorCommands.TableDelete:
+                ApplyTableEdit(MarkdownTableEditing.TryDeleteTable);
                 break;
             case EditorCommands.Undo:
                 Undo();
@@ -318,6 +358,67 @@ public sealed class NativeMarkdownSurfaceAdapter : IDocumentSurface
         _textBox.SelectionStart = Math.Clamp(result.SelStart, 0, result.Text.Length);
         _textBox.SelectionEnd = Math.Clamp(result.SelEnd, 0, result.Text.Length);
         _textBox.Focus();
+    }
+
+    /// <summary>
+    /// Runs one Markdown table source transform at the caret (tables
+    /// phase 1): a no-op outside a table (the edit reports false),
+    /// otherwise the source, caret and table state update together.
+    /// The text assignment flows through the view-model binding, so
+    /// the surface's undo history records the operation. The
+    /// caret-driven state refresh is suppressed while the edit
+    /// lands (Text then caret move would otherwise report the
+    /// intermediate state) and runs once at the end.
+    /// </summary>
+    private delegate bool TableEdit(string text, int caret, out string newText, out int newCaret);
+
+    private bool _suppressTableStateRefresh;
+
+    private void ApplyTableEdit(TableEdit edit)
+    {
+        var current = _textBox.Text ?? string.Empty;
+        var caret = Math.Clamp(_textBox.CaretIndex, 0, current.Length);
+        if (!edit(current, caret, out var newText, out var newCaret))
+        {
+            return;
+        }
+
+        _suppressTableStateRefresh = true;
+        try
+        {
+            _textBox.Text = newText;
+            var clamped = Math.Clamp(newCaret, 0, newText.Length);
+            _textBox.SelectionStart = clamped;
+            _textBox.SelectionEnd = clamped;
+            _textBox.Focus();
+        }
+        finally
+        {
+            _suppressTableStateRefresh = false;
+        }
+
+        RefreshTableState();
+    }
+
+    private void RefreshTableState()
+    {
+        var inTable = MarkdownTableEditing.IsCaretInTable(
+            _textBox.Text ?? string.Empty, _textBox.CaretIndex);
+        if (inTable == _lastInTable)
+        {
+            return;
+        }
+
+        _lastInTable = inTable;
+        TableStateChanged?.Invoke(this, inTable);
+    }
+
+    private void OnTextBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (!_suppressTableStateRefresh && e.Property == TextBox.CaretIndexProperty)
+        {
+            RefreshTableState();
+        }
     }
 
     private void ApplyCaretResult((string Text, int Caret) result)

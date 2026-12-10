@@ -47,9 +47,42 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
     /// </summary>
     public event EventHandler<EditorSelectionState?>? SelectionStateChanged;
 
+    /// <summary>Tables phase 1: raised when the caret's in-table state changes (from the page's selection-state reports).</summary>
+    public event EventHandler<bool>? TableStateChanged;
+
+    private bool _lastInTable;
+
     public DocumentSurfaceKind Kind => DocumentSurfaceKind.RichText;
 
     public bool IsReadyForAutoSave => _gate.IsPageReady;
+
+    /// <summary>
+    /// Asks the live page whether the caret sits inside a table.
+    /// False while no page is loaded (the view's refresh also
+    /// covers surface switches, so a stale true never survives
+    /// one). The script result is a JSON boolean; some hosts
+    /// return the raw string instead, so both spellings parse.
+    /// </summary>
+    public async Task<bool> IsCaretInTableAsync()
+    {
+        if (!_gate.IsPageReady)
+        {
+            return false;
+        }
+
+        try
+        {
+            var raw = await _webView.InvokeScript(EditorScript.IsCaretInTable);
+            var trimmed = raw?.Trim();
+            return trimmed is not null &&
+                (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(trimmed, "\"true\"", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// True while a document apply is being pushed into the page.
@@ -260,6 +293,12 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
 
             case EditorBridgeMessages.SelectionState:
                 SelectionStateChanged?.Invoke(this, message.SelectionState);
+                if (message.SelectionState is { } state && state.InTable != _lastInTable)
+                {
+                    _lastInTable = state.InTable;
+                    TableStateChanged?.Invoke(this, state.InTable);
+                }
+
                 break;
 
             case EditorBridgeMessages.AttachmentOpen:

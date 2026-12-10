@@ -484,7 +484,9 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     // (Phase 2 package C: generic-file cards and the native
     // TakePicture channel), divider and code block (JS exec
     // commands), and date / time (plain text at the caret). Tables
-    // still have no editor support and are not offered.
+    // (phase 1) join them: insert table always, row/column/delete
+    // only while the caret is inside a table (DiaryEditor
+    // .IsCaretInTable drives the buttons' visibility).
 
     /// <summary>
     /// Whether the photo entry shows in the insert bar. Live query of
@@ -614,6 +616,58 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private void InsertCodeBlock()
     {
         DiaryEditor.RequestEditorCommand(EditorCommands.Code);
+    }
+
+    // ---- Tables (phase 1): one command per operation, routed to
+    // the active surface through the editor-command channel. The
+    // row/column/delete commands no-op outside a table; the insert
+    // bar hides their buttons there (DiaryEditor.IsCaretInTable).
+    [RelayCommand]
+    private void InsertTable()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableInsert);
+    }
+
+    [RelayCommand]
+    private void InsertTableRowAbove()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableRowAbove);
+    }
+
+    [RelayCommand]
+    private void InsertTableRowBelow()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableRowBelow);
+    }
+
+    [RelayCommand]
+    private void InsertTableColumnLeft()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableColumnLeft);
+    }
+
+    [RelayCommand]
+    private void InsertTableColumnRight()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableColumnRight);
+    }
+
+    [RelayCommand]
+    private void DeleteTableRow()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableRowDelete);
+    }
+
+    [RelayCommand]
+    private void DeleteTableColumn()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableColumnDelete);
+    }
+
+    [RelayCommand]
+    private void DeleteTable()
+    {
+        DiaryEditor.RequestEditorCommand(EditorCommands.TableDelete);
     }
 
     [RelayCommand]

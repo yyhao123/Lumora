@@ -121,6 +121,22 @@
       border-color: var(--sg-vd-divider);
     }
 
+    /* Tables (phase 1, T5): stock Vditor keeps cells on one line
+       (white-space: nowrap) inside a scrolling table; Shiguang
+       wraps cells instead so a narrow phone never scrolls the
+       table sideways. The block display + width: 100% from the
+       stock rules still cap the table at the editing width. */
+    .vditor-reset table {
+      max-width: 100%;
+    }
+
+    .vditor-reset table td,
+    .vditor-reset table th {
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+
     /* The toolbar is one row, permanently: stock Vditor lays its
        toolbar out with floated items, so on a phone-width viewport
        the toolbar elements wrap into three rows and crowd out the

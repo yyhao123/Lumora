@@ -42,12 +42,37 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
     public DocumentSurfaceKind Kind => DocumentSurfaceKind.Vditor;
 
+    /// <summary>Tables phase 1: raised when the page reports the caret entering or leaving a table.</summary>
+    public event EventHandler<bool>? TableStateChanged;
+
     /// <summary>
     /// The Markdown source lives in the view-model (kept current
     /// by the page's edit reports), so auto-save never waits on
     /// the page.
     /// </summary>
     public bool IsReadyForAutoSave => true;
+
+    /// <summary>Asks the live page whether the caret sits inside a table; false while no page is loaded.</summary>
+    public async Task<bool> IsCaretInTableAsync()
+    {
+        if (!_gate.IsPageReady)
+        {
+            return false;
+        }
+
+        try
+        {
+            var raw = await _webView.InvokeScript(VditorScript.IsCaretInTable);
+            var trimmed = raw?.Trim();
+            return trimmed is not null &&
+                (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(trimmed, "\"true\"", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// One-shot scripts currently queued for the Vditor page
@@ -106,6 +131,34 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                 break;
             case EditorCommands.Code:
                 await ExecuteScriptAsync(VditorScript.InsertValue("\n```\n\n```\n"));
+                break;
+            case EditorCommands.TableInsert:
+                // Vditor's own path: the pipe-table skeleton is
+                // inserted as Markdown source and rendered as a
+                // table by the page itself.
+                await ExecuteScriptAsync(VditorScript.InsertValue(
+                    "\n\n" + Shiguang.Core.Text.MarkdownTableEditing.Skeleton + "\n\n"));
+                break;
+            case EditorCommands.TableRowAbove:
+                await ExecuteScriptAsync(VditorScript.TableOp("row-above"));
+                break;
+            case EditorCommands.TableRowBelow:
+                await ExecuteScriptAsync(VditorScript.TableOp("row-below"));
+                break;
+            case EditorCommands.TableColumnLeft:
+                await ExecuteScriptAsync(VditorScript.TableOp("column-left"));
+                break;
+            case EditorCommands.TableColumnRight:
+                await ExecuteScriptAsync(VditorScript.TableOp("column-right"));
+                break;
+            case EditorCommands.TableRowDelete:
+                await ExecuteScriptAsync(VditorScript.TableOp("delete-row"));
+                break;
+            case EditorCommands.TableColumnDelete:
+                await ExecuteScriptAsync(VditorScript.TableOp("delete-column"));
+                break;
+            case EditorCommands.TableDelete:
+                await ExecuteScriptAsync(VditorScript.TableOp("delete-table"));
                 break;
         }
     }
@@ -205,6 +258,10 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     viewModel.AcceptPulledMarkdownSource(message.Source);
                 }
 
+                break;
+
+            case VditorBridgeMessages.VditorSelectionChanged:
+                TableStateChanged?.Invoke(this, message.InTable);
                 break;
         }
     }

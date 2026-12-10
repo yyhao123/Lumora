@@ -2044,6 +2044,69 @@
                            HorizontalAlignment="Center"
                            FontSize="14" />
               </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertTableCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Table}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableRowAboveCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowAbove}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableRowBelowCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowBelow}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableColumnLeftCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnLeft}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableColumnRightCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnRight}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.DeleteTableRowCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowDelete}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.DeleteTableColumnCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnDelete}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.DeleteTableCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableDelete}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
             </StackPanel>
           </ScrollViewer>
         </Border>
@@ -2126,6 +2189,77 @@
                       MinWidth="76"
                       Command="{Binding Editor.InsertTimeCommand}">
                 <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding Editor.InsertTableCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.Table}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableRowAboveCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowAbove}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableRowBelowCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowBelow}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableColumnLeftCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnLeft}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.InsertTableColumnRightCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnRight}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.DeleteTableRowCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowDelete}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.DeleteTableColumnCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnDelete}"
+                           HorizontalAlignment="Center"
+                           FontSize="14" />
+              </Button>
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
+                      Command="{Binding Editor.DeleteTableCommand}">
+                <TextBlock Text="{localize:Loc Mobile.Editor.TableDelete}"
                            HorizontalAlignment="Center"
                            FontSize="14" />
               </Button>

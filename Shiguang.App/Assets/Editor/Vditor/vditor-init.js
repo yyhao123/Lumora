@@ -20,7 +20,8 @@
 (() => {
   const BridgeMessage = {
     VditorReady: 'vditor-ready',
-    VditorContentChanged: 'vditor-content-changed'
+    VditorContentChanged: 'vditor-content-changed',
+    VditorSelectionChanged: 'vditor-selection-changed'
   };
 
   function postMessage(message) {
@@ -48,6 +49,70 @@
 
   let editor = null;
   let pendingSource = null;
+
+  // Tables (phase 1): the host's table-operation group shows only
+  // while the caret is inside a table. Vditor's own floating table
+  // toolbar (insert row/column, delete row/column) is UI-only — no
+  // public JS API — so host-driven row/column/delete operations go
+  // through the source transform (getValue → transform → setValue);
+  // these helpers restore the caret after such a setValue.
+  function wysiwygElement() {
+    return editor && editor.vditor ? editor.vditor.wysiwyg.element : null;
+  }
+
+  function caretCell() {
+    const selection = window.getSelection();
+    if (!selection || !selection.anchorNode) {
+      return null;
+    }
+    const node = selection.anchorNode.nodeType === Node.TEXT_NODE
+      ? selection.anchorNode.parentElement
+      : selection.anchorNode;
+    const surface = wysiwygElement();
+    if (!surface || !surface.contains(node)) {
+      return null;
+    }
+    return node.closest ? node.closest('td, th') : null;
+  }
+
+  function placeCaretAtStart(node) {
+    if (!node) {
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  let lastInTable = false;
+
+  function reportTableSelection() {
+    const inTable = caretCell() !== null;
+    if (inTable === lastInTable) {
+      return;
+    }
+    lastInTable = inTable;
+    postMessage({ type: BridgeMessage.VditorSelectionChanged, inTable });
+  }
+
+  function armTableSelectionReporting() {
+    const surface = wysiwygElement();
+    if (!surface) {
+      return;
+    }
+    surface.addEventListener('keyup', reportTableSelection);
+    surface.addEventListener('mouseup', reportTableSelection);
+    surface.addEventListener('click', reportTableSelection);
+    document.addEventListener('selectionchange', () => {
+      const selection = window.getSelection();
+      if (selection && selection.anchorNode && surface.contains(selection.anchorNode)) {
+        reportTableSelection();
+      }
+    });
+  }
 
   function applySource(source) {
     // A fresh document replaces the undo history wholesale; setValue
@@ -262,6 +327,7 @@
     ],
     after() {
       armPanelReanchoring();
+      armTableSelectionReporting();
       if (location.protocol === 'file:') {
         enableMermaidPaste();
       }
@@ -300,6 +366,105 @@
     },
     getValue() {
       return editor ? editor.getValue() : '';
+    },
+    isCaretInTable() {
+      return caretCell() !== null;
+    },
+    tableOp(op) {
+      // Row/column/delete operations on the wysiwyg DOM — the same
+      // operations Vditor's own floating table toolbar performs
+      // (it has no public JS API for them). The page then reports
+      // the fresh value: getValue() serialises the live DOM, so
+      // the host's dirty gate sees this exactly like a user edit.
+      const cell = caretCell();
+      if (op !== 'delete-table' && !cell) {
+        return;
+      }
+      const table = cell ? cell.closest('table') : null;
+      const emptyRowLike = (row) => {
+        const fresh = row.cloneNode(false);
+        Array.from(row.cells).forEach((c) => {
+          const empty = document.createElement(c.tagName);
+          empty.innerHTML = '<br>';
+          fresh.appendChild(empty);
+        });
+        return fresh;
+      };
+      const place = (node) => placeCaretAtStart(node);
+      if (op === 'delete-table') {
+        if (!table) {
+          return;
+        }
+        const paragraph = document.createElement('p');
+        paragraph.innerHTML = '<br>';
+        table.parentElement.insertBefore(paragraph, table);
+        table.remove();
+        place(paragraph);
+      } else if (op === 'row-above' || op === 'row-below') {
+        const row = cell.parentElement;
+        const fresh = emptyRowLike(row);
+        if (op === 'row-above') {
+          row.parentElement.insertBefore(fresh, row);
+        } else {
+          row.parentElement.insertBefore(fresh, row.nextSibling);
+        }
+        place(fresh.cells[0]);
+      } else if (op === 'column-left' || op === 'column-right') {
+        const index = cell.cellIndex;
+        Array.from(table.rows).forEach((row) => {
+          const anchor = row.cells[index];
+          const fresh = document.createElement(anchor ? anchor.tagName : 'TD');
+          fresh.innerHTML = '<br>';
+          if (op === 'column-left') {
+            row.insertBefore(fresh, anchor);
+          } else {
+            row.insertBefore(fresh, anchor ? anchor.nextSibling : null);
+          }
+        });
+        const target = table.rows[cell.parentElement.rowIndex].cells[op === 'column-left' ? index : index + 1];
+        if (target) {
+          place(target);
+        }
+      } else if (op === 'delete-row') {
+        const row = cell.parentElement;
+        const rowIndex = row.rowIndex;
+        row.remove();
+        if (table.rows.length === 0) {
+          const paragraph = document.createElement('p');
+          paragraph.innerHTML = '<br>';
+          table.parentElement.insertBefore(paragraph, table);
+          table.remove();
+          place(paragraph);
+        } else {
+          const survivor = table.rows[Math.min(rowIndex, table.rows.length - 1)];
+          if (survivor && survivor.cells[0]) {
+            place(survivor.cells[0]);
+          }
+        }
+      } else if (op === 'delete-column') {
+        const index = cell.cellIndex;
+        Array.from(table.rows).forEach((row) => {
+          if (row.cells[index]) {
+            row.cells[index].remove();
+          }
+        });
+        if (table.rows.length === 0 || table.rows[0].cells.length === 0) {
+          const paragraph = document.createElement('p');
+          paragraph.innerHTML = '<br>';
+          table.parentElement.insertBefore(paragraph, table);
+          table.remove();
+          place(paragraph);
+        } else {
+          const row = table.rows[cell.parentElement.rowIndex] || table.rows[table.rows.length - 1];
+          const survivor = row.cells[Math.min(index, row.cells.length - 1)];
+          if (survivor) {
+            place(survivor);
+          }
+        }
+      } else {
+        return;
+      }
+      postMessage({ type: BridgeMessage.VditorContentChanged, source: editor.getValue() });
     },
     insertValue(value) {
       if (editor) {

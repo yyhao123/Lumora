@@ -18,6 +18,14 @@ public static class VditorBridgeMessages
 
     /// <summary>The user edited the document; payload carries the full current Markdown source.</summary>
     public const string VditorContentChanged = "vditor-content-changed";
+
+    /// <summary>
+    /// The caret/selection moved; payload carries whether it sits
+    /// inside a table (tables phase 1: drives the table-operation
+    /// group's visibility, mirroring the rich channel's selection
+    /// state). The page posts only on change.
+    /// </summary>
+    public const string VditorSelectionChanged = "vditor-selection-changed";
 }
 
 /// <summary>
@@ -41,6 +49,18 @@ public static class VditorScript
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";
+
+    /// <summary>Whether the caret sits inside a table (the table-operation group's visibility query).</summary>
+    public const string IsCaretInTable = "window.shiguangVditor.isCaretInTable();";
+
+    /// <summary>
+    /// Run one table operation on the wysiwyg DOM (row-above,
+    /// row-below, column-left, column-right, delete-row,
+    /// delete-column, delete-table). The page reports the fresh
+    /// value afterwards, so the dirty gate sees it like an edit.
+    /// </summary>
+    public static string TableOp(string operation)
+        => $"window.shiguangVditor.tableOp({Json(operation)});";
 
     private static string Json(string value) => JsonSerializer.Serialize(value, EditorJsonContext.Default.String);
 }
@@ -124,4 +144,7 @@ public sealed class VditorBridgeMessage
     public string Type { get; set; } = string.Empty;
 
     public string? Source { get; set; }
+
+    /// <summary>Whether the caret sits inside a table (vditor-selection-changed only).</summary>
+    public bool InTable { get; set; }
 }

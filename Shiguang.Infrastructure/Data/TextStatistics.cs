@@ -42,8 +42,14 @@ public static partial class TextStatistics
         // whole card anchor — file name and size included — is
         // removed before stripping, keeping file names out of word
         // counts, the search index and snippets.
+        //
+        // Tables (phase 1): a row end is a line break and a cell
+        // end is a tab, so adjacent cells' letter/digit runs never
+        // glue together ("12"+"34" counts 2 words, not 1) and
+        // snippets never粘连.
         var withoutCards = AttachmentCardRegex().Replace(content, " ");
-        var withLineBreaks = HtmlLineBreakRegex().Replace(withoutCards, "\n");
+        var withCellBreaks = HtmlTableCellEndRegex().Replace(withoutCards, "\t");
+        var withLineBreaks = HtmlLineBreakRegex().Replace(withCellBreaks, "\n");
         var plainText = HtmlTagRegex().Replace(withLineBreaks, " ");
         return WebUtility.HtmlDecode(plainText);
     }
@@ -54,6 +60,9 @@ public static partial class TextStatistics
     [GeneratedRegex("<a\\b[^>]*class=\"shiguang-attachment\"[^>]*>.*?</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex AttachmentCardRegex();
 
-    [GeneratedRegex(@"<(br|/p|/div|/li|/h1|/h2|/h3|/blockquote|/pre|hr)\b[^>]*>", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"<(br|/p|/div|/li|/h1|/h2|/h3|/blockquote|/pre|/tr|hr)\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex HtmlLineBreakRegex();
+
+    [GeneratedRegex("</t[dh]>", RegexOptions.IgnoreCase)]
+    private static partial Regex HtmlTableCellEndRegex();
 }

@@ -74,7 +74,9 @@ public sealed class EditorKeyboardSlimTests
             // Checklist, insert group: the merged bar carries the
             // insert bar's commands, same instances, same order —
             // image / attachment / photo / divider / code block /
-            // date / time, none dropped.
+            // date / time, plus the 8 table buttons (insert table,
+            // row above/below, column left/right, delete row,
+            // delete column, delete table) — none dropped.
             var originalCommands = insertBar.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Command is not null)
                 .Select(button => button.Command)
@@ -84,7 +86,7 @@ public sealed class EditorKeyboardSlimTests
                 .Where(button => button.Command is not null)
                 .Select(button => button.Command)
                 .ToList();
-            Assert.Equal(7, originalCommands.Count);
+            Assert.Equal(15, originalCommands.Count);
             Assert.Equal(originalCommands.Count, mergedCommands.Count);
             for (var i = 0; i < originalCommands.Count; i++)
             {
@@ -198,7 +200,7 @@ public sealed class EditorKeyboardSlimTests
             ClickButton(window, tools);
             Assert.True(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
-            Assert.Equal(7, insertBar.GetVisualDescendants().OfType<Button>()
+            Assert.Equal(15, insertBar.GetVisualDescendants().OfType<Button>()
                 .Count(button => button.Command is not null && !button.Focusable));
 
             window.Height = 520;

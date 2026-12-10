@@ -20,6 +20,9 @@ public static class EditorScript
     /// <summary>The argument-free content pull used by save / auto-save.</summary>
     public const string GetContent = "window.shiguang.getContent();";
 
+    /// <summary>Whether the caret sits inside a &lt;table&gt; (the table-operation group's visibility query).</summary>
+    public const string IsCaretInTable = "window.shiguang.isCaretInTable();";
+
     /// <summary>Push a whole document (Base64 of its UTF-8 HTML) into the page.</summary>
     public static string SetContentFromBase64(string base64Payload)
         => $"window.shiguang.setContentFromBase64({Json(base64Payload)});";
