@@ -1,0 +1,343 @@
+using System.Text;
+using System.Text.Json;
+using Avalonia.Controls;
+using Shiguang.Core.Attachments;
+using Shiguang.Infrastructure.Data;
+
+namespace Shiguang.App.Views;
+
+/// <summary>
+/// The Vditor surface: a second WebView hosting the vendored
+/// Vditor wysiwyg page — the production Markdown surface on both
+/// shells. Owns its own gate and dirty tracker: the page's
+/// lifecycle is independent of the rich shell's (either adapter
+/// can be recreated while the other lives), and its save
+/// semantics are dirty-gated (see <see cref="VditorDocumentSync"/>).
+/// One of the three <see cref="IDocumentSurface"/> adapters the
+/// editor view orchestrates (SOLID review item B1) — before the
+/// abstraction this gate ran on a copy of the rich surface's
+/// boilerplate inside the view, and the copy is where
+/// DropQueuedScripts was once forgotten.
+/// </summary>
+public sealed class VditorSurfaceAdapter : IDocumentSurface
+{
+    private readonly NativeWebView _webView;
+    private readonly IDocumentSurfaceHost _host;
+    private readonly Func<bool> _isActive;
+    private readonly EditorWebViewGate _gate = new();
+    private readonly VditorDocumentSync _sync = new();
+    private bool _isFlushing;
+
+    public VditorSurfaceAdapter(NativeWebView webView, IDocumentSurfaceHost host, Func<bool> isActive)
+    {
+        _webView = webView;
+        _host = host;
+        _isActive = isActive;
+        _webView.AdapterCreated += OnAdapterCreated;
+        _webView.AdapterDestroyed += OnAdapterDestroyed;
+        _webView.NavigationStarted += OnNavigationStarted;
+        _webView.ProcessTerminated += OnProcessTerminated;
+        _webView.WebMessageReceived += OnWebMessageReceived;
+    }
+
+    public DocumentSurfaceKind Kind => DocumentSurfaceKind.Vditor;
+
+    /// <summary>
+    /// The Markdown source lives in the view-model (kept current
+    /// by the page's edit reports), so auto-save never waits on
+    /// the page.
+    /// </summary>
+    public bool IsReadyForAutoSave => true;
+
+    /// <summary>
+    /// One-shot scripts currently queued for the Vditor page
+    /// (inserts composed while no page is loaded). Exposed so the
+    /// wiring tests can prove insert routing on hosts where the
+    /// WebView never becomes ready; on device the queue drains the
+    /// moment the page reports ready.
+    /// </summary>
+    public int PendingScriptCount => _gate.PendingScriptCount;
+
+    public Task ApplyDocumentAsync()
+    {
+        // Coalesced like the rich gate: repeated requests while
+        // the page is loading produce ONE apply, of the latest
+        // document.
+        _gate.RequestDocumentApply();
+        return FlushGateAsync();
+    }
+
+    public Task ApplyAppearanceAsync()
+    {
+        _gate.RequestAppearanceApply();
+        return FlushGateAsync();
+    }
+
+    public Task OnDocumentReloadedAsync() => ApplyDocumentAsync();
+
+    /// <summary>
+    /// The dirty-gated pull behind every save path: only a page
+    /// that reported user edits is asked for its (authoritative,
+    /// possibly normalised) value. An unedited document is never
+    /// pulled, so its stored bytes survive a save untouched.
+    /// </summary>
+    public async Task PullContentForSaveAsync()
+    {
+        var viewModel = _host.ViewModel;
+        if (viewModel is null || !_sync.ShouldPullForSave(_gate.IsPageReady))
+        {
+            return;
+        }
+
+        var value = await GetVditorValueAsync();
+        viewModel.AcceptPulledMarkdownSource(value);
+        _sync.NotePulled();
+    }
+
+    public async Task ExecuteCommandAsync(string command)
+    {
+        // The insert bar's commands, inserted into the Vditor
+        // page as Markdown source at its caret. Commands the page
+        // does not take from the host are ignored.
+        switch (command)
+        {
+            case EditorCommands.Divider:
+                await ExecuteScriptAsync(VditorScript.InsertValue("\n\n---\n\n"));
+                break;
+            case EditorCommands.Code:
+                await ExecuteScriptAsync(VditorScript.InsertValue("\n```\n\n```\n"));
+                break;
+        }
+    }
+
+    public Task InsertTextAsync(string text) => ExecuteScriptAsync(VditorScript.InsertValue(text));
+
+    public Task InsertImageAsync(EditorImageInsertResult result) =>
+        ExecuteScriptAsync(VditorScript.InsertValue($"![image]({result.StoredSource})"));
+
+    public Task InsertAttachmentAsync(EditorAttachmentInsertResult result) =>
+        ExecuteScriptAsync(VditorScript.InsertValue(DocumentSurfaceText.AttachmentMarkdown(result)));
+
+    public void DropQueuedScripts() => _gate.DropQueuedScripts();
+
+    /// <summary>Queue a one-shot script for the page and flush what can run now.</summary>
+    public Task ExecuteScriptAsync(string script)
+    {
+        _gate.EnqueueScript(script);
+        return FlushGateAsync();
+    }
+
+    private void OnAdapterCreated(object? sender, WebViewAdapterEventArgs e)
+    {
+        // Same contract as the rich shell: a (re)created adapter
+        // is a brand-new navigation, so no page is scriptable
+        // until the page itself reports ready.
+        _gate.MarkPageGone();
+        if (OperatingSystem.IsWindows())
+        {
+            _webView.Navigate(VditorShell.WindowsPageUri);
+        }
+        else
+        {
+            _webView.NavigateToString(VditorShell.LoadPageHtml());
+        }
+    }
+
+    private void OnAdapterDestroyed(object? sender, WebViewAdapterEventArgs e)
+    {
+        _gate.MarkPageGone();
+    }
+
+    private void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
+    {
+        _gate.MarkPageGone();
+    }
+
+    private void OnProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
+    {
+        _gate.MarkPageGone();
+    }
+
+    private async void OnWebMessageReceived(object? sender, WebMessageReceivedEventArgs e)
+    {
+        var viewModel = _host.ViewModel;
+        if (viewModel is null || string.IsNullOrWhiteSpace(e.Body))
+        {
+            return;
+        }
+
+        VditorBridgeMessage? message;
+        try
+        {
+            message = JsonSerializer.Deserialize(e.Body, EditorJsonContext.Default.VditorBridgeMessage);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (message is null)
+        {
+            return;
+        }
+
+        switch (message.Type)
+        {
+            case VditorBridgeMessages.VditorReady:
+                _gate.MarkPageReady();
+                _gate.RequestAppearanceApply();
+                await ApplyDocumentAsync();
+                break;
+
+            case VditorBridgeMessages.VditorContentChanged:
+                if (!_isActive() || message.Source is null)
+                {
+                    return;
+                }
+
+                _sync.NoteContentChanged();
+                if (!_sync.IsApplying)
+                {
+                    // Keep the view-model's source current: entry
+                    // switches and the dirty indicator read it, and
+                    // a save that finds the page gone still saves
+                    // the latest reported text.
+                    viewModel.AcceptPulledMarkdownSource(message.Source);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The Vditor counterpart of the rich surface's flush: drains
+    /// the gate's owed work while it reports a loaded page, with
+    /// the same abort-and-retry net.
+    /// </summary>
+    private async Task FlushGateAsync()
+    {
+        if (_isFlushing)
+        {
+            return;
+        }
+
+        _isFlushing = true;
+        try
+        {
+            while (_gate.IsPageReady)
+            {
+                var work = _gate.DrainWork();
+                if (work.Count == 0)
+                {
+                    break;
+                }
+
+                for (var i = 0; i < work.Count; i++)
+                {
+                    try
+                    {
+                        await ExecuteWorkItemAsync(work[i]);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        var remaining = new List<EditorWorkItem>(work.Count - i);
+                        for (var j = i; j < work.Count; j++)
+                        {
+                            remaining.Add(work[j]);
+                        }
+
+                        _gate.AbortWork(remaining);
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _isFlushing = false;
+        }
+    }
+
+    private async Task ExecuteWorkItemAsync(EditorWorkItem item)
+    {
+        switch (item.Kind)
+        {
+            case EditorWorkKind.Document:
+                if (_host.ViewModel is not { IsMarkdownMode: true } viewModel)
+                {
+                    return;
+                }
+
+                _sync.BeginApply();
+                try
+                {
+                    var source = viewModel.MarkdownSource;
+                    if (OperatingSystem.IsWindows())
+                    {
+                        // Recover pasted Mermaid in the editor without dirtying the saved entry.
+                        source = MarkdownMermaidRecovery.RecoverNestedFlowcharts(source);
+                    }
+
+                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
+                    await _webView.InvokeScript(VditorScript.SetContentFromBase64(payload));
+                }
+                finally
+                {
+                    _sync.EndApply();
+                }
+
+                break;
+
+            case EditorWorkKind.Appearance:
+                await _webView.InvokeScript(VditorScript.SetTheme(_host.CurrentPalette));
+                break;
+
+            case EditorWorkKind.Script:
+                if (item.Script is not null)
+                {
+                    await _webView.InvokeScript(item.Script);
+                }
+
+                break;
+        }
+    }
+
+    private async Task<string> GetVditorValueAsync()
+    {
+        var viewModel = _host.ViewModel;
+        if (!_gate.IsPageReady || viewModel is null)
+        {
+            return viewModel?.MarkdownSource ?? string.Empty;
+        }
+
+        string? raw;
+        try
+        {
+            raw = await _webView.InvokeScript(VditorScript.GetValue);
+        }
+        catch (InvalidOperationException)
+        {
+            // The page died without an event reaching us: believe
+            // the exception, re-pend the apply, save what the
+            // view-model holds (kept current by the page's edit
+            // reports).
+            _gate.MarkPageGone();
+            _gate.RequestDocumentApply();
+            return viewModel.MarkdownSource;
+        }
+
+        if (string.IsNullOrEmpty(raw))
+        {
+            return viewModel.MarkdownSource;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(raw, EditorJsonContext.Default.String) ?? viewModel.MarkdownSource;
+        }
+        catch (JsonException)
+        {
+            return raw;
+        }
+    }
+}
