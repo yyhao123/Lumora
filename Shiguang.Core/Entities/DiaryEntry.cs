@@ -41,6 +41,27 @@ public sealed class DiaryEntry
     /// <summary>Soft-delete marker. Null = live entry; set = recycled (recycle-bin UI arrives in a later phase).</summary>
     public DateTimeOffset? DeletedAt { get; set; }
 
+    /// <summary>
+    /// L7 freeze (Phase 3 B2, plan §六.1): the single encryption marker —
+    /// there is exactly one name for it, and it maps to the
+    /// <c>DiaryEntries.Encryption</c> column (0 = plaintext,
+    /// 1 = AES-256-GCM envelope in <see cref="Content"/>). No second
+    /// field (no <c>Encryption</c> property alongside this one) exists
+    /// anywhere: the repository reads/writes the column into this
+    /// property, and every other layer only ever sees this name.
+    /// </summary>
+    public bool IsEncrypted { get; set; }
+
+    /// <summary>
+    /// Transient read state, never persisted: true when this row is
+    /// encrypted and decryption failed under the current key (tampered
+    /// ciphertext, ciphertext moved to another entry, unknown key
+    /// version). The UI renders 「无法解密」 for such rows; <see
+    /// cref="Content"/> stays empty and the stored ciphertext is never
+    /// overwritten or deleted (plan §六.1).
+    /// </summary>
+    public bool DecryptionFailed { get; set; }
+
     /// <summary>Word count of the plain-text content, maintained by the repository on save.</summary>
     public int WordCount { get; set; }
 

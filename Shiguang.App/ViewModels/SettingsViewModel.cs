@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
@@ -124,6 +125,17 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 18, 20];
 
+    /// <summary>
+    /// Phase 3 B3 (§四.2/§四.3 item 3): the sync-settings placeholder.
+    /// Sync itself ships in a later batch, but the page already states
+    /// the rule — sync requires a diary password first, plaintext sync
+    /// is opt-in only — and repeats the forget = unrecoverable wording.
+    /// </summary>
+    public string DiaryEncryptionSyncNotice => DiaryEncryptionCopy.SyncSettingsPlaceholder;
+
+    /// <summary>The forget = unrecoverable wording, repeated on the sync-settings page (§四.3 item 3).</summary>
+    public string DiaryEncryptionForgetNotice => DiaryEncryptionCopy.ForgetIsUnrecoverable;
+
     /// <summary>Raised when the dialog should close (saved or cancelled).</summary>
     public event EventHandler? RequestClose;
 
@@ -135,10 +147,23 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     /// </summary>
     public event EventHandler? AboutRequested;
 
+    /// <summary>
+    /// Raised by the diary-encryption row (Phase 3 B4): the shell opens
+    /// the diary-encryption page (set / unlock / change password /
+    /// close / plaintext backup) over this dialog, like the About page.
+    /// </summary>
+    public event EventHandler? DiaryEncryptionRequested;
+
     [RelayCommand]
     private void OpenAbout()
     {
         AboutRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void OpenDiaryEncryption()
+    {
+        DiaryEncryptionRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task LoadAsync()

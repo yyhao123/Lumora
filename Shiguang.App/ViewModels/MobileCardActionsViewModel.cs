@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -43,6 +44,7 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     private readonly IDiaryTagRepository _tagRepository;
     private readonly IShareService _shareService;
     private readonly ISecureClipboardService _clipboardService;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
 
     [ObservableProperty]
     private bool _isCardSheetOpen;
@@ -68,13 +70,15 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
         IDiaryTagRepository tagRepository,
         IShareService shareService,
         ISecureClipboardService clipboardService,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IDiaryEncryptionSession? encryptionSession = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _tagRepository = tagRepository;
         _shareService = shareService;
         _clipboardService = clipboardService;
+        _encryptionSession = encryptionSession;
     }
 
     /// <summary>The card the open menu acts on (used by the shell's 信息 flow).</summary>
@@ -93,6 +97,13 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
 
     /// <summary>Raised after a mutation has been persisted; the shell refreshes its lists.</summary>
     public event Func<CardMutatedEventArgs, Task>? Mutated;
+
+    /// <summary>
+    /// Raised when an action needs the unlock page first (Phase 3 B4,
+    /// plan §六.4: copy / share are disabled while locked) — the
+    /// shell navigates to the diary-encryption page.
+    /// </summary>
+    public event EventHandler? UnlockRequested;
 
     /// <summary>Raised when a brief confirmation / failure message should be shown.</summary>
     public event Action<string>? ToastRequested;
@@ -195,7 +206,11 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
             }
 
             entry.IsPinned = !entry.IsPinned;
-            await _diaryRepository.SaveAsync(entry);
+            // Phase 3 B2 (plan §六.2 / M12): pin is metadata only — it
+            // must never go through SaveAsync, whose full-row write
+            // would overwrite an encrypted entry's ciphertext with the
+            // locked placeholder content.
+            await _diaryRepository.UpdateMetadataAsync(entry);
             await RaiseMutatedAsync(entryDeleted: false);
             ToastRequested?.Invoke(Localizer.GetString(entry.IsPinned ? "Mobile.Card.Pinned" : "Mobile.Card.Unpinned"));
         }
@@ -226,7 +241,9 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
             }
 
             entry.IsFavorite = !entry.IsFavorite;
-            await _diaryRepository.SaveAsync(entry);
+            // Phase 3 B2 (plan §六.2 / M12): favorite is metadata only —
+            // see ToggleCardPinAsync.
+            await _diaryRepository.UpdateMetadataAsync(entry);
             await RaiseMutatedAsync(entryDeleted: false);
             ToastRequested?.Invoke(Localizer.GetString(entry.IsFavorite ? "Mobile.Card.Favorited" : "Mobile.Card.Unfavorited"));
         }
@@ -244,6 +261,10 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     /// search index uses. Goes to the ordinary clipboard through the
     /// clipboard service's plain copy: no sensitive flag and no
     /// auto-clear, unlike the vault's secret copies.
+    ///
+    /// Phase 3 B4 (plan §六.4): disabled while locked for an encrypted
+    /// entry — the content is not available, and copying just the
+    /// title would mislead. The shell navigates to the unlock page.
     /// </summary>
     [RelayCommand]
     private async Task CopyCardContentAsync()
@@ -261,6 +282,22 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
             if (entry is null)
             {
                 ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Missing"));
+                return;
+            }
+
+            if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+            {
+                UnlockRequested?.Invoke(this, EventArgs.Empty);
+                ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+                return;
+            }
+
+            // Phase 3 B4.5: same gate as export / share (§六.4) — a
+            // row whose ciphertext fails to decrypt has no body to
+            // copy, and copying just the title would mislead.
+            if (entry.DecryptionFailed)
+            {
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.CopyUndecryptable"));
                 return;
             }
 
@@ -314,6 +351,9 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     /// 分享： the same system text share the entry info page offers — the
     /// entry rendered by <see cref="EntryMarkdownExporter"/> with its tag
     /// names, handed to the platform share service.
+    ///
+    /// Phase 3 B4 (plan §六.4): disabled while locked for an encrypted
+    /// entry, like 复制内容 above.
     /// </summary>
     [RelayCommand]
     private async Task ShareCardAsync()
@@ -331,6 +371,13 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
             if (entry is null)
             {
                 ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Missing"));
+                return;
+            }
+
+            if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+            {
+                UnlockRequested?.Invoke(this, EventArgs.Empty);
+                ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
                 return;
             }
 

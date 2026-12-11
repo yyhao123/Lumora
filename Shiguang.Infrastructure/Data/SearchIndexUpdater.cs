@@ -10,10 +10,52 @@ namespace Shiguang.Infrastructure.Data;
 /// does not exist (SQLite build without FTS5 — search then uses LIKE).
 /// The index stores plain text only; the DiaryEntries row remains the
 /// single source of truth and each sync recomputes the row from it.
+///
+/// Phase 3 B2 (plan §六.1/§六.3): an encrypted row has no index row.
+/// Ciphertext (base64) is never indexed — trigram-indexing it is
+/// meaningless and would spread the ciphertext form into the FTS shadow
+/// tables. The diary repository hands its in-memory plaintext to the
+/// overload below at the encryption boundary; callers that only have
+/// the row id (tag changes, restore) let this class read the row and
+/// branch on the <c>Encryption</c> column instead. The unlock-triggered
+/// index rebuild and the lock-triggered clearing are B4's job.
 /// </summary>
 internal static class SearchIndexUpdater
 {
+    /// <summary>
+    /// Syncs one entry by reading its row: plaintext rows are indexed
+    /// from the stored <c>Content</c>; encrypted rows only have their
+    /// index row removed.
+    /// </summary>
     public static async Task SyncEntryAsync(SqliteConnection connection, Guid entryId, CancellationToken cancellationToken = default)
+    {
+        await SyncEntryAsync(connection, entryId, null, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Syncs one entry with the plaintext the caller already holds in
+    /// memory (the diary repository's save path, plan §六.3): the
+    /// plaintext is passed at the encryption boundary instead of being
+    /// re-read from the <c>Content</c> column, which holds ciphertext
+    /// for encrypted rows. <paramref name="isEncrypted"/> true means
+    /// "remove the index row only".
+    /// </summary>
+    public static async Task SyncEntryAsync(
+        SqliteConnection connection,
+        Guid entryId,
+        string plaintextContent,
+        bool isEncrypted,
+        CancellationToken cancellationToken = default)
+    {
+        await SyncEntryAsync(connection, entryId, plaintextContent, (bool?)isEncrypted, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task SyncEntryAsync(
+        SqliteConnection connection,
+        Guid entryId,
+        string? plaintextContent,
+        bool? isEncrypted,
+        CancellationToken cancellationToken = default)
     {
         if (!await IndexExistsAsync(connection, cancellationToken).ConfigureAwait(false))
         {
@@ -21,26 +63,40 @@ internal static class SearchIndexUpdater
         }
 
         string? title = null;
-        string? content = null;
+        string? content = plaintextContent;
         string? mood = null;
+        var encrypted = isEncrypted ?? false;
         var isLive = false;
         await using (var select = connection.CreateCommand())
         {
-            select.CommandText = "SELECT Title, Content, Mood, DeletedAt FROM DiaryEntries WHERE Id = $id;";
+            select.CommandText = "SELECT Title, Content, Encryption, Mood, DeletedAt FROM DiaryEntries WHERE Id = $id;";
             select.Parameters.AddWithValue("$id", entryId.ToString());
             await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 title = reader.GetString(0);
-                content = reader.GetString(1);
-                mood = reader.IsDBNull(2) ? null : reader.GetString(2);
-                isLive = reader.IsDBNull(3);
+                // The SQL read is only the fallback for callers that did
+                // not hand plaintext over: for an encrypted row the
+                // Content column holds base64, which must never reach
+                // the index (see the branch below).
+                content ??= reader.GetString(1);
+                encrypted = isEncrypted ?? reader.GetInt32(2) != 0;
+                mood = reader.IsDBNull(3) ? null : reader.GetString(3);
+                isLive = reader.IsDBNull(4);
             }
         }
 
         await RemoveEntryAsync(connection, entryId, cancellationToken).ConfigureAwait(false);
         if (!isLive)
         {
+            return;
+        }
+
+        if (encrypted)
+        {
+            // Encrypted content has no index row: the base64 envelope
+            // must never be trigram-indexed, and the plaintext is not
+            // available here (tag/restore callers have no key).
             return;
         }
 

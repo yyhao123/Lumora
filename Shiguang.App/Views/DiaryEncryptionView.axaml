@@ -1,0 +1,162 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.DiaryEncryptionView"
+             x:DataType="vm:DiaryEncryptionViewModel">
+  <!-- Phase 3 B4: the diary-encryption pages (set / unlock / change
+       password / status), one view shared by both shells — the desktop
+       shell hosts it in a dialog, the mobile shell in the 我的 tab's
+       diary-encryption sub-page. All copy comes from resx or from
+       DiaryEncryptionCopy via the view-model; no hardcoded Chinese
+       (UiLiteralLocalizationTests). Password fields use PasswordChar
+       like the other password surfaces. -->
+  <ScrollViewer>
+    <StackPanel Spacing="16" Margin="4">
+      <!-- Setup page -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsSetupPage}">
+        <TextBlock Text="{localize:Loc Diary.Encryption.SetupTitle}"
+                   FontWeight="SemiBold" FontSize="18" />
+        <TextBlock Text="{Binding ScopeDisclosureCopy}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgMutedText}" />
+        <TextBlock Text="{Binding ForgetMainCopy}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}" />
+        <TextBlock Text="{localize:Loc Diary.Encryption.Password}" FontSize="13" />
+        <TextBox Text="{Binding SetupPassword}" PasswordChar="●" />
+        <TextBlock Text="{Binding SetupStrengthLabel}"
+                   FontSize="13" Foreground="{DynamicResource SgMutedText}" />
+        <TextBlock Text="{localize:Loc Diary.Encryption.PasswordConfirm}" FontSize="13" />
+        <TextBox Text="{Binding SetupPasswordConfirm}" PasswordChar="●" />
+        <StackPanel Spacing="4" IsVisible="{Binding CanReuseVaultPassword}">
+          <CheckBox Content="{localize:Loc Diary.Encryption.ReuseVault}"
+                    IsChecked="{Binding UseSamePasswordAsVault}" />
+          <TextBlock Text="{Binding ReuseExplanationCopy}"
+                     FontSize="13" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgMutedText}" />
+        </StackPanel>
+        <CheckBox Content="{Binding ForgetCheckboxCopy}"
+                  IsChecked="{Binding ForgetAcknowledged}" />
+        <Button Content="{localize:Loc Diary.Encryption.SetupButton}"
+                MinHeight="48" FontSize="15" FontWeight="SemiBold"
+                Background="{DynamicResource SgAccent}"
+                Foreground="{DynamicResource SgOnAccent}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsEnabled="{Binding !IsBusy}"
+                Command="{Binding SetupCommand}" />
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasError}" />
+        <TextBlock Text="{Binding BulkProgressText}"
+                   FontSize="13" Foreground="{DynamicResource SgMutedText}"
+                   IsVisible="{Binding HasBulkProgress}" />
+      </StackPanel>
+
+      <!-- Unlock page -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsUnlockPage}">
+        <TextBlock Text="{localize:Loc Diary.Encryption.UnlockTitle}"
+                   FontWeight="SemiBold" FontSize="18" />
+        <TextBlock Text="{localize:Loc Diary.Encryption.Password}" FontSize="13" />
+        <TextBox Text="{Binding UnlockPassword}" PasswordChar="●" />
+        <Button Content="{localize:Loc Diary.Encryption.UnlockButton}"
+                MinHeight="48" FontSize="15" FontWeight="SemiBold"
+                Background="{DynamicResource SgAccent}"
+                Foreground="{DynamicResource SgOnAccent}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsEnabled="{Binding !IsBusy}"
+                Command="{Binding UnlockCommand}" />
+        <TextBlock Text="{Binding UnlockWaitText}"
+                   FontSize="13" Foreground="{DynamicResource SgMutedText}"
+                   IsVisible="{Binding HasUnlockWait}" />
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasError}" />
+      </StackPanel>
+
+      <!-- Change password page -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsChangePasswordPage}">
+        <TextBlock Text="{localize:Loc Diary.Encryption.ChangeTitle}"
+                   FontWeight="SemiBold" FontSize="18" />
+        <TextBlock Text="{localize:Loc Diary.Encryption.CurrentPassword}" FontSize="13" />
+        <TextBox Text="{Binding ChangeCurrentPassword}" PasswordChar="●" />
+        <TextBlock Text="{localize:Loc Diary.Encryption.NewPassword}" FontSize="13" />
+        <TextBox Text="{Binding ChangeNewPassword}" PasswordChar="●" />
+        <TextBlock Text="{localize:Loc Diary.Encryption.NewPasswordConfirm}" FontSize="13" />
+        <TextBox Text="{Binding ChangeNewPasswordConfirm}" PasswordChar="●" />
+        <Button Content="{localize:Loc Diary.Encryption.ChangeButton}"
+                MinHeight="48" FontSize="15" FontWeight="SemiBold"
+                Background="{DynamicResource SgAccent}"
+                Foreground="{DynamicResource SgOnAccent}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsEnabled="{Binding !IsBusy}"
+                Command="{Binding ChangePasswordCommand}" />
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasError}" />
+      </StackPanel>
+
+      <!-- Status page -->
+      <StackPanel Spacing="12" IsVisible="{Binding IsStatusPage}">
+        <TextBlock Text="{localize:Loc Diary.Encryption.StatusTitle}"
+                   FontWeight="SemiBold" FontSize="18" />
+        <TextBlock Text="{Binding StatusText}" FontSize="15" />
+        <TextBlock Text="{Binding BulkProgressText}"
+                   FontSize="13" Foreground="{DynamicResource SgMutedText}"
+                   IsVisible="{Binding HasBulkProgress}" />
+        <TextBlock Text="{Binding LockDeferredNotice}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasLockDeferredNotice}" />
+        <Button Content="{localize:Loc Diary.Encryption.ChangeButton}"
+                MinHeight="48" FontSize="15"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBorderStrong}"
+                BorderThickness="1" CornerRadius="10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Command="{Binding OpenChangePasswordCommand}" />
+        <Button Content="{localize:Loc Diary.Encryption.LockButton}"
+                MinHeight="48" FontSize="15"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBorderStrong}"
+                BorderThickness="1" CornerRadius="10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsVisible="{Binding IsUnlocked}"
+                Command="{Binding LockCommand}" />
+        <TextBlock Text="{Binding PlaintextExportWarningCopy}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgMutedText}" />
+        <Button Content="{localize:Loc Diary.Encryption.ExportButton}"
+                MinHeight="48" FontSize="15"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBorderStrong}"
+                BorderThickness="1" CornerRadius="10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsEnabled="{Binding !IsBusy}"
+                Command="{Binding ExportPlaintextBackupCommand}" />
+        <Button Content="{localize:Loc Diary.Encryption.CloseButton}"
+                MinHeight="48" FontSize="15"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBorderStrong}"
+                BorderThickness="1" CornerRadius="10"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsEnabled="{Binding !IsBusy}"
+                Command="{Binding CloseEncryptionCommand}" />
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasError}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

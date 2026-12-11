@@ -39,7 +39,14 @@ public sealed class MobileEntryCardViewModel
         EntryId = entry.Id;
         Date = entry.DiaryDate;
         SortTimestamp = entry.UpdatedAt;
-        Snippet = BuildSnippet(entry.Content);
+        // Phase 3 B3 (§五.3): a locked encrypted row shows 「已加密」,
+        // an undecryptable row shows 「无法解密」 — never a base64
+        // fragment, never an empty snippet mistaken for "no content".
+        Snippet = entry.DecryptionFailed
+            ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet
+            : entry.IsEncrypted && string.IsNullOrEmpty(entry.Content)
+                ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
+                : BuildSnippet(entry.Content);
         Title = ResolveTitle(entry.Title, Snippet);
         DateText = UiFormat.Date(LocalizationService.Instance, entry.DiaryDate);
         FooterText = BuildFooterText(entry.DiaryDate, entry.UpdatedAt);

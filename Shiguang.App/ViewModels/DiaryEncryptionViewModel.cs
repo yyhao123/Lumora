@@ -1,0 +1,646 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Localization;
+using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Services;
+
+namespace Shiguang.App.ViewModels;
+
+/// <summary>Which diary-encryption page the view shows.</summary>
+public enum DiaryEncryptionPage
+{
+    Setup,
+    Unlock,
+    ChangePassword,
+    Status,
+}
+
+/// <summary>
+/// The diary-encryption password flows (Phase 3 B3, plan §四/§五.2/§六.5):
+/// set password / unlock / change password / bulk-job status / close
+/// encryption / plaintext-backup export. One view-model for both shells
+/// (desktop settings page, mobile 我 page); the shells only host it.
+///
+/// The password rules live in <see cref="DiaryPasswordPolicy"/> (≥ 8,
+/// strength hint, raw UTF-8, no normalization); the "forget =
+/// unrecoverable" copy lives in <see cref="DiaryEncryptionCopy"/> and
+/// appears in all three required places (setup page, confirmation
+/// checkbox, sync-settings placeholder — the last one via
+/// <see cref="SettingsViewModel"/>). The bulk job is started
+/// fire-and-forget after setup and watched through its progress events;
+/// the auto-lock countdown here drives the idle lock through the
+/// coordinator (never by locking the session directly).
+/// </summary>
+public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
+{
+    private readonly IDiaryEncryptionSession _session;
+    private readonly IDiaryEncryptionService _service;
+    private readonly IVaultSession? _vaultSession;
+    private readonly IDiaryLockCoordinator? _lockCoordinator;
+    private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
+    private CancellationTokenSource? _countdownCts;
+    private CancellationTokenSource? _waitCts;
+
+    [ObservableProperty]
+    private DiaryEncryptionPage _page;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private string _errorMessage = string.Empty;
+
+    // ---- Setup ----
+
+    [ObservableProperty]
+    private string _setupPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _setupPasswordConfirm = string.Empty;
+
+    /// <summary>
+    /// "使用与保险库相同的主密码" (§四.1): a declaration, not a
+    /// credential read — the vault password is never readable, so the
+    /// user still types the same string by hand. What changes is the
+    /// explanation shown next to it. Only offered when a vault exists.
+    /// </summary>
+    [ObservableProperty]
+    private bool _useSamePasswordAsVault;
+
+    /// <summary>The manual "我已理解，忘记口令 = 已加密内容永久丢失。" tick (§四.3 item 2) — setup cannot proceed without it.</summary>
+    [ObservableProperty]
+    private bool _forgetAcknowledged;
+
+    // ---- Unlock ----
+
+    [ObservableProperty]
+    private string _unlockPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _unlockWaitText = string.Empty;
+
+    // ---- Change password ----
+
+    [ObservableProperty]
+    private string _changeCurrentPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _changeNewPassword = string.Empty;
+
+    [ObservableProperty]
+    private string _changeNewPasswordConfirm = string.Empty;
+
+    // ---- Bulk job ----
+
+    [ObservableProperty]
+    private DiaryBulkJobState _bulkState = DiaryBulkJobState.NotStarted;
+
+    [ObservableProperty]
+    private int _bulkProcessed;
+
+    [ObservableProperty]
+    private int _bulkRemaining;
+
+    [ObservableProperty]
+    private int _bulkTotal;
+
+    [ObservableProperty]
+    private int _bulkFailed;
+
+    // ---- Close encryption ----
+
+    [ObservableProperty]
+    private bool _confirmingClose;
+
+    // ---- Auto-lock deferral ----
+
+    [ObservableProperty]
+    private string _lockDeferredNotice = string.Empty;
+
+    public DiaryEncryptionViewModel(
+        IDiaryEncryptionSession session,
+        IDiaryEncryptionService service,
+        IVaultSession? vaultSession = null,
+        IDiaryLockCoordinator? lockCoordinator = null,
+        IFuXLocalizer? localizer = null)
+        : base(localizer ?? LocalizationService.Instance)
+    {
+        _session = session;
+        _service = service;
+        _vaultSession = vaultSession;
+        _lockCoordinator = lockCoordinator;
+        Page = session.HasEncryption ? DiaryEncryptionPage.Unlock : DiaryEncryptionPage.Setup;
+        _service.BulkJob.ProgressChanged += OnBulkProgressChanged;
+        _session.StateChanged += OnSessionStateChanged;
+    }
+
+    /// <summary>True once a diary password has been set (independent of lock state).</summary>
+    public bool HasEncryption => _session.HasEncryption;
+
+    public bool IsUnlocked => _session.IsUnlocked;
+
+    /// <summary>The reuse option is only offered when a vault exists to reuse from.</summary>
+    public bool CanReuseVaultPassword => _vaultSession?.HasVault == true;
+
+    /// <summary>Strength hint for the setup password (§四.4).</summary>
+    public string SetupStrengthLabel => DiaryPasswordPolicy.EvaluateStrength(SetupPassword).Label;
+
+    /// <summary>
+    /// The status page's state line (Phase 3 B4): locked vs unlocked
+    /// while encryption is on.
+    /// </summary>
+    public string StatusText => IsUnlocked
+        ? Localizer.GetString("Diary.Encryption.StatusUnlocked")
+        : Localizer.GetString("Diary.Encryption.StatusLocked");
+
+    /// <summary>Page-visibility helpers for the view (one page at a time).</summary>
+    public bool IsSetupPage => Page == DiaryEncryptionPage.Setup;
+    public bool IsUnlockPage => Page == DiaryEncryptionPage.Unlock;
+    public bool IsChangePasswordPage => Page == DiaryEncryptionPage.ChangePassword;
+    public bool IsStatusPage => Page == DiaryEncryptionPage.Status;
+
+    /// <summary>Non-empty guards so the view can hide empty notice lines.</summary>
+    public bool HasError => ErrorMessage.Length > 0;
+    public bool HasUnlockWait => UnlockWaitText.Length > 0;
+    public bool HasLockDeferredNotice => LockDeferredNotice.Length > 0;
+    public bool HasBulkProgress => BulkProgressText.Length > 0;
+
+    public double BulkFractionDone => BulkTotal <= 0 ? 0 : (double)BulkProcessed / BulkTotal;
+
+    /// <summary>Localized "encrypting {processed}/{total}" line for the status page (B4).</summary>
+    public string BulkProgressText => BulkTotal <= 0
+        ? string.Empty
+        : Localizer.GetFormatString("Diary.Encryption.BulkProgress", BulkProcessed, BulkTotal);
+
+    // Frozen copy (§四.1/§四.3/§六.4) — the views bind these, so the
+    // three forget-wordings can never drift apart.
+    public string ForgetMainCopy => DiaryEncryptionCopy.ForgetIsUnrecoverable;
+    public string ForgetCheckboxCopy => DiaryEncryptionCopy.ForgetConfirmationCheckbox;
+    public string ReuseExplanationCopy => DiaryEncryptionCopy.ReuseIsNotSameKey;
+    public string ScopeDisclosureCopy => DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted;
+    public string PlaintextExportWarningCopy => DiaryEncryptionCopy.PlaintextExportWarning;
+    public string SyncPlaceholderCopy => DiaryEncryptionCopy.SyncSettingsPlaceholder;
+
+    /// <summary>Raised when a plaintext backup is ready for the shell to save (filename, content).</summary>
+    public event Action<string, string>? PlaintextBackupReady;
+
+    /// <summary>Short-lived confirmations, surfaced by the shell as a toast.</summary>
+    public event Action<string>? ToastRequested;
+
+    public async Task PrepareAsync()
+    {
+        await _session.InitializeAsync().ConfigureAwait(false);
+        RefreshState();
+        Page = _session.HasEncryption
+            ? _session.IsUnlocked ? DiaryEncryptionPage.Status : DiaryEncryptionPage.Unlock
+            : DiaryEncryptionPage.Setup;
+        if (_session.IsUnlocked)
+        {
+            // Phase 3 B4 (§五.3): opening the page is the resume
+            // trigger after a restart — a bulk run that was killed
+            // mid-way (or never started past setup) continues from the
+            // Encryption column, and the FTS rebuild (re)starts so
+            // unlocked search covers the encrypted rows.
+            ResumeBackgroundJobs();
+        }
+    }
+
+    /// <summary>
+    /// (Re)starts the background jobs that only run while unlocked:
+    /// the bulk-encryption job when it never started or paused, and
+    /// the FTS index rebuild when it never started or paused. Both
+    /// are idempotent — starting an already-running job is a no-op —
+    /// so calling this after every unlock and every page open is
+    /// safe. A bulk job that already completed is not restarted here;
+    /// its completion chains the rebuild inside the service.
+    /// </summary>
+    private void ResumeBackgroundJobs()
+    {
+        if (!_session.IsUnlocked)
+        {
+            return;
+        }
+
+        if (_service.BulkJob.State is DiaryBulkJobState.NotStarted or DiaryBulkJobState.Paused)
+        {
+            StartBulkJobFireAndForget();
+        }
+
+        if (_service.RebuildJob.State is DiaryBulkJobState.NotStarted or DiaryBulkJobState.Paused)
+        {
+            _ = _service.RebuildJob.RunAsync();
+        }
+    }
+
+    private void StartBulkJobFireAndForget()
+    {
+        _ = _service.StartBulkEncryptionAsync().ContinueWith(
+            task =>
+            {
+                // "Already running" is not an error — a concurrent
+                // start (setup's chain, another page open) won the
+                // single-instance lock; only a real fault surfaces.
+                if (task.IsFaulted
+                    && task.Exception?.InnerException is not InvalidOperationException)
+                {
+                    PostToUi(() => SetError(Localizer.GetString("Diary.Error.JobStartFailed")));
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+    }
+
+    private void RefreshState()
+    {
+        OnPropertyChanged(nameof(HasEncryption));
+        OnPropertyChanged(nameof(IsUnlocked));
+        OnPropertyChanged(nameof(CanReuseVaultPassword));
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    partial void OnPageChanged(DiaryEncryptionPage value)
+    {
+        OnPropertyChanged(nameof(IsSetupPage));
+        OnPropertyChanged(nameof(IsUnlockPage));
+        OnPropertyChanged(nameof(IsChangePasswordPage));
+        OnPropertyChanged(nameof(IsStatusPage));
+    }
+
+    partial void OnSetupPasswordChanged(string value)
+    {
+        OnPropertyChanged(nameof(SetupStrengthLabel));
+    }
+
+    private void OnBulkProgressChanged(object? sender, DiaryBulkJobProgress progress)
+    {
+        PostToUi(() =>
+        {
+            BulkState = progress.State;
+            BulkProcessed = progress.Processed;
+            BulkRemaining = progress.Remaining;
+            BulkTotal = progress.Total;
+            BulkFailed = progress.Failed;
+            OnPropertyChanged(nameof(BulkFractionDone));
+            OnPropertyChanged(nameof(BulkProgressText));
+            OnPropertyChanged(nameof(HasBulkProgress));
+        });
+    }
+
+    private void OnSessionStateChanged(object? sender, EventArgs e)
+    {
+        PostToUi(() =>
+        {
+            RefreshState();
+            if (!_session.IsUnlocked)
+            {
+                StopCountdown();
+                SetupPassword = string.Empty;
+                SetupPasswordConfirm = string.Empty;
+                UnlockPassword = string.Empty;
+                ChangeCurrentPassword = string.Empty;
+                ChangeNewPassword = string.Empty;
+                ChangeNewPasswordConfirm = string.Empty;
+                if (_session.HasEncryption)
+                {
+                    Page = DiaryEncryptionPage.Unlock;
+                }
+            }
+        });
+    }
+
+    private void PostToUi(Action action)
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => action(), null);
+            return;
+        }
+
+        action();
+    }
+
+    private void SetError(string message)
+    {
+        ErrorMessage = message;
+        OnPropertyChanged(nameof(HasError));
+    }
+
+    partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
+
+    partial void OnUnlockWaitTextChanged(string value) => OnPropertyChanged(nameof(HasUnlockWait));
+
+    partial void OnLockDeferredNoticeChanged(string value) => OnPropertyChanged(nameof(HasLockDeferredNotice));
+
+    [RelayCommand]
+    private async Task SetupAsync()
+    {
+        SetError(string.Empty);
+        IsBusy = true;
+        try
+        {
+            var result = await _service.SetupAsync(SetupPassword, SetupPasswordConfirm, ForgetAcknowledged);
+            switch (result)
+            {
+                case DiaryPasswordSetupResult.Success:
+                    SetupPassword = string.Empty;
+                    SetupPasswordConfirm = string.Empty;
+                    ForgetAcknowledged = false;
+                    UseSamePasswordAsVault = false;
+                    RefreshState();
+                    Page = DiaryEncryptionPage.Status;
+                    StartCountdown();
+                    // The plan's trigger: setting the password starts
+                    // one background batch job. Fire-and-forget — the
+                    // progress properties above track it. The FTS
+                    // rebuild chains off the bulk run's completion
+                    // inside the service (Phase 3 B4, plan §六.3).
+                    StartBulkJobFireAndForget();
+                    ToastRequested?.Invoke(Localizer.GetString("Diary.Setup.Done"));
+                    break;
+                case DiaryPasswordSetupResult.TooShort:
+                    SetError(Localizer.GetFormatString("Diary.Error.TooShort", DiaryPasswordPolicy.MinLength));
+                    break;
+                case DiaryPasswordSetupResult.PasswordMismatch:
+                    SetError(Localizer.GetString("Diary.Error.Mismatch"));
+                    break;
+                case DiaryPasswordSetupResult.NotAcknowledged:
+                    SetError(Localizer.GetString("Diary.Error.NotAcknowledged"));
+                    break;
+                case DiaryPasswordSetupResult.AlreadySetup:
+                    SetError(Localizer.GetString("Diary.Error.AlreadySetup"));
+                    break;
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task UnlockAsync()
+    {
+        SetError(string.Empty);
+        UnlockWaitText = string.Empty;
+        IsBusy = true;
+        try
+        {
+            var result = await _session.UnlockAsync(UnlockPassword);
+            switch (result)
+            {
+                case DiaryUnlockResult.Success:
+                    UnlockPassword = string.Empty;
+                    RefreshState();
+                    Page = DiaryEncryptionPage.Status;
+                    StartCountdown();
+                    // Phase 3 B4 (§五.3/§六.3): a fresh unlock resumes
+                    // the bulk job when it paused on a lock and starts
+                    // the FTS rebuild, so the encrypted rows become
+                    // searchable again without blocking the unlock.
+                    ResumeBackgroundJobs();
+                    break;
+                case DiaryUnlockResult.WrongPassword:
+                    SetError(Localizer.GetString("Diary.Error.WrongPassword"));
+                    break;
+                case DiaryUnlockResult.Throttled:
+                    SetError(Localizer.GetString("Diary.Error.Throttled"));
+                    break;
+                default:
+                    SetError(Localizer.GetString("Diary.Error.NoPassword"));
+                    break;
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (!_session.IsUnlocked && _session.Throttle.CurrentDelay > TimeSpan.Zero)
+        {
+            _ = RunUnlockWaitCountdownAsync();
+        }
+    }
+
+    private async Task RunUnlockWaitCountdownAsync()
+    {
+        _waitCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _waitCts = cts;
+        try
+        {
+            while (!cts.IsCancellationRequested && !_session.IsUnlocked)
+            {
+                var remaining = _session.UnlockWaitRemaining(DateTimeOffset.UtcNow);
+                if (remaining <= TimeSpan.Zero)
+                {
+                    PostToUi(() => UnlockWaitText = string.Empty);
+                    return;
+                }
+
+                PostToUi(() => UnlockWaitText = Localizer.GetFormatString("Diary.Error.Wait", Math.Ceiling(remaining.TotalSeconds).ToString("0")));
+                await Task.Delay(500, cts.Token);
+            }
+        }
+        catch (TaskCanceledException)
+        {
+            // Replaced by a newer countdown or by unlock.
+        }
+    }
+
+    [RelayCommand]
+    private void OpenChangePassword()
+    {
+        SetError(string.Empty);
+        ChangeCurrentPassword = string.Empty;
+        ChangeNewPassword = string.Empty;
+        ChangeNewPasswordConfirm = string.Empty;
+        Page = DiaryEncryptionPage.ChangePassword;
+    }
+
+    [RelayCommand]
+    private async Task ChangePasswordAsync()
+    {
+        SetError(string.Empty);
+        IsBusy = true;
+        try
+        {
+            var result = await _service.ChangePasswordAsync(ChangeCurrentPassword, ChangeNewPassword, ChangeNewPasswordConfirm);
+            switch (result)
+            {
+                case DiaryPasswordChangeResult.Success:
+                    ChangeCurrentPassword = string.Empty;
+                    ChangeNewPassword = string.Empty;
+                    ChangeNewPasswordConfirm = string.Empty;
+                    Page = DiaryEncryptionPage.Status;
+                    ToastRequested?.Invoke(Localizer.GetString("Diary.PasswordChanged"));
+                    break;
+                case DiaryPasswordChangeResult.TooShort:
+                    SetError(Localizer.GetFormatString("Diary.Error.NewShort", DiaryPasswordPolicy.MinLength));
+                    break;
+                case DiaryPasswordChangeResult.PasswordMismatch:
+                    SetError(Localizer.GetString("Diary.Error.NewMismatch"));
+                    break;
+                case DiaryPasswordChangeResult.WrongCurrentPassword:
+                    SetError(Localizer.GetString("Diary.Error.CurrentWrong"));
+                    break;
+                case DiaryPasswordChangeResult.NotUnlocked:
+                    SetError(Localizer.GetString("Diary.Error.NotUnlocked"));
+                    break;
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Manual lock (Phase 3 B4, plan §六.5/R9): the lock goes through
+    /// the save ↔ lock coordinator — the same procedure as auto-lock —
+    /// instead of locking the session directly. A lock that lands
+    /// while a save is in flight waits for it (bounded), and a dirty
+    /// editor defers it with the notice instead of discarding the
+    /// edit. (B3's direct <c>_session.Lock()</c> here bypassed both,
+    /// and a save racing the lock could re-add a plaintext FTS row
+    /// after the lock-time index clearing.)
+    /// </summary>
+    [RelayCommand]
+    private async Task LockAsync()
+    {
+        if (_lockCoordinator is null)
+        {
+            _session.Lock(); // StateChanged handler resets pages and data.
+            return;
+        }
+
+        var outcome = await _lockCoordinator.RequestLockAsync(_session);
+        LockDeferredNotice = outcome == DiaryLockOutcome.DeferredForUnsavedContent
+            ? DiaryEncryptionCopy.LockDeferredForUnsavedContent
+            : string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task CloseEncryptionAsync()
+    {
+        if (!ConfirmingClose)
+        {
+            ConfirmingClose = true;
+            SetError(Localizer.GetString("Diary.Error.CloseConfirm"));
+            return;
+        }
+
+        ConfirmingClose = false;
+        SetError(string.Empty);
+        IsBusy = true;
+        try
+        {
+            var result = await _service.CloseEncryptionAsync();
+            if (result.Success)
+            {
+                RefreshState();
+                Page = DiaryEncryptionPage.Setup;
+                ToastRequested?.Invoke(Localizer.GetString("Diary.Close.Done"));
+            }
+            else
+            {
+                SetError(result.FailureReason ?? Localizer.GetString("Diary.Error.CloseFailed"));
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportPlaintextBackupAsync()
+    {
+        SetError(string.Empty);
+        IsBusy = true;
+        try
+        {
+            var backup = await _service.BuildPlaintextBackupAsync();
+            var fileName = $"Shiguang-Diary-Plaintext-Backup-{DateTime.Now:yyyyMMdd-HHmmss}.md";
+            PlaintextBackupReady?.Invoke(fileName, backup.Text);
+            if (backup.SkippedEntryIds.Count > 0)
+            {
+                SetError(Localizer.GetFormatString("Diary.Error.ExportSkipped", backup.SkippedEntryIds.Count));
+            }
+        }
+        catch (DiaryEncryptionLockedException)
+        {
+            SetError(Localizer.GetString("Diary.Error.ExportLocked"));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    // ---- Auto-lock countdown (idle lock through the coordinator) ----
+
+    private void StartCountdown()
+    {
+        StopCountdown();
+        var cts = new CancellationTokenSource();
+        _countdownCts = cts;
+        _ = RunCountdownAsync(cts.Token);
+    }
+
+    private void StopCountdown()
+    {
+        _countdownCts?.Cancel();
+        _countdownCts = null;
+        LockDeferredNotice = string.Empty;
+    }
+
+    private async Task RunCountdownAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && _session.IsUnlocked)
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (_session.IsAutoLockDue(now))
+                {
+                    if (_lockCoordinator is not null)
+                    {
+                        var outcome = await _lockCoordinator.RequestLockAsync(_session, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (outcome == DiaryLockOutcome.DeferredForUnsavedContent)
+                        {
+                            PostToUi(() => LockDeferredNotice = DiaryEncryptionCopy.LockDeferredForUnsavedContent);
+                            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                            continue;
+                        }
+
+                        PostToUi(() => LockDeferredNotice = string.Empty);
+                    }
+                    else if (_session.CheckAutoLock(now))
+                    {
+                        return;
+                    }
+                    else
+                    {
+                        await Task.Delay(1000, cancellationToken);
+                        continue;
+                    }
+
+                    return; // Locked (or timed-out-locked): StateChanged resets the page.
+                }
+
+                await Task.Delay(1000, cancellationToken);
+            }
+        }
+        catch (TaskCanceledException)
+        {
+            // Countdown replaced or the diary locked.
+        }
+        catch (OperationCanceledException)
+        {
+            // Lock request cancelled with the countdown.
+        }
+    }
+}

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Localization;
 using Shiguang.Core.Attachments;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Platform;
@@ -23,6 +24,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly Theming.AppThemeService? _themeService;
     private readonly IAttachmentRepository? _attachmentRepository;
     private readonly IFileOpenService? _fileOpenService;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
+    private readonly IDiaryLockCoordinator? _lockCoordinator;
     private DiaryEntry? _entry;
     private bool _pendingSwitchToMarkdown;
     private bool _suppressDirtyTracking;
@@ -49,6 +52,48 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private bool _isSaving;
+
+    /// <summary>
+    /// Phase 3 B2 (plan §六.5): true when the last save was refused
+    /// because the diary is locked. The entry stays dirty and unsaved
+    /// — never silently dropped, never written as plaintext. The
+    /// unlock prompt is B3's; until then the status bar keeps showing
+    /// "未保存" and the next save retries. Cleared on a successful
+    /// save and when another entry is loaded.
+    /// </summary>
+    [ObservableProperty]
+    private bool _saveRequiresUnlock;
+
+    /// <summary>
+    /// Phase 3 B4.5: true while the entry open in the editor failed
+    /// to decrypt. The editor shows the empty placeholder, and every
+    /// save is refused (see <see
+    /// cref="SaveBlockedDecryptionFailed"/>) so the stored ciphertext
+    /// is never overwritten. Set from the loaded entry; cleared when
+    /// another entry is loaded or the editor is emptied.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isDecryptionFailed;
+
+    /// <summary>
+    /// Phase 3 B4.5 (plan §六.1 / M12): true when the last save was
+    /// refused because the open entry failed to decrypt. Like
+    /// <see cref="SaveRequiresUnlock"/> the entry stays dirty and
+    /// unsaved — never silently dropped — and the status bar shows
+    /// 「无法解密」 until a fresh, decryptable read of the entry is
+    /// loaded. Cleared on a successful save and when another entry
+    /// is loaded.
+    /// </summary>
+    [ObservableProperty]
+    private bool _saveBlockedDecryptionFailed;
+
+    /// <summary>
+    /// Phase 3 B3 (plan §六.5): the "有未保存内容，锁定已推迟" notice,
+    /// set when the lock coordinator defers a lock for this editor's
+    /// unsaved content. Cleared on the next save or lock.
+    /// </summary>
+    [ObservableProperty]
+    private string _lockDeferredNotice = string.Empty;
 
     [ObservableProperty]
     private DateTimeOffset? _lastSavedAt;
@@ -145,7 +190,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IMarkdownRenderService? markdownRenderer = null,
         Theming.AppThemeService? themeService = null,
         IAttachmentRepository? attachmentRepository = null,
-        IFileOpenService? fileOpenService = null)
+        IFileOpenService? fileOpenService = null,
+        IDiaryEncryptionSession? encryptionSession = null,
+        IDiaryLockCoordinator? lockCoordinator = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -157,9 +204,40 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _themeService = themeService;
         _attachmentRepository = attachmentRepository;
         _fileOpenService = fileOpenService;
+        _encryptionSession = encryptionSession;
+        _lockCoordinator = lockCoordinator;
         if (_themeService is not null)
         {
             _themeService.ThemeChanged += (_, _) => ThemePaletteChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (_lockCoordinator is not null)
+        {
+            // Phase 3 B3 (§六.5): the coordinator asks this editor
+            // whether it has unsaved content before locking, so the
+            // lock can be deferred instead of discarding the edit.
+            _lockCoordinator.IsDirtyProvider = () => IsDirty;
+            _lockCoordinator.LockDeferred += (_, message) =>
+            {
+                LockDeferredNotice = message;
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            };
+        }
+
+        if (_encryptionSession is not null)
+        {
+            // 落锁即清内存明文 (§六.5): the open editor holds the
+            // entry's plaintext; on lock the page is emptied (a lock
+            // only lands when nothing is unsaved — or the editor is
+            // closed — so no content is lost by clearing here).
+            _encryptionSession.StateChanged += (_, _) =>
+            {
+                if (!_encryptionSession.IsUnlocked)
+                {
+                    LoadEntry(null);
+                    LockDeferredNotice = string.Empty;
+                }
+            };
         }
         MoodOptions = BuildMoodOptions();
         WeatherOptions = BuildWeatherOptions();
@@ -258,6 +336,13 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     public void LoadEntry(DiaryEntry? entry)
     {
+        if (entry is null)
+        {
+            // The editor closed (or was emptied by a lock): a lock
+            // deferred for unsaved content may now proceed.
+            _lockCoordinator?.NotifyEditorClosed();
+        }
+
         _suppressDirtyTracking = true;
         _entry = entry;
         Title = entry is null || entry.Title == UiFormat.UntitledSentinel ? string.Empty : entry.Title;
@@ -269,6 +354,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         HasSelection = entry is not null;
         IsDirty = false;
         IsSaving = false;
+        SaveRequiresUnlock = false;
+        IsDecryptionFailed = entry?.DecryptionFailed ?? false;
+        SaveBlockedDecryptionFailed = false;
         IsModeSwitchPromptOpen = false;
         LastSavedAt = entry?.UpdatedAt;
         RefreshEntryChrome();
@@ -316,13 +404,21 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         var status = IsMarkdownMode
             ? _documentService.GetMarkdownStatus(Content, IsDirty)
             : _documentService.GetStatus(Content, IsDirty);
-        var saveState = IsSaving
-            ? Localizer.GetString("Diary.Editor.Saving")
-            : IsDirty
-                ? Localizer.GetString("Diary.Editor.Unsaved")
-                : LastSavedAt is { } savedAt
-                    ? Localizer.GetFormatString("Diary.Editor.SavedAt", savedAt.LocalDateTime)
-                    : Localizer.GetString(IsDirty ? "Diary.Editor.Unsaved" : "Diary.Editor.Saved");
+        // Phase 3 B4.5: an undecryptable open entry can never be
+        // saved — say so in the status bar from the moment it opens
+        // (not only after a refused save), and guide the user to
+        // check the encryption state / unlock again. This is the
+        // status both shells display (MainViewModel / MobileMainViewModel
+        // feed EditorStatus from here), so no per-shell wiring is needed.
+        var saveState = IsDecryptionFailed || SaveBlockedDecryptionFailed
+            ? Localizer.GetString("Diary.Editor.DecryptionFailed")
+            : IsSaving
+                ? Localizer.GetString("Diary.Editor.Saving")
+                : IsDirty
+                    ? Localizer.GetString("Diary.Editor.Unsaved")
+                    : LastSavedAt is { } savedAt
+                        ? Localizer.GetFormatString("Diary.Editor.SavedAt", savedAt.LocalDateTime)
+                        : Localizer.GetString(IsDirty ? "Diary.Editor.Unsaved" : "Diary.Editor.Saved");
         return status with { SaveState = saveState };
     }
 
@@ -356,8 +452,15 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             }
 
             await _diaryRepository.SaveAsync(_entry);
+            SaveRequiresUnlock = false;
+            SaveBlockedDecryptionFailed = false;
             IsDirty = false;
+            LockDeferredNotice = string.Empty;
             LastSavedAt = DateTimeOffset.Now;
+            // A successful save is user activity (resets the idle
+            // clock) and releases any lock deferred for this editor.
+            _encryptionSession?.Touch();
+            _lockCoordinator?.NotifySaveCompleted();
             RefreshEntryChrome();
             StatusChanged?.Invoke(this, EventArgs.Empty);
 
@@ -372,6 +475,33 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             {
                 await EntrySaved.Invoke(_entry);
             }
+        }
+        catch (DiaryEncryptionLockedException)
+        {
+            // Phase 3 B2 (plan §六.5): a locked content save is
+            // refused, not failed — the entry stays dirty and the
+            // in-memory content is untouched, so nothing is lost and
+            // the next save (after unlock) retries. Swallowed here
+            // (not rethrown) because the manual-save path is async
+            // void in the view; the flag above is the signal B3's
+            // unlock prompt reads, and the status bar keeps showing
+            // "未保存" until the save lands.
+            SaveRequiresUnlock = true;
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (DiaryDecryptionFailedException)
+        {
+            // Phase 3 B4.5 (plan §六.1 / M12): same shape as the
+            // locked refusal — the entry stays dirty, the in-memory
+            // content is untouched, nothing is lost, and the status
+            // bar shows 「无法解密」 until the user reloads a
+            // decryptable read of the entry. Swallowed here for the
+            // same async-void reason as the locked catch; the
+            // auto-save tick's own try/catch would also swallow it,
+            // so the flag + status text are the signal, never the
+            // exception.
+            SaveBlockedDecryptionFailed = true;
+            StatusChanged?.Invoke(this, EventArgs.Empty);
         }
         finally
         {

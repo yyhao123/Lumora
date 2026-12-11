@@ -70,6 +70,34 @@ internal sealed class FakeDiaryRepository : IDiaryRepository
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Phase 3 B2 metadata path: copies metadata fields only, leaving
+    /// <see cref="DiaryEntry.Content"/>, <see
+    /// cref="DiaryEntry.IsEncrypted"/> and <see
+    /// cref="DiaryEntry.WordCount"/> exactly as stored — the property
+    /// the real repository's byte-identical-ciphertext test pins.
+    /// </summary>
+    public Task UpdateMetadataAsync(DiaryEntry entry, CancellationToken cancellationToken = default)
+    {
+        var stored = Entries.FirstOrDefault(existing => existing.Id == entry.Id);
+        if (stored is not null)
+        {
+            stored.Title = entry.Title;
+            stored.DiaryDate = entry.DiaryDate;
+            stored.BookId = entry.BookId;
+            stored.CategoryId = entry.CategoryId;
+            stored.Mood = entry.Mood;
+            stored.Weather = entry.Weather;
+            stored.IsPinned = entry.IsPinned;
+            stored.IsFavorite = entry.IsFavorite;
+            stored.DeletedAt = entry.DeletedAt;
+            stored.EditorMode = entry.EditorMode;
+            stored.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var entry = Entries.FirstOrDefault(existing => existing.Id == id);
@@ -276,6 +304,20 @@ internal sealed class FakeSearchService : IDiarySearchService
     {
         LastKeyword = query.Keyword;
         return Task.FromResult<IReadOnlyList<DiarySearchResult>>(Results);
+    }
+}
+
+/// <summary>Records text-file exports (filename + content) instead of writing them.</summary>
+internal sealed class RecordingExportFileService : IExportFileService
+{
+    public List<(string FileName, string Content)> Saved { get; } = [];
+
+    public string? ResultPath { get; set; } = "Download/ShiguangExports/export.md";
+
+    public Task<string?> SaveTextFileAsync(string fileName, string content, CancellationToken cancellationToken = default)
+    {
+        Saved.Add((fileName, content));
+        return Task.FromResult(ResultPath);
     }
 }
 

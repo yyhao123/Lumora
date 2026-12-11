@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Bootstrap;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Services;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.ViewModels;
@@ -58,16 +59,32 @@ public partial class App : Application
                 CrashLog.Step("theme service initializing");
             }
 
-            // Vault background policy: when the app leaves the
-            // foreground the session starts its background clock (and
-            // the still-visible surface is already behind FLAG_SECURE
-            // while the vault overlay is open); on return, a stay
-            // longer than the grace period locks the vault. Desktop
-            // lifetimes do not implement IActivatableLifetime, so this
-            // is a no-op there.
+            // Phase 3 B2: load diary key-material existence so the
+            // repository knows from the first use whether encryption
+            // is set up. Fire-and-forget: a failure leaves
+            // HasEncryption false (locked-safe reads) and the
+            // repository re-initializes the session on first use.
+            // (The auto-lock background hooks stay unwired until B3:
+            // locking mid-edit needs the R9 IsDirty-deferral UI.)
+            var diarySession = _serviceProvider.GetService<IDiaryEncryptionSession>();
+            if (diarySession is not null)
+            {
+                _ = diarySession.InitializeAsync();
+                CrashLog.Step("diary encryption session initializing");
+            }
+
+            // Phase 3 B3: wire the diary session's background hooks
+            // (reserved by B2, now connected). Backgrounding starts
+            // the diary's background clock; returning after the grace
+            // period locks through the save ↔ lock coordinator, so an
+            // in-flight save finishes first and a dirty editor defers
+            // the lock with its notice instead of losing the edit.
+            // A 30-second idle tick covers the idle timeout the same
+            // way on every lifetime (desktop has no background events).
             if (ApplicationLifetime is IActivatableLifetime activatableLifetime)
             {
                 var vaultSession = _serviceProvider.GetRequiredService<IVaultSession>();
+                var diaryLockCoordinator = _serviceProvider.GetService<IDiaryLockCoordinator>();
                 // Avalonia reports backgrounding through Deactivated
                 // (Kind == Background); every Activated event means the
                 // app is back in the foreground.
@@ -76,6 +93,7 @@ public partial class App : Application
                     if (e.Kind == ActivationKind.Background)
                     {
                         vaultSession.NotifyBackgrounded(DateTimeOffset.UtcNow);
+                        diarySession?.NotifyBackgrounded(DateTimeOffset.UtcNow);
                         // Reader B2: backgrounding is an immediate
                         // progress-write trigger (design §5.1). The
                         // session is scoped, so this resolves the same
@@ -88,8 +106,18 @@ public partial class App : Application
                     }
                 };
                 activatableLifetime.Activated += (_, _) =>
+                {
                     vaultSession.CheckForegrounded(DateTimeOffset.UtcNow);
+                    if (diarySession is { IsUnlocked: true }
+                        && diaryLockCoordinator is not null
+                        && diarySession.IsAutoLockDue(DateTimeOffset.UtcNow))
+                    {
+                        _ = diaryLockCoordinator.RequestLockAsync(diarySession);
+                    }
+                };
             }
+
+            StartDiaryIdleLockTimer();
 
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
@@ -189,6 +217,50 @@ public partial class App : Application
         catch (Exception fallbackException)
         {
             CrashLog.WriteCrash("ShowFallback", fallbackException);
+        }
+    }
+
+    /// <summary>
+    /// Phase 3 B3 idle auto-lock driver: every 30 seconds, when the
+    /// diary's idle timeout has elapsed, the lock goes through the
+    /// save ↔ lock coordinator (never a bare session lock, so an
+    /// in-flight save drains first and a dirty editor defers with its
+    /// notice). The timer is UI-threaded and best-effort — a failure
+    /// here must never take the app down.
+    /// </summary>
+    private void StartDiaryIdleLockTimer()
+    {
+        try
+        {
+            var timer = new Avalonia.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(30),
+            };
+            timer.Tick += (_, _) =>
+            {
+                try
+                {
+                    var diarySession = _serviceProvider?.GetService<IDiaryEncryptionSession>();
+                    var coordinator = _serviceProvider?.GetService<IDiaryLockCoordinator>();
+                    if (diarySession is { IsUnlocked: true }
+                        && coordinator is not null
+                        && diarySession.IsAutoLockDue(DateTimeOffset.UtcNow))
+                    {
+                        _ = coordinator.RequestLockAsync(diarySession);
+                    }
+                }
+                catch
+                {
+                    // Best-effort idle lock; the next tick retries.
+                }
+            };
+            timer.Start();
+        }
+        catch
+        {
+            // A timer that cannot start leaves idle auto-lock to the
+            // encryption page's own countdown; background locking
+            // above still applies.
         }
     }
 

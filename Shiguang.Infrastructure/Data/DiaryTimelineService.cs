@@ -1,3 +1,5 @@
+using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -38,7 +40,7 @@ public sealed class DiaryTimelineService : IDiaryTimelineService
                     .Select(entry => new DiaryTimelineEntry(
                         entry.Id,
                         entry.Title,
-                        BuildSnippet(entry.Content),
+                        BuildSnippet(entry),
                         entry.Mood,
                         entry.Weather,
                         tagNamesByEntry.TryGetValue(entry.Id, out var names) ? names : [],
@@ -49,9 +51,27 @@ public sealed class DiaryTimelineService : IDiaryTimelineService
             .ToArray();
     }
 
-    private static string BuildSnippet(string content)
+    /// <summary>
+    /// Locked encrypted rows have no plaintext to snippet from (the
+    /// repository returns empty content for them, plan §六.1): they show
+    /// the 「已加密」 marker instead (§五.3), and rows whose ciphertext
+    /// fails authentication show 「无法解密」 (§二.5). Unlocked rows
+    /// carry decrypted content and snippet normally — including rows in
+    /// the partial-encryption intermediate state.
+    /// </summary>
+    private static string BuildSnippet(DiaryEntry entry)
     {
-        var compact = string.Join(" ", TextStatistics.ToPlainText(content).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (entry.DecryptionFailed)
+        {
+            return DiaryEncryptionCopy.UndecryptableSnippet;
+        }
+
+        if (entry.IsEncrypted && string.IsNullOrEmpty(entry.Content))
+        {
+            return DiaryEncryptionCopy.EncryptedSnippet;
+        }
+
+        var compact = string.Join(" ", TextStatistics.ToPlainText(entry.Content).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         return compact.Length <= SnippetLength ? compact : compact[..SnippetLength] + "…";
     }
 }

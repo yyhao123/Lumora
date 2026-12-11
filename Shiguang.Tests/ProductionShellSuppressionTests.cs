@@ -25,6 +25,18 @@ namespace Shiguang.Tests;
 /// </summary>
 public sealed class ProductionShellSuppressionTests
 {
+    public ProductionShellSuppressionTests()
+    {
+        // Every test here calls BuildServiceProvider, which
+        // reconfigures the shared localizer; its NotifyObserversLocked
+        // touches every live {localize:Loc} binding — including views
+        // from earlier tests that are dead but uncollected. Collect
+        // them first (the same hazard LocalizationTestHost documents
+        // for language switches). Without this the four tests throw
+        // cross-thread once a view test has run before them.
+        LocalizationTestHost.ReleaseUiObservers();
+    }
+
     private static MobileCardActionsViewModel EditorSessionCardActions(MobileMainViewModel shell) =>
         (MobileCardActionsViewModel)typeof(MobileEditorSessionViewModel)
             .GetField("_cardActions", BindingFlags.NonPublic | BindingFlags.Instance)!

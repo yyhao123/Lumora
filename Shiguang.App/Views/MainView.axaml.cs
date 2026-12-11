@@ -56,6 +56,7 @@ public partial class MainView : UserControl
             _viewModel.ReaderRequested -= OnReaderRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
+            _viewModel.DiaryUnlockRequested -= OnDiaryUnlockRequested;
             _viewModel.ExitRequested -= OnExitRequested;
             _viewModel.DiaryEditor.PropertyChanged -= OnEditorPropertyChanged;
             _viewModel.PropertyChanged -= OnShellPropertyChanged;
@@ -77,6 +78,7 @@ public partial class MainView : UserControl
         _viewModel.ReaderRequested += OnReaderRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
+        _viewModel.DiaryUnlockRequested += OnDiaryUnlockRequested;
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
         _viewModel.PropertyChanged += OnShellPropertyChanged;
@@ -133,6 +135,16 @@ public partial class MainView : UserControl
 
         var localizer = LocalizationService.Instance;
         var nameBox = new TextBox { Margin = new Avalonia.Thickness(0, 8, 0, 12) };
+        // Phase 3 B5: shown only when the open entry failed to
+        // decrypt — its editor content is the empty placeholder,
+        // and saving it would persist an empty template.
+        var warning = new TextBlock
+        {
+            Foreground = ThemeBrush("SgDanger"),
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            IsVisible = false,
+            Margin = new Avalonia.Thickness(0, 0, 0, 12)
+        };
         var saveButton = new Button
         {
             Content = localizer.GetString("Templates.Save"),
@@ -149,6 +161,7 @@ public partial class MainView : UserControl
                 {
                     new TextBlock { Text = localizer.GetString("Templates.NameLabel"), Foreground = ThemeBrush("SgTextPrimary") },
                     nameBox,
+                    warning,
                     saveButton
                 }
             },
@@ -161,6 +174,13 @@ public partial class MainView : UserControl
         {
             if (string.IsNullOrWhiteSpace(nameBox.Text))
             {
+                return;
+            }
+
+            if (_viewModel.DiaryEditor.IsDecryptionFailed)
+            {
+                warning.Text = localizer.GetString("Diary.Editor.DecryptionFailed");
+                warning.IsVisible = true;
                 return;
             }
 
@@ -241,7 +261,15 @@ public partial class MainView : UserControl
             _ = ShowAboutDialogAsync(window);
         }
 
+        // The diary-encryption row (Phase 3 B4) stacks the encryption
+        // page over THIS dialog the same way.
+        void OnSettingsDiaryEncryptionRequested(object? _, EventArgs __)
+        {
+            _ = ShowDiaryEncryptionDialogAsync(window);
+        }
+
         settingsViewModel.AboutRequested += OnSettingsAboutRequested;
+        settingsViewModel.DiaryEncryptionRequested += OnSettingsDiaryEncryptionRequested;
         try
         {
             await window.ShowDialog(owner);
@@ -249,8 +277,47 @@ public partial class MainView : UserControl
         finally
         {
             settingsViewModel.AboutRequested -= OnSettingsAboutRequested;
+            settingsViewModel.DiaryEncryptionRequested -= OnSettingsDiaryEncryptionRequested;
             settingsViewModel.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Phase 3 B4: a locked encrypted entry (list click, search
+    /// result, on-this-day, reading mode) opens the unlock page
+    /// over the main window instead of an editor holding the empty
+    /// placeholder.
+    /// </summary>
+    private async void OnDiaryUnlockRequested(object? sender, EventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        await ShowDiaryEncryptionDialogAsync(owner);
+    }
+
+    private async Task ShowDiaryEncryptionDialogAsync(Window owner)
+    {
+        if (_viewModel?.DiaryEncryption is null)
+        {
+            return;
+        }
+
+        await _viewModel.DiaryEncryption.PrepareAsync();
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Diary.Encryption.Title"),
+            Content = new DiaryEncryptionView { DataContext = _viewModel.DiaryEncryption },
+            Width = 430,
+            Height = 660,
+            CanResize = false,
+            Background = ThemeBrush("SgPanelBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        await window.ShowDialog(owner);
     }
 
     private async Task ShowAboutDialogAsync(Window owner)

@@ -247,7 +247,7 @@ public sealed class AboutContentTests
         Assert.Equal("2.1.11", ByName("SQLitePCLRaw").Version);
         Assert.Equal("Apache-2.0", ByName("SQLitePCLRaw").License);
         Assert.Contains("END OF TERMS AND CONDITIONS", ByName("SQLitePCLRaw").FullText);
-        Assert.Equal("1.3.1", ByName("Konscious.Security.Cryptography.Argon2").Version);
+        Assert.Equal("2.2.0", ByName("TopSecret.Cryptography.Argon2").Version);
         Assert.Equal("2026.0.1", ByName("SSH.NET").Version);
         Assert.Equal("0.4.7", ByName("Terminal.Avalonia").Version);
         Assert.All(entries, entry => Assert.True(entry.FullText.Length > 500));

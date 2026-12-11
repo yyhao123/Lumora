@@ -502,14 +502,17 @@
               BorderThickness="0,0,1,0">
         <Grid RowDefinitions="Auto,Auto,Auto,*">
           <Grid Grid.Row="0"
-                Margin="16,14,16,0">
+                Margin="16,14,16,0"
+                RowDefinitions="Auto,Auto">
             <TextBox x:Name="SearchTextBox"
+                     Grid.Row="0"
                      Padding="10,7,56,7"
                      CornerRadius="10"
                      PlaceholderText="{localize:Loc Search.Placeholder}"
                      Text="{Binding SearchKeyword, Mode=TwoWay}"
                      KeyDown="SearchTextBox_KeyDown" />
-            <Border HorizontalAlignment="Right"
+            <Border Grid.Row="0"
+                    HorizontalAlignment="Right"
                     VerticalAlignment="Center"
                     Margin="0,0,8,0"
                     Background="{DynamicResource SgSurface}"
@@ -520,6 +523,16 @@
                          FontSize="10.5"
                          Foreground="{DynamicResource SgTextWeak}" />
             </Border>
+            <!-- Phase 3 B4 (§六.3/L4): while the FTS rebuild is
+                 incomplete, content search of encrypted rows yields
+                 no results yet — the notice says so under the box. -->
+            <TextBlock Grid.Row="1"
+                       Margin="2,6,0,0"
+                       Text="{Binding SearchIndexRebuildingNotice}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource SgAccent}"
+                       IsVisible="{Binding IsSearchIndexRebuilding}" />
           </Grid>
 
           <!-- Filter: one button + flyout; active conditions echo as

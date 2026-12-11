@@ -4,6 +4,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Phase 3 B1 review O3: keep the trim analyzer on so own-code
+         IL2026 stays zero continuously, not just on ad-hoc review
+         builds. (The B1 review verified 0 warnings with this flag.) -->
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>
@@ -37,7 +41,7 @@
          (ReaderLayoutReferenceSurfaceTests asserts the compiled Core
          assembly carries no Controls/Markup assembly reference). -->
     <PackageReference Include="Avalonia" />
-    <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
+    <PackageReference Include="TopSecret.Cryptography.Argon2" />
     <!-- SSH MVP session layer (MIT). Version pinned in Directory.Packages.props. -->
     <PackageReference Include="SSH.NET" />
     <!-- Novel reader B1 text pipeline: EPUB parsing (VersOne.Epub,

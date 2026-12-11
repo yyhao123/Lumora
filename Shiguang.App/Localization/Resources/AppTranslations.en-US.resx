@@ -259,6 +259,9 @@
   <data name="Diary.Editor.Category" xml:space="preserve">
     <value>Category</value>
   </data>
+  <data name="Diary.Editor.DecryptionFailed" xml:space="preserve">
+    <value>This entry cannot be decrypted and was not saved. Check the encryption status or unlock again and retry.</value>
+  </data>
   <data name="Diary.Editor.Draft" xml:space="preserve">
     <value>Draft</value>
   </data>
@@ -511,6 +514,9 @@
   <data name="Search.Go" xml:space="preserve">
     <value>Go</value>
   </data>
+  <data name="Search.IndexRebuilding" xml:space="preserve">
+    <value>Search index rebuilding — content search is incomplete</value>
+  </data>
   <data name="Search.Placeholder" xml:space="preserve">
     <value>Search</value>
   </data>
@@ -519,6 +525,9 @@
   </data>
   <data name="Settings.About" xml:space="preserve">
     <value>About Shiguang</value>
+  </data>
+  <data name="Settings.DiaryEncryption" xml:space="preserve">
+    <value>Diary encryption</value>
   </data>
   <data name="Settings.AutoSave" xml:space="preserve">
     <value>Auto-save while editing</value>
@@ -534,6 +543,9 @@
   </data>
   <data name="Shell.Status.EntryNotFound" xml:space="preserve">
     <value>Entry not found</value>
+  </data>
+  <data name="Shell.Status.EntryLocked" xml:space="preserve">
+    <value>This entry is encrypted. Unlock the diary first.</value>
   </data>
   <data name="Shell.Status.Favorites" xml:space="preserve">
     <value>Favorites: {0} entries</value>
@@ -687,6 +699,9 @@
   </data>
   <data name="Mobile.Card.CopyFailed" xml:space="preserve">
     <value>Couldn't copy</value>
+  </data>
+  <data name="Mobile.Card.CopyUndecryptable" xml:space="preserve">
+    <value>This entry cannot be decrypted, so it cannot be copied.</value>
   </data>
   <data name="Mobile.Card.DeleteFailed" xml:space="preserve">
     <value>Couldn't delete</value>
@@ -937,6 +952,9 @@
   <data name="Mobile.Info.Exported" xml:space="preserve">
     <value>Exported to {0}</value>
   </data>
+  <data name="Mobile.Info.ExportUndecryptable" xml:space="preserve">
+    <value>This entry cannot be decrypted, so it cannot be exported.</value>
+  </data>
   <data name="Mobile.Info.Images" xml:space="preserve">
     <value>Images</value>
   </data>
@@ -948,6 +966,9 @@
   </data>
   <data name="Mobile.Info.None" xml:space="preserve">
     <value>None</value>
+  </data>
+  <data name="Mobile.Info.ShareUndecryptable" xml:space="preserve">
+    <value>This entry cannot be decrypted, so it cannot be shared.</value>
   </data>
   <data name="Mobile.Info.Size" xml:space="preserve">
     <value>Space used</value>
@@ -1157,6 +1178,12 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   <data name="Shell.Status.AttachmentTooLarge" xml:space="preserve">
     <value>The file exceeds the 25 MB limit and was not inserted</value>
   </data>
+  <data name="Shell.Status.BackupFailed" xml:space="preserve">
+    <value>Failed to save the plaintext backup.</value>
+  </data>
+  <data name="Shell.Status.BackupSaved" xml:space="preserve">
+    <value>Plaintext backup saved: {0}</value>
+  </data>
   <data name="Diary.Editor.FileAttached" xml:space="preserve">
     <value>(file attached)</value>
   </data>
@@ -1213,6 +1240,9 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   </data>
   <data name="Mobile.Profile.AppLock" xml:space="preserve">
     <value>App lock PIN</value>
+  </data>
+  <data name="Mobile.Profile.DiaryEncryption" xml:space="preserve">
+    <value>Diary encryption</value>
   </data>
   <data name="Mobile.Profile.PinOn" xml:space="preserve">
     <value>On ›</value>
@@ -1300,6 +1330,9 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   </data>
   <data name="Mobile.Backup.Done" xml:space="preserve">
     <value>Exported {0} entries to {1}</value>
+  </data>
+  <data name="Mobile.Backup.Partial" xml:space="preserve">
+    <value>Exported {0} entries, skipped {1} undecryptable. File: {2}</value>
   </data>
   <data name="Mobile.Backup.Toast" xml:space="preserve">
     <value>Backup exported</value>
@@ -2417,5 +2450,132 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Ssh.Failure.Version" xml:space="preserve">
     <value>Server version: {0}</value>
+  </data>
+
+  <data name="Diary.Error.TooShort" xml:space="preserve">
+    <value>The password must be at least {0} characters.</value>
+  </data>
+  <data name="Diary.Error.NewShort" xml:space="preserve">
+    <value>The new password must be at least {0} characters.</value>
+  </data>
+  <data name="Diary.Error.Mismatch" xml:space="preserve">
+    <value>The two passwords do not match.</value>
+  </data>
+  <data name="Diary.Error.NewMismatch" xml:space="preserve">
+    <value>The two new passwords do not match.</value>
+  </data>
+  <data name="Diary.Error.NotAcknowledged" xml:space="preserve">
+    <value>Please tick the acknowledgement first: forgetting the password means the encrypted content is lost forever.</value>
+  </data>
+  <data name="Diary.Error.AlreadySetup" xml:space="preserve">
+    <value>A diary password is already set; use Change password instead.</value>
+  </data>
+  <data name="Diary.Error.WrongPassword" xml:space="preserve">
+    <value>Wrong password, please try again.</value>
+  </data>
+  <data name="Diary.Error.Throttled" xml:space="preserve">
+    <value>Too many attempts, please try again later.</value>
+  </data>
+  <data name="Diary.Error.NoPassword" xml:space="preserve">
+    <value>No diary password has been set yet.</value>
+  </data>
+  <data name="Diary.Error.Wait" xml:space="preserve">
+    <value>Please wait {0} seconds and try again.</value>
+  </data>
+  <data name="Diary.Error.CurrentWrong" xml:space="preserve">
+    <value>The current password is wrong.</value>
+  </data>
+  <data name="Diary.Error.NotUnlocked" xml:space="preserve">
+    <value>Unlock the diary before changing the password.</value>
+  </data>
+  <data name="Diary.Error.CloseConfirm" xml:space="preserve">
+    <value>Closing encryption will decrypt every entry back to plaintext and delete the key material. Tap confirm again to proceed.</value>
+  </data>
+  <data name="Diary.Error.CloseFailed" xml:space="preserve">
+    <value>Failed to close encryption.</value>
+  </data>
+  <data name="Diary.Error.JobStartFailed" xml:space="preserve">
+    <value>Failed to start the bulk encryption job, please try again later.</value>
+  </data>
+  <data name="Diary.Error.ExportLocked" xml:space="preserve">
+    <value>Unlock the diary before exporting a plaintext backup.</value>
+  </data>
+  <data name="Diary.Error.ExportSkipped" xml:space="preserve">
+    <value>Skipped {0} undecryptable entries (listed at the end of the backup).</value>
+  </data>
+  <data name="Diary.Setup.Done" xml:space="preserve">
+    <value>Diary password set; encrypting existing entries in the background.</value>
+  </data>
+  <data name="Diary.PasswordChanged" xml:space="preserve">
+    <value>Diary password changed. The old password no longer works; encrypted entries are unaffected.</value>
+  </data>
+  <data name="Diary.Close.Done" xml:space="preserve">
+    <value>Encryption is off; all entries are back to plaintext.</value>
+  </data>
+  <data name="Diary.Encryption.Title" xml:space="preserve">
+    <value>Diary encryption</value>
+  </data>
+  <data name="Diary.Encryption.SetupTitle" xml:space="preserve">
+    <value>Set diary password</value>
+  </data>
+  <data name="Diary.Encryption.UnlockTitle" xml:space="preserve">
+    <value>Unlock diary</value>
+  </data>
+  <data name="Diary.Encryption.ChangeTitle" xml:space="preserve">
+    <value>Change diary password</value>
+  </data>
+  <data name="Diary.Encryption.StatusTitle" xml:space="preserve">
+    <value>Diary encryption status</value>
+  </data>
+  <data name="Diary.Encryption.Password" xml:space="preserve">
+    <value>Password</value>
+  </data>
+  <data name="Diary.Encryption.PasswordConfirm" xml:space="preserve">
+    <value>Confirm password</value>
+  </data>
+  <data name="Diary.Encryption.CurrentPassword" xml:space="preserve">
+    <value>Current password</value>
+  </data>
+  <data name="Diary.Encryption.NewPassword" xml:space="preserve">
+    <value>New password</value>
+  </data>
+  <data name="Diary.Encryption.NewPasswordConfirm" xml:space="preserve">
+    <value>Confirm new password</value>
+  </data>
+  <data name="Diary.Encryption.ReuseVault" xml:space="preserve">
+    <value>Use the same master password as the vault</value>
+  </data>
+  <data name="Diary.Encryption.SetupButton" xml:space="preserve">
+    <value>Set password</value>
+  </data>
+  <data name="Diary.Encryption.UnlockButton" xml:space="preserve">
+    <value>Unlock</value>
+  </data>
+  <data name="Diary.Encryption.ChangeButton" xml:space="preserve">
+    <value>Change password</value>
+  </data>
+  <data name="Diary.Encryption.LockButton" xml:space="preserve">
+    <value>Lock</value>
+  </data>
+  <data name="Diary.Encryption.CloseButton" xml:space="preserve">
+    <value>Turn off encryption</value>
+  </data>
+  <data name="Diary.Encryption.ExportButton" xml:space="preserve">
+    <value>Export plaintext backup</value>
+  </data>
+  <data name="Diary.Encryption.StatusLocked" xml:space="preserve">
+    <value>Diary locked</value>
+  </data>
+  <data name="Diary.Encryption.StatusUnlocked" xml:space="preserve">
+    <value>Diary unlocked</value>
+  </data>
+  <data name="Diary.Encryption.BulkProgress" xml:space="preserve">
+    <value>Encrypting {0} of {1} entries</value>
+  </data>
+  <data name="Diary.Error.LockedContent" xml:space="preserve">
+    <value>The diary is locked. Unlock it first.</value>
+  </data>
+  <data name="Settings.Sync.Title" xml:space="preserve">
+    <value>Sync (coming soon)</value>
   </data>
 </root>
