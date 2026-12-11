@@ -5,6 +5,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
 using Shiguang.App.Views;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Navigation;
@@ -26,6 +27,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private readonly IFuXLocalizer _localizer;
     private readonly IFilePickerService _filePickerService;
     private readonly ITemplateService _templateService;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
+    private readonly DiarySearchIndexRebuildJob? _rebuildJob;
+    private readonly IExportFileService? _exportFileService;
+    private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
 
     [ObservableProperty]
     private string _statusMessage = string.Empty;
@@ -37,6 +42,18 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private bool _isSearchActive;
+
+    /// <summary>
+    /// The 「索引重建中」 notice (Phase 3 B4, plan §六.3/L4): while
+    /// unlocked with encryption on and the rebuild incomplete,
+    /// content search of encrypted rows yields no results yet.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSearchIndexRebuilding;
+
+    public string SearchIndexRebuildingNotice => IsSearchIndexRebuilding
+        ? Localizer.GetString("Search.IndexRebuilding")
+        : string.Empty;
 
     [ObservableProperty]
     private CategoryChoice? _selectedSearchCategory;
@@ -92,12 +109,38 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         IFuXLocalizer localizer,
         IEditorDocumentService? documentService = null,
         IMarkdownRenderService? markdownRenderer = null,
-        Theming.AppThemeService? themeService = null)
+        Theming.AppThemeService? themeService = null,
+        IDiaryEncryptionSession? encryptionSession = null,
+        DiarySearchIndexRebuildJob? rebuildJob = null,
+        DiaryEncryptionViewModel? diaryEncryption = null,
+        IExportFileService? exportFileService = null)
         : base(localizer)
     {
         _documentService = documentService;
         _markdownRenderer = markdownRenderer;
         _themeService = themeService;
+        _encryptionSession = encryptionSession;
+        _rebuildJob = rebuildJob;
+        _exportFileService = exportFileService;
+        DiaryEncryption = diaryEncryption;
+        if (_rebuildJob is not null)
+        {
+            _rebuildJob.ProgressChanged += (_, _) => RefreshRebuildingFlag();
+        }
+
+        if (_encryptionSession is not null)
+        {
+            _encryptionSession.StateChanged += (_, _) => RefreshRebuildingFlag();
+        }
+
+        if (DiaryEncryption is not null)
+        {
+            DiaryEncryption.PlaintextBackupReady += async (fileName, content) => await SavePlaintextBackupAsync(fileName, content);
+            // The encryption page raises already-localized messages;
+            // they go straight onto the status line (SetStatus takes a
+            // resource key, so it cannot carry them).
+            DiaryEncryption.ToastRequested += message => StatusMessage = message;
+        }
         diaryEditor.ReadingRequested += OnEditorReadingRequested;
         Servers = servers;
         Reader = reader;
@@ -171,6 +214,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Terminal.UnlockRequested += OnTerminalCloseRequested;
         _navigationService.Navigated += OnNavigated;
 
+        RefreshRebuildingFlag();
         _ = InitializeAsync();
     }
 
@@ -213,6 +257,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// <summary>The About page （关于时光）, hosted by the desktop shell in a dialog window.</summary>
     public AboutViewModel AboutPage { get; }
 
+    /// <summary>
+    /// The diary-encryption page (Phase 3 B4), hosted by the desktop
+    /// shell in a dialog window — set / unlock / change password /
+    /// close / plaintext backup. Null in hand-built test graphs
+    /// without the encryption view-model.
+    /// </summary>
+    public DiaryEncryptionViewModel? DiaryEncryption { get; }
+
     public DiaryListViewModel DiaryList { get; }
 
     public DiaryEditorViewModel DiaryEditor { get; }
@@ -247,6 +299,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the reading window (Phase 2 package F) with the supplied view-model.</summary>
     public event EventHandler<ReadingViewModel>? EntryReadingRequested;
+
+    /// <summary>
+    /// View should open the diary-encryption dialog (Phase 3 B4, plan
+    /// §六): an open / reading request hit a locked encrypted entry
+    /// and goes to the unlock page first.
+    /// </summary>
+    public event EventHandler? DiaryUnlockRequested;
 
     /// <summary>View should open the Servers (SSH hosts) dialog with the shell's servers view-model.</summary>
     public event EventHandler<SshServersViewModel>? ServersRequested;
@@ -326,6 +385,67 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
     }
 
+    private void RefreshRebuildingFlag()
+    {
+        // Same rule as the mobile search tab: the job's state, not a
+        // live count. The job publishes from its background thread,
+        // so the flag update is posted to the UI context.
+        var rebuilding = _encryptionSession is { HasEncryption: true, IsUnlocked: true }
+            && _rebuildJob is not null
+            && _rebuildJob.State != DiaryBulkJobState.Completed;
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ =>
+            {
+                IsSearchIndexRebuilding = rebuilding;
+                OnPropertyChanged(nameof(SearchIndexRebuildingNotice));
+            }, null);
+            return;
+        }
+
+        IsSearchIndexRebuilding = rebuilding;
+        OnPropertyChanged(nameof(SearchIndexRebuildingNotice));
+    }
+
+    partial void OnIsSearchIndexRebuildingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SearchIndexRebuildingNotice));
+    }
+
+    /// <summary>
+    /// Saves the encryption page's plaintext backup (Phase 3 B4): the
+    /// page builds the document, the shell owns the file. The desktop
+    /// export service writes into the app data directory; a null
+    /// service (hand-built graphs) reports the failure on the status
+    /// line instead of throwing.
+    /// </summary>
+    private async Task SavePlaintextBackupAsync(string fileName, string content)
+    {
+        if (_exportFileService is null)
+        {
+            SetStatus("Shell.Status.BackupFailed");
+            return;
+        }
+
+        try
+        {
+            var path = await _exportFileService.SaveTextFileAsync(fileName, content);
+            if (path is null)
+            {
+                SetStatus("Shell.Status.BackupFailed");
+            }
+            else
+            {
+                SetStatus("Shell.Status.BackupSaved", path);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.SavePlaintextBackupAsync", ex);
+            SetStatus("Shell.Status.BackupFailed");
+        }
+    }
+
     [RelayCommand]
     private async Task SearchAsync()
     {
@@ -355,6 +475,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
         IsSearchActive = true;
         SetStatus("Shell.Status.SearchResults", results.Count);
+        RefreshRebuildingFlag();
     }
 
     [RelayCommand]
@@ -614,6 +735,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // is marked (Phase 2 package B); otherwise the entry is blank.
         var defaultTemplate = await _templateService.GetDefaultAsync();
         var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
+        if (entry is null)
+        {
+            // Phase 3 B3: the diary is locked — the list view-model
+            // signals the shell to open the unlock page instead.
+            return;
+        }
+
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
@@ -676,6 +804,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     public async Task CreateEntryFromTemplateAsync(DiaryTemplate? template)
     {
         var entry = await DiaryList.CreateNewEntryAsync(template?.Content);
+        if (entry is null)
+        {
+            return;
+        }
+
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
@@ -735,6 +868,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         DiaryList.CurrentDate = today;
         var defaultTemplate = await _templateService.GetDefaultAsync();
         var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
+        if (entry is null)
+        {
+            // Phase 3 B3: the diary is locked — the list view-model
+            // signals the shell to open the unlock page instead.
+            return;
+        }
+
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
@@ -967,6 +1107,17 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
+        // Phase 3 B4 (plan §六): reading mode opens the unlock page
+        // first for a locked encrypted entry — the editor normally
+        // holds no entry while locked (it empties on lock), so this
+        // is the defensive arm of the gate.
+        if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+        {
+            DiaryUnlockRequested?.Invoke(this, EventArgs.Empty);
+            SetStatus("Shell.Status.EntryLocked");
+            return;
+        }
+
         var viewModel = ReadingViewModel.Create(
             entry,
             _documentService,
@@ -1052,6 +1203,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// Shared "open this entry" path for archive nodes, timeline entries,
     /// on-this-day items and search results: select the entry's date in the
     /// calendar and list, then navigate the editor to it.
+    ///
+    /// Phase 3 B4 (plan §六): a locked encrypted entry opens the unlock
+    /// page instead of an editor holding its empty placeholder.
     /// </summary>
     private async Task OpenEntryByIdAsync(Guid entryId, DateOnly? preferredDate = null)
     {
@@ -1059,6 +1213,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         if (entry is null)
         {
             SetStatus("Shell.Status.EntryNotFound");
+            return;
+        }
+
+        if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+        {
+            DiaryUnlockRequested?.Invoke(this, EventArgs.Empty);
+            SetStatus("Shell.Status.EntryLocked");
             return;
         }
 
@@ -1071,6 +1232,16 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private void OnEntrySelected(object? sender, DiaryEntry? entry)
     {
+        // Same lock gate as OpenEntryByIdAsync: a list click on a
+        // locked encrypted entry goes to the unlock page, not to an
+        // editor holding the empty placeholder.
+        if (entry is not null && DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+        {
+            DiaryUnlockRequested?.Invoke(this, EventArgs.Empty);
+            SetStatus("Shell.Status.EntryLocked");
+            return;
+        }
+
         _navigationService.NavigateTo(NavigationRoutes.DiaryEditor, entry);
     }
 

@@ -4,8 +4,10 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Bootstrap;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
+using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
@@ -38,6 +40,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private readonly ISoftKeyboardService _softKeyboardService;
 
     private readonly IScreenProtectionService _screenProtectionService;
+
+    private readonly IDiaryEncryptionSession? _encryptionSession;
+
+    private readonly IExportFileService? _exportFileService;
 
     [ObservableProperty]
     private int _selectedTab;
@@ -114,7 +120,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         PlatformCapabilityStatus capabilityStatus,
         ISoftKeyboardService softKeyboardService,
         IScreenProtectionService screenProtectionService,
-        ReminderSettingsViewModel reminders)
+        ReminderSettingsViewModel reminders,
+        DiaryEncryptionViewModel? diaryEncryption = null,
+        IDiaryEncryptionSession? encryptionSession = null,
+        IExportFileService? exportFileService = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -141,6 +150,37 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         _softKeyboardService = softKeyboardService;
         _screenProtectionService = screenProtectionService;
         Reminders = reminders;
+        DiaryEncryption = diaryEncryption;
+        _encryptionSession = encryptionSession;
+        _exportFileService = exportFileService;
+
+        // Phase 3 B4: every mobile lock gate (editor, card actions,
+        // entry info, profile backup) routes to the same unlock page
+        // — the 我的 tab's diary-encryption sub-page.
+        Editor.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
+        CardActions.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
+        EntryInfo.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
+        Profile.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
+        if (_encryptionSession is not null)
+        {
+            _encryptionSession.StateChanged += (_, _) =>
+            {
+                if (!_encryptionSession.IsUnlocked)
+                {
+                    // §六.5: a lock closes the pages that hold decrypted
+                    // content (the info page and its reading page); the
+                    // editor empties itself through its own subscription.
+                    IsEntryInfoOpen = false;
+                    IsEntryReadingOpen = false;
+                }
+            };
+        }
+
+        if (DiaryEncryption is not null)
+        {
+            DiaryEncryption.PlaintextBackupReady += async (fileName, content) => await SavePlaintextBackupAsync(fileName, content);
+            DiaryEncryption.ToastRequested += message => _ = ShowToastAsync(message);
+        }
 
         EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
         EntryInfo.ReadingRequested += viewModel =>
@@ -266,6 +306,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// shell's other view-models （设置 / 应用锁 / 分类）.
     /// </summary>
     public MobileProfileViewModel Profile { get; }
+
+    /// <summary>
+    /// The diary-encryption page (Phase 3 B4), hosted by the mobile
+    /// shell as a 我的-tab sub-page — set / unlock / change password /
+    /// close / plaintext backup. Null in hand-built test graphs
+    /// without the encryption view-model.
+    /// </summary>
+    public DiaryEncryptionViewModel? DiaryEncryption { get; }
 
     /// <summary>The recycle bin page, opened from the 我的 tab's shortcut tiles.</summary>
     public MobileRecycleBinViewModel RecycleBin { get; }
@@ -939,10 +987,67 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Phase 3 B4: the single "go to the unlock page" route for every
+    /// mobile lock gate — switch to the 我的 tab, open the
+    /// diary-encryption sub-page, and prepare its view-model.
+    /// </summary>
+    private async Task OpenDiaryEncryptionPageAsync()
+    {
+        SelectedTab = ProfileTabIndex;
+        Profile.GoToPage(MobileProfilePage.DiaryEncryption);
+        if (DiaryEncryption is not null)
+        {
+            await DiaryEncryption.PrepareAsync();
+        }
+    }
+
+    /// <summary>
+    /// Saves the encryption page's plaintext backup (Phase 3 B4): the
+    /// page builds the document, the shell owns the file and the
+    /// toast. A null export service (hand-built graphs) reports the
+    /// failure instead of throwing.
+    /// </summary>
+    private async Task SavePlaintextBackupAsync(string fileName, string content)
+    {
+        if (_exportFileService is null)
+        {
+            await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Backup.Failed"));
+            return;
+        }
+
+        try
+        {
+            var path = await _exportFileService.SaveTextFileAsync(fileName, content);
+            if (path is null)
+            {
+                await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Backup.Failed"));
+            }
+            else
+            {
+                await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Backup.Toast"));
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.SavePlaintextBackupAsync", ex);
+            await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Backup.Failed"));
+        }
+    }
+
     private async Task OpenEntryInfoAsync(Guid entryId, bool viaEditor)
     {
         _infoViaEditor = viaEditor;
         await EntryInfo.LoadAsync(entryId, viaEditor);
+        // Phase 3 B4 (plan §六): a locked encrypted entry opens the
+        // unlock page instead of the info page — the info page holds
+        // the full decrypted content.
+        if (EntryInfo.RequiresUnlock)
+        {
+            await OpenDiaryEncryptionPageAsync();
+            return;
+        }
+
         if (EntryInfo.HasEntry)
         {
             IsEntryInfoOpen = true;

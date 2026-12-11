@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Shiguang.Core.DiaryEncryption;
 
 namespace Shiguang.Infrastructure.Data;
 
@@ -71,6 +72,17 @@ namespace Shiguang.Infrastructure.Data;
 ///   so generic files can share the image table. SizeBytes is
 ///   backfilled from the files on disk where they still exist and
 ///   stays NULL where they do not.
+/// - v13 (Phase 3 B2, content encryption): DiaryEntries gains
+///   Encryption (0 = plaintext, 1 = AES-256-GCM envelope in the
+///   Content column itself) and the single-row DiaryEncryptionMeta
+///   table appears (frozen definition: DiaryEncryptionMetaRecord
+///   .CreateTableSql). The migration ONLY adds the column and the
+///   table — it never encrypts data (the batch job is an application
+///   -layer job, plan §五.1 / M8); existing rows keep Encryption = 0
+///   and the meta table starts empty (the row is created when the
+///   diary password is set, B3). Fresh databases get the Encryption
+///   column in CreateV2SchemaAsync directly, so new and migrated
+///   schemas agree.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -106,6 +118,7 @@ internal static class DatabaseMigrator
         new(10, MigrateToV10Async),
         new(11, MigrateToV11Async),
         new(12, MigrateToV12Async),
+        new(13, MigrateToV13Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -134,6 +147,7 @@ internal static class DatabaseMigrator
                 await CreateTemplateTableAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureEntryEditorModeColumnAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureDiaryEncryptionObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -231,7 +245,8 @@ internal static class DatabaseMigrator
                 DeletedAt TEXT NULL,
                 WordCount INTEGER NOT NULL DEFAULT 0,
                 CreatedAt TEXT NOT NULL,
-                UpdatedAt TEXT NOT NULL
+                UpdatedAt TEXT NOT NULL,
+                Encryption INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS IX_DiaryEntries_DiaryDate ON DiaryEntries (DiaryDate);
@@ -545,6 +560,45 @@ internal static class DatabaseMigrator
         await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// v13 step (Phase 3 B2): the encryption marker column and the
+    /// key-material table. Like the v11 step, the work lives in
+    /// <see cref="EnsureDiaryEncryptionObjectsAsync"/> so the step and
+    /// the already-current safety net share one idempotent
+    /// implementation. Column + table only — no data is encrypted here
+    /// (plan §五.1 / M8); existing rows default to Encryption = 0.
+    /// </summary>
+    private static async Task MigrateToV13Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureDiaryEncryptionObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureDiaryEncryptionObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // The column only exists once the base DiaryEntries table does
+        // (a database below v2 reaches v13 through the earlier steps
+        // first, so this is a guard, not the normal path).
+        if (!await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var columns = await GetColumnNamesAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false);
+        if (!columns.Contains("Encryption"))
+        {
+            // DEFAULT 0 backfills every existing row: pre-v13 entries
+            // are all plaintext by construction.
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryEntries ADD COLUMN Encryption INTEGER NOT NULL DEFAULT 0;
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Frozen definition (plan §三.3 / M5); IF NOT EXISTS keeps the
+        // step idempotent. The single row is created by the application
+        // layer when the diary password is set, never here.
+        await ExecuteAsync(connection, DiaryEncryptionMetaRecord.CreateTableSql, cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task EnsureAttachmentColumnsAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         if (!await TableExistsAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false))
@@ -853,6 +907,11 @@ internal static class DatabaseMigrator
     /// v9: recomputes every stored WordCount with the current
     /// <see cref="TextStatistics.CountWords"/> rule, updating only rows
     /// whose value changes. Idempotent — running it again is a no-op.
+    /// Encrypted rows are never recomputed from the <c>Content</c>
+    /// column (Phase 3 B2, plan §六.1): the column holds a base64
+    /// envelope there, and counting its characters would corrupt the
+    /// stored WordCount. Their WordCount was computed from the memory
+    /// plaintext at save time and stays as stored.
     /// </summary>
     private static async Task RecomputeWordCountsAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
@@ -863,10 +922,20 @@ internal static class DatabaseMigrator
             return;
         }
 
+        // The Encryption column only exists from v13 on — a database
+        // migrating through v9 in the normal chain has no encrypted
+        // rows yet, but a hand-built fixture (or a future re-run) may
+        // already carry the column, so the filter is conditional on
+        // its existence rather than assumed.
+        var columns = await GetColumnNamesAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false);
+        var contentFilter = columns.Contains("Encryption")
+            ? "WHERE Content <> '' AND Encryption = 0;"
+            : "WHERE Content <> '';";
+
         var rows = new List<(string Id, string Content, int WordCount)>();
         await using (var select = connection.CreateCommand())
         {
-            select.CommandText = "SELECT Id, Content, WordCount FROM DiaryEntries WHERE Content <> '';";
+            select.CommandText = $"SELECT Id, Content, WordCount FROM DiaryEntries {contentFilter}";
             await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {

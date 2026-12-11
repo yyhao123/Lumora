@@ -38,7 +38,7 @@ public sealed class AttachmentFeatureTests
         var repository = new SqliteDiaryRepository(new StorageOptions(databasePath));
         await repository.SaveAsync(new DiaryEntry { Title = "t", Content = "x" });
 
-        Assert.Equal(12L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(13L, await GetUserVersionAsync(databasePath));
         var columns = await GetColumnNamesAsync(databasePath, "DiaryAttachments");
         Assert.Contains("Kind", columns);
         Assert.Contains("SizeBytes", columns);
@@ -58,7 +58,8 @@ public sealed class AttachmentFeatureTests
         // Build a current database through the diary repository, then
         // revert the attachments table to its v11 shape and stamp the
         // version back (the same trick the v6 migration tests use):
-        // the next repository call must run only the v12 step.
+        // the next repository call must run the v12 step (and the v13
+        // encryption step after it — the version stamp lands on 13).
         var options = new StorageOptions(databasePath);
         var diaryRepository = new SqliteDiaryRepository(options);
         await diaryRepository.SaveAsync(new DiaryEntry { Title = "seed", Content = "x" });
@@ -87,7 +88,7 @@ public sealed class AttachmentFeatureTests
         await new SqliteDiaryRepository(options).ListAsync();
         var repository = new SqliteAttachmentRepository(options);
         var attachments = await repository.ListByEntryAsync(Guid.Empty);
-        Assert.Equal(12L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(13L, await GetUserVersionAsync(databasePath));
 
         await using var verify = new SqliteConnection($"Data Source={databasePath}");
         await verify.OpenAsync();

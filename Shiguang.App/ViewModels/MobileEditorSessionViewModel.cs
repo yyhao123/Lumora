@@ -6,6 +6,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
 using Shiguang.App.Views;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -30,6 +31,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private readonly MobileCardActionsViewModel _cardActions;
     private readonly TemplateLibraryViewModel? _templateLibrary;
     private readonly ISettingsService? _settingsService;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
     private DateOnly _templateTargetDate;
 
     [ObservableProperty]
@@ -84,7 +86,8 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         ITemplateService? templateService = null,
         IFuXLocalizer? localizer = null,
         ISettingsService? settingsService = null,
-        ICameraCaptureService? cameraCaptureService = null)
+        ICameraCaptureService? cameraCaptureService = null,
+        IDiaryEncryptionSession? encryptionSession = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         DiaryEditor = diaryEditor;
@@ -94,6 +97,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         _cameraCaptureService = cameraCaptureService;
         _cardActions = cardActions;
         _settingsService = settingsService;
+        _encryptionSession = encryptionSession;
         _templateLibrary = templateService is null
             ? null
             : new TemplateLibraryViewModel(templateService, Localizer);
@@ -116,6 +120,13 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
     /// <summary>Raised for status-line messages (insert failures, missing entries) the shell displays.</summary>
     public event Action<string>? StatusMessageRequested;
+
+    /// <summary>
+    /// Raised when opening an entry needs the unlock page first
+    /// (Phase 3 B4, plan §六) — the shell navigates to the
+    /// diary-encryption page.
+    /// </summary>
+    public event EventHandler? UnlockRequested;
 
     // ---- Editor meta chips (mobile replacement for the desktop meta bar) ----
 
@@ -221,6 +232,18 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             if (entry is null)
             {
                 StatusMessageRequested?.Invoke(Localizer.GetString("Shell.Status.EntryNotFound"));
+                return;
+            }
+
+            // Phase 3 B4 (plan §六): a locked encrypted entry opens
+            // the unlock page instead of an editor holding its empty
+            // placeholder — the same gate as the desktop open path and
+            // the entry info page. Covers card taps, search results,
+            // favorites and on-this-day cards: they all funnel here.
+            if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+            {
+                UnlockRequested?.Invoke(this, EventArgs.Empty);
+                StatusMessageRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
                 return;
             }
 
@@ -345,6 +368,16 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             return;
         }
 
+        if (DiaryEditor.IsDecryptionFailed)
+        {
+            // Phase 3 B5: the open entry failed to decrypt, so the
+            // editor holds the empty placeholder — saving it as a
+            // template would persist an empty template. Refuse with
+            // the same wording the editor status bar already uses.
+            StatusMessageRequested?.Invoke(Localizer.GetString("Diary.Editor.DecryptionFailed"));
+            return;
+        }
+
         await _templateLibrary.SaveEntryAsTemplateAsync(
             Localizer.GetString("Templates.SaveAsHint") + " " + Localizer.GetFormatString("Format.DateTime", DateTime.Now),
             DiaryEditor.GetTemplateContent());
@@ -366,6 +399,13 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         {
             _diaryList.CurrentDate = date;
             var entry = await _diaryList.CreateNewEntryAsync(templateContent, editorMode);
+            if (entry is null)
+            {
+                // Phase 3 B3: the diary is locked — the list
+                // view-model signals the shell to open the unlock page.
+                return;
+            }
+
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
             EntryCreated?.Invoke(this, EventArgs.Empty);

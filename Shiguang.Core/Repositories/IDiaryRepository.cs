@@ -22,7 +22,30 @@ public interface IDiaryRepository
 
     Task<DiaryEntry?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Persists a full entry (content + metadata). Refuses — throws
+    /// <see cref="DiaryEncryption.DiaryEncryptionLockedException"/>
+    /// while locked / without key material, and
+    /// <see cref="DiaryEncryption.DiaryDecryptionFailedException"/>
+    /// when the entry failed to decrypt (Phase 3 B4.5: the in-memory
+    /// content is then the empty placeholder and must never overwrite
+    /// the stored ciphertext). A refused save leaves the entry
+    /// untouched so the caller can retry after unlock / a fresh read.
+    /// </summary>
     Task SaveAsync(DiaryEntry entry, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Metadata-only update (Phase 3 B2, plan §六.2 / M12): pin /
+    /// favorite / category / mood / weather / delete / restore and
+    /// friends go through here instead of <see cref="SaveAsync"/>.
+    /// The update touches metadata columns only — it never reads or
+    /// writes <c>Content</c> or <c>Encryption</c>, so it is safe on
+    /// encrypted rows while locked. <c>WordCount</c> is deliberately
+    /// not written (it only ever changes with the content). Callers
+    /// must pass a freshly-read entry: every metadata column on it is
+    /// written back. A no-op for a missing entry.
+    /// </summary>
+    Task UpdateMetadataAsync(DiaryEntry entry, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 

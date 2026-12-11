@@ -4,6 +4,7 @@ using Shiguang.App.Diagnostics;
 using Shiguang.App.Navigation;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Navigation;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -42,7 +43,36 @@ public static class AppBootstrapper
         });
 
         services.AddSingleton(storage);
-        services.AddSingleton<IDiaryRepository, SqliteDiaryRepository>();
+        // Phase 3 B2: the diary repository is registered as its
+        // concrete type first — the encryption session reads its key
+        // material through the repository's meta store, and the
+        // repository encrypts through the session, so the link between
+        // them is wired after the provider is built (see the end of
+        // this method) instead of through constructor injection, which
+        // would be circular.
+        services.AddSingleton<SqliteDiaryRepository>();
+        services.AddSingleton<IDiaryRepository>(provider => provider.GetRequiredService<SqliteDiaryRepository>());
+        services.AddSingleton<IDiaryEncryptionMetaStore>(provider => provider.GetRequiredService<SqliteDiaryRepository>());
+        services.AddSingleton<IDiaryEncryptionSession, DiaryEncryptionSession>();
+        // Phase 3 B5 (plan §三.1 / M16): the KDF calibration sink.
+        // Every unlock that runs an Argon2id derivation reports its
+        // wall time here; the sink records the sample and writes one
+        // `diary-unlock:` line per unlock into startup.log, which on
+        // Android is retrievable from Downloads/ShiguangLogs (see
+        // EarlyLog.CopyPreviousLogsToDownloads). The median verdict
+        // needs n ≥ 5 cold-start samples from the device — the
+        // in-process median only covers warm re-unlocks, so the
+        // acceptance procedure reads the per-launch lines, not this
+        // process's median. VM timings are never calibration evidence.
+        services.AddSingleton<UnlockDurationStatistics>();
+        // Phase 3 B3: the bulk job (single instance, both directions),
+        // the save ↔ lock gate, and the password-flow orchestration.
+        services.AddSingleton<IDiaryBulkEncryptionStore>(provider => provider.GetRequiredService<SqliteDiaryRepository>());
+        services.AddSingleton<DiaryBulkEncryptionJob>();
+        services.AddSingleton<IDiarySearchIndexStore>(provider => provider.GetRequiredService<SqliteDiaryRepository>());
+        services.AddSingleton<DiarySearchIndexRebuildJob>();
+        services.AddSingleton<IDiaryLockCoordinator, DiaryLockCoordinator>();
+        services.AddSingleton<IDiaryEncryptionService, DiaryEncryptionService>();
         services.AddSingleton<IDiaryCategoryRepository, SqliteDiaryCategoryRepository>();
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
         services.AddSingleton<IAttachmentRepository, SqliteAttachmentRepository>();
@@ -315,6 +345,12 @@ public static class AppBootstrapper
         services.AddScoped<MobileCardActionsViewModel>();
         services.AddTransient<MobileExcerptDetailViewModel>();
         services.AddScoped<MobileEditorSessionViewModel>();
+        // Phase 3 B4: the encryption page is a singleton — the
+        // desktop shell and the mobile shell host the SAME
+        // view-model (never simultaneously in one process), so the
+        // page state (Setup / Unlock / Status) cannot drift between
+        // the two shells' entry points.
+        services.AddSingleton<DiaryEncryptionViewModel>();
         services.AddTransient<VaultViewModel>();
         services.AddTransient<SshServersViewModel>();
         services.AddTransient<SshTerminalViewModel>();
@@ -330,7 +366,40 @@ public static class AppBootstrapper
         services.AddTransient<MainViewModel>();
         services.AddTransient<MobileMainViewModel>();
 
-        return services.BuildServiceProvider();
+        var provider = services.BuildServiceProvider();
+
+        // Phase 3 B2 wiring (see the registration comment above):
+        // the repository encrypts through the session, the session
+        // reads its key material through the repository.
+        provider.GetRequiredService<SqliteDiaryRepository>().EncryptionSession =
+            provider.GetRequiredService<IDiaryEncryptionSession>();
+        // Phase 3 B4 wiring: the lock-time FTS clearing waits for the
+        // rebuild job to pause, so the repository needs the job the
+        // same post-construction way it needs the session.
+        provider.GetRequiredService<SqliteDiaryRepository>().SearchIndexRebuildJob =
+            provider.GetRequiredService<DiarySearchIndexRebuildJob>();
+        // Phase 3 B3 wiring: content saves register with the save ↔
+        // lock gate, so a lock request can wait them out instead of
+        // racing them.
+        provider.GetRequiredService<SqliteDiaryRepository>().LockCoordinator =
+            provider.GetRequiredService<IDiaryLockCoordinator>();
+        // Phase 3 B5 wiring: plug the KDF calibration sink into the
+        // session (registered above). One `diary-unlock:` line per
+        // derivation, flushed to startup.log immediately — a kill
+        // right after unlock still leaves the sample behind.
+        var unlockStatistics = provider.GetRequiredService<UnlockDurationStatistics>();
+        provider.GetRequiredService<IDiaryEncryptionSession>().UnlockTimingSink = elapsed =>
+        {
+            unlockStatistics.AddSample(elapsed);
+            var median = unlockStatistics.Median;
+            CrashLog.Step(
+                $"diary-unlock: argon2id={elapsed.TotalMilliseconds:F0}ms "
+                + $"samples={unlockStatistics.SampleCount} "
+                + $"median={(median is { } value ? $"{value.TotalMilliseconds:F0}ms" : "n/a (<5 samples)")}");
+
+        };
+
+        return provider;
     }
 
     private static StorageOptions CreateStorageOptions() => StorageOptions.CreateDefault();

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -21,7 +22,8 @@ public enum MobileProfilePage
     Appearance,
     SyncInfo,
     EditNickname,
-    RecycleBin
+    RecycleBin,
+    DiaryEncryption
 }
 
 /// <summary>
@@ -46,6 +48,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     private readonly IDiaryTagRepository _tagRepository;
     private readonly ISettingsService _settingsService;
     private readonly IExportFileService _exportFileService;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
     private int? _companionDays;
     private DateTimeOffset? _bookCreatedAt;
     private int _bookDays;
@@ -83,13 +86,15 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         IDiaryTagRepository tagRepository,
         ISettingsService settingsService,
         IExportFileService exportFileService,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IDiaryEncryptionSession? encryptionSession = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _tagRepository = tagRepository;
         _settingsService = settingsService;
         _exportFileService = exportFileService;
+        _encryptionSession = encryptionSession;
     }
 
     /// <summary>
@@ -137,11 +142,20 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
 
     public bool IsRecycleBinPage => CurrentPage == MobileProfilePage.RecycleBin;
 
+    public bool IsDiaryEncryptionPage => CurrentPage == MobileProfilePage.DiaryEncryption;
+
     /// <summary>Any sub-page showing (the shell hides the FAB while one is up).</summary>
     public bool IsSubPageOpen => CurrentPage != MobileProfilePage.Home;
 
     /// <summary>Raised for brief user feedback, surfaced by the shell as a toast.</summary>
     public event Action<string>? ToastRequested;
+
+    /// <summary>
+    /// Raised when the whole-book export needs the unlock page first
+    /// (Phase 3 B4, plan §六) — the shell navigates to the
+    /// diary-encryption page.
+    /// </summary>
+    public event EventHandler? UnlockRequested;
 
     partial void OnCurrentPageChanged(MobileProfilePage value)
     {
@@ -155,6 +169,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsSyncInfoPage));
         OnPropertyChanged(nameof(IsEditNicknamePage));
         OnPropertyChanged(nameof(IsRecycleBinPage));
+        OnPropertyChanged(nameof(IsDiaryEncryptionPage));
         OnPropertyChanged(nameof(IsSubPageOpen));
     }
 
@@ -284,6 +299,13 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         CurrentPage = MobileProfilePage.AppLock;
     }
 
+    /// <summary>Phase 3 B4: the diary-encryption page (set / unlock / change password / close / plaintext backup).</summary>
+    [RelayCommand]
+    private void OpenDiaryEncryption()
+    {
+        CurrentPage = MobileProfilePage.DiaryEncryption;
+    }
+
     [RelayCommand]
     private void OpenAbout()
     {
@@ -333,12 +355,25 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     /// the same <see cref="IExportFileService"/> the entry info page uses
     /// (Download/ShiguangExports on Android). Restore/import is not
     /// implemented yet and the backup page says so.
+    ///
+    /// Phase 3 B4 (plan §六/§六.4): locked state exports nothing — the
+    /// unlock page goes first (a locked export would silently write
+    /// empty bodies for encrypted entries). Unlocked, undecryptable
+    /// entries are skipped and counted in the backup status (the
+    /// same rule as the encryption page's plaintext backup).
     /// </summary>
     [RelayCommand]
     private async Task ExportBackupAsync()
     {
         if (IsExporting)
         {
+            return;
+        }
+
+        if (DiaryEntryLockGate.IsLocked(_encryptionSession))
+        {
+            UnlockRequested?.Invoke(this, EventArgs.Empty);
+            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
             return;
         }
 
@@ -359,10 +394,19 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
             builder.Append("\n\n");
             builder.Append(Localizer.GetFormatString("Mobile.Backup.FileMeta", DateTime.Now, entries.Count));
             builder.Append("\n\n");
+            var skipped = 0;
+            var exported = 0;
             foreach (var entry in entries.OrderBy(entry => entry.DiaryDate).ThenBy(entry => entry.CreatedAt))
             {
+                if (entry.DecryptionFailed)
+                {
+                    skipped++;
+                    continue;
+                }
+
                 builder.Append(EntryMarkdownExporter.Build(entry, tagNames.GetValueOrDefault(entry.Id, [])));
                 builder.Append("\n---\n\n");
+                exported++;
             }
 
             var fileName = $"Shiguang-Backup-{DateTime.Now:yyyyMMdd-HHmm}.md";
@@ -370,6 +414,11 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
             if (path is null)
             {
                 SetBackup("Mobile.Backup.Failed");
+            }
+            else if (skipped > 0)
+            {
+                SetBackup("Mobile.Backup.Partial", exported, skipped, path);
+                ToastRequested?.Invoke(Localizer.GetString("Mobile.Backup.Toast"));
             }
             else
             {

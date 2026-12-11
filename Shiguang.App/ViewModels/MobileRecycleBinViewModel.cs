@@ -23,9 +23,36 @@ public sealed partial class RecycleBinItemViewModel : ObservableObject
         _storedTitle = entry.Title;
         _diaryDate = entry.DiaryDate;
         _deletedAt = entry.DeletedAt;
+        DecryptionFailed = entry.DecryptionFailed;
+        // Same rule as the list / timeline / search marks: the
+        // 「已加密」 mark shows only while the content is unavailable
+        // (locked encrypted row — the repository returns empty
+        // content for it). Unlocked, the row is readable and shows
+        // no mark.
+        IsLockedEncrypted = entry.IsEncrypted && string.IsNullOrEmpty(entry.Content);
     }
 
     public Guid EntryId { get; }
+
+    /// <summary>True when the recycled row is ciphertext and currently locked (its content is unavailable).</summary>
+    public bool IsLockedEncrypted { get; }
+
+    /// <summary>True when the recycled row's ciphertext fails authentication.</summary>
+    public bool DecryptionFailed { get; }
+
+    /// <summary>
+    /// The encryption mark for the row (Phase 3 B4, §六.4 — same rule
+    /// as the list / timeline / search marks): a locked encrypted row
+    /// shows 「已加密」, an undecryptable row shows 「无法解密」,
+    /// anything else shows nothing.
+    /// </summary>
+    public string EncryptionStatusText => DecryptionFailed
+        ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet
+        : IsLockedEncrypted
+            ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
+            : string.Empty;
+
+    public bool HasEncryptionStatus => EncryptionStatusText.Length > 0;
 
     private readonly string _storedTitle;
 

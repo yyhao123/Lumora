@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Localization;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
@@ -19,6 +20,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     }
 
     private readonly IDiaryRepository _diaryRepository;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
     private bool _suppressEntrySelected;
     private ListMode _mode = ListMode.All;
     private DiaryListFilter? _activeFilter;
@@ -35,10 +37,36 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private DateOnly _currentDate = DateOnly.FromDateTime(DateTime.Now);
 
-    public DiaryListViewModel(IDiaryRepository diaryRepository, IFuXLocalizer? localizer = null)
+    /// <summary>
+    /// True when a create was refused because the diary is locked —
+    /// the shell reads this to open the unlock page (Phase 3 B3, plan
+    /// §六.5: the new-entry gate). Cleared on the next create attempt.
+    /// </summary>
+    [ObservableProperty]
+    private bool _createRequiresUnlock;
+
+    public DiaryListViewModel(
+        IDiaryRepository diaryRepository,
+        IFuXLocalizer? localizer = null,
+        IDiaryEncryptionSession? encryptionSession = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
+        _encryptionSession = encryptionSession;
+        if (_encryptionSession is not null)
+        {
+            // 落锁即清内存明文 (§六.5): the list holds decrypted
+            // entry content in memory; on lock it reloads, and the
+            // repository returns placeholder rows (empty content +
+            // IsEncrypted) instead.
+            _encryptionSession.StateChanged += (_, _) =>
+            {
+                if (!_encryptionSession.IsUnlocked)
+                {
+                    _ = RefreshAsync();
+                }
+            };
+        }
     }
 
     public ObservableCollection<DiaryEntry> Entries { get; } = [];
@@ -183,11 +211,24 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// Always creates a NEW entry for <see cref="CurrentDate"/> (one day can
     /// hold many entries; there is no get-or-create semantics anymore),
     /// selects it in the date's list and raises <see cref="EntryCreated"/>.
+    /// Phase 3 B3 new-entry gate: while encryption is set up and the
+    /// diary is locked, creation is refused (null is returned and
+    /// <see cref="CreateRequiresUnlock"/> is set) — the shell opens the
+    /// unlock page instead. An unlocked create lands encrypted directly
+    /// via the repository save path, never through the bulk queue
+    /// (plan §五.3).
     /// </summary>
-    public async Task<DiaryEntry> CreateNewEntryAsync(
+    public async Task<DiaryEntry?> CreateNewEntryAsync(
         string? templateContent = null,
         Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.RichText)
     {
+        CreateRequiresUnlock = false;
+        if (_encryptionSession is { HasEncryption: true, IsUnlocked: false })
+        {
+            CreateRequiresUnlock = true;
+            return null;
+        }
+
         var now = DateTimeOffset.Now;
         var entry = new DiaryEntry
         {

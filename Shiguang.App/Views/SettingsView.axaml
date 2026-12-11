@@ -70,6 +70,24 @@
                    FontSize="12" />
       </StackPanel>
 
+      <!-- Phase 3 B3 (§四.2/§四.3): sync is a later batch, but the
+           settings page already states the rules — sync needs a diary
+           password first, plaintext sync is opt-in only, and the
+           forget = unrecoverable wording is repeated here (third
+           place, alongside the setup page and the confirmation box). -->
+      <StackPanel Spacing="4">
+        <TextBlock Text="{localize:Loc Settings.Sync.Title}"
+                   FontWeight="SemiBold" />
+        <TextBlock Text="{Binding DiaryEncryptionSyncNotice}"
+                   Opacity="0.8"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+        <TextBlock Text="{Binding DiaryEncryptionForgetNotice}"
+                   Opacity="0.8"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
       <StackPanel Orientation="Horizontal"
                   HorizontalAlignment="Right"
                   Spacing="8"
@@ -81,6 +99,26 @@
                 MinWidth="76"
                 Command="{Binding SaveCommand}" />
       </StackPanel>
+
+      <!-- Diary-encryption entry (Phase 3 B4), same foot-row pattern
+           as the About entry below it. -->
+      <Button Command="{Binding OpenDiaryEncryptionCommand}"
+              Background="Transparent"
+              BorderThickness="0"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Left"
+              Padding="2,6">
+        <StackPanel Orientation="Horizontal"
+                    Spacing="6">
+          <TextBlock Text="{localize:Loc Settings.DiaryEncryption}"
+                     FontSize="14"
+                     VerticalAlignment="Center" />
+          <TextBlock Text="›"
+                     FontSize="15"
+                     Foreground="{DynamicResource SgAccent}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
 
       <!-- About entry at the foot of the settings dialog, mirroring the
            mobile settings page (plan §2: 双端一致). -->

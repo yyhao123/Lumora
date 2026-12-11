@@ -34,11 +34,26 @@ public sealed class SearchResultViewModel : ViewModelBase
         _result = result;
         _localizer = localizer ?? LocalizationService.Instance;
         EntryId = result.EntryId;
-        Segments = BuildSegments(result.Preview, keyword);
+        IsEncrypted = result.IsEncrypted;
+        DecryptionFailed = result.DecryptionFailed;
+        // Phase 3 B4 (§六.4): an undecryptable hit renders
+        // 「无法解密」 and a locked encrypted hit renders 「已加密」
+        // as its snippet — never an empty row, never ciphertext.
+        Segments = result.DecryptionFailed
+            ? [new SnippetSegmentViewModel(Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet, false)]
+            : result.IsEncrypted && string.IsNullOrEmpty(result.Preview)
+                ? [new SnippetSegmentViewModel(Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet, false)]
+                : BuildSegments(result.Preview, keyword);
         ApplyLanguage();
     }
 
     public Guid EntryId { get; }
+
+    /// <summary>True when the hit row is ciphertext (locked or unlocked).</summary>
+    public bool IsEncrypted { get; }
+
+    /// <summary>True when the hit row's ciphertext fails authentication.</summary>
+    public bool DecryptionFailed { get; }
 
     public string Title { get; private set; } = string.Empty;
 

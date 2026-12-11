@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -39,6 +40,7 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     private readonly DiaryEditorViewModel _editor;
     private readonly IMarkdownRenderService? _markdownRenderer;
     private readonly Theming.AppThemeService? _themeService;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
 
     private DiaryEntry? _entry;
     private bool _routeViaEditor;
@@ -56,7 +58,8 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         DiaryEditorViewModel editor,
         IFuXLocalizer? localizer = null,
         IMarkdownRenderService? markdownRenderer = null,
-        Theming.AppThemeService? themeService = null)
+        Theming.AppThemeService? themeService = null,
+        IDiaryEncryptionSession? encryptionSession = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -68,10 +71,28 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         _editor = editor;
         _markdownRenderer = markdownRenderer;
         _themeService = themeService;
+        _encryptionSession = encryptionSession;
     }
+
+    /// <summary>The entry this page loaded, if any — the shell reads it for the lock gate before opening the page.</summary>
+    public DiaryEntry? CurrentEntry => _entry;
+
+    /// <summary>
+    /// True when the loaded entry is ciphertext and the diary is
+    /// locked (Phase 3 B4, plan §六): the page must not open — the
+    /// shell navigates to the unlock page instead.
+    /// </summary>
+    public bool RequiresUnlock => _entry is not null && DiaryEntryLockGate.RequiresUnlock(_entry, _encryptionSession);
 
     /// <summary>Raised with a user-facing message the shell should toast.</summary>
     public event Action<string>? ToastRequested;
+
+    /// <summary>
+    /// Raised when export / share needs the unlock page first (Phase
+    /// 3 B4, plan §六.4) — the shell navigates to the
+    /// diary-encryption page.
+    /// </summary>
+    public event EventHandler? UnlockRequested;
 
     /// <summary>Raised after pin / favorite / weather / tag changes so the shell can refresh its lists quietly.</summary>
     public event Action? Mutated;
@@ -82,11 +103,23 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     /// <summary>Raised with a built reading view-model; the shell opens the reading page (Phase 2 package F).</summary>
     public event Action<ReadingViewModel>? ReadingRequested;
 
+    /// <summary>
+    /// Reading mode (Phase 3 B4, plan §六): same lock gate as
+    /// export / share — a locked encrypted entry opens the unlock
+    /// page instead of a reading view of its empty placeholder.
+    /// </summary>
     [RelayCommand]
     private void OpenReading()
     {
         if (_entry is null || _markdownRenderer is null)
         {
+            return;
+        }
+
+        if (RequiresUnlock)
+        {
+            UnlockRequested?.Invoke(this, EventArgs.Empty);
+            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
             return;
         }
 
@@ -298,7 +331,11 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             else if (_entry is not null)
             {
                 _entry.IsPinned = value;
-                await _diaryRepository.SaveAsync(_entry);
+                // Phase 3 B2 (plan §六.2 / M12): pin is metadata only —
+                // never through SaveAsync (it would overwrite an
+                // encrypted entry's ciphertext with the locked
+                // placeholder content).
+                await _diaryRepository.UpdateMetadataAsync(_entry);
             }
 
             Mutated?.Invoke();
@@ -321,7 +358,9 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             else if (_entry is not null)
             {
                 _entry.IsFavorite = value;
-                await _diaryRepository.SaveAsync(_entry);
+                // Phase 3 B2 (plan §六.2 / M12): favorite is metadata
+                // only — see ApplyPinAsync.
+                await _diaryRepository.UpdateMetadataAsync(_entry);
             }
 
             Mutated?.Invoke();
@@ -381,7 +420,9 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             else
             {
                 _entry.Weather = option.Value;
-                await _diaryRepository.SaveAsync(_entry);
+                // Phase 3 B2 (plan §六.2 / M12): weather is metadata
+                // only — see ApplyPinAsync.
+                await _diaryRepository.UpdateMetadataAsync(_entry);
             }
 
             WeatherText = string.IsNullOrWhiteSpace(option.Value)
@@ -541,11 +582,31 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         return EntryMarkdownExporter.Build(entry, tagNames);
     }
 
+    /// <summary>
+    /// Single-entry export (Phase 3 B4, plan §六/§六.4): a locked
+    /// encrypted entry goes to the unlock page first; an
+    /// undecryptable entry is refused with its own message (the
+    /// whole-book rule — skip and list in the report — has no report
+    /// to list into for one entry, so the export itself is refused).
+    /// </summary>
     [RelayCommand]
     private async Task ExportAsync()
     {
         if (_entry is null)
         {
+            return;
+        }
+
+        if (RequiresUnlock)
+        {
+            UnlockRequested?.Invoke(this, EventArgs.Empty);
+            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+            return;
+        }
+
+        if (_entry.DecryptionFailed)
+        {
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Info.ExportUndecryptable"));
             return;
         }
 
@@ -566,11 +627,25 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         }
     }
 
+    /// <summary>Share (Phase 3 B4, plan §六.4): same gates as export.</summary>
     [RelayCommand]
     private async Task ShareAsync()
     {
         if (_entry is null)
         {
+            return;
+        }
+
+        if (RequiresUnlock)
+        {
+            UnlockRequested?.Invoke(this, EventArgs.Empty);
+            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+            return;
+        }
+
+        if (_entry.DecryptionFailed)
+        {
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Info.ShareUndecryptable"));
             return;
         }
 

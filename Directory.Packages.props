@@ -21,9 +21,10 @@
         <PackageVersion Include="Avalonia.Controls.WebView" Version="12.1.2" />
 
         <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-        <!-- Password vault (MVP): .NET BCL has no Argon2; Konscious is the
-             maintained managed Argon2id implementation (plan doc §3.3). -->
-        <PackageVersion Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
+        <!-- Password vault (MVP): .NET BCL has no Argon2; TopSecret is the
+             maintained fork of the Konscious managed Argon2id implementation
+             (Phase 3 B1: Konscious 1.3.1 -> TopSecret 2.2.0, byte-compatible). -->
+        <PackageVersion Include="TopSecret.Cryptography.Argon2" Version="2.2.0" />
         <!-- Novel reader (B1): VersOne.Epub is public domain (Unlicense),
              AngleSharp is MIT — both verified in the spike report. The
              code-pages provider supplies GBK/GB2312 on .NET Core. -->

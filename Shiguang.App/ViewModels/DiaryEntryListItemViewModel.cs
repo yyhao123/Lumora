@@ -30,8 +30,16 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
             ? Core.Text.MarkdownPlainText.Strip(entry.Content)
             : TextStatistics.ToPlainText(entry.Content);
 
-        var collapsed = string.Join(" ", plain.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        Snippet = collapsed.Length <= 90 ? collapsed : collapsed[..90].TrimEnd() + "…";
+        // Phase 3 B4 (§五.3/§六.4): a locked encrypted row shows
+        // 「已加密」, an undecryptable row shows 「无法解密」 — never
+        // an empty snippet and never ciphertext (the repository never
+        // hands base64 to the UI). Same rule as the timeline and the
+        // mobile cards (B3).
+        Snippet = entry.DecryptionFailed
+            ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet
+            : entry.IsEncrypted && string.IsNullOrEmpty(entry.Content)
+                ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
+                : CollapsedSnippet(plain);
 
         var meta = new List<string>();
         if (!string.IsNullOrWhiteSpace(entry.Mood))
@@ -69,6 +77,12 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
     public bool IsPinned { get; }
 
     public string PinText { get; }
+
+    private static string CollapsedSnippet(string plain)
+    {
+        var collapsed = string.Join(" ", plain.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return collapsed.Length <= 90 ? collapsed : collapsed[..90].TrimEnd() + "…";
+    }
 }
 
 /// <summary>

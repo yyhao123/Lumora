@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
 using Shiguang.Infrastructure.Options;
@@ -18,16 +20,33 @@ namespace Shiguang.Infrastructure.Data;
 /// keyword is shorter than a trigram (1–2 characters, common for Chinese
 /// words) or when the bundled SQLite has no FTS5. Both paths apply the same
 /// structured filters and return results newest diary date first.
+///
+/// Phase 3 B2 (plan §六.1/§六.3): the <c>Encryption</c> column gates
+/// every content read. The LIKE fallback never matches an encrypted
+/// row's <c>Content</c> (it holds base64, which would yield false
+/// positives), and a snippet is never built from ciphertext — encrypted
+/// rows come back with an empty snippet. The full double gate (locked
+/// state: metadata-only search) and the unlock-triggered index rebuild
+/// are B4's job; B2 only guarantees no ciphertext ever leaks through
+/// this service.
 /// </summary>
 public sealed class SqliteDiarySearchService : IDiarySearchService
 {
     private const int ResultLimit = 100;
 
     private readonly StorageOptions _options;
+    private readonly IDiaryEncryptionSession? _encryptionSession;
 
-    public SqliteDiarySearchService(StorageOptions options)
+    /// <param name="encryptionSession">
+    /// The diary session (Phase 3 B4, plan §六.3 double gate). Null
+    /// means "no encryption session" — the pre-encryption behavior:
+    /// every row is treated as plaintext. The production graph always
+    /// wires the session, so the locked gate is live there.
+    /// </param>
+    public SqliteDiarySearchService(StorageOptions options, IDiaryEncryptionSession? encryptionSession = null)
     {
         _options = options;
+        _encryptionSession = encryptionSession;
     }
 
     public Task<IReadOnlyList<DiarySearchResult>> SearchAsync(string keyword, CancellationToken cancellationToken = default)
@@ -48,20 +67,51 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
 
         await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        var useFts = keyword.Length >= 3
+        // Phase 3 B4 (plan §六.3 double gate): locked state searches
+        // metadata only — Title / TagNames / Mood. The FTS index holds
+        // plaintext ContentText even for plaintext rows, so it is off
+        // limits entirely while locked; the LIKE path below drops its
+        // Content clause too. Unlocked state keeps the B2 paths.
+        var locked = DiaryEntryLockGate.IsLocked(_encryptionSession);
+        var useFts = !locked && keyword.Length >= 3
             && await SearchIndexUpdater.IndexExistsAsync(connection, cancellationToken).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
         var conditions = new List<string> { "e.DeletedAt IS NULL" };
         if (useFts)
         {
-            conditions.Add($"e.Id IN (SELECT EntryId FROM {DatabaseMigrator.SearchIndexTable} WHERE {DatabaseMigrator.SearchIndexTable} MATCH $match)");
+            // The FTS match covers plaintext rows and rebuilt
+            // encrypted rows (their ContentText is back in the index).
+            // The OR arm keeps encrypted rows findable by their
+            // plaintext metadata while the rebuild has not reached
+            // them yet (§五.3/M18: a search must not miss an encrypted
+            // hit because another row is still plaintext) — their
+            // content is NOT matched here; it joins the results only
+            // once the rebuild has indexed it.
+            conditions.Add($"""
+                (e.Id IN (SELECT EntryId FROM {DatabaseMigrator.SearchIndexTable} WHERE {DatabaseMigrator.SearchIndexTable} MATCH $match)
+                 OR (e.Encryption = 1 AND (e.Title LIKE $keyword OR e.Mood LIKE $keyword
+                     OR EXISTS (SELECT 1 FROM DiaryEntryTags et JOIN DiaryTags t ON t.Id = et.TagId
+                                WHERE et.EntryId = e.Id AND t.Name LIKE $keyword))))
+                """);
             command.Parameters.AddWithValue("$match", BuildMatchExpression(keyword));
+            command.Parameters.AddWithValue("$keyword", $"%{keyword}%");
         }
         else if (keyword.Length > 0)
         {
-            conditions.Add("""
-                (e.Title LIKE $keyword OR e.Content LIKE $keyword OR e.Mood LIKE $keyword
+            // B2 gate: an encrypted row's Content is a base64 envelope —
+            // matching substrings inside it would be false positives
+            // (and the snippet built from it would leak ciphertext).
+            // B4 locked gate: while locked the Content clause drops for
+            // plaintext rows too — locked search is metadata only.
+            conditions.Add(locked
+                ? """
+                (e.Title LIKE $keyword OR e.Mood LIKE $keyword
+                 OR EXISTS (SELECT 1 FROM DiaryEntryTags et JOIN DiaryTags t ON t.Id = et.TagId
+                            WHERE et.EntryId = e.Id AND t.Name LIKE $keyword))
+                """
+                : """
+                (e.Title LIKE $keyword OR (e.Encryption = 0 AND e.Content LIKE $keyword) OR e.Mood LIKE $keyword
                  OR EXISTS (SELECT 1 FROM DiaryEntryTags et JOIN DiaryTags t ON t.Id = et.TagId
                             WHERE et.EntryId = e.Id AND t.Name LIKE $keyword))
                 """);
@@ -71,7 +121,7 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
         AddFilterConditions(command, conditions, query);
 
         command.CommandText = $"""
-            SELECT e.Id, e.Title, e.Content, e.DiaryDate, e.Mood, e.UpdatedAt
+            SELECT e.Id, e.Title, e.Content, e.DiaryDate, e.Mood, e.UpdatedAt, e.Encryption
             FROM DiaryEntries e
             WHERE {string.Join(" AND ", conditions)}
             ORDER BY e.DiaryDate DESC, e.UpdatedAt DESC
@@ -82,14 +132,46 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            var plainText = TextStatistics.ToPlainText(reader.GetString(2));
+            // B2 gate: a snippet is never built from ciphertext. B4
+            // (plan §六.3/§六.4): while unlocked, an encrypted row's
+            // snippet is built from the plaintext decrypted through
+            // the session — never from the stored base64 — so a
+            // content hit shows context again and a row whose
+            // ciphertext fails authentication is classified
+            // DecryptionFailed (the UI renders 「无法解密」) instead of
+            // silently showing 「已加密」. While locked no decryption
+            // is attempted: the preview stays empty and IsEncrypted
+            // tells the UI to render the 「已加密」 mark.
+            var encrypted = reader.GetInt32(6) != 0;
+            var entryId = Guid.Parse(reader.GetString(0));
+            var plainText = encrypted ? string.Empty : TextStatistics.ToPlainText(reader.GetString(2));
+            var decryptionFailed = false;
+            if (encrypted && _encryptionSession is { IsUnlocked: true })
+            {
+                try
+                {
+                    plainText = TextStatistics.ToPlainText(_encryptionSession.DecryptContent(entryId, reader.GetString(2)));
+                }
+                catch (CryptographicException)
+                {
+                    decryptionFailed = true;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Locked between the gate check and the call: the
+                    // row keeps the locked treatment below.
+                }
+            }
+
             results.Add(new DiarySearchResult(
-                Guid.Parse(reader.GetString(0)),
+                entryId,
                 reader.GetString(1),
-                BuildSnippet(plainText, keyword),
+                encrypted && decryptionFailed ? string.Empty : BuildSnippet(plainText, keyword),
                 DateOnly.Parse(reader.GetString(3)),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                DateTimeOffset.Parse(reader.GetString(5))));
+                DateTimeOffset.Parse(reader.GetString(5)),
+                IsEncrypted: encrypted,
+                DecryptionFailed: decryptionFailed));
         }
 
         return results;
