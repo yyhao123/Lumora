@@ -31,6 +31,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private readonly DiarySearchIndexRebuildJob? _rebuildJob;
     private readonly IExportFileService? _exportFileService;
     private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
+    private readonly BookGateCoordinator _bookGate;
 
     [ObservableProperty]
     private string _statusMessage = string.Empty;
@@ -113,7 +114,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         IDiaryEncryptionSession? encryptionSession = null,
         DiarySearchIndexRebuildJob? rebuildJob = null,
         DiaryEncryptionViewModel? diaryEncryption = null,
-        IExportFileService? exportFileService = null)
+        IExportFileService? exportFileService = null,
+        BookSetupWizardViewModel? bookSetupWizard = null,
+        IDiaryLockCoordinator? lockCoordinator = null,
+        BookLoginViewModel? bookLogin = null)
         : base(localizer)
     {
         _documentService = documentService;
@@ -123,14 +127,48 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _rebuildJob = rebuildJob;
         _exportFileService = exportFileService;
         DiaryEncryption = diaryEncryption;
+        BookSetupWizard = bookSetupWizard;
         if (_rebuildJob is not null)
         {
             _rebuildJob.ProgressChanged += (_, _) => RefreshRebuildingFlag();
         }
 
+        // C2 book gate (R1.3): the desktop shell shares the mobile
+        // shell's typed pending-intent contract; only the
+        // presentation differs (login dialog instead of a whole
+        // page). One gate = one presentation round = no stacked
+        // dialogs on repeat triggers.
+        _bookGate = new BookGateCoordinator(_encryptionSession, lockCoordinator);
+        BookLogin = bookLogin
+            ?? (_encryptionSession is null ? null : new BookLoginViewModel(_encryptionSession));
+        _bookGate.PresentationRequested += () =>
+        {
+            if (BookLogin is not null)
+            {
+                _ = BookLogin.BeginRoundAsync();
+                BookLoginRequested?.Invoke(this, BookLogin);
+            }
+        };
+        _bookGate.Changed += NotifyBookGateChanged;
+        if (BookLogin is not null)
+        {
+            BookLogin.UnlockSucceeded += () => _ = OnBookLoginSucceededAsync();
+            BookLogin.SubmissionStateChanged += busy =>
+            {
+                if (busy)
+                {
+                    _bookGate.BeginSubmit();
+                }
+                else
+                {
+                    _bookGate.EndSubmit();
+                }
+            };
+        }
+
         if (_encryptionSession is not null)
         {
-            _encryptionSession.StateChanged += (_, _) => RefreshRebuildingFlag();
+            _encryptionSession.StateChanged += OnEncryptionStateChanged;
         }
 
         if (DiaryEncryption is not null)
@@ -140,6 +178,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             // they go straight onto the status line (SetStatus takes a
             // resource key, so it cannot carry them).
             DiaryEncryption.ToastRequested += message => StatusMessage = message;
+            DiaryEncryption.BookBecameReadable += () => _ = RefreshAfterBookReadableAsync();
+        }
+
+        if (BookSetupWizard is not null)
+        {
+            BookSetupWizard.ToastRequested += message => StatusMessage = message;
+            BookSetupWizard.Completed += async (_, _) => await diaryList.LoadAsync();
         }
         diaryEditor.ReadingRequested += OnEditorReadingRequested;
         Servers = servers;
@@ -258,12 +303,20 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     public AboutViewModel AboutPage { get; }
 
     /// <summary>
-    /// The diary-encryption page (Phase 3 B4), hosted by the desktop
-    /// shell in a dialog window — set / unlock / change password /
-    /// close / plaintext backup. Null in hand-built test graphs
+    /// The diary-book management page (C1, replacing the Phase 3 B4
+    /// diary-encryption dialog), hosted by the desktop shell in a
+    /// dialog window — book card, set / unlock / change password,
+    /// close, plaintext backup. Null in hand-built test graphs
     /// without the encryption view-model.
     /// </summary>
     public DiaryEncryptionViewModel? DiaryEncryption { get; }
+
+    /// <summary>
+    /// The first-use book-creation wizard (C1), hosted by the desktop
+    /// shell in a dialog window when the fail-safe first-use check
+    /// passes. Null in hand-built test graphs.
+    /// </summary>
+    public BookSetupWizardViewModel? BookSetupWizard { get; }
 
     public DiaryListViewModel DiaryList { get; }
 
@@ -301,11 +354,212 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     public event EventHandler<ReadingViewModel>? EntryReadingRequested;
 
     /// <summary>
-    /// View should open the diary-encryption dialog (Phase 3 B4, plan
-    /// §六): an open / reading request hit a locked encrypted entry
-    /// and goes to the unlock page first.
+    /// View should present the whole-book login dialog (C2 R1.3)
+    /// with the shell's login view-model. Raised once per login
+    /// round; repeat gated actions merge into the pending intent
+    /// instead of stacking dialogs. Closing the dialog without
+    /// unlocking calls <see cref="CancelBookLogin"/>.
     /// </summary>
-    public event EventHandler? DiaryUnlockRequested;
+    public event EventHandler<BookLoginViewModel>? BookLoginRequested;
+
+    /// <summary>The whole-book login dialog's view-model; null without an encryption session.</summary>
+    public BookLoginViewModel? BookLogin { get; }
+
+    /// <summary>The shell's book gate: state machine + single pending intent (C2 R1–R3).</summary>
+    public BookGateCoordinator BookGate => _bookGate;
+
+    public BookGateState BookGateState => _bookGate.State;
+
+    public bool IsBookLoginVisible =>
+        _bookGate.IsPresenting && _bookGate.State == BookGateState.Locked;
+
+    /// <summary>Fail-closed loading state before session initialization finishes (R3.3).</summary>
+    public bool ShowBookLoading => _bookGate.State == BookGateState.Unknown;
+
+    private bool CanLoadBookSurfaces => _bookGate.State is
+        BookGateState.NoEncryption or BookGateState.Unlocked or BookGateState.Deferred;
+
+    private void NotifyBookGateChanged()
+    {
+        OnPropertyChanged(nameof(BookGateState));
+        OnPropertyChanged(nameof(IsBookLoginVisible));
+        OnPropertyChanged(nameof(ShowBookLoading));
+    }
+
+    /// <summary>Single entry for typed unlock intents (R1); stale intents while readable are dropped.</summary>
+    public void SubmitBookIntent(BookUnlockIntent intent)
+    {
+        if (_bookGate.State is BookGateState.NoEncryption or BookGateState.Unlocked
+            or BookGateState.Deferred or BookGateState.Locking)
+        {
+            return;
+        }
+
+        _bookGate.Submit(intent);
+    }
+
+    /// <summary>The login dialog closed without unlocking: pending dies with the round (R2.3).</summary>
+    public void CancelBookLogin()
+    {
+        _bookGate.Cancel();
+        BookLogin?.CancelRound();
+    }
+
+    private void OnEncryptionStateChanged(object? sender, EventArgs e)
+    {
+        RefreshRebuildingFlag();
+        if (_encryptionSession is null)
+        {
+            return;
+        }
+
+        if (_encryptionSession.IsUnlocked)
+        {
+            NotifyBookGateChanged();
+            return;
+        }
+
+        if (!_encryptionSession.HasEncryption)
+        {
+            _bookGate.Cancel();
+            BookLogin?.CancelRound();
+            NotifyBookGateChanged();
+            return;
+        }
+
+        // Locked (R4): pending dies, diary-derived surfaces clear,
+        // and the login dialog presents over the emptied shell.
+        _bookGate.Cancel();
+        BookLogin?.CancelRound();
+        ClearDiaryDerivedState();
+        NotifyBookGateChanged();
+        if (_bookGate.State == BookGateState.Locked)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
+        }
+    }
+
+    private void ClearDiaryDerivedState()
+    {
+        DiaryList.ClearForLock();
+        SearchResults.Clear();
+        SearchKeyword = string.Empty;
+        IsSearchActive = false;
+        Statistics.ClearForLock();
+        Timeline.ClearForLock();
+        Calendar.ClearForLock();
+        Archive.ClearForLock();
+        Tags.ClearForLock();
+        Categories.ClearForLock();
+    }
+
+    private async Task OnBookLoginSucceededAsync()
+    {
+        var pending = _bookGate.ConsumePending();
+        DiaryEncryption?.NotifyUnlockedFromBookLogin();
+        try
+        {
+            await RefreshBookSurfacesAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.OnBookLoginSucceededAsync refresh", ex);
+            NotifyBookGateChanged();
+            SetStatus("Book.Login.RefreshFailed");
+            return;
+        }
+
+        NotifyBookGateChanged();
+        if (pending is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await ExecutePendingIntentAsync(pending);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.ExecutePendingIntentAsync", ex);
+            SetStatus("Book.Login.RefreshFailed");
+        }
+    }
+
+    private async Task RefreshAfterBookReadableAsync()
+    {
+        try
+        {
+            await RefreshBookSurfacesAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.RefreshAfterBookReadableAsync", ex);
+        }
+
+        NotifyBookGateChanged();
+    }
+
+    private async Task RefreshBookSurfacesAsync()
+    {
+        await DiaryList.RefreshAsync();
+        await Calendar.LoadAsync();
+        await Tags.LoadAsync();
+        await Archive.LoadAsync();
+        await Categories.LoadAsync();
+        await Timeline.LoadAsync();
+        await Statistics.LoadAsync();
+        await RefreshSearchFilterOptionsAsync();
+        EditorStatus.Update(DiaryEditor.GetStatus());
+    }
+
+    private async Task ExecutePendingIntentAsync(BookUnlockIntent intent)
+    {
+        switch (intent.Kind)
+        {
+            case BookUnlockIntentKind.OpenEntry when intent.EntryId is { } openId:
+                await OpenEntryByIdAsync(openId);
+                break;
+            case BookUnlockIntentKind.ReadEntry when intent.EntryId is { } readId:
+                await OpenEntryByIdAsync(readId);
+                OnEditorReadingRequested(this, EventArgs.Empty);
+                break;
+            case BookUnlockIntentKind.CreateEntry when intent.Date is { } date:
+                if (intent.NeedsTemplateChoice)
+                {
+                    await Templates.LoadAsync();
+                    TemplatePickerRequested?.Invoke(this, Templates);
+                }
+                else
+                {
+                    DiaryList.CurrentDate = date;
+                    var entry = await DiaryList.CreateNewEntryAsync(intent.TemplateContent, intent.EditorMode);
+                    if (entry is not null)
+                    {
+                        SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
+                    }
+                }
+
+                break;
+            case BookUnlockIntentKind.ReturnToBookManagement:
+            case BookUnlockIntentKind.ChangePassword:
+            case BookUnlockIntentKind.CloseEncryption:
+                // Management actions never auto-execute (R2.2); the
+                // user opens diary-book management from Settings.
+                SetStatus("Shell.Status.Ready");
+                break;
+            case BookUnlockIntentKind.CopyEntry:
+            case BookUnlockIntentKind.ShareEntry:
+            case BookUnlockIntentKind.ExportEntry:
+            case BookUnlockIntentKind.WholeBookBackup:
+                SetStatus("Book.Login.Reconfirm");
+                break;
+        }
+    }
+
+    /// <summary>View should open the first-use book-creation wizard dialog (C1) with the shell's wizard view-model.</summary>
+    public event EventHandler<BookSetupWizardViewModel>? BookSetupWizardRequested;
 
     /// <summary>View should open the Servers (SSH hosts) dialog with the shell's servers view-model.</summary>
     public event EventHandler<SshServersViewModel>? ServersRequested;
@@ -365,15 +619,45 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         try
         {
             SelectedSearchMood = SearchMoodOptions[0];
-            await DiaryList.LoadAsync();
-            await Calendar.LoadAsync();
-            await Tags.LoadAsync();
-            await Archive.LoadAsync();
-            await Categories.LoadAsync();
-            await Timeline.LoadAsync();
-            await Statistics.LoadAsync();
-            await RefreshSearchFilterOptionsAsync();
+            // Fail-closed init (R3.3/R7): session state is known
+            // before any diary surface loads; locked means the
+            // login dialog over emptied surfaces, no title list.
+            if (_encryptionSession is not null)
+            {
+                await _encryptionSession.InitializeAsync();
+            }
+
+            _bookGate.MarkInitialized();
+            NotifyBookGateChanged();
+            if (_bookGate.State == BookGateState.Locked)
+            {
+                ClearDiaryDerivedState();
+                if (!_bookGate.IsPresenting)
+                {
+                    SubmitBookIntent(new BookUnlockIntent(
+                        BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
+                }
+            }
+            else
+            {
+                await DiaryList.LoadAsync();
+                await Calendar.LoadAsync();
+                await Tags.LoadAsync();
+                await Archive.LoadAsync();
+                await Categories.LoadAsync();
+                await Timeline.LoadAsync();
+                await Statistics.LoadAsync();
+                await RefreshSearchFilterOptionsAsync();
+            }
+
             EditorStatus.Update(DiaryEditor.GetStatus());
+            // C1 first-use wizard: fail-safe check — existing users are
+            // never intercepted; a genuine new user gets the dialog.
+            if (BookSetupWizard is not null && await BookSetupWizard.TryOpenAsync())
+            {
+                BookSetupWizardRequested?.Invoke(this, BookSetupWizard);
+            }
+
             SetStatus("Shell.Status.Ready");
             CrashLog.Step("MainViewModel.InitializeAsync completed");
         }
@@ -449,6 +733,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task SearchAsync()
     {
+        if (!CanLoadBookSurfaces)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
+            return;
+        }
+
+        _encryptionSession?.Touch();
         var query = new DiarySearchQuery(
             Keyword: SearchKeyword.Trim(),
             CategoryId: SelectedSearchCategory?.IsUncategorized == true ? null : SelectedSearchCategory?.CategoryId,
@@ -502,6 +794,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ShowFavoritesAsync()
     {
+        if (!CanLoadBookSurfaces)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
+            return;
+        }
+
         await DiaryList.ApplyFilterAsync(new DiaryListFilter(FavoritesOnly: true));
         if (DiaryList.Entries.Count == 0)
         {
@@ -516,6 +815,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ShowAllEntriesAsync()
     {
+        if (!CanLoadBookSurfaces)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
+            return;
+        }
+
         await DiaryList.LoadAsync();
         SetStatus("Shell.Status.ShowingAll");
     }
@@ -733,21 +1039,38 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     {
         // The plain New action applies the default template when one
         // is marked (Phase 2 package B); otherwise the entry is blank.
+        // C2 R1.2/R2.4: parameters are captured before the gate and
+        // nothing mutates while login is pending or cancelled.
         var defaultTemplate = await _templateService.GetDefaultAsync();
-        var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
-        if (entry is null)
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            // Phase 3 B3: the diary is locked — the list view-model
-            // signals the shell to open the unlock page instead.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.CreateEntry, BookUnlockSource.DesktopShell,
+                Date: DiaryList.CurrentDate, TemplateContent: defaultTemplate?.Content));
             return;
         }
 
+        var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
+        if (entry is null)
+        {
+            return;
+        }
+
+        _encryptionSession?.Touch();
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
     [RelayCommand]
     private async Task NewFromTemplateAsync()
     {
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.CreateEntry, BookUnlockSource.DesktopShell,
+                Date: DiaryList.CurrentDate, NeedsTemplateChoice: true));
+            return;
+        }
+
         await Templates.LoadAsync();
         TemplatePickerRequested?.Invoke(this, Templates);
     }
@@ -803,12 +1126,21 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// <summary>Completes the picker dialog: create an entry from the picked template (null = blank).</summary>
     public async Task CreateEntryFromTemplateAsync(DiaryTemplate? template)
     {
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.CreateEntry, BookUnlockSource.DesktopShell,
+                Date: DiaryList.CurrentDate, TemplateContent: template?.Content));
+            return;
+        }
+
         var entry = await DiaryList.CreateNewEntryAsync(template?.Content);
         if (entry is null)
         {
             return;
         }
 
+        _encryptionSession?.Touch();
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
@@ -864,17 +1196,25 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private async Task WriteTodaysDiaryAsync()
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
-        await Calendar.LoadAsync(today);
-        DiaryList.CurrentDate = today;
         var defaultTemplate = await _templateService.GetDefaultAsync();
-        var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
-        if (entry is null)
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            // Phase 3 B3: the diary is locked — the list view-model
-            // signals the shell to open the unlock page instead.
+            // Gate before touching Calendar/CurrentDate (R2.4).
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.CreateEntry, BookUnlockSource.DesktopShell,
+                Date: today, TemplateContent: defaultTemplate?.Content));
             return;
         }
 
+        await Calendar.LoadAsync(today);
+        DiaryList.CurrentDate = today;
+        var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
+        if (entry is null)
+        {
+            return;
+        }
+
+        _encryptionSession?.Touch();
         SetStatus("Shell.Status.NewDiary", UiFormat.Date(Localizer, entry.DiaryDate));
     }
 
@@ -1111,9 +1451,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // first for a locked encrypted entry — the editor normally
         // holds no entry while locked (it empties on lock), so this
         // is the defensive arm of the gate.
-        if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            DiaryUnlockRequested?.Invoke(this, EventArgs.Empty);
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ReadEntry, BookUnlockSource.DesktopShell, EntryId: entry.Id));
             SetStatus("Shell.Status.EntryLocked");
             return;
         }
@@ -1216,13 +1557,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            DiaryUnlockRequested?.Invoke(this, EventArgs.Empty);
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenEntry, BookUnlockSource.DesktopShell, EntryId: entryId));
             SetStatus("Shell.Status.EntryLocked");
             return;
         }
 
+        _encryptionSession?.Touch();
         var entryDate = preferredDate ?? entry.DiaryDate;
         await Calendar.LoadAsync(entryDate);
         await DiaryList.LoadByDateAsync(entryDate, entry.Id);
@@ -1235,11 +1578,17 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // Same lock gate as OpenEntryByIdAsync: a list click on a
         // locked encrypted entry goes to the unlock page, not to an
         // editor holding the empty placeholder.
-        if (entry is not null && DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+        if (entry is not null && DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            DiaryUnlockRequested?.Invoke(this, EventArgs.Empty);
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenEntry, BookUnlockSource.DesktopShell, EntryId: entry.Id));
             SetStatus("Shell.Status.EntryLocked");
             return;
+        }
+
+        if (entry is not null)
+        {
+            _encryptionSession?.Touch();
         }
 
         _navigationService.NavigateTo(NavigationRoutes.DiaryEditor, entry);
@@ -1247,6 +1596,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async void OnEntriesChanged(object? sender, EventArgs e)
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         await Calendar.LoadAsync();
         await Tags.LoadAsync();
         await Archive.LoadAsync();
@@ -1260,6 +1614,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async void OnCategoryFilterChanged(object? sender, DiaryListFilter? filter)
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         if (filter is null)
         {
             await DiaryList.LoadAsync();
@@ -1321,12 +1680,22 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async void OnCalendarDateSelected(object? sender, DateOnly date)
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         await DiaryList.LoadByDateAsync(date);
         SetStatus("Shell.Status.SelectedDate", UiFormat.Date(Localizer, date));
     }
 
     private async Task OnEntrySavedAsync(DiaryEntry entry)
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         await DiaryList.RefreshAsync(entry.Id);
         await Calendar.LoadAsync(entry.DiaryDate);
         await Archive.LoadAsync();
@@ -1338,6 +1707,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async Task OnEntryAutoSavedAsync(DiaryEntry entry)
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         // Quiet refresh only: never reload the list selection or the editor
         // document, so auto-save cannot disturb typing.
         await DiaryList.UpdateEntryInPlaceAsync(entry.Id);

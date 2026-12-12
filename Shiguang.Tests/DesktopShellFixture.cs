@@ -26,7 +26,14 @@ internal sealed class DesktopShellFixture
 
     public required AppThemeService ThemeService { get; init; }
 
-    public static DesktopShellFixture Create()
+    /// <summary>The stub diary session shared by shell + sub view-models, as production DI wires it (C2).</summary>
+    public required StubDiaryEncryptionSession EncryptionSession { get; init; }
+
+    public required DiaryLockCoordinator LockCoordinator { get; init; }
+
+    public required DiaryEncryptionViewModel DiaryEncryption { get; init; }
+
+    public static DesktopShellFixture Create(Action<StubDiaryEncryptionSession>? configureSession = null)
     {
         var diaryRepository = new FakeDiaryRepository();
         var tagRepository = new FakeTagRepository();
@@ -34,7 +41,10 @@ internal sealed class DesktopShellFixture
         var settingsService = new FakeSettingsService();
         var clipboardService = new RecordingClipboardService();
 
-        var diaryList = new DiaryListViewModel(diaryRepository);
+        var encryptionSession = new StubDiaryEncryptionSession();
+        configureSession?.Invoke(encryptionSession);
+        var lockCoordinator = new DiaryLockCoordinator();
+        var diaryList = new DiaryListViewModel(diaryRepository, encryptionSession: encryptionSession);
         var themeService = new AppThemeService(settingsService);
         var diaryEditor = new DiaryEditorViewModel(
             diaryRepository,
@@ -44,7 +54,13 @@ internal sealed class DesktopShellFixture
             categoryRepository,
             localizer: null,
             markdownRenderer: null,
-            themeService: themeService);
+            themeService: themeService,
+            encryptionSession: encryptionSession,
+            lockCoordinator: lockCoordinator);
+        var diaryEncryption = new DiaryEncryptionViewModel(
+            encryptionSession, new StubDiaryEncryptionService(encryptionSession),
+            lockCoordinator: lockCoordinator, repository: diaryRepository);
+        var bookLogin = new BookLoginViewModel(encryptionSession, repository: diaryRepository);
 
         var readerRepository = new FakeReaderRepository();
         var readerLibrary = new FakeReaderLibrary();
@@ -82,14 +98,21 @@ internal sealed class DesktopShellFixture
             LocalizationService.Instance,
             new FakeDocumentService(),
             markdownRenderer: null,
-            themeService);
+            themeService,
+            encryptionSession: encryptionSession,
+            diaryEncryption: diaryEncryption,
+            lockCoordinator: lockCoordinator,
+            bookLogin: bookLogin);
 
         return new DesktopShellFixture
         {
             Shell = shell,
             DiaryRepository = diaryRepository,
             SettingsService = settingsService,
-            ThemeService = themeService
+            ThemeService = themeService,
+            EncryptionSession = encryptionSession,
+            LockCoordinator = lockCoordinator,
+            DiaryEncryption = diaryEncryption
         };
     }
 

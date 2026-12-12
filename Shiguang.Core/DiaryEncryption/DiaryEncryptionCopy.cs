@@ -26,9 +26,18 @@ public static class DiaryEncryptionCopy
     public const string ReuseIsNotSameKey =
         "口令相同不等于密钥相同，改其中一个口令不影响另一个。";
 
-    /// <summary>Scope disclosure, shown next to the title on the setup page (§一.1/§六.4, M14): titles and attachment names stay plaintext.</summary>
+    /// <summary>Scope disclosure, shown next to the title on the book-creation / setup page (§一.1/§六.4, M14): titles, attachment names and the attachment files themselves stay plaintext — only entry bodies are encrypted.</summary>
     public const string TitleAndAttachmentNamesNotEncrypted =
-        "标题与附件名不加密：标题保持明文以便列表可用，附件文件名（如“体检报告.pdf”）也不会被加密。";
+        "加密只保护日记正文。标题与附件名不加密：标题保持明文以便列表可用，附件文件名（如“体检报告.pdf”）与附件文件本身也不会被加密。";
+
+    /// <summary>
+    /// Two-locks explanation (C1, alignment plan §2.4 / D3): shown on the
+    /// diary-password pages so the PIN app lock and the diary password
+    /// are never mistaken for one another. The PIN is only a gate and
+    /// never participates in encryption.
+    /// </summary>
+    public const string PinAndDiaryPasswordAreDifferentLocks =
+        "应用锁 PIN 与日记口令是两把不同的锁：PIN 只管能不能进应用，日记口令才管正文能不能解密。";
 
     /// <summary>Plaintext-backup export warning (§四.3): the only export the app offers is unencrypted, and the user owns its safekeeping. No back door exists.</summary>
     public const string PlaintextExportWarning =

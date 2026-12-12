@@ -20,6 +20,13 @@ public sealed class TagPanelViewModel : LocalizedViewModelBase
     /// <summary>Real tags only (no "all entries" pseudo row) — the desktop tag cloud (redesign) renders these as capsules.</summary>
     public ObservableCollection<TagItemViewModel> CloudTags { get; } = [];
 
+    /// <summary>Lock cleanup (C2 R4): tag names/counts leave memory.</summary>
+    public void ClearForLock()
+    {
+        Tags.Clear();
+        CloudTags.Clear();
+    }
+
     public async Task LoadAsync()
     {
         var tags = await _tagRepository.ListAsync();

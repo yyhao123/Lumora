@@ -150,6 +150,18 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         };
     }
 
+    public async Task RenameBookAsync(Guid bookId, string name, CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE DiaryBooks SET Name = $name WHERE Id = $id;";
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$id", bookId.ToString());
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);

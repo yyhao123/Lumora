@@ -3,8 +3,9 @@ using Avalonia.Controls;
 namespace Shiguang.App.Views;
 
 /// <summary>
-/// The diary-encryption pages (Phase 3 B4): set / unlock / change
-/// password / status, one view shared by both shells. All state lives
+/// The diary-book management page (C1): book card plus set / unlock /
+/// change password / status sections, one view shared by both shells.
+/// All state lives
 /// in <see cref="ViewModels.DiaryEncryptionViewModel"/>; this control
 /// is pure layout.
 /// </summary>

@@ -78,6 +78,39 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     public DiaryEntry? CurrentEntry => _entry;
 
     /// <summary>
+    /// Lock cleanup (C2 R4): the loaded entry and every derived text
+    /// (title, counts, attachment names, tag chips) are dropped, not
+    /// merely covered by the login page.
+    /// </summary>
+    public void ClearForLock()
+    {
+        _entry = null;
+        _routeViaEditor = false;
+        HasEntry = false;
+        TitleText = string.Empty;
+        IsPinned = false;
+        IsFavorite = false;
+        DiaryDateText = string.Empty;
+        LunarText = string.Empty;
+        WeatherText = string.Empty;
+        UpdatedAtText = string.Empty;
+        WordCountText = "0";
+        SizeText = "0 B";
+        ImageCountText = "0";
+        TagsText = string.Empty;
+        AttachmentsHeaderText = string.Empty;
+        Attachments.Clear();
+        WeatherOptions.Clear();
+        TagOptions.Clear();
+        NewTagName = string.Empty;
+        IsWeatherSheetOpen = false;
+        IsTagSheetOpen = false;
+        IsAttachmentSheetOpen = false;
+        _allTags = [];
+        _assignedTagIds = [];
+    }
+
+    /// <summary>
     /// True when the loaded entry is ciphertext and the diary is
     /// locked (Phase 3 B4, plan §六): the page must not open — the
     /// shell navigates to the unlock page instead.
@@ -88,11 +121,12 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     public event Action<string>? ToastRequested;
 
     /// <summary>
-    /// Raised when export / share needs the unlock page first (Phase
-    /// 3 B4, plan §六.4) — the shell navigates to the
-    /// diary-encryption page.
+    /// Typed unlock intent (C2 R1): reading / export / share while
+    /// locked submit an intent. Reading replays after unlock;
+    /// export / share only return here for a fresh confirmation
+    /// (R2.2).
     /// </summary>
-    public event EventHandler? UnlockRequested;
+    public event Action<BookUnlockIntent>? BookUnlockRequested;
 
     /// <summary>Raised after pin / favorite / weather / tag changes so the shell can refresh its lists quietly.</summary>
     public event Action? Mutated;
@@ -116,10 +150,10 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (RequiresUnlock)
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            UnlockRequested?.Invoke(this, EventArgs.Empty);
-            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+            BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                BookUnlockIntentKind.ReadEntry, BookUnlockSource.EntryInfo, EntryId: _entry.Id));
             return;
         }
 
@@ -597,10 +631,10 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (RequiresUnlock)
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            UnlockRequested?.Invoke(this, EventArgs.Empty);
-            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+            BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                BookUnlockIntentKind.ExportEntry, BookUnlockSource.EntryInfo, EntryId: _entry.Id));
             return;
         }
 
@@ -636,10 +670,10 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (RequiresUnlock)
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            UnlockRequested?.Invoke(this, EventArgs.Empty);
-            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+            BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                BookUnlockIntentKind.ShareEntry, BookUnlockSource.EntryInfo, EntryId: _entry.Id));
             return;
         }
 

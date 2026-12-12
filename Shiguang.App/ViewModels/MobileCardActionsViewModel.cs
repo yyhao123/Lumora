@@ -84,6 +84,19 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     /// <summary>The card the open menu acts on (used by the shell's 信息 flow).</summary>
     public MobileEntryCardViewModel? CurrentCard => _sheetCard;
 
+    /// <summary>Lock cleanup (C2 R4): menu, tag panel and the current card (title/snippet plaintext) all go.</summary>
+    public void ClearForLock()
+    {
+        IsCardSheetOpen = false;
+        IsCardTagPanelOpen = false;
+        _sheetCard = null;
+        CardSheetTitle = string.Empty;
+        TagOptions.Clear();
+        NewTagName = string.Empty;
+        _allTags = [];
+        _assignedTagIds = [];
+    }
+
     public string CardSheetPinText => _sheetCard?.IsPinned == true
         ? Localizer.GetString("Mobile.Card.Unpin")
         : Localizer.GetString("Diary.Editor.Pin");
@@ -99,11 +112,12 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     public event Func<CardMutatedEventArgs, Task>? Mutated;
 
     /// <summary>
-    /// Raised when an action needs the unlock page first (Phase 3 B4,
-    /// plan §六.4: copy / share are disabled while locked) — the
-    /// shell navigates to the diary-encryption page.
+    /// Typed unlock intent (C2 R1): copy / share while locked submit
+    /// an intent; after unlock the shell returns to the source tab
+    /// for a fresh confirmation — external side effects never
+    /// auto-replay (R2.2).
     /// </summary>
-    public event EventHandler? UnlockRequested;
+    public event Action<BookUnlockIntent>? BookUnlockRequested;
 
     /// <summary>Raised when a brief confirmation / failure message should be shown.</summary>
     public event Action<string>? ToastRequested;
@@ -285,10 +299,10 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
                 return;
             }
 
-            if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+            if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
             {
-                UnlockRequested?.Invoke(this, EventArgs.Empty);
-                ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+                BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                    BookUnlockIntentKind.CopyEntry, BookUnlockSource.DiaryTab, EntryId: entry.Id));
                 return;
             }
 
@@ -374,10 +388,10 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
                 return;
             }
 
-            if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+            if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
             {
-                UnlockRequested?.Invoke(this, EventArgs.Empty);
-                ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+                BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                    BookUnlockIntentKind.ShareEntry, BookUnlockSource.DiaryTab, EntryId: entry.Id));
                 return;
             }
 

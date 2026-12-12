@@ -45,6 +45,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private readonly IExportFileService? _exportFileService;
 
+    private readonly BookGateCoordinator _bookGate;
+
     [ObservableProperty]
     private int _selectedTab;
 
@@ -83,6 +85,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// <summary>Phase 2 package F: the diary entry reading page above the entry-info page.</summary>
     [ObservableProperty]
     private bool _isEntryReadingOpen;
+
+    /// <summary>C1 first-use book-creation wizard overlay (below the PIN lock overlay).</summary>
+    [ObservableProperty]
+    private bool _isBookSetupWizardOpen;
 
     /// <summary>The reading view-model shown by the entry reading page.</summary>
     [ObservableProperty]
@@ -123,7 +129,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         ReminderSettingsViewModel reminders,
         DiaryEncryptionViewModel? diaryEncryption = null,
         IDiaryEncryptionSession? encryptionSession = null,
-        IExportFileService? exportFileService = null)
+        IExportFileService? exportFileService = null,
+        BookSetupWizardViewModel? bookSetupWizard = null,
+        IDiaryLockCoordinator? lockCoordinator = null,
+        BookLoginViewModel? bookLogin = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -153,33 +162,80 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         DiaryEncryption = diaryEncryption;
         _encryptionSession = encryptionSession;
         _exportFileService = exportFileService;
+        BookSetupWizard = bookSetupWizard;
 
-        // Phase 3 B4: every mobile lock gate (editor, card actions,
-        // entry info, profile backup) routes to the same unlock page
-        // — the 我的 tab's diary-encryption sub-page.
-        Editor.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
-        CardActions.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
-        EntryInfo.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
-        Profile.UnlockRequested += (_, _) => _ = OpenDiaryEncryptionPageAsync();
-        if (_encryptionSession is not null)
+        // C2 book gate (R1): feature view-models submit typed
+        // unlock intents; this shell is the single subscriber, the
+        // single login-page presenter and the pending-slot owner.
+        _bookGate = new BookGateCoordinator(_encryptionSession, lockCoordinator);
+        BookLogin = bookLogin
+            ?? (_encryptionSession is null ? null : new BookLoginViewModel(_encryptionSession));
+        Editor.BookUnlockRequested += SubmitBookIntent;
+        CardActions.BookUnlockRequested += SubmitBookIntent;
+        EntryInfo.BookUnlockRequested += SubmitBookIntent;
+        Profile.BookUnlockRequested += SubmitBookIntent;
+        _bookGate.PresentationRequested += () =>
         {
-            _encryptionSession.StateChanged += (_, _) =>
+            if (BookLogin is not null)
             {
-                if (!_encryptionSession.IsUnlocked)
+                _ = BookLogin.BeginRoundAsync();
+            }
+        };
+        _bookGate.Changed += NotifyBookGateChanged;
+        if (BookLogin is not null)
+        {
+            BookLogin.UnlockSucceeded += () => _ = OnBookLoginSucceededAsync();
+            BookLogin.SubmissionStateChanged += busy =>
+            {
+                if (busy)
                 {
-                    // §六.5: a lock closes the pages that hold decrypted
-                    // content (the info page and its reading page); the
-                    // editor empties itself through its own subscription.
-                    IsEntryInfoOpen = false;
-                    IsEntryReadingOpen = false;
+                    _bookGate.BeginSubmit();
+                }
+                else
+                {
+                    _bookGate.EndSubmit();
                 }
             };
         }
+
+        if (_encryptionSession is not null)
+        {
+            _encryptionSession.StateChanged += OnEncryptionStateChanged;
+        }
+
+        AppLock.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(AppLockViewModel.IsLocked)
+                or nameof(AppLockViewModel.IsInitialized))
+            {
+                NotifyBookGateChanged();
+            }
+        };
 
         if (DiaryEncryption is not null)
         {
             DiaryEncryption.PlaintextBackupReady += async (fileName, content) => await SavePlaintextBackupAsync(fileName, content);
             DiaryEncryption.ToastRequested += message => _ = ShowToastAsync(message);
+            DiaryEncryption.BookBecameReadable += () => _ = RefreshAfterBookReadableAsync();
+        }
+
+        if (BookSetupWizard is not null)
+        {
+            BookSetupWizard.ToastRequested += message => _ = ShowToastAsync(message);
+            BookSetupWizard.Completed += async (_, _) =>
+            {
+                IsBookSetupWizardOpen = false;
+                await Profile.RefreshAsync();
+                await RefreshDiarySurfaceAsync();
+            };
+            BookSetupWizard.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(BookSetupWizardViewModel.IsOpen)
+                    && !BookSetupWizard.IsOpen)
+                {
+                    IsBookSetupWizardOpen = false;
+                }
+            };
         }
 
         EntryInfo.ToastRequested += message => _ = ShowToastAsync(message);
@@ -206,7 +262,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         RecycleBin.ToastRequested += message => _ = ShowToastAsync(message);
         RecycleBin.Mutated += OnRecycleBinMutated;
         Diary.ExcerptActions.ToastRequested += message => _ = ShowToastAsync(message);
-        Diary.ExcerptActions.Mutated += async () => await Diary.RefreshDiaryAsync();
+        Diary.ExcerptActions.Mutated += async () => await RefreshDiarySurfaceAsync();
         Diary.ExcerptActions.OpenRequested += card => OpenExcerptDetailPage(card);
         ExcerptDetail.ToastRequested += message => _ = ShowToastAsync(message);
         ExcerptDetail.Deleted += OnExcerptDetailDeletedAsync;
@@ -308,12 +364,67 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public MobileProfileViewModel Profile { get; }
 
     /// <summary>
-    /// The diary-encryption page (Phase 3 B4), hosted by the mobile
-    /// shell as a 我的-tab sub-page — set / unlock / change password /
-    /// close / plaintext backup. Null in hand-built test graphs
-    /// without the encryption view-model.
+    /// The diary-book management page (C1, replacing the Phase 3 B4
+    /// diary-encryption sub-page), hosted by the mobile shell inside
+    /// the 我的 tab's book page — book card, set / unlock / change
+    /// password, close, plaintext backup. Null in hand-built test
+    /// graphs without the encryption view-model.
     /// </summary>
     public DiaryEncryptionViewModel? DiaryEncryption { get; }
+
+    /// <summary>The whole-book login page's view-model (C2); null in graphs without an encryption session.</summary>
+    public BookLoginViewModel? BookLogin { get; }
+
+    /// <summary>The shell's book gate: state machine + single pending intent (C2 R1–R3).</summary>
+    public BookGateCoordinator BookGate => _bookGate;
+
+    public BookGateState BookGateState => _bookGate.State;
+
+    /// <summary>
+    /// The login page shows exactly while a round is presenting and
+    /// the book is locked (R3.2: never during Locking/Deferred,
+    /// never before initialization). The PIN overlay sits above it,
+    /// so a queued round reveals nothing until the PIN passes (R7).
+    /// </summary>
+    public bool IsBookLoginVisible =>
+        _bookGate.IsPresenting && _bookGate.State == BookGateState.Locked;
+
+    /// <summary>Fail-closed loading state for book tabs before PIN/session initialization finishes (R3.3).</summary>
+    public bool ShowBookLoading =>
+        _bookGate.State == BookGateState.Unknown && SelectedTab != ProfileTabIndex;
+
+    /// <summary>Book content may render (no encryption, unlocked, or lock deferred/locking with content still legitimately in memory).</summary>
+    public bool ShowBookContent => _bookGate.State is
+        BookGateState.NoEncryption or BookGateState.Unlocked
+        or BookGateState.Deferred or BookGateState.Locking;
+
+    public bool ShowDiaryTabContent => IsDiaryTab && ShowBookContent;
+
+    public bool ShowFavoritesTabContent => IsFavoritesTab && ShowBookContent;
+
+    public bool ShowSearchTabContent => IsSearchTab && ShowBookContent;
+
+    /// <summary>Diary surfaces may (re)load decrypted data right now.</summary>
+    private bool CanLoadBookSurfaces => _bookGate.State is
+        BookGateState.NoEncryption or BookGateState.Unlocked or BookGateState.Deferred;
+
+    private void NotifyBookGateChanged()
+    {
+        OnPropertyChanged(nameof(BookGateState));
+        OnPropertyChanged(nameof(IsBookLoginVisible));
+        OnPropertyChanged(nameof(ShowBookLoading));
+        OnPropertyChanged(nameof(ShowBookContent));
+        OnPropertyChanged(nameof(ShowDiaryTabContent));
+        OnPropertyChanged(nameof(ShowFavoritesTabContent));
+        OnPropertyChanged(nameof(ShowSearchTabContent));
+        OnPropertyChanged(nameof(ShowFab));
+    }
+
+    /// <summary>
+    /// The first-use book-creation wizard (C1), hosted as a full-screen
+    /// overlay below the PIN lock. Null in hand-built test graphs.
+    /// </summary>
+    public BookSetupWizardViewModel? BookSetupWizard { get; }
 
     /// <summary>The recycle bin page, opened from the 我的 tab's shortcut tiles.</summary>
     public MobileRecycleBinViewModel RecycleBin { get; }
@@ -365,7 +476,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -374,7 +485,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
+    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -401,7 +512,59 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsSearchTab));
         OnPropertyChanged(nameof(IsProfileTab));
         OnPropertyChanged(nameof(ShowFab));
+        GuardSelectedTab(value);
+        NotifyBookGateChanged();
     }
+
+    /// <summary>
+    /// The central route guard (C2 R5.1): every path that lands on
+    /// a tab — tab commands, direct SelectedTab assignment, deep
+    /// links, statistics jumps — funnels through the property
+    /// change, so the guard lives here and nowhere else. Entering a
+    /// book tab while locked presents the login page (every locked
+    /// entry, not just the first); switching between book tabs only
+    /// retargets the desired tab; switching to the profile tab
+    /// cancels the pending intent (R5.2). The desired tab is the
+    /// navigation intent itself — the login page is shell state,
+    /// not a fifth tab.
+    /// </summary>
+    private void GuardSelectedTab(int value)
+    {
+        if (value == ProfileTabIndex)
+        {
+            if (_bookGate.IsPresenting)
+            {
+                _bookGate.Cancel();
+                BookLogin?.CancelRound();
+            }
+
+            return;
+        }
+
+        _encryptionSession?.Touch();
+        if (_bookGate.State != BookGateState.Locked)
+        {
+            return;
+        }
+
+        if (_bookGate.IsPresenting)
+        {
+            _bookGate.UpdateDesiredTab(value);
+        }
+        else
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ShowBookTab, SourceForTab(value), TargetTab: value));
+        }
+    }
+
+    private static BookUnlockSource SourceForTab(int tab) => tab switch
+    {
+        FavoritesTabIndex => BookUnlockSource.FavoritesTab,
+        SearchTabIndex => BookUnlockSource.SearchTab,
+        ProfileTabIndex => BookUnlockSource.ProfileTab,
+        _ => BookUnlockSource.DiaryTab,
+    };
 
     partial void OnIsEntryInfoOpenChanged(bool value)
     {
@@ -478,6 +641,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void CloseEntryReading()
     {
         IsEntryReadingOpen = false;
+    }
+
+    partial void OnIsBookSetupWizardOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+        if (value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
     }
 
     partial void OnIsTerminalOpenChanged(bool value)
@@ -567,6 +740,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private void OpenExcerptDetailPage(MobileExcerptCardViewModel card)
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         ExcerptDetail.Load(card.Excerpt);
         IsExcerptDetailOpen = true;
     }
@@ -575,7 +753,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private async Task CloseExcerptDetailAsync()
     {
         await CloseExcerptDetailCoreAsync();
-        await Diary.RefreshDiaryAsync();
+        await RefreshDiarySurfaceAsync();
     }
 
     private async Task CloseExcerptDetailCoreAsync()
@@ -587,7 +765,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private async Task OnExcerptDetailDeletedAsync()
     {
         IsExcerptDetailOpen = false;
-        await Diary.RefreshDiaryAsync();
+        await RefreshDiarySurfaceAsync();
     }
 
     /// <summary>
@@ -623,7 +801,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             IsReadingOpen = true;
             await ReaderSession.OpenBookAsync(excerpt.BookId);
             await ReaderSession.JumpToExcerptAsync(excerpt);
-            await Diary.RefreshDiaryAsync();
+            await RefreshDiarySurfaceAsync();
         }
         catch (Exception ex)
         {
@@ -666,6 +844,22 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private bool HandleBackRequestedCore()
     {
+        // PIN overlay is topmost (R5.2/R7): back never dismisses it
+        // and never reveals what is underneath.
+        if (AppLock.IsLocked)
+        {
+            return true;
+        }
+
+        if (IsBookSetupWizardOpen && !AppLock.IsLocked)
+        {
+            // Same dismissal as the wizard's own back button: this
+            // session only, the completion flag stays unset.
+            BookSetupWizard?.DismissCommand.Execute(null);
+            IsBookSetupWizardOpen = false;
+            return true;
+        }
+
         if (IsTerminalOpen)
         {
             IsTerminalOpen = false;
@@ -699,6 +893,22 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (IsVaultOpen)
         {
             CloseVault();
+            return true;
+        }
+
+        // Whole-book login page (R5.2): back cancels the pending
+        // intent and lands on the profile tab (or stays there when
+        // the round started from profile) — it never reveals the
+        // desired book tab's content.
+        if (IsBookLoginVisible)
+        {
+            _bookGate.Cancel();
+            BookLogin?.CancelRound();
+            if (SelectedTab != ProfileTabIndex)
+            {
+                SelectedTab = ProfileTabIndex;
+            }
+
             return true;
         }
 
@@ -759,6 +969,306 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    // ---- Book gate (C2) ----
+
+    /// <summary>
+    /// Single entry for every typed unlock intent (R1). Intents
+    /// arriving before initialization finishes (deep link) queue in
+    /// the pending slot; intents arriving while readable are stale
+    /// and dropped. The source tab is stamped here, by the shell
+    /// that knows it, when the submitter could not.
+    /// </summary>
+    public void SubmitBookIntent(BookUnlockIntent intent)
+    {
+        if (_bookGate.State is BookGateState.NoEncryption or BookGateState.Unlocked
+            or BookGateState.Deferred or BookGateState.Locking)
+        {
+            return;
+        }
+
+        if (intent.TargetTab is null && intent.Source != BookUnlockSource.ProfileTab)
+        {
+            intent = intent with { TargetTab = SelectedTab };
+        }
+
+        _bookGate.Submit(intent);
+    }
+
+    /// <summary>Backgrounding cancels the pending intent (R2.3); the session's own background clock runs in App.</summary>
+    public void NotifyBackgrounded()
+    {
+        _bookGate.Cancel();
+        BookLogin?.CancelRound();
+    }
+
+    private void OnEncryptionStateChanged(object? sender, EventArgs e)
+    {
+        if (_encryptionSession is null)
+        {
+            return;
+        }
+
+        if (_encryptionSession.IsUnlocked)
+        {
+            Profile.RefreshStatisticsVisibility();
+            NotifyBookGateChanged();
+            return;
+        }
+
+        if (!_encryptionSession.HasEncryption)
+        {
+            // Encryption was closed: pending dies, surfaces refresh
+            // through the management page's explicit signal.
+            _bookGate.Cancel();
+            BookLogin?.CancelRound();
+            Profile.RefreshStatisticsVisibility();
+            NotifyBookGateChanged();
+            return;
+        }
+
+        // The book just locked (R2.3/R4): any pending intent dies
+        // with the round, every diary-derived surface is cleared
+        // from memory, and a user standing on a book tab gets the
+        // login page. A deferred lock never reaches here — the
+        // session is still unlocked then (R6.1).
+        _bookGate.Cancel();
+        BookLogin?.CancelRound();
+        ClearDiaryDerivedState();
+        Profile.RefreshStatisticsVisibility();
+        NotifyBookGateChanged();
+        if (_bookGate.State == BookGateState.Locked && SelectedTab != ProfileTabIndex)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.ShowBookTab, SourceForTab(SelectedTab),
+                TargetTab: SelectedTab));
+        }
+    }
+
+    /// <summary>
+    /// R4 cleanup清单： diary stream / archive / review / excerpt
+    /// cards, favorites, search keyword+results, statistics and
+    /// on-this-day, excerpt detail, entry info, card-action sheet,
+    /// calendar/more sheets, editor page and sheets, recycle-bin
+    /// items and profile statistics — cleared or closed, never
+    /// merely covered by the login page.
+    /// </summary>
+    private void ClearDiaryDerivedState()
+    {
+        Diary.ClearForLock();
+        Favorites.ClearForLock();
+        Search.ClearForLock();
+        Statistics.ClearForLock();
+        Calendar.ClearForLock();
+        CardActions.ClearForLock();
+        EntryInfo.ClearForLock();
+        ExcerptDetail.ClearForLock();
+        RecycleBin.ClearForLock();
+        Editor.ClearForLock();
+        EntryReading = null;
+        IsEntryInfoOpen = false;
+        IsEntryReadingOpen = false;
+        IsExcerptDetailOpen = false;
+        IsCalendarOpen = false;
+        IsMoreSheetOpen = false;
+        Profile.ClearDiaryStatistics();
+        if (Profile.CurrentPage == MobileProfilePage.RecycleBin)
+        {
+            Profile.GoToPage(MobileProfilePage.Home);
+        }
+    }
+
+    /// <summary>
+    /// Explicit login success (R2.5): consume the pending intent
+    /// first, refresh every diary surface to its decrypted state,
+    /// only then reveal content and execute the intent. A refresh
+    /// or execution failure reports and stops — no re-lock, no
+    /// automatic retry (R2.3).
+    /// </summary>
+    private async Task OnBookLoginSucceededAsync()
+    {
+        var pending = _bookGate.ConsumePending();
+        DiaryEncryption?.NotifyUnlockedFromBookLogin();
+        try
+        {
+            await RefreshBookSurfacesAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.OnBookLoginSucceededAsync refresh", ex);
+            NotifyBookGateChanged();
+            await ShowToastAsync(LocalizationService.Instance.GetString("Book.Login.RefreshFailed"));
+            return;
+        }
+
+        NotifyBookGateChanged();
+        if (pending is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await ExecutePendingIntentAsync(pending);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.ExecutePendingIntentAsync", ex);
+            await ShowToastAsync(LocalizationService.Instance.GetString("Book.Login.RefreshFailed"));
+        }
+    }
+
+    /// <summary>Management-page unlock / setup / close made the book readable: refresh, no pending to execute.</summary>
+    private async Task RefreshAfterBookReadableAsync()
+    {
+        try
+        {
+            await RefreshBookSurfacesAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.RefreshAfterBookReadableAsync", ex);
+        }
+
+        NotifyBookGateChanged();
+    }
+
+    private async Task RefreshBookSurfacesAsync()
+    {
+        await Diary.RefreshDiaryAsync();
+        await Favorites.RefreshFavoritesAsync();
+        if (Diary.IsReviewSegment)
+        {
+            await Diary.LoadReviewAsync();
+        }
+
+        await Statistics.LoadAsync();
+        await Categories.LoadAsync();
+        await Profile.RefreshAsync();
+        EditorStatus.Update(DiaryEditor.GetStatus());
+    }
+
+    private async Task ExecutePendingIntentAsync(BookUnlockIntent intent)
+    {
+        switch (intent.Kind)
+        {
+            case BookUnlockIntentKind.ShowBookTab:
+                if (intent.TargetTab is { } tab && tab != ProfileTabIndex)
+                {
+                    SelectedTab = tab;
+                }
+
+                break;
+            case BookUnlockIntentKind.OpenEntry when intent.EntryId is { } openId:
+                SelectedTab = intent.TargetTab ?? DiaryTabIndex;
+                await Editor.OpenEntryAsync(openId);
+                break;
+            case BookUnlockIntentKind.OpenEntryInfo when intent.EntryId is { } infoId:
+                SelectedTab = intent.TargetTab ?? DiaryTabIndex;
+                await OpenEntryInfoAsync(infoId, viaEditor: false);
+                break;
+            case BookUnlockIntentKind.ReadEntry when intent.EntryId is { } readId:
+                SelectedTab = DiaryTabIndex;
+                await OpenEntryInfoAsync(readId, viaEditor: false);
+                if (IsEntryInfoOpen)
+                {
+                    EntryInfo.OpenReadingCommand.Execute(null);
+                }
+
+                break;
+            case BookUnlockIntentKind.CreateEntry when intent.Date is { } date:
+                SelectedTab = intent.TargetTab ?? DiaryTabIndex;
+                if (intent.NeedsTemplateChoice)
+                {
+                    await Editor.OpenTemplateSheetForDateAsync(date);
+                }
+                else
+                {
+                    await Editor.CreateEntryForDateAsync(date, intent.TemplateContent, intent.EditorMode);
+                }
+
+                break;
+            case BookUnlockIntentKind.DeepLinkReview:
+                SelectedTab = DiaryTabIndex;
+                await Diary.GoToReviewSegmentAsync();
+                break;
+            case BookUnlockIntentKind.OpenRecycleBin:
+                SelectedTab = ProfileTabIndex;
+                Profile.GoToPage(MobileProfilePage.RecycleBin);
+                await RecycleBin.RefreshAsync();
+                break;
+            case BookUnlockIntentKind.ReturnToBookManagement:
+            case BookUnlockIntentKind.ChangePassword:
+            case BookUnlockIntentKind.CloseEncryption:
+                // R2.2: management actions never auto-execute; the
+                // user lands on the management page and acts there.
+                SelectedTab = ProfileTabIndex;
+                Profile.GoToPage(MobileProfilePage.Book);
+                if (DiaryEncryption is not null)
+                {
+                    await DiaryEncryption.PrepareAsync();
+                }
+
+                break;
+            case BookUnlockIntentKind.WholeBookBackup:
+                SelectedTab = ProfileTabIndex;
+                Profile.GoToPage(MobileProfilePage.Backup);
+                await ShowToastAsync(LocalizationService.Instance.GetString("Book.Login.Reconfirm"));
+                break;
+            case BookUnlockIntentKind.ExportEntry:
+            case BookUnlockIntentKind.ShareEntry when intent.Source == BookUnlockSource.EntryInfo:
+                // External side effect: back to the source context,
+                // the user confirms again (R2.2).
+                if (intent.EntryId is { } exportId)
+                {
+                    SelectedTab = DiaryTabIndex;
+                    await OpenEntryInfoAsync(exportId, viaEditor: false);
+                }
+
+                await ShowToastAsync(LocalizationService.Instance.GetString("Book.Login.Reconfirm"));
+                break;
+            case BookUnlockIntentKind.CopyEntry:
+            case BookUnlockIntentKind.ShareEntry:
+                SelectedTab = intent.TargetTab ?? DiaryTabIndex;
+                await ShowToastAsync(LocalizationService.Instance.GetString("Book.Login.Reconfirm"));
+                break;
+        }
+    }
+
+    // Refresh helpers: diary surfaces never (re)load while the book
+    // is locked or initialization is unfinished — a stray refresh
+    // must not repopulate plaintext under the login page (R4/R5).
+    private async Task RefreshDiarySurfaceAsync()
+    {
+        if (CanLoadBookSurfaces)
+        {
+            await Diary.RefreshDiaryAsync();
+        }
+    }
+
+    private async Task RefreshFavoritesSurfaceAsync()
+    {
+        if (CanLoadBookSurfaces)
+        {
+            await Favorites.RefreshFavoritesAsync();
+        }
+    }
+
+    private async Task LoadReviewSurfaceAsync()
+    {
+        if (CanLoadBookSurfaces)
+        {
+            await Diary.LoadReviewAsync();
+        }
+    }
+
+    private async Task LoadStatisticsSurfaceAsync()
+    {
+        if (CanLoadBookSurfaces)
+        {
+            await Statistics.LoadAsync();
+        }
+    }
+
     private async Task InitializeAsync()
     {
         // Same contract as the desktop shell: startup data-load failures are
@@ -766,19 +1276,54 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         CrashLog.Step("MobileMainViewModel.InitializeAsync begin");
         try
         {
-            // Lock state first: when a PIN is set the lock overlay covers
-            // the shell from the first frame while data loads underneath.
+            // Fixed double-lock order (R7.1): initialization
+            // (blank/loading, fail-closed) -> PIN -> book gate ->
+            // pending. Both lock states are read before any diary
+            // surface loads, so content never flashes first.
             await AppLock.InitializeAsync();
-            await Diary.RefreshDiaryAsync();
-            await Favorites.RefreshFavoritesAsync();
-            if (Diary.IsReviewSegment)
+            if (_encryptionSession is not null)
             {
-                await Diary.LoadReviewAsync();
+                await _encryptionSession.InitializeAsync();
             }
-            await Statistics.LoadAsync();
-            await Categories.LoadAsync();
-            await Profile.RefreshAsync();
-            await Reminders.LoadAsync();
+
+            _bookGate.MarkInitialized();
+            NotifyBookGateChanged();
+            // C1 first-use wizard: fail-safe check (existing users are
+            // never intercepted); the overlay sits below the PIN lock.
+            if (BookSetupWizard is not null && await BookSetupWizard.TryOpenAsync())
+            {
+                IsBookSetupWizardOpen = true;
+            }
+
+            if (_bookGate.State == BookGateState.Locked)
+            {
+                // Whole-book login (D1): no diary surface loads at
+                // all; the profile loads nickname/book name only.
+                ClearDiaryDerivedState();
+                if (SelectedTab != ProfileTabIndex && !_bookGate.IsPresenting)
+                {
+                    SubmitBookIntent(new BookUnlockIntent(
+                        BookUnlockIntentKind.ShowBookTab, SourceForTab(SelectedTab),
+                        TargetTab: SelectedTab));
+                }
+
+                await Categories.LoadAsync();
+                await Profile.RefreshAsync();
+                await Reminders.LoadAsync();
+            }
+            else
+            {
+                await RefreshDiarySurfaceAsync();
+                await RefreshFavoritesSurfaceAsync();
+                if (Diary.IsReviewSegment)
+                {
+                    await LoadReviewSurfaceAsync();
+                }
+                await LoadStatisticsSurfaceAsync();
+                await Categories.LoadAsync();
+                await Profile.RefreshAsync();
+                await Reminders.LoadAsync();
+            }
             EditorStatus.Update(DiaryEditor.GetStatus());
             // A platform capability that degraded at bootstrap (review
             // item #2) stays visible in the status line instead of
@@ -806,14 +1351,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private async Task ShowDiaryTabAsync()
     {
         SelectedTab = DiaryTabIndex;
-        await Diary.RefreshDiaryAsync();
+        await RefreshDiarySurfaceAsync();
     }
 
     [RelayCommand]
     private async Task ShowFavoritesTabAsync()
     {
         SelectedTab = FavoritesTabIndex;
-        await Favorites.RefreshFavoritesAsync();
+        await RefreshFavoritesSurfaceAsync();
     }
 
     [RelayCommand]
@@ -827,7 +1372,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         SelectedTab = ProfileTabIndex;
         await Profile.RefreshAsync();
-        await Statistics.LoadAsync();
+        await LoadStatisticsSurfaceAsync();
         await Categories.LoadAsync();
         // The reminder rows live in this tab's settings page; the
         // permission may have changed in the system settings meanwhile.
@@ -842,6 +1387,18 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// </summary>
     public void OpenOnThisDayFromNotification()
     {
+        // Deep link (R5/R7): while locked (or still initializing)
+        // the intent queues behind PIN + book gate and replays
+        // after unlock; it never reveals the review segment early.
+        if (_bookGate.State is BookGateState.Locked or BookGateState.Unknown)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.DeepLinkReview, BookUnlockSource.Notification,
+                TargetTab: DiaryTabIndex));
+            SelectedTab = DiaryTabIndex;
+            return;
+        }
+
         SelectedTab = DiaryTabIndex;
         _ = Diary.GoToReviewSegmentAsync();
     }
@@ -850,6 +1407,17 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenStatisticsReviewAsync()
     {
+        // Statistics jump is a book surface (R5.4): locked, it queues
+        // as a review deep link instead of opening over the login page.
+        if (_bookGate.State is BookGateState.Locked or BookGateState.Unknown)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.DeepLinkReview, BookUnlockSource.ProfileTab,
+                TargetTab: DiaryTabIndex));
+            SelectedTab = DiaryTabIndex;
+            return;
+        }
+
         SelectedTab = DiaryTabIndex;
         await Diary.GoToReviewSegmentAsync();
     }
@@ -858,6 +1426,15 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenRecycleBinAsync()
     {
+        // Recycle bin is a book surface (R5.3): deleted titles and
+        // restore actions wait behind the book gate.
+        if (_bookGate.State is BookGateState.Locked or BookGateState.Unknown)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenRecycleBin, BookUnlockSource.ProfileTab));
+            return;
+        }
+
         Profile.GoToPage(MobileProfilePage.RecycleBin);
         await RecycleBin.RefreshAsync();
     }
@@ -868,15 +1445,24 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(ShowFab));
         }
+
+        if (e.PropertyName == nameof(MobileProfileViewModel.CurrentPage)
+            && Profile.CurrentPage == MobileProfilePage.Book
+            && DiaryEncryption is not null)
+        {
+            // Opening diary-book management (re)prepares its view-model:
+            // book card, page routing, background-job resume.
+            _ = DiaryEncryption.PrepareAsync();
+        }
     }
 
     private async void OnRecycleBinMutated(object? sender, EventArgs e)
     {
         // A restore brings an entry back to the lists; a purge changes the
         // totals. Refresh the same surfaces entry deletions refresh.
-        await Diary.RefreshDiaryAsync();
-        await Favorites.RefreshFavoritesAsync();
-        await Statistics.LoadAsync();
+        await RefreshDiarySurfaceAsync();
+        await RefreshFavoritesSurfaceAsync();
+        await LoadStatisticsSurfaceAsync();
         await Profile.RefreshAsync();
     }
 
@@ -885,6 +1471,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [RelayCommand]
     private void OpenMoreSheet()
     {
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         IsMoreSheetOpen = true;
     }
 
@@ -916,6 +1507,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenCalendarAsync()
     {
+        // Calendar marks which days hold entries — a book surface
+        // (R5.4), never an entry point over the login page.
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
         await Calendar.LoadAsync();
         IsCalendarOpen = true;
     }
@@ -950,7 +1548,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             {
                 Diary.ClearTagFilter();
                 Diary.GoToStreamSegment();
-                await Diary.RefreshDiaryAsync();
+                await RefreshDiarySurfaceAsync();
             }
 
             ScrollToMonthRequested?.Invoke(this, date);
@@ -984,21 +1582,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (card is not null)
         {
             await OpenEntryInfoAsync(card.EntryId, viaEditor: false);
-        }
-    }
-
-    /// <summary>
-    /// Phase 3 B4: the single "go to the unlock page" route for every
-    /// mobile lock gate — switch to the 我的 tab, open the
-    /// diary-encryption sub-page, and prepare its view-model.
-    /// </summary>
-    private async Task OpenDiaryEncryptionPageAsync()
-    {
-        SelectedTab = ProfileTabIndex;
-        Profile.GoToPage(MobileProfilePage.DiaryEncryption);
-        if (DiaryEncryption is not null)
-        {
-            await DiaryEncryption.PrepareAsync();
         }
     }
 
@@ -1037,16 +1620,19 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private async Task OpenEntryInfoAsync(Guid entryId, bool viaEditor)
     {
-        _infoViaEditor = viaEditor;
-        await EntryInfo.LoadAsync(entryId, viaEditor);
-        // Phase 3 B4 (plan §六): a locked encrypted entry opens the
-        // unlock page instead of the info page — the info page holds
-        // the full decrypted content.
-        if (EntryInfo.RequiresUnlock)
+        // Gate before load (C2 R4): the info page holds decrypted
+        // content, so a locked book submits the intent without the
+        // entry ever entering memory.
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            await OpenDiaryEncryptionPageAsync();
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenEntryInfo, BookUnlockSource.DiaryTab,
+                EntryId: entryId, TargetTab: SelectedTab));
             return;
         }
+
+        _infoViaEditor = viaEditor;
+        await EntryInfo.LoadAsync(entryId, viaEditor);
 
         if (EntryInfo.HasEntry)
         {
@@ -1069,11 +1655,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         // Quiet refresh only, mirroring editor auto-save handling: the
         // info page (and possibly the editor) is on top, so rebuilding the
         // lists underneath cannot disturb anything.
-        await Diary.RefreshDiaryAsync();
-        await Favorites.RefreshFavoritesAsync();
+        await RefreshDiarySurfaceAsync();
+        await RefreshFavoritesSurfaceAsync();
         if (Diary.IsReviewSegment)
         {
-            await Diary.LoadReviewAsync();
+            await LoadReviewSurfaceAsync();
         }
     }
 
@@ -1086,14 +1672,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             Editor.IsEditorOpen = false;
         }
 
-        await Diary.RefreshDiaryAsync();
-        await Favorites.RefreshFavoritesAsync();
+        await RefreshDiarySurfaceAsync();
+        await RefreshFavoritesSurfaceAsync();
         if (Diary.IsReviewSegment)
         {
-            await Diary.LoadReviewAsync();
+            await LoadReviewSurfaceAsync();
         }
 
-        await Statistics.LoadAsync();
+        await LoadStatisticsSurfaceAsync();
         await Profile.RefreshAsync();
         await ShowToastAsync(LocalizationService.Instance.GetString("Mobile.Card.Deleted"));
     }
@@ -1102,16 +1688,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private async Task OnCardActionsMutatedAsync(CardMutatedEventArgs e)
     {
-        await Diary.RefreshDiaryAsync();
-        await Favorites.RefreshFavoritesAsync();
+        await RefreshDiarySurfaceAsync();
+        await RefreshFavoritesSurfaceAsync();
         if (Diary.IsReviewSegment)
         {
-            await Diary.LoadReviewAsync();
+            await LoadReviewSurfaceAsync();
         }
 
         if (e.EntryDeleted)
         {
-            await Statistics.LoadAsync();
+            await LoadStatisticsSurfaceAsync();
             await Profile.RefreshAsync();
         }
     }
@@ -1123,13 +1709,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         switch (SelectedTab)
         {
             case DiaryTabIndex:
-                await Diary.RefreshDiaryAsync();
+                await RefreshDiarySurfaceAsync();
                 break;
             case FavoritesTabIndex:
-                await Favorites.RefreshFavoritesAsync();
+                await RefreshFavoritesSurfaceAsync();
                 break;
             case ProfileTabIndex:
-                await Statistics.LoadAsync();
+                await LoadStatisticsSurfaceAsync();
                 await Categories.LoadAsync();
                 await Profile.RefreshAsync();
                 break;
@@ -1141,7 +1727,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private async void OnEditorEntryCreated(object? sender, EventArgs e)
     {
-        await Diary.RefreshDiaryAsync();
+        await RefreshDiarySurfaceAsync();
     }
 
     /// <summary>Brief on-screen confirmation for card actions (also mirrored into StatusMessage).</summary>
@@ -1171,9 +1757,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private async Task OnEntrySavedAsync(Core.Entities.DiaryEntry entry)
     {
-        await Diary.RefreshDiaryAsync();
-        await Favorites.RefreshFavoritesAsync();
-        await Statistics.LoadAsync();
+        await RefreshDiarySurfaceAsync();
+        await RefreshFavoritesSurfaceAsync();
+        await LoadStatisticsSurfaceAsync();
         await Categories.LoadAsync();
         StatusMessage = LocalizationService.Instance.GetString("Shell.Status.Saved");
     }
@@ -1182,9 +1768,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         // Quiet refresh only: the editor page is on top, so rebuilding the
         // (invisible) lists cannot disturb typing.
-        await Diary.RefreshDiaryAsync();
-        await Favorites.RefreshFavoritesAsync();
-        await Statistics.LoadAsync();
+        await RefreshDiarySurfaceAsync();
+        await RefreshFavoritesSurfaceAsync();
+        await LoadStatisticsSurfaceAsync();
         await Categories.LoadAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
     }

@@ -91,6 +91,26 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     public bool HasNoReviewCards => ReviewCards.Count == 0;
 
+    /// <summary>
+    /// Lock cleanup (C2 R4): month/archive/review cards, excerpt
+    /// cards inside the stream, tag options and the timeline behind
+    /// the stream all leave memory — the login page is not a mere
+    /// cover over plaintext.
+    /// </summary>
+    public void ClearForLock()
+    {
+        DiaryMonths.Clear();
+        ArchiveYears.Clear();
+        ReviewCards.Clear();
+        TagOptions.Clear();
+        IsTagSheetOpen = false;
+        _timeline.ClearForLock();
+        _diaryList.ClearForLock();
+        OnPropertyChanged(nameof(HasNoDiaryMonths));
+        OnPropertyChanged(nameof(HasNoArchiveYears));
+        OnPropertyChanged(nameof(HasNoReviewCards));
+    }
+
     // ---- Segments （日记 / 目录 / 回顾） ----
 
     public bool IsStreamSegment => DiarySegment == StreamSegmentIndex;

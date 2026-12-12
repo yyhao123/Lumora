@@ -53,6 +53,14 @@ public interface IDiaryLockCoordinator
     bool IsLocking { get; }
 
     /// <summary>
+    /// True while a lock request stands deferred for unsaved content
+    /// (C2 review R3/R6): the session is still unlocked and content
+    /// stays visible with the deferral notice; the login page must
+    /// not be presented until the retry actually locks.
+    /// </summary>
+    bool IsLockDeferred { get; }
+
+    /// <summary>
     /// The editor's dirty flag, supplied by the editor view-model.
     /// Null means "no editor is open / nothing unsaved".
     /// </summary>
@@ -119,10 +127,16 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
     private bool _deferred;
     private CancellationTokenSource? _cancelInFlight;
     private TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task<DiaryLockOutcome>? _inFlightLock;
 
     public bool IsLocking
     {
         get { lock (_gate) { return _locking; } }
+    }
+
+    public bool IsLockDeferred
+    {
+        get { lock (_gate) { return _deferred; } }
     }
 
     public Func<bool>? IsDirtyProvider { get; set; }
@@ -212,9 +226,59 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
         }
     }
 
-    public async Task<DiaryLockOutcome> RequestLockAsync(
+    /// <summary>
+    /// Single-flight entry (C2 review R6): manual lock, the idle
+    /// timer, foreground return, the encryption page countdown and
+    /// the deferred-lock retry all land here; concurrent callers
+    /// share the one in-flight procedure instead of overwriting
+    /// each other's drain/cancellation state. M13 semantics inside
+    /// the procedure are unchanged.
+    /// </summary>
+    public Task<DiaryLockOutcome> RequestLockAsync(
         DiaryEncryption.IDiaryEncryptionSession session,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        TaskCompletionSource<DiaryLockOutcome> completion;
+        lock (_gate)
+        {
+            if (_inFlightLock is { IsCompleted: false } inFlight)
+            {
+                return inFlight;
+            }
+
+            // Reserve the slot before running the procedure: its
+            // synchronous head raises LockDeferred / StateChanged,
+            // and a handler re-entering here must join this flight,
+            // not start a second one.
+            completion = new TaskCompletionSource<DiaryLockOutcome>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            _inFlightLock = completion.Task;
+        }
+
+        _ = CompleteLockAsync(completion, session, cancellationToken);
+        return completion.Task;
+    }
+
+    private async Task CompleteLockAsync(
+        TaskCompletionSource<DiaryLockOutcome> completion,
+        DiaryEncryption.IDiaryEncryptionSession session,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            completion.TrySetResult(
+                await RequestLockCoreAsync(session, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
+        }
+    }
+
+    private async Task<DiaryLockOutcome> RequestLockCoreAsync(
+        DiaryEncryption.IDiaryEncryptionSession session,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!session.IsUnlocked)
@@ -262,10 +326,12 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
                 }
 
                 cts?.Cancel();
+                lock (_gate) { _deferred = false; }
                 session.Lock();
                 return DiaryLockOutcome.LockedAfterSaveTimeout;
             }
 
+            lock (_gate) { _deferred = false; }
             session.Lock();
             return DiaryLockOutcome.Locked;
         }

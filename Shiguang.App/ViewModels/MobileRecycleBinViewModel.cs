@@ -118,6 +118,15 @@ public sealed partial class MobileRecycleBinViewModel : LocalizedViewModelBase
 
     public bool HasItems => Items.Count > 0;
 
+    /// <summary>Lock cleanup (C2 R4/R5.3): deleted-entry titles leave memory.</summary>
+    public void ClearForLock()
+    {
+        Items.Clear();
+        ConfirmingEmpty = false;
+        OnPropertyChanged(nameof(HasItems));
+        OnPropertyChanged(nameof(IsEmpty));
+    }
+
     public bool IsEmpty => Items.Count == 0;
 
     public string EmptyButtonText => ConfirmingEmpty

@@ -5,7 +5,11 @@ namespace Shiguang.Core.DiaryEncryption;
 
 /// <summary>
 /// The single row of <c>DiaryEncryptionMeta</c> (Phase 3 B1, plan §三.3 /
-/// M5 — table definition frozen). The row itself is never encrypted and
+/// M5 — table definition frozen). Single-book placeholder (C1, alignment
+/// plan §2.3 / D2): this one row is logically bound to the sole
+/// <c>DiaryBook</c> — there is no BookId column and no per-book row until
+/// multi-book is its own project (schema change + key-model review).
+/// The row itself is never encrypted and
 /// never enters FTS or sync except as the wrapped-key blob in the sync
 /// manifest. The wrapped key and verification blob are BLOB columns,
 /// never base64 TEXT, so they cannot be confused with the base64

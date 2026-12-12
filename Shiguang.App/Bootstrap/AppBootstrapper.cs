@@ -349,8 +349,15 @@ public static class AppBootstrapper
         // desktop shell and the mobile shell host the SAME
         // view-model (never simultaneously in one process), so the
         // page state (Setup / Unlock / Status) cannot drift between
-        // the two shells' entry points.
+        // the two shells' entry points. Since C1 it is the diary-book
+        // management page; the first-use wizard is a singleton for the
+        // same reason (one first-use verdict per process).
         services.AddSingleton<DiaryEncryptionViewModel>();
+        // C2 whole-book login presentation: singleton like the
+        // management page (one login round per process; the two
+        // shells never coexist), separate page state (R3.4).
+        services.AddSingleton<BookLoginViewModel>();
+        services.AddSingleton<BookSetupWizardViewModel>();
         services.AddTransient<VaultViewModel>();
         services.AddTransient<SshServersViewModel>();
         services.AddTransient<SshTerminalViewModel>();

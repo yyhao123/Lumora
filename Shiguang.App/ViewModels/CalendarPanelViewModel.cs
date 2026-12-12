@@ -31,6 +31,9 @@ public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
 
     public ObservableCollection<CalendarDayViewModel> Days { get; } = [];
 
+    /// <summary>Lock cleanup (C2 R4): which days hold entries is diary metadata.</summary>
+    public void ClearForLock() => Days.Clear();
+
     public event EventHandler<DateOnly>? DateSelected;
 
     public async Task LoadAsync(DateOnly? selectedDate = null)

@@ -56,7 +56,8 @@ public partial class MainView : UserControl
             _viewModel.ReaderRequested -= OnReaderRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
-            _viewModel.DiaryUnlockRequested -= OnDiaryUnlockRequested;
+            _viewModel.BookLoginRequested -= OnBookLoginRequested;
+            _viewModel.BookSetupWizardRequested -= OnBookSetupWizardRequested;
             _viewModel.ExitRequested -= OnExitRequested;
             _viewModel.DiaryEditor.PropertyChanged -= OnEditorPropertyChanged;
             _viewModel.PropertyChanged -= OnShellPropertyChanged;
@@ -78,12 +79,25 @@ public partial class MainView : UserControl
         _viewModel.ReaderRequested += OnReaderRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
-        _viewModel.DiaryUnlockRequested += OnDiaryUnlockRequested;
+        _viewModel.BookLoginRequested += OnBookLoginRequested;
+        _viewModel.BookSetupWizardRequested += OnBookSetupWizardRequested;
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
         _viewModel.PropertyChanged += OnShellPropertyChanged;
         ApplyWorkspaceLayout();
         BuildFormatMenus();
+        // The wizard check runs during shell initialization; if it
+        // opened before this view subscribed, present it now.
+        if (_viewModel.BookSetupWizard is { IsOpen: true } wizard)
+        {
+            OnBookSetupWizardRequested(this, wizard);
+        }
+
+        // Same late-subscription case for a startup book-login round.
+        if (_viewModel is { IsBookLoginVisible: true, BookLogin: { } login })
+        {
+            OnBookLoginRequested(this, login);
+        }
     }
 
     private void OnFocusSearchRequested(object? sender, EventArgs e)
@@ -261,15 +275,15 @@ public partial class MainView : UserControl
             _ = ShowAboutDialogAsync(window);
         }
 
-        // The diary-encryption row (Phase 3 B4) stacks the encryption
+        // The diary-book management row (C1) stacks the management
         // page over THIS dialog the same way.
-        void OnSettingsDiaryEncryptionRequested(object? _, EventArgs __)
+        void OnSettingsBookManagementRequested(object? _, EventArgs __)
         {
-            _ = ShowDiaryEncryptionDialogAsync(window);
+            _ = ShowBookManagementDialogAsync(window);
         }
 
         settingsViewModel.AboutRequested += OnSettingsAboutRequested;
-        settingsViewModel.DiaryEncryptionRequested += OnSettingsDiaryEncryptionRequested;
+        settingsViewModel.BookManagementRequested += OnSettingsBookManagementRequested;
         try
         {
             await window.ShowDialog(owner);
@@ -277,28 +291,120 @@ public partial class MainView : UserControl
         finally
         {
             settingsViewModel.AboutRequested -= OnSettingsAboutRequested;
-            settingsViewModel.DiaryEncryptionRequested -= OnSettingsDiaryEncryptionRequested;
+            settingsViewModel.BookManagementRequested -= OnSettingsBookManagementRequested;
             settingsViewModel.Dispose();
         }
     }
 
+    private bool _bookLoginDialogOpen;
+
     /// <summary>
-    /// Phase 3 B4: a locked encrypted entry (list click, search
-    /// result, on-this-day, reading mode) opens the unlock page
-    /// over the main window instead of an editor holding the empty
-    /// placeholder.
+    /// Whole-book login dialog (C2 R1.3): presented once per login
+    /// round by the shell gate — repeat gated actions merge into
+    /// the pending intent and never stack dialogs. The dialog
+    /// closes itself when the round ends (unlock success consumes
+    /// the pending intent); closing it by hand cancels the round.
     /// </summary>
-    private async void OnDiaryUnlockRequested(object? sender, EventArgs e)
+    private async void OnBookLoginRequested(object? sender, BookLoginViewModel login)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
+        if (_bookLoginDialogOpen || TopLevel.GetTopLevel(this) is not Window owner)
         {
             return;
         }
 
-        await ShowDiaryEncryptionDialogAsync(owner);
+        _bookLoginDialogOpen = true;
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Book.Login.Title"),
+            Content = new BookLoginView { DataContext = login },
+            Width = 440,
+            Height = 780,
+            CanResize = false,
+            Background = ThemeBrush("SgBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        void OnShellPropertyChanged(object? _, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(MainViewModel.IsBookLoginVisible)
+                && _viewModel is { IsBookLoginVisible: false })
+            {
+                window.Close();
+            }
+        }
+
+        if (_viewModel is not null)
+        {
+            _viewModel.PropertyChanged += OnShellPropertyChanged;
+        }
+
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            _bookLoginDialogOpen = false;
+            if (_viewModel is not null)
+            {
+                _viewModel.PropertyChanged -= OnShellPropertyChanged;
+                if (_viewModel.IsBookLoginVisible)
+                {
+                    // Closed by hand while still locked: cancel.
+                    _viewModel.CancelBookLogin();
+                }
+            }
+        }
     }
 
-    private async Task ShowDiaryEncryptionDialogAsync(Window owner)
+    /// <summary>
+    /// C1 first-use wizard dialog: closes when the wizard completes or
+    /// is dismissed for the session (its IsOpen flag drops either way);
+    /// closing the window itself dismisses the same way.
+    /// </summary>
+    private async void OnBookSetupWizardRequested(object? sender, BookSetupWizardViewModel wizard)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            wizard.DismissCommand.Execute(null);
+            return;
+        }
+
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Book.Wizard.Title"),
+            Content = new BookSetupWizardView { DataContext = wizard },
+            Width = 470,
+            Height = 820,
+            CanResize = false,
+            Background = ThemeBrush("SgBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        void OnWizardPropertyChanged(object? _, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(BookSetupWizardViewModel.IsOpen) && !wizard.IsOpen)
+            {
+                window.Close();
+            }
+        }
+
+        wizard.PropertyChanged += OnWizardPropertyChanged;
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            wizard.PropertyChanged -= OnWizardPropertyChanged;
+            if (wizard.IsOpen)
+            {
+                wizard.DismissCommand.Execute(null);
+            }
+        }
+    }
+
+    private async Task ShowBookManagementDialogAsync(Window owner)
     {
         if (_viewModel?.DiaryEncryption is null)
         {
@@ -308,12 +414,12 @@ public partial class MainView : UserControl
         await _viewModel.DiaryEncryption.PrepareAsync();
         var window = new Window
         {
-            Title = LocalizationService.Instance.GetString("Diary.Encryption.Title"),
+            Title = LocalizationService.Instance.GetString("Book.Management.Title"),
             Content = new DiaryEncryptionView { DataContext = _viewModel.DiaryEncryption },
-            Width = 430,
-            Height = 660,
+            Width = 440,
+            Height = 720,
             CanResize = false,
-            Background = ThemeBrush("SgPanelBackground"),
+            Background = ThemeBrush("SgBackground"),
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
 

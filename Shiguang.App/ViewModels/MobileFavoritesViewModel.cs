@@ -25,6 +25,13 @@ public sealed partial class MobileFavoritesViewModel : LocalizedViewModelBase
 
     public bool HasNoFavorites => FavoriteCards.Count == 0;
 
+    /// <summary>Lock cleanup (C2 R4): favorite cards leave memory.</summary>
+    public void ClearForLock()
+    {
+        FavoriteCards.Clear();
+        OnPropertyChanged(nameof(HasNoFavorites));
+    }
+
     public async Task RefreshFavoritesAsync()
     {
         await _diaryList.ApplyFilterAsync(new DiaryListFilter(FavoritesOnly: true));

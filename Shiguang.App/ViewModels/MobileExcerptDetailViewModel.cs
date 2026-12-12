@@ -116,6 +116,31 @@ public sealed partial class MobileExcerptDetailViewModel : LocalizedViewModelBas
     /// <summary>Raised by 跳回原文； the shell coordinates closing this page, opening the book and jumping.</summary>
     public event Action<ReaderExcerptRecord>? JumpRequested;
 
+    /// <summary>
+    /// Lock cleanup (C2 R4): the excerpt snapshot is plaintext — the
+    /// quote, its note and any pending note save all go. (The note
+    /// debounce is cancelled, not flushed: flushing would write
+    /// diary-adjacent plaintext during the lock transition.)
+    /// </summary>
+    public void ClearForLock()
+    {
+        CancelPendingSave();
+        _excerpt = null;
+        _noteDirty = false;
+        IsConfirmingDelete = false;
+        NoteText = string.Empty;
+        NoteStatusText = string.Empty;
+        OnPropertyChanged(nameof(Excerpt));
+        OnPropertyChanged(nameof(HasExcerpt));
+        OnPropertyChanged(nameof(SourceText));
+        OnPropertyChanged(nameof(QuoteText));
+        OnPropertyChanged(nameof(CreatedText));
+        OnPropertyChanged(nameof(NoteUpdatedText));
+        OnPropertyChanged(nameof(HasNoteUpdated));
+        OnPropertyChanged(nameof(CanJump));
+        OnPropertyChanged(nameof(ShowBookDeleted));
+    }
+
     /// <summary>Loads an excerpt into the page, discarding any unsaved note state of the previous one.</summary>
     public void Load(ReaderExcerptRecord excerpt)
     {

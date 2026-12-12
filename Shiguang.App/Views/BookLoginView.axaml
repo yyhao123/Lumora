@@ -1,0 +1,169 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:views="using:Shiguang.App.Views"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.BookLoginView"
+             x:DataType="vm:BookLoginViewModel">
+  <!-- Whole-book login page (C3 visual landing; design
+       Shiguang-BookLogin.png + Shiguang-BookPages-DesignNotes.md).
+       The whole book is the gate: no title list shows while locked.
+       Mobile hosts this as the full page over the tab content (tab
+       bar stays, the profile tab remains outside the book); the
+       desktop shell hosts the same view in a dialog — same tokens,
+       same copy landing points. Dark + amber theme tokens only;
+       copy from resx or frozen DiaryEncryptionCopy via the VM. -->
+  <UserControl.Styles>
+    <!-- Amber focus frame on the password box (mockup), re-asserted
+         on the template part like the editor surface does. -->
+    <Style Selector="TextBox.book-password:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="TextBox.book-password:focus-within /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+  </UserControl.Styles>
+  <ScrollViewer>
+    <StackPanel Spacing="14" Margin="28,20,28,24" MaxWidth="420"
+                HorizontalAlignment="Center">
+      <!-- Header row: brand left, book context right. -->
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{localize:Loc App.Title}"
+                   FontSize="17" FontWeight="SemiBold"
+                   Foreground="{DynamicResource SgAccent}" />
+        <TextBlock Grid.Column="1"
+                   Text="{localize:Loc Book.Login.HeaderBook}"
+                   FontSize="13" VerticalAlignment="Center"
+                   Foreground="{DynamicResource SgTextWeak}" />
+      </Grid>
+
+      <!-- The book being opened: amber spine, page thickness, lock
+           mark, book name on the cover. -->
+      <views:BookCoverView Width="132" Height="174"
+                           HorizontalAlignment="Center"
+                           Margin="0,18,0,6"
+                           BookName="{Binding BookName}"
+                           ShowLock="True"
+                           AutomationProperties.Name="{Binding BookName}" />
+
+      <TextBlock Text="{Binding TitleText}"
+                 FontSize="23" FontWeight="SemiBold"
+                 TextWrapping="Wrap" MaxLines="2"
+                 TextTrimming="CharacterEllipsis"
+                 TextAlignment="Center"
+                 HorizontalAlignment="Center" />
+      <TextBlock Text="{localize:Loc Book.Login.Subtitle}"
+                 FontSize="13" TextWrapping="Wrap"
+                 TextAlignment="Center"
+                 Foreground="{DynamicResource SgTextMuted}"
+                 HorizontalAlignment="Center" />
+      <Border HorizontalAlignment="Center" CornerRadius="12"
+              Padding="12,5"
+              Background="{DynamicResource SgAccentWash}"
+              BorderBrush="{DynamicResource SgChipBorder}"
+              BorderThickness="1">
+        <StackPanel Orientation="Horizontal" Spacing="7">
+          <Border Width="7" Height="7" CornerRadius="3.5"
+                  VerticalAlignment="Center"
+                  Background="{DynamicResource SgAccent}" />
+          <TextBlock Text="{localize:Loc Book.Login.EncryptedBadge}"
+                     FontSize="12" FontWeight="SemiBold"
+                     Foreground="{DynamicResource SgAccent}" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="7" Margin="0,10,0,0">
+        <TextBlock Text="{localize:Loc Diary.Encryption.Password}"
+                   FontSize="13" FontWeight="SemiBold"
+                   Foreground="{DynamicResource SgTextMuted}" />
+        <Grid>
+          <TextBox x:Name="PasswordBox" Classes="book-password"
+                   Text="{Binding Password}"
+                   PasswordChar="●"
+                   RevealPassword="{Binding ShowPassword}"
+                   MinHeight="54" FontSize="16" CornerRadius="12"
+                   Padding="14,0,52,0" VerticalContentAlignment="Center"
+                   IsEnabled="{Binding CanSubmit}" />
+          <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                  Width="48" MinHeight="48" Padding="0"
+                  Background="Transparent" BorderThickness="0"
+                  AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                  Command="{Binding ToggleShowPasswordCommand}">
+            <Grid Width="24" Height="24">
+              <Path Stretch="Uniform"
+                    Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                    Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+              <Path Stretch="Uniform"
+                    Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                    Data="M4,4 L20,20"
+                    IsVisible="{Binding ShowPassword}" />
+            </Grid>
+          </Button>
+        </Grid>
+        <!-- Error occupies the helper line under the box; the
+             two-locks explanation stays tight against the box. -->
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasError}" />
+        <TextBlock Text="{Binding PinLockCopy}"
+                   FontSize="12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgTextMuted}" />
+      </StackPanel>
+
+      <Button Content="{localize:Loc Book.Login.UnlockButton}"
+              MinHeight="54" FontSize="16" FontWeight="SemiBold"
+              CornerRadius="12"
+              Background="{DynamicResource SgAccent}"
+              Foreground="{DynamicResource SgOnAccent}"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Center"
+              VerticalContentAlignment="Center"
+              IsEnabled="{Binding CanSubmit}"
+              Command="{Binding SubmitCommand}" />
+
+      <!-- No recovery entry: forgetting is unrecoverable (D6). -->
+      <Border Background="{DynamicResource SgSurface}"
+              BorderBrush="{DynamicResource SgBorderStrong}"
+              BorderThickness="1" CornerRadius="14" Padding="16">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <Border Width="26" Height="26" CornerRadius="13"
+                  VerticalAlignment="Top"
+                  Background="{DynamicResource SgAccentWash}"
+                  BorderBrush="{DynamicResource SgAccent}"
+                  BorderThickness="1">
+            <TextBlock Text="!" FontSize="14" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{DynamicResource SgAccent}" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="5">
+            <TextBlock Text="{localize:Loc Book.Login.ForgotTitle}"
+                       FontSize="14" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding ForgetCopy}"
+                       FontSize="13" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SgTextMuted}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Footer: throttle slot left (hint, then the live countdown),
+           local-only note right. -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock Text="{localize:Loc Book.Login.ThrottleHint}"
+                   FontSize="12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgTextWeak}"
+                   IsVisible="{Binding !HasWait}" />
+        <TextBlock Text="{Binding WaitText}"
+                   FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"
+                   Foreground="{DynamicResource SgAccent}"
+                   IsVisible="{Binding HasWait}" />
+        <TextBlock Grid.Column="1"
+                   Text="{localize:Loc Book.Login.LocalOnly}"
+                   FontSize="12"
+                   Foreground="{DynamicResource SgTextWeak}" />
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

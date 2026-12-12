@@ -122,11 +122,11 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     public event Action<string>? StatusMessageRequested;
 
     /// <summary>
-    /// Raised when opening an entry needs the unlock page first
-    /// (Phase 3 B4, plan §六) — the shell navigates to the
-    /// diary-encryption page.
+    /// Typed unlock intent (C2 R1): opening / creating while the
+    /// book is locked submits an intent; the shell alone presents
+    /// the whole-book login page and replays after unlock.
     /// </summary>
-    public event EventHandler? UnlockRequested;
+    public event Action<BookUnlockIntent>? BookUnlockRequested;
 
     // ---- Editor meta chips (mobile replacement for the desktop meta bar) ----
 
@@ -240,15 +240,16 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             // placeholder — the same gate as the desktop open path and
             // the entry info page. Covers card taps, search results,
             // favorites and on-this-day cards: they all funnel here.
-            if (DiaryEntryLockGate.RequiresUnlock(entry, _encryptionSession))
+            if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
             {
-                UnlockRequested?.Invoke(this, EventArgs.Empty);
-                StatusMessageRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+                BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                    BookUnlockIntentKind.OpenEntry, BookUnlockSource.DiaryTab, EntryId: entryId));
                 return;
             }
 
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
+            _encryptionSession?.Touch();
         }
         catch (Exception ex)
         {
@@ -287,8 +288,19 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     // a template or blank first; the picked content seeds the entry and
     // reaches the editor through the bridge's document channel. ----
 
+    /// <summary>Replay entry for a create intent that still needs its template choice (R2.4).</summary>
+    public Task OpenTemplateSheetForDateAsync(DateOnly date) => OpenTemplateSheetAsync(date);
+
     private async Task OpenTemplateSheetAsync(DateOnly date)
     {
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
+        {
+            BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                BookUnlockIntentKind.CreateEntry, BookUnlockSource.DiaryTab,
+                Date: date, NeedsTemplateChoice: true));
+            return;
+        }
+
         _templateTargetDate = date;
         if (_templateLibrary is not null)
         {
@@ -395,19 +407,29 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         DateOnly date, string? templateContent = null,
         EntryEditorMode editorMode = EntryEditorMode.RichText)
     {
+        // C2 R1.2/R2.4: the create gate captures the full parameters
+        // BEFORE any state changes — CurrentDate is not touched and
+        // no template choice is discarded when login is cancelled.
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
+        {
+            BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                BookUnlockIntentKind.CreateEntry, BookUnlockSource.DiaryTab,
+                Date: date, TemplateContent: templateContent, EditorMode: editorMode));
+            return;
+        }
+
         try
         {
             _diaryList.CurrentDate = date;
             var entry = await _diaryList.CreateNewEntryAsync(templateContent, editorMode);
             if (entry is null)
             {
-                // Phase 3 B3: the diary is locked — the list
-                // view-model signals the shell to open the unlock page.
                 return;
             }
 
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
+            _encryptionSession?.Touch();
             EntryCreated?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
@@ -415,6 +437,20 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             CrashLog.WriteCrash("MobileEditorSessionViewModel.CreateEntryForDateAsync", ex);
             StatusMessageRequested?.Invoke(Localizer.GetFormatString("Mobile.Editor.CreateFailed", ex.Message));
         }
+    }
+
+    /// <summary>
+    /// Lock cleanup (C2 R4): the editor page and its sheets close;
+    /// the editor view-model empties its own plaintext on the same
+    /// lock transition. A deferred lock never calls this — content
+    /// stays visible with the deferral notice (R6.1).
+    /// </summary>
+    public void ClearForLock()
+    {
+        IsEditorOpen = false;
+        IsTemplateSheetOpen = false;
+        IsMetaSheetOpen = false;
+        MetaSheetOptions.Clear();
     }
 
     // ---- Editor meta sheets ----

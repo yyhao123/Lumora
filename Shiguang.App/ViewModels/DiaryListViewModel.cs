@@ -38,9 +38,10 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     private DateOnly _currentDate = DateOnly.FromDateTime(DateTime.Now);
 
     /// <summary>
-    /// True when a create was refused because the diary is locked —
-    /// the shell reads this to open the unlock page (Phase 3 B3, plan
-    /// §六.5: the new-entry gate). Cleared on the next create attempt.
+    /// True when a create was refused because the book is locked.
+    /// Shells gate BEFORE calling create (C2 R1.2: typed intent with
+    /// captured parameters); this stays as the defensive signal for
+    /// any caller that did not. Cleared on the next create attempt.
     /// </summary>
     [ObservableProperty]
     private bool _createRequiresUnlock;
@@ -55,21 +56,31 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         _encryptionSession = encryptionSession;
         if (_encryptionSession is not null)
         {
-            // 落锁即清内存明文 (§六.5): the list holds decrypted
-            // entry content in memory; on lock it reloads, and the
-            // repository returns placeholder rows (empty content +
-            // IsEncrypted) instead.
+            // 落锁即清内存明文 (§六.5; C2 R4): the list holds decrypted
+            // entries in memory; on lock they leave entirely — the
+            // whole-book login page (D1) replaces the old placeholder
+            // list, titles included. The shells refresh the list
+            // after an explicit unlock signal.
             _encryptionSession.StateChanged += (_, _) =>
             {
-                if (!_encryptionSession.IsUnlocked)
+                if (!_encryptionSession.IsUnlocked && _encryptionSession.HasEncryption)
                 {
-                    _ = RefreshAsync();
+                    ClearForLock();
                 }
             };
         }
     }
 
     public ObservableCollection<DiaryEntry> Entries { get; } = [];
+
+    /// <summary>Lock cleanup (C2 R4): entries and selection leave memory.</summary>
+    public void ClearForLock()
+    {
+        Entries.Clear();
+        _suppressEntrySelected = true;
+        SelectedEntry = null;
+        _suppressEntrySelected = false;
+    }
 
     public event EventHandler<DiaryEntry?>? EntrySelected;
 
@@ -223,7 +234,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.RichText)
     {
         CreateRequiresUnlock = false;
-        if (_encryptionSession is { HasEncryption: true, IsUnlocked: false })
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
             CreateRequiresUnlock = true;
             return null;

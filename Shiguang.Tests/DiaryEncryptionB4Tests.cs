@@ -478,13 +478,16 @@ public sealed class DiaryEncryptionB4Tests
         var viewModel = new MobileCardActionsViewModel(
             fakeRepository, new FakeTagRepository(), share, clipboard, null, fixture.Session);
         var unlockRequested = false;
-        viewModel.UnlockRequested += (_, _) => unlockRequested = true;
+        BookUnlockIntent? intent = null;
+        viewModel.BookUnlockRequested += submitted => { unlockRequested = true; intent = submitted; };
 
         viewModel.OpenCardActionsCommand.Execute(new MobileEntryCardViewModel(lockedEntry));
         await viewModel.CopyCardContentCommand.ExecuteAsync(null);
         Assert.Empty(clipboard.PlainCopies);
         Assert.Empty(clipboard.SensitiveCopies);
         Assert.True(unlockRequested);
+        Assert.Equal(BookUnlockIntentKind.CopyEntry, intent?.Kind);
+        Assert.Equal(seeded.Id, intent?.EntryId);
 
         unlockRequested = false;
         await viewModel.ShareCardCommand.ExecuteAsync(null);
@@ -531,7 +534,8 @@ public sealed class DiaryEncryptionB4Tests
             null, null, null,
             fixture.Session);
         var unlockRequested = false;
-        viewModel.UnlockRequested += (_, _) => unlockRequested = true;
+        BookUnlockIntent? intent = null;
+        viewModel.BookUnlockRequested += submitted => { unlockRequested = true; intent = submitted; };
 
         await viewModel.LoadAsync(seeded.Id, routeViaEditor: false);
         Assert.True(viewModel.RequiresUnlock);
@@ -539,6 +543,7 @@ public sealed class DiaryEncryptionB4Tests
         await viewModel.ExportCommand.ExecuteAsync(null);
         Assert.Empty(export.Saved);
         Assert.True(unlockRequested);
+        Assert.Equal(BookUnlockIntentKind.ExportEntry, intent?.Kind);
 
         unlockRequested = false;
         await viewModel.ShareCommand.ExecuteAsync(null);
@@ -567,9 +572,11 @@ public sealed class DiaryEncryptionB4Tests
             lockedRepository, new FakeTagRepository(), new FakeSettingsService(),
             lockedExport, null, fixture.Session);
         var unlockRequested = false;
-        lockedProfile.UnlockRequested += (_, _) => unlockRequested = true;
+        BookUnlockIntent? intent = null;
+        lockedProfile.BookUnlockRequested += submitted => { unlockRequested = true; intent = submitted; };
         await lockedProfile.ExportBackupCommand.ExecuteAsync(null);
         Assert.True(unlockRequested);
+        Assert.Equal(BookUnlockIntentKind.WholeBookBackup, intent?.Kind);
         Assert.Empty(lockedExport.Saved);
 
         // Unlocked: an undecryptable row is skipped and reported in
@@ -635,10 +642,13 @@ public sealed class DiaryEncryptionB4Tests
             null, null, null, null,
             fixture.Session);
         var unlockRequested = false;
-        sessionViewModel.UnlockRequested += (_, _) => unlockRequested = true;
+        BookUnlockIntent? intent = null;
+        sessionViewModel.BookUnlockRequested += submitted => { unlockRequested = true; intent = submitted; };
 
         await sessionViewModel.OpenEntryAsync(seeded.Id);
         Assert.True(unlockRequested);
+        Assert.Equal(BookUnlockIntentKind.OpenEntry, intent?.Kind);
+        Assert.Equal(seeded.Id, intent?.EntryId);
         Assert.False(sessionViewModel.IsEditorOpen);
 
         Assert.Equal(DiaryUnlockResult.Success, await fixture.Session.UnlockAsync(DiaryPassword));
@@ -746,7 +756,7 @@ public sealed class DiaryEncryptionB4Tests
     // --- Two-shell entry points (view level) ----------------------------
 
     [Fact]
-    public void ProductionShell_EncryptionEntryReachableOnBothShells()
+    public void ProductionShell_BookManagementEntryReachableOnBothShells()
     {
         // BuildServiceProvider reconfigures the shared localizer,
         // whose NotifyObserversLocked touches every live {localize:Loc}
@@ -763,15 +773,22 @@ public sealed class DiaryEncryptionB4Tests
         Assert.NotNull(mobile.DiaryEncryption);
         Assert.Same(desktop.DiaryEncryption, mobile.DiaryEncryption);
 
+        // C1: the single entry on both shells is diary-book
+        // management (the old diary-encryption row/page is gone).
         var settings = provider.GetRequiredService<SettingsViewModel>();
         var settingsRequested = false;
-        settings.DiaryEncryptionRequested += (_, _) => settingsRequested = true;
-        settings.OpenDiaryEncryptionCommand.Execute(null);
+        settings.BookManagementRequested += (_, _) => settingsRequested = true;
+        settings.OpenBookManagementCommand.Execute(null);
         Assert.True(settingsRequested);
 
         var profile = provider.GetRequiredService<MobileProfileViewModel>();
-        profile.OpenDiaryEncryptionCommand.Execute(null);
-        Assert.Equal(MobileProfilePage.DiaryEncryption, profile.CurrentPage);
-        Assert.True(profile.IsDiaryEncryptionPage);
+        profile.OpenBookCommand.Execute(null);
+        Assert.Equal(MobileProfilePage.Book, profile.CurrentPage);
+        Assert.True(profile.IsBookPage);
+
+        // The first-use wizard is the same singleton behind both shells.
+        Assert.NotNull(desktop.BookSetupWizard);
+        Assert.NotNull(mobile.BookSetupWizard);
+        Assert.Same(desktop.BookSetupWizard, mobile.BookSetupWizard);
     }
 }

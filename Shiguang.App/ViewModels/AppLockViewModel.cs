@@ -50,6 +50,15 @@ public sealed partial class AppLockViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _isLocked;
 
+    /// <summary>
+    /// True once the persisted PIN record has been read (C2 R3.3):
+    /// before that <see cref="IsLocked"/> is still its false initial
+    /// value and the shell must treat the book area as
+    /// blank/loading, never as "no PIN, show content".
+    /// </summary>
+    [ObservableProperty]
+    private bool _isInitialized;
+
     [ObservableProperty]
     private bool _hasPin;
 
@@ -194,6 +203,10 @@ public sealed partial class AppLockViewModel : LocalizedViewModelBase
             CrashLog.WriteCrash("AppLockViewModel.InitializeAsync", ex);
             HasPin = false;
             IsLocked = false;
+        }
+        finally
+        {
+            IsInitialized = true;
         }
     }
 

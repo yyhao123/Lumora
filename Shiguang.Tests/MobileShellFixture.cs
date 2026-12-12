@@ -6,6 +6,7 @@ using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Reader;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Services;
 using Shiguang.Core.Ssh;
 using Shiguang.Core.Vault;
@@ -53,29 +54,84 @@ internal sealed class MobileShellFixture
 
     public required FakeReaderLibrary ReaderLibrary { get; init; }
 
-    public static MobileShellFixture Create()
+    /// <summary>The shell's diary-book management view-model (C1), the same shared instance the book page binds.</summary>
+    public required DiaryEncryptionViewModel DiaryEncryption { get; init; }
+
+    /// <summary>The shell's first-use wizard view-model (C1), the same shared instance the overlay binds.</summary>
+    public required BookSetupWizardViewModel BookSetupWizard { get; init; }
+
+    /// <summary>The stub diary-encryption session behind the management page and wizard.</summary>
+    public required StubDiaryEncryptionSession EncryptionSession { get; init; }
+
+    /// <summary>The real lock coordinator wired like production DI (C2 gate tests).</summary>
+    public required DiaryLockCoordinator LockCoordinator { get; init; }
+
+    public required RecordingShareService ShareService { get; init; }
+
+    public required RecordingClipboardService ClipboardService { get; init; }
+
+    public required FakeSearchService SearchService { get; init; }
+
+    public required FakeStatisticsService StatisticsService { get; init; }
+
+    public required DiaryListViewModel DiaryList { get; init; }
+
+    public required RecordingExportFileService ExportService { get; init; }
+
+    /// <param name="firstUseWizardPending">
+    /// True leaves the install genuinely fresh (no completion flag, no
+    /// data) so the shell's startup check opens the wizard, exactly as
+    /// a new user's first launch. The default marks the wizard
+    /// completed, like every existing install, so shell probes are not
+    /// covered by the wizard overlay.
+    /// </param>
+    public static MobileShellFixture Create(
+        bool firstUseWizardPending = false,
+        Action<StubDiaryEncryptionSession>? configureSession = null,
+        string? pin = null)
     {
         var diaryRepository = new FakeDiaryRepository();
         var attachmentRepository = new FakeAttachmentRepository();
         var tagRepository = new FakeTagRepository();
         var categoryRepository = new FakeCategoryRepository();
         var settingsService = new FakeSettingsService();
+        if (!firstUseWizardPending)
+        {
+            settingsService.SetAsync(SettingKeys.BookSetupWizardCompleted, true)
+                .GetAwaiter().GetResult();
+        }
         var shareService = new RecordingShareService();
         var clipboardService = new RecordingClipboardService();
-        var exportFileService = new StubExportFileService();
+        var exportFileService = new RecordingExportFileService();
 
-        var diaryList = new DiaryListViewModel(diaryRepository);
+        // C2: production DI topology — ONE session + ONE lock
+        // coordinator shared by every sub view-model and the shell
+        // gate, exactly as AppBootstrapper resolves them.
+        var encryptionSession = new StubDiaryEncryptionSession();
+        configureSession?.Invoke(encryptionSession);
+        var lockCoordinator = new DiaryLockCoordinator();
+        if (pin is not null)
+        {
+            settingsService.SetAsync(SettingKeys.AppLockPinHash, AppLockPin.CreateHash(pin))
+                .GetAwaiter().GetResult();
+        }
+
+        var diaryList = new DiaryListViewModel(diaryRepository, encryptionSession: encryptionSession);
         var timelineService = new FakeTimelineService();
         var timeline = new TimelinePanelViewModel(timelineService);
-        var statistics = new StatisticsPanelViewModel(new FakeStatisticsService());
+        var statisticsService = new FakeStatisticsService();
+        var statistics = new StatisticsPanelViewModel(statisticsService);
         var diaryEditor = new DiaryEditorViewModel(
             diaryRepository,
             new FakeDocumentService(),
             new FakeAttachmentStorageService(),
             settingsService,
-            categoryRepository);
+            categoryRepository,
+            encryptionSession: encryptionSession,
+            lockCoordinator: lockCoordinator);
         var cardActions = new MobileCardActionsViewModel(
-            diaryRepository, tagRepository, shareService, clipboardService);
+            diaryRepository, tagRepository, shareService, clipboardService,
+            encryptionSession: encryptionSession);
 
         var readerRepository = new FakeReaderRepository();
         var readerLibrary = new FakeReaderLibrary();
@@ -93,14 +149,27 @@ internal sealed class MobileShellFixture
         var settingsViewModel = new SettingsViewModel(settingsService, LocalizationService.Instance, themeService);
 
         var vaultSession = new StubVaultSession();
+        // C1: diary-book management + first-use wizard wired like
+        // production DI — one shared instance of each behind the shell,
+        // over the same repository/settings the rest of the shell uses.
+        var encryptionService = new StubDiaryEncryptionService(encryptionSession);
+        var diaryEncryption = new DiaryEncryptionViewModel(
+            encryptionSession, encryptionService, lockCoordinator: lockCoordinator,
+            repository: diaryRepository);
+        var bookLogin = new BookLoginViewModel(encryptionSession, repository: diaryRepository);
+        var searchService = new FakeSearchService();
+        var bookSetupWizard = new BookSetupWizardViewModel(
+            diaryRepository, settingsService, encryptionSession, encryptionService,
+            new StubVaultSessionForWizard(), categoryRepository, tagRepository, readerRepository);
         var shell = new MobileMainViewModel(
             new MobileDiaryViewModel(
                 diaryList, timeline, statistics, diaryRepository, attachmentRepository, tagRepository,
                 readerRepository, clipboardService),
             new MobileFavoritesViewModel(diaryList),
-            new MobileSearchViewModel(new FakeSearchService()),
+            new MobileSearchViewModel(searchService, encryptionSession: encryptionSession),
             new MobileEditorSessionViewModel(
-                diaryEditor, diaryList, diaryRepository, new FakeFilePickerService(), cardActions),
+                diaryEditor, diaryList, diaryRepository, new FakeFilePickerService(), cardActions,
+                encryptionSession: encryptionSession),
             cardActions,
             statistics,
             new CategoryPanelViewModel(categoryRepository, diaryRepository),
@@ -110,11 +179,14 @@ internal sealed class MobileShellFixture
             new AppLockViewModel(settingsService, new FakeBiometricUnlockService()),
             new MobileEntryInfoViewModel(
                 diaryRepository, attachmentRepository, tagRepository,
-                new FakeDocumentService(), shareService, exportFileService, diaryEditor),
+                new FakeDocumentService(), shareService, exportFileService, diaryEditor,
+                encryptionSession: encryptionSession),
             new VaultViewModel(vaultSession, new StubVaultRepository(), clipboardService),
             new SshServersViewModel(vaultSession, new StubVaultRepository(), new FakeFilePickerService()),
             new SshTerminalViewModel(new StubSshConnectionService(), vaultSession, new StubSoftKeyboardService()),
-            new MobileProfileViewModel(diaryRepository, tagRepository, settingsService, exportFileService),
+            new MobileProfileViewModel(
+                diaryRepository, tagRepository, settingsService, exportFileService,
+                encryptionSession: encryptionSession),
             new MobileRecycleBinViewModel(diaryRepository),
             new AboutViewModel(new StubAppVersionService(), new StubExternalLinkService(), clipboardService),
             shelf,
@@ -123,7 +195,12 @@ internal sealed class MobileShellFixture
             new PlatformCapabilityStatus([]),
             new StubSoftKeyboardService(),
             new StubScreenProtectionService(),
-            new ReminderSettingsViewModel(settingsService, new FakeNotificationService()));
+            new ReminderSettingsViewModel(settingsService, new FakeNotificationService()),
+            diaryEncryption: diaryEncryption,
+            encryptionSession: encryptionSession,
+            bookSetupWizard: bookSetupWizard,
+            lockCoordinator: lockCoordinator,
+            bookLogin: bookLogin);
 
         return new MobileShellFixture
         {
@@ -137,6 +214,16 @@ internal sealed class MobileShellFixture
             Shelf = shelf,
             ReaderRepository = readerRepository,
             ReaderLibrary = readerLibrary,
+            DiaryEncryption = diaryEncryption,
+            BookSetupWizard = bookSetupWizard,
+            EncryptionSession = encryptionSession,
+            LockCoordinator = lockCoordinator,
+            ShareService = shareService,
+            ClipboardService = clipboardService,
+            SearchService = searchService,
+            StatisticsService = statisticsService,
+            DiaryList = diaryList,
+            ExportService = exportFileService,
         };
     }
 

@@ -3,11 +3,11 @@ using Shiguang.Core.Entities;
 namespace Shiguang.Core.DiaryEncryption;
 
 /// <summary>
-/// The single "does this entry need the unlock page first?" decision
-/// (Phase 3 B4, plan §六/§六.4): an encrypted row while the diary is
-/// locked. Plaintext rows never need it; the unlocked state never
-/// needs it. Every open / reading / export / copy / share gate in both
-/// shells calls this so the rule cannot drift apart per call site.
+/// Pure lock predicates only (Phase 3 B4, plan §六/§六.4; C2 review
+/// R3): this type never routes, presents or holds a pending action —
+/// that is the shells' book-gate coordination. Call sites may ask the
+/// predicate, but the unlock request itself is a typed intent the
+/// shell owns (see BookUnlockIntent in the App layer).
 /// </summary>
 public static class DiaryEntryLockGate
 {
@@ -16,6 +16,15 @@ public static class DiaryEntryLockGate
     {
         return session is { HasEncryption: true, IsUnlocked: false };
     }
+
+    /// <summary>
+    /// The whole-book gate predicate (C2, D1): encryption is set up
+    /// and the book is not unlocked, so book surfaces (diary /
+    /// favorites / search tabs, recycle bin, whole-book export) show
+    /// the book login page instead of any diary-derived content —
+    /// regardless of whether an individual row is ciphertext yet.
+    /// </summary>
+    public static bool IsBookLocked(IDiaryEncryptionSession? session) => IsLocked(session);
 
     /// <summary>
     /// True when opening (or reading / exporting / copying / sharing)

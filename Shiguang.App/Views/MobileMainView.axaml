@@ -422,7 +422,7 @@
            回顾 segments, month-grouped stream) in the shell's existing
            dark + amber theme colors. -->
       <Grid RowDefinitions="Auto,*"
-            IsVisible="{Binding IsDiaryTab}"
+            IsVisible="{Binding ShowDiaryTabContent}"
            >
         <Border Padding="12,8"
                 Background="{DynamicResource SgControlBackground}"
@@ -770,7 +770,7 @@
 
       <!-- 收藏 tab: favorites card stream -->
       <Grid RowDefinitions="Auto,*"
-            IsVisible="{Binding IsFavoritesTab}">
+            IsVisible="{Binding ShowFavoritesTabContent}">
         <Border Padding="14,10"
                 Background="{DynamicResource SgControlBackground}"
                 BorderBrush="{DynamicResource SgBackground}"
@@ -796,7 +796,7 @@
 
       <!-- 搜索 tab: keyword search with highlighted result cards -->
       <Grid RowDefinitions="Auto,*"
-            IsVisible="{Binding IsSearchTab}">
+            IsVisible="{Binding ShowSearchTabContent}">
         <Border Padding="12"
                 Background="{DynamicResource SgControlBackground}"
                 BorderBrush="{DynamicResource SgBackground}"
@@ -929,6 +929,7 @@
                            TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Profile.CompanionText}"
                            FontSize="11.5"
+                           IsVisible="{Binding Profile.ShowDiaryStatistics}"
                            Foreground="{DynamicResource SgTextMuted}" />
               </StackPanel>
               <Button Grid.Column="2"
@@ -940,8 +941,10 @@
                       Command="{Binding Profile.OpenEditNicknameCommand}" />
             </Grid>
 
-            <!-- Statistics row (real counts from the repository) -->
-            <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+            <!-- Statistics row (real counts from the repository;
+                 diary-derived, hidden while the book is locked — C2 R5.3) -->
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*"
+                  IsVisible="{Binding Profile.ShowDiaryStatistics}">
               <StackPanel Orientation="Horizontal"
                           Spacing="3">
                 <TextBlock Text="{localize:Loc Mobile.Profile.Diary}"
@@ -1174,23 +1177,9 @@
                     </StackPanel>
                   </Grid>
                 </Button>
-                <Border Height="1"
-                        Background="{DynamicResource SgControlHover}" />
-                <!-- Diary encryption (Phase 3 B4): set / unlock / change
-                     password / close / plaintext backup, in the 我的
-                     tab's diary-encryption sub-page. -->
-                <Button Classes="profile-row"
-                        Command="{Binding Profile.OpenDiaryEncryptionCommand}">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="{localize:Loc Mobile.Profile.DiaryEncryption}"
-                               FontSize="13.5"
-                               VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1"
-                               Text="›"
-                               Foreground="{DynamicResource SgTextMuted}"
-                               VerticalAlignment="Center" />
-                  </Grid>
-                </Button>
+                <!-- C1: the old diary-encryption row is gone — diary-book
+                     management (the row above) is the single entry and
+                     hosts the password sections. -->
               </StackPanel>
             </Border>
 
@@ -1446,7 +1435,7 @@
           </ScrollViewer>
         </Grid>
 
-        <!-- Sub-page: 日记本管理 (book summary + the existing category management) -->
+        <!-- Sub-page: 日记本管理 (C1: book card + password sections + category management) -->
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsBookPage}">
           <Border Padding="8,6"
@@ -1469,25 +1458,15 @@
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,12,12,24"
                         Spacing="13">
-              <Border Background="{DynamicResource SgControlBackground}"
-                      CornerRadius="12"
-                      Padding="14">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="{Binding Profile.BookName}"
-                             FontSize="16"
-                             FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Profile.BookEntryCountText}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="13" />
-                  <TextBlock Text="{Binding Profile.BookAgeText}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="13" />
-                  <TextBlock Text="{localize:Loc Mobile.Profile.BookHint}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="12"
-                             TextWrapping="Wrap" />
-                </StackPanel>
-              </Border>
+              <!-- C1 diary-book management: book card (name, count,
+                   encryption state) + password sections, shared with
+                   the desktop dialog. -->
+              <views:DiaryEncryptionView DataContext="{Binding DiaryEncryption}" />
+              <TextBlock Text="{Binding Profile.BookAgeText}"
+                         IsVisible="{Binding Profile.ShowDiaryStatistics}"
+                         Foreground="{DynamicResource SgTextMuted}"
+                         FontSize="12"
+                         Margin="4,0,0,0" />
               <Border Background="{DynamicResource SgControlBackground}"
                       CornerRadius="12"
                       Padding="14">
@@ -1635,37 +1614,6 @@
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
-            </StackPanel>
-          </ScrollViewer>
-        </Grid>
-
-        <!-- Sub-page: 日记加密 (Phase 3 B4) — the shared
-             DiaryEncryptionView, hosted on the shell's
-             DiaryEncryption view-model: set / unlock / change
-             password / close / plaintext backup. -->
-        <Grid RowDefinitions="Auto,*"
-              IsVisible="{Binding Profile.IsDiaryEncryptionPage}">
-          <Border Padding="8,6"
-                  Background="{DynamicResource SgControlBackground}"
-                  BorderBrush="{DynamicResource SgBackground}"
-                  BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="Auto,*">
-              <Button Content="{localize:Loc Mobile.Nav.Back}"
-                      Command="{Binding Profile.BackCommand}" />
-              <TextBlock Grid.Column="1"
-                         Text="{localize:Loc Diary.Encryption.Title}"
-                         FontSize="16"
-                         FontWeight="SemiBold"
-                         VerticalAlignment="Center"
-                         Margin="8,0,0,0" />
-            </Grid>
-          </Border>
-          <ScrollViewer Grid.Row="1"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="12,12,12,24"
-                        Spacing="10">
-              <views:DiaryEncryptionView DataContext="{Binding DiaryEncryption}" />
             </StackPanel>
           </ScrollViewer>
         </Grid>
@@ -4412,6 +4360,36 @@
           Background="{DynamicResource SgBackground}"
           IsVisible="{Binding IsTerminalOpen}">
       <views:SshTerminalView DataContext="{Binding Terminal}" />
+    </Grid>
+
+    <!-- Whole-book login page (C2, D1): covers the tab content
+         (bottom tab bar stays visible — switching to the profile
+         tab cancels the pending intent), below the wizard and PIN
+         overlays. -->
+    <Grid Grid.Row="0"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding IsBookLoginVisible}">
+      <views:BookLoginView DataContext="{Binding BookLogin}" />
+    </Grid>
+
+    <!-- Fail-closed initialization state (C2 R3.3): book tabs stay
+         blank/loading until PIN + session state are known. -->
+    <Grid Grid.Row="0"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding ShowBookLoading}">
+      <TextBlock Text="{localize:Loc Shell.Status.Loading}"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource SgTextMuted}" />
+    </Grid>
+
+    <!-- C1 first-use book-creation wizard: full-screen overlay above
+         the shell content, below the PIN lock overlay. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding IsBookSetupWizardOpen}">
+      <views:BookSetupWizardView DataContext="{Binding BookSetupWizard}" />
     </Grid>
 
     <!-- Lock screen: opaque overlay spanning the whole shell (tab bar
