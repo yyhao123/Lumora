@@ -526,9 +526,6 @@
   <data name="Settings.About" xml:space="preserve">
     <value>关于时光</value>
   </data>
-  <data name="Settings.DiaryEncryption" xml:space="preserve">
-    <value>日记加密</value>
-  </data>
   <data name="Settings.AutoSave" xml:space="preserve">
     <value>编辑时自动保存</value>
   </data>
@@ -1240,9 +1237,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Mobile.Profile.AppLock" xml:space="preserve">
     <value>应用锁 PIN</value>
-  </data>
-  <data name="Mobile.Profile.DiaryEncryption" xml:space="preserve">
-    <value>日记加密</value>
   </data>
   <data name="Mobile.Profile.PinOn" xml:space="preserve">
     <value>已开启 ›</value>
@@ -2512,9 +2506,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Diary.Close.Done" xml:space="preserve">
     <value>加密已关闭，全部日记已解密回明文。</value>
   </data>
-  <data name="Diary.Encryption.Title" xml:space="preserve">
-    <value>日记加密</value>
-  </data>
   <data name="Diary.Encryption.SetupTitle" xml:space="preserve">
     <value>设置日记口令</value>
   </data>
@@ -2524,11 +2515,8 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Diary.Encryption.ChangeTitle" xml:space="preserve">
     <value>修改日记口令</value>
   </data>
-  <data name="Diary.Encryption.StatusTitle" xml:space="preserve">
-    <value>日记加密状态</value>
-  </data>
   <data name="Diary.Encryption.Password" xml:space="preserve">
-    <value>口令</value>
+    <value>日记口令</value>
   </data>
   <data name="Diary.Encryption.PasswordConfirm" xml:space="preserve">
     <value>确认口令</value>
@@ -2577,5 +2565,116 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Settings.Sync.Title" xml:space="preserve">
     <value>同步（即将上线）</value>
+  </data>
+  <data name="Book.Management.Title" xml:space="preserve">
+    <value>日记本管理</value>
+  </data>
+  <data name="Book.Management.MultiBookNote" xml:space="preserve">
+    <value>多本日记将在后续版本提供，当前只有这一本。</value>
+  </data>
+  <data name="Book.Management.EncryptionOn" xml:space="preserve">
+    <value>已加密</value>
+  </data>
+  <data name="Book.Management.EncryptionOff" xml:space="preserve">
+    <value>未加密（明文本）</value>
+  </data>
+  <data name="Book.Management.PasswordSection" xml:space="preserve">
+    <value>本密码管理</value>
+  </data>
+  <data name="Book.Management.StatusSection" xml:space="preserve">
+    <value>状态</value>
+  </data>
+  <data name="Book.Management.SetupForBook" xml:space="preserve">
+    <value>为《{0}》设置口令</value>
+  </data>
+  <data name="Book.Management.ChangeForBook" xml:space="preserve">
+    <value>为《{0}》修改口令</value>
+  </data>
+  <data name="Book.Management.UnlockForBook" xml:space="preserve">
+    <value>正在打开《{0}》</value>
+  </data>
+  <data name="Book.Login.Title" xml:space="preserve">
+    <value>打开日记本</value>
+  </data>
+  <data name="Book.Login.Subtitle" xml:space="preserve">
+    <value>输入日记口令，解锁本次阅读与写作</value>
+  </data>
+  <data name="Book.Login.UnlockButton" xml:space="preserve">
+    <value>解锁日记本</value>
+  </data>
+  <data name="Book.Login.TogglePassword" xml:space="preserve">
+    <value>显示/隐藏</value>
+  </data>
+  <data name="Book.Login.ForgotTitle" xml:space="preserve">
+    <value>忘记口令？</value>
+  </data>
+  <data name="Book.Login.LocalOnly" xml:space="preserve">
+    <value>本机验证 · 口令不同步</value>
+  </data>
+  <data name="Book.Login.Reconfirm" xml:space="preserve">
+    <value>已解锁，请再次确认刚才的操作。</value>
+  </data>
+  <data name="Book.Login.RefreshFailed" xml:space="preserve">
+    <value>已解锁，但刷新日记失败，请重试进入。</value>
+  </data>
+  <data name="Book.Wizard.Title" xml:space="preserve">
+    <value>建立日记本</value>
+  </data>
+  <data name="Book.Wizard.FirstSetup" xml:space="preserve">
+    <value>首次设置</value>
+  </data>
+  <data name="Book.Wizard.Heading" xml:space="preserve">
+    <value>给这本日记一个名字</value>
+  </data>
+  <data name="Book.Wizard.BookNameLabel" xml:space="preserve">
+    <value>日记本名称</value>
+  </data>
+  <data name="Book.Wizard.DefaultName" xml:space="preserve">
+    <value>我的日记</value>
+  </data>
+  <data name="Book.Wizard.PasswordOptionalLabel" xml:space="preserve">
+    <value>日记口令（可选）</value>
+  </data>
+  <data name="Book.Wizard.PasswordHint" xml:space="preserve">
+    <value>至少 8 位；留空则先创建明文本</value>
+  </data>
+  <data name="Book.Wizard.CreateButton" xml:space="preserve">
+    <value>创建日记本</value>
+  </data>
+  <data name="Book.Wizard.PlaintextNote" xml:space="preserve">
+    <value>不设口令也能创建，之后随时可在「日记本管理」补设。</value>
+  </data>
+  <data name="Book.Wizard.CreatedPlaintext" xml:space="preserve">
+    <value>日记本已创建。</value>
+  </data>
+  <data name="Book.Wizard.CreatedEncrypted" xml:space="preserve">
+    <value>日记本已创建，口令已设置。</value>
+  </data>
+  <data name="Book.Login.EncryptedBadge" xml:space="preserve">
+    <value>正文已加密 · 本机解锁</value>
+  </data>
+  <data name="Book.Login.ThrottleHint" xml:space="preserve">
+    <value>连续输错后将短暂等待再试</value>
+  </data>
+  <data name="Book.Login.HeaderBook" xml:space="preserve">
+    <value>日记本</value>
+  </data>
+  <data name="Book.Wizard.Subtitle" xml:space="preserve">
+    <value>口令可选。不设置时，打开应用即可直接记录；之后也能在「日记本管理」中补设。</value>
+  </data>
+  <data name="Book.Wizard.PreviewState" xml:space="preserve">
+    <value>新日记本 · 尚未写入内容</value>
+  </data>
+  <data name="Book.Wizard.OptionalBadge" xml:space="preserve">
+    <value>口令保护可选</value>
+  </data>
+  <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
+    <value>设置口令前请确认</value>
+  </data>
+  <data name="Book.StrengthLabel" xml:space="preserve">
+    <value>口令强度</value>
+  </data>
+  <data name="Book.Cover.Brand" xml:space="preserve">
+    <value>SHIGUANG</value>
   </data>
 </root>

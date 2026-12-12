@@ -22,8 +22,7 @@ public enum MobileProfilePage
     Appearance,
     SyncInfo,
     EditNickname,
-    RecycleBin,
-    DiaryEncryption
+    RecycleBin
 }
 
 /// <summary>
@@ -142,8 +141,6 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
 
     public bool IsRecycleBinPage => CurrentPage == MobileProfilePage.RecycleBin;
 
-    public bool IsDiaryEncryptionPage => CurrentPage == MobileProfilePage.DiaryEncryption;
-
     /// <summary>Any sub-page showing (the shell hides the FAB while one is up).</summary>
     public bool IsSubPageOpen => CurrentPage != MobileProfilePage.Home;
 
@@ -151,11 +148,20 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     public event Action<string>? ToastRequested;
 
     /// <summary>
-    /// Raised when the whole-book export needs the unlock page first
-    /// (Phase 3 B4, plan §六) — the shell navigates to the
-    /// diary-encryption page.
+    /// Typed unlock intent (C2 R1): whole-book export while locked
+    /// submits an intent; after unlock the shell returns to the
+    /// backup page for a fresh confirmation (R2.2).
     /// </summary>
-    public event EventHandler? UnlockRequested;
+    public event Action<BookUnlockIntent>? BookUnlockRequested;
+
+    /// <summary>
+    /// Diary-derived statistics visibility (C2 R5.3 classification,
+    /// D1 whole-book-invisible): entry/favorite counts, streak,
+    /// companion days and the book entry count are diary metadata
+    /// and are NOT shown while the book is locked. The book name
+    /// stays visible — the login page itself names the book.
+    /// </summary>
+    public bool ShowDiaryStatistics => !DiaryEntryLockGate.IsBookLocked(_encryptionSession);
 
     partial void OnCurrentPageChanged(MobileProfilePage value)
     {
@@ -169,7 +175,6 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsSyncInfoPage));
         OnPropertyChanged(nameof(IsEditNicknamePage));
         OnPropertyChanged(nameof(IsRecycleBinPage));
-        OnPropertyChanged(nameof(IsDiaryEncryptionPage));
         OnPropertyChanged(nameof(IsSubPageOpen));
     }
 
@@ -178,12 +183,39 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StreakText));
     }
 
+    /// <summary>Lock cleanup (C2 R4/R5.3): diary-derived statistics leave memory, not just the screen.</summary>
+    public void ClearDiaryStatistics()
+    {
+        TotalEntries = 0;
+        FavoriteCount = 0;
+        CurrentStreak = 0;
+        BookEntryCount = 0;
+        _companionDays = null;
+        _bookDays = 0;
+        OnPropertyChanged(nameof(CompanionText));
+        OnPropertyChanged(nameof(BookAgeText));
+        OnPropertyChanged(nameof(ShowDiaryStatistics));
+    }
+
+    /// <summary>Re-projects statistics visibility after a lock-state transition.</summary>
+    public void RefreshStatisticsVisibility() => OnPropertyChanged(nameof(ShowDiaryStatistics));
+
     /// <summary>Loads the nickname and recomputes every header statistic from the repository.</summary>
     public async Task RefreshAsync()
     {
         try
         {
             SetStoredNickname(await _settingsService.GetAsync(SettingKeys.ProfileNickname, SettingKeys.DefaultProfileNickname));
+
+            if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
+            {
+                // R5.3: locked — nickname and book name only; the
+                // diary-derived statistics stay cleared.
+                var lockedBook = await _diaryRepository.GetDefaultBookAsync();
+                BookName = lockedBook.Name;
+                ClearDiaryStatistics();
+                return;
+            }
 
             var entries = await _diaryRepository.ListAsync();
             var today = DateOnly.FromDateTime(DateTime.Now);
@@ -281,6 +313,11 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         CurrentPage = MobileProfilePage.Settings;
     }
 
+    /// <summary>
+    /// The diary-book management page (C1): book card, password
+    /// sections and categories. This is the single entry that replaced
+    /// the old diary-encryption row.
+    /// </summary>
     [RelayCommand]
     private void OpenBook()
     {
@@ -297,13 +334,6 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     private void OpenAppLock()
     {
         CurrentPage = MobileProfilePage.AppLock;
-    }
-
-    /// <summary>Phase 3 B4: the diary-encryption page (set / unlock / change password / close / plaintext backup).</summary>
-    [RelayCommand]
-    private void OpenDiaryEncryption()
-    {
-        CurrentPage = MobileProfilePage.DiaryEncryption;
     }
 
     [RelayCommand]
@@ -370,10 +400,10 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (DiaryEntryLockGate.IsLocked(_encryptionSession))
+        if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
-            UnlockRequested?.Invoke(this, EventArgs.Empty);
-            ToastRequested?.Invoke(Localizer.GetString("Diary.Error.LockedContent"));
+            BookUnlockRequested?.Invoke(new BookUnlockIntent(
+                BookUnlockIntentKind.WholeBookBackup, BookUnlockSource.ProfileTab));
             return;
         }
 

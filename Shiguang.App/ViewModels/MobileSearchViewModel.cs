@@ -52,9 +52,7 @@ public sealed partial class MobileSearchViewModel : LocalizedViewModelBase
             {
                 if (!_encryptionSession.IsUnlocked)
                 {
-                    SearchResults.Clear();
-                    HasSearched = false;
-                    SearchStatusText = string.Empty;
+                    ClearForLock();
                 }
 
                 RefreshRebuildingFlag();
@@ -70,6 +68,15 @@ public sealed partial class MobileSearchViewModel : LocalizedViewModelBase
     }
 
     public ObservableCollection<SearchResultViewModel> SearchResults { get; } = [];
+
+    /// <summary>Lock cleanup (C2 R4/R5.4): results AND the keyword itself are cleared.</summary>
+    public void ClearForLock()
+    {
+        SearchResults.Clear();
+        SearchKeyword = string.Empty;
+        HasSearched = false;
+        SearchStatusText = string.Empty;
+    }
 
     public bool HasSearchStatus => SearchStatusText.Length > 0;
 
@@ -117,6 +124,7 @@ public sealed partial class MobileSearchViewModel : LocalizedViewModelBase
     [RelayCommand]
     public async Task SearchAsync()
     {
+        _encryptionSession?.Touch();
         var keyword = SearchKeyword.Trim();
         SearchResults.Clear();
         if (keyword.Length == 0)

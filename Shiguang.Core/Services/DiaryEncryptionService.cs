@@ -60,17 +60,28 @@ public interface IDiaryEncryptionService
     /// </summary>
     DiarySearchIndexRebuildJob RebuildJob { get; }
 
+    /// <summary>
+    /// Sets the password for one book (C1, alignment plan §2.3):
+    /// <paramref name="bookId"/> is the single-book placeholder — today
+    /// callers pass the sole book's id (or <see cref="Guid.Empty"/> for
+    /// legacy callers) and the single meta row binds to that book; a
+    /// non-empty id that is not the sole book is a programming error and
+    /// throws instead of silently encrypting the wrong book later.
+    /// </summary>
     Task<DiaryPasswordSetupResult> SetupAsync(
         string password,
         string confirmation,
         bool forgetAcknowledged,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid bookId = default);
 
+    /// <summary>Changes one book's password; <paramref name="bookId"/> as in <see cref="SetupAsync"/>.</summary>
     Task<DiaryPasswordChangeResult> ChangePasswordAsync(
         string currentPassword,
         string newPassword,
         string confirmation,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid bookId = default);
 
     /// <summary>
     /// Runs the forward bulk job to completion (or pause). The caller
@@ -85,7 +96,9 @@ public interface IDiaryEncryptionService
     /// material row and locks. Any residual ciphertext row refuses the
     /// close (the material stays, nothing is lost).
     /// </summary>
-    Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(CancellationToken cancellationToken = default);
+    Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(
+        CancellationToken cancellationToken = default,
+        Guid bookId = default);
 
     /// <summary>
     /// Builds the plaintext backup (the only export the app offers,
@@ -93,7 +106,9 @@ public interface IDiaryEncryptionService
     /// plaintext, skips undecryptable entries and lists them. Throws
     /// <see cref="DiaryEncryptionLockedException"/> while locked.
     /// </summary>
-    Task<DiaryPlaintextBackup> BuildPlaintextBackupAsync(CancellationToken cancellationToken = default);
+    Task<DiaryPlaintextBackup> BuildPlaintextBackupAsync(
+        CancellationToken cancellationToken = default,
+        Guid bookId = default);
 }
 
 /// <inheritdoc cref="IDiaryEncryptionService"/>
@@ -128,8 +143,11 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
         string password,
         string confirmation,
         bool forgetAcknowledged,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid bookId = default)
     {
+        await EnsureSoleBookAsync(bookId, cancellationToken).ConfigureAwait(false);
+
         if (!forgetAcknowledged)
         {
             return DiaryPasswordSetupResult.NotAcknowledged;
@@ -144,7 +162,7 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
 
         try
         {
-            await _session.SetupAsync(password, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await _session.SetupAsync(password, cancellationToken: cancellationToken, bookId: bookId).ConfigureAwait(false);
         }
         catch (InvalidOperationException)
         {
@@ -158,8 +176,11 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
         string currentPassword,
         string newPassword,
         string confirmation,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid bookId = default)
     {
+        await EnsureSoleBookAsync(bookId, cancellationToken).ConfigureAwait(false);
+
         if (!_session.IsUnlocked)
         {
             return DiaryPasswordChangeResult.NotUnlocked;
@@ -172,7 +193,7 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
                 : DiaryPasswordChangeResult.PasswordMismatch;
         }
 
-        var changed = await _session.ChangePasswordAsync(currentPassword, newPassword, cancellationToken: cancellationToken)
+        var changed = await _session.ChangePasswordAsync(currentPassword, newPassword, cancellationToken: cancellationToken, bookId: bookId)
             .ConfigureAwait(false);
         return changed ? DiaryPasswordChangeResult.Success : DiaryPasswordChangeResult.WrongCurrentPassword;
     }
@@ -197,8 +218,12 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
         return result;
     }
 
-    public async Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(CancellationToken cancellationToken = default)
+    public async Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(
+        CancellationToken cancellationToken = default,
+        Guid bookId = default)
     {
+        await EnsureSoleBookAsync(bookId, cancellationToken).ConfigureAwait(false);
+
         if (!_session.IsUnlocked)
         {
             return new DiaryCloseEncryptionResult(false, -1, "须先解锁日记才能关闭加密。");
@@ -226,8 +251,12 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
         return new DiaryCloseEncryptionResult(true, 0, null);
     }
 
-    public async Task<DiaryPlaintextBackup> BuildPlaintextBackupAsync(CancellationToken cancellationToken = default)
+    public async Task<DiaryPlaintextBackup> BuildPlaintextBackupAsync(
+        CancellationToken cancellationToken = default,
+        Guid bookId = default)
     {
+        await EnsureSoleBookAsync(bookId, cancellationToken).ConfigureAwait(false);
+
         if (_session.HasEncryption && !_session.IsUnlocked)
         {
             throw new DiaryEncryptionLockedException("The diary is locked. Unlock it before exporting a plaintext backup.");
@@ -270,5 +299,28 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
         }
 
         return new DiaryPlaintextBackup(builder.ToString(), skipped);
+    }
+
+    /// <summary>
+    /// Single-book placeholder guard (C1 §2.3): the meta row, the bulk
+    /// job and the session all belong to the sole diary book today. An
+    /// explicit bookId must name that book; <see cref="Guid.Empty"/>
+    /// (legacy callers) means the sole book. When multi-book lands, this
+    /// becomes the per-book routing point instead of a guard.
+    /// </summary>
+    private async Task EnsureSoleBookAsync(Guid bookId, CancellationToken cancellationToken)
+    {
+        if (bookId == Guid.Empty)
+        {
+            return;
+        }
+
+        var book = await _repository.GetDefaultBookAsync(cancellationToken).ConfigureAwait(false);
+        if (book.Id != bookId)
+        {
+            throw new ArgumentException(
+                "The diary password flows are bound to the sole diary book today; the supplied bookId names a different book.",
+                nameof(bookId));
+        }
     }
 }

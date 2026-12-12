@@ -100,9 +100,10 @@
                 Command="{Binding SaveCommand}" />
       </StackPanel>
 
-      <!-- Diary-encryption entry (Phase 3 B4), same foot-row pattern
-           as the About entry below it. -->
-      <Button Command="{Binding OpenDiaryEncryptionCommand}"
+      <!-- Diary-book management entry (C1, replacing the old
+           diary-encryption row), same foot-row pattern as the About
+           entry below it. -->
+      <Button Command="{Binding OpenBookManagementCommand}"
               Background="Transparent"
               BorderThickness="0"
               HorizontalAlignment="Stretch"
@@ -110,7 +111,7 @@
               Padding="2,6">
         <StackPanel Orientation="Horizontal"
                     Spacing="6">
-          <TextBlock Text="{localize:Loc Settings.DiaryEncryption}"
+          <TextBlock Text="{localize:Loc Book.Management.Title}"
                      FontSize="14"
                      VerticalAlignment="Center" />
           <TextBlock Text="›"

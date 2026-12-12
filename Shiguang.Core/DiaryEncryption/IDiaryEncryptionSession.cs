@@ -71,10 +71,18 @@ public interface IDiaryEncryptionSession
     /// "not set up"), and the bulk job resumes from the
     /// <c>Encryption</c> column after a restart.
     /// </summary>
+    /// <param name="bookId">
+    /// Single-book placeholder (C1, alignment plan §2.3): the book this
+    /// password belongs to. Today there is exactly one book and the
+    /// single meta row is bound to it, so the id is threaded for the
+    /// future per-book meta rows and otherwise unused;
+    /// <see cref="Guid.Empty"/> means "the sole book" (legacy callers).
+    /// </param>
     Task SetupAsync(
         string password,
         VaultKdfParameters? parameters = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid bookId = default);
 
     /// <summary>
     /// Re-wraps the same Diary Key under a KEK derived from
@@ -87,11 +95,13 @@ public interface IDiaryEncryptionSession
     /// when the new password is too short. The old password stops
     /// working the moment the new meta row lands.
     /// </summary>
+    /// <param name="bookId">See <see cref="SetupAsync"/> — threaded single-book placeholder.</param>
     Task<bool> ChangePasswordAsync(
         string currentPassword,
         string newPassword,
         VaultKdfParameters? parameters = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid bookId = default);
 
     /// <summary>
     /// Re-reads the key-material row (after setup elsewhere, or after

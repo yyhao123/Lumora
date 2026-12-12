@@ -57,6 +57,7 @@
           <SolidColorBrush x:Key="SgChipBorder" Color="#8A6D2F" />
           <Color x:Key="SgControlBackgroundColor">#3A3F42</Color>
           <Color x:Key="SgAccentWashColor">#38331F</Color>
+          <SolidColorBrush x:Key="SgAccentWash" Color="#38331F" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="SgBackground" Color="#F4F1EA" />
@@ -97,6 +98,7 @@
           <SolidColorBrush x:Key="SgChipBorder" Color="#D97706" />
           <Color x:Key="SgControlBackgroundColor">#E9E5DB</Color>
           <Color x:Key="SgAccentWashColor">#FDEFD2</Color>
+          <SolidColorBrush x:Key="SgAccentWash" Color="#FDEFD2" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.EyeCare}">
           <SolidColorBrush x:Key="SgBackground" Color="#EFE3C2" />
@@ -137,6 +139,7 @@
           <SolidColorBrush x:Key="SgChipBorder" Color="#B45309" />
           <Color x:Key="SgControlBackgroundColor">#E7DCAE</Color>
           <Color x:Key="SgAccentWashColor">#EFE0B8</Color>
+          <SolidColorBrush x:Key="SgAccentWash" Color="#EFE0B8" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

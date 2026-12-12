@@ -34,6 +34,16 @@ internal sealed class FakeDiaryRepository : IDiaryRepository
         return Task.FromResult(Book);
     }
 
+    public Task RenameBookAsync(Guid bookId, string name, CancellationToken cancellationToken = default)
+    {
+        if (Book.Id == bookId)
+        {
+            Book.Name = name;
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<DiaryEntry>>(Live().Where(entry => entry.DiaryDate == date).ToList());

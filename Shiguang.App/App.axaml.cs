@@ -15,6 +15,7 @@ namespace Shiguang.App;
 public partial class App : Application
 {
     private ServiceProvider? _serviceProvider;
+    private MobileMainViewModel? _mobileViewModel;
 
     public override void Initialize()
     {
@@ -94,6 +95,9 @@ public partial class App : Application
                     {
                         vaultSession.NotifyBackgrounded(DateTimeOffset.UtcNow);
                         diarySession?.NotifyBackgrounded(DateTimeOffset.UtcNow);
+                        // C2 R2.3: backgrounding cancels any pending
+                        // book-unlock intent on the live mobile shell.
+                        _mobileViewModel?.NotifyBackgrounded();
                         // Reader B2: backgrounding is an immediate
                         // progress-write trigger (design §5.1). The
                         // session is scoped, so this resolves the same
@@ -137,6 +141,7 @@ public partial class App : Application
                 // method returns, so view construction needs its own guard —
                 // see CreateMobileMainView.
                 var mobileViewModel = _serviceProvider.GetRequiredService<MobileMainViewModel>();
+                _mobileViewModel = mobileViewModel;
                 CrashLog.Step("MobileMainViewModel resolved");
                 activityLifetime.MainViewFactory = () => CreateMobileMainView(mobileViewModel);
                 CrashLog.Step("activity MainViewFactory registered");
@@ -144,6 +149,7 @@ public partial class App : Application
             else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewPlatform)
             {
                 var mobileViewModel = _serviceProvider.GetRequiredService<MobileMainViewModel>();
+                _mobileViewModel = mobileViewModel;
                 CrashLog.Step("MobileMainViewModel resolved");
                 singleViewPlatform.MainView = CreateMobileMainView(mobileViewModel);
                 CrashLog.Step("single-view MobileMainView assigned");

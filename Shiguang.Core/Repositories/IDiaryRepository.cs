@@ -16,6 +16,14 @@ public interface IDiaryRepository
     /// </summary>
     Task<DiaryBook> GetDefaultBookAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Renames one diary book (C1: the first-use wizard names the book it
+    /// creates; today there is exactly one book, so callers pass the
+    /// default book's id). A no-op for a missing book. The name is plain
+    /// metadata — renaming never touches entries or key material.
+    /// </summary>
+    Task RenameBookAsync(Guid bookId, string name, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DiaryEntry>> ListFilteredAsync(DiaryListFilter filter, CancellationToken cancellationToken = default);

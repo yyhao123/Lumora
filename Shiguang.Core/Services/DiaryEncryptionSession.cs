@@ -122,8 +122,14 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     public async Task SetupAsync(
         string password,
         VaultKdfParameters? parameters = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid bookId = default)
     {
+        // Single-book placeholder (C1 §2.3): bookId names the sole book
+        // the single meta row binds to; nothing per-book exists yet to
+        // route on. DiaryEncryptionService validates it against the
+        // default book before calling here.
+        _ = bookId;
         ArgumentNullException.ThrowIfNull(password);
         if (!DiaryPasswordPolicy.IsLongEnough(password))
         {
@@ -159,8 +165,10 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         string currentPassword,
         string newPassword,
         VaultKdfParameters? parameters = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid bookId = default)
     {
+        _ = bookId; // Single-book placeholder, see SetupAsync.
         ArgumentNullException.ThrowIfNull(currentPassword);
         ArgumentNullException.ThrowIfNull(newPassword);
         if (!DiaryPasswordPolicy.IsLongEnough(newPassword))

@@ -43,6 +43,9 @@ public sealed partial class CategoryPanelViewModel : LocalizedViewModelBase
 
     public ObservableCollection<CategoryItemViewModel> Items { get; } = [];
 
+    /// <summary>Lock cleanup (C2 R4): category names/counts leave memory.</summary>
+    public void ClearForLock() => Items.Clear();
+
     /// <summary>The list filter implied by the current selection; null means "no filter, show everything".</summary>
     public event EventHandler<DiaryListFilter?>? FilterChanged;
 

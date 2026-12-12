@@ -133,6 +133,19 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
 
     public event EventHandler<Guid>? EntryOpenRequested;
 
+    /// <summary>Lock cleanup (C2 R4): counts, streaks and on-this-day titles leave memory.</summary>
+    public void ClearForLock()
+    {
+        TotalEntries = 0;
+        TotalDays = 0;
+        CurrentStreak = 0;
+        LongestStreak = 0;
+        TotalWords = 0;
+        HasEntryToday = false;
+        OnThisDayItems.Clear();
+        OnPropertyChanged(nameof(HasOnThisDay));
+    }
+
     public async Task LoadAsync()
     {
         var today = DateOnly.FromDateTime(DateTime.Now);

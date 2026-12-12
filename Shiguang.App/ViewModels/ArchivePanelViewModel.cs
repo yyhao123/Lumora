@@ -16,6 +16,9 @@ public sealed class ArchivePanelViewModel : LocalizedViewModelBase
 
     public ObservableCollection<ArchiveNodeViewModel> Nodes { get; } = [];
 
+    /// <summary>Lock cleanup (C2 R4): archive titles leave memory.</summary>
+    public void ClearForLock() => Nodes.Clear();
+
     public async Task LoadAsync()
     {
         var nodes = await _archiveService.GetArchiveAsync();

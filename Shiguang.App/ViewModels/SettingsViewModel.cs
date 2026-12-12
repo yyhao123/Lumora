@@ -148,11 +148,13 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     public event EventHandler? AboutRequested;
 
     /// <summary>
-    /// Raised by the diary-encryption row (Phase 3 B4): the shell opens
-    /// the diary-encryption page (set / unlock / change password /
-    /// close / plaintext backup) over this dialog, like the About page.
+    /// Raised by the diary-book management row (C1; this row replaced
+    /// the old diary-encryption row — one entry, not two): the shell
+    /// opens the diary-book management page (book card, set / unlock /
+    /// change password, close, plaintext backup) over this dialog,
+    /// like the About page.
     /// </summary>
-    public event EventHandler? DiaryEncryptionRequested;
+    public event EventHandler? BookManagementRequested;
 
     [RelayCommand]
     private void OpenAbout()
@@ -161,9 +163,9 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void OpenDiaryEncryption()
+    private void OpenBookManagement()
     {
-        DiaryEncryptionRequested?.Invoke(this, EventArgs.Empty);
+        BookManagementRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task LoadAsync()

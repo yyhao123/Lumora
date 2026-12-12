@@ -814,6 +814,11 @@ public sealed class DiaryEncryptionBoundaryTests
             return _inner.GetDefaultBookAsync(cancellationToken);
         }
 
+        public Task RenameBookAsync(Guid bookId, string name, CancellationToken cancellationToken = default)
+        {
+            return _inner.RenameBookAsync(bookId, name, cancellationToken);
+        }
+
         public Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
         {
             return _inner.ListByDateAsync(date, cancellationToken);

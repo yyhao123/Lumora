@@ -56,6 +56,16 @@ public static class SettingKeys
     /// <summary>Display nickname on the mobile 我的 tab header; absent = the default below.</summary>
     public const string ProfileNickname = "ProfileNickname";
 
+    /// <summary>
+    /// First-use book-setup wizard completion flag (bool, C1 eDiary-style
+    /// alignment). Written when the wizard creates the book, and also when
+    /// the first-use check finds an existing user (diary data, encryption,
+    /// PIN, vault, …) so the wizard can never intercept them later — e.g.
+    /// after they delete every entry. Absent/false alone never proves a
+    /// new user; the check is fail-safe (see BookSetupWizardViewModel).
+    /// </summary>
+    public const string BookSetupWizardCompleted = "BookSetupWizardCompleted";
+
     public const string DefaultProfileNickname = "我的时光";
 
     /// <summary>The shipped default theme is the dark + amber定版.</summary>

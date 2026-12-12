@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Localization;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
@@ -17,10 +18,14 @@ public enum DiaryEncryptionPage
 }
 
 /// <summary>
-/// The diary-encryption password flows (Phase 3 B3, plan §四/§五.2/§六.5):
-/// set password / unlock / change password / bulk-job status / close
-/// encryption / plaintext-backup export. One view-model for both shells
-/// (desktop settings page, mobile 我 page); the shells only host it.
+/// The diary-book management page and its password flows (Phase 3 B3,
+/// plan §四/§五.2/§六.5; C1 eDiary-style alignment §2.2): the sole book's
+/// card (name, entry count, encryption state) plus set password for
+/// this book / unlock / change password / status / close encryption /
+/// plaintext-backup export. This replaces the old standalone
+/// diary-encryption settings page — there is one entry, diary-book
+/// management, on both shells (desktop settings row, mobile 我 page);
+/// the shells only host it.
 ///
 /// The password rules live in <see cref="DiaryPasswordPolicy"/> (≥ 8,
 /// strength hint, raw UTF-8, no normalization); the "forget =
@@ -38,6 +43,8 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     private readonly IDiaryEncryptionService _service;
     private readonly IVaultSession? _vaultSession;
     private readonly IDiaryLockCoordinator? _lockCoordinator;
+    private readonly IDiaryRepository? _repository;
+    private Guid _bookId;
     private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
     private CancellationTokenSource? _countdownCts;
     private CancellationTokenSource? _waitCts;
@@ -58,6 +65,9 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private string _setupPasswordConfirm = string.Empty;
+
+    [ObservableProperty]
+    private bool _showSetupPassword;
 
     /// <summary>
     /// "使用与保险库相同的主密码" (§四.1): a declaration, not a
@@ -113,6 +123,14 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _confirmingClose;
 
+    // ---- Book card (C1 diary-book management) ----
+
+    [ObservableProperty]
+    private string _bookName = string.Empty;
+
+    [ObservableProperty]
+    private int _bookEntryCount;
+
     // ---- Auto-lock deferral ----
 
     [ObservableProperty]
@@ -123,13 +141,15 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         IDiaryEncryptionService service,
         IVaultSession? vaultSession = null,
         IDiaryLockCoordinator? lockCoordinator = null,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IDiaryRepository? repository = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _session = session;
         _service = service;
         _vaultSession = vaultSession;
         _lockCoordinator = lockCoordinator;
+        _repository = repository;
         Page = session.HasEncryption ? DiaryEncryptionPage.Unlock : DiaryEncryptionPage.Setup;
         _service.BulkJob.ProgressChanged += OnBulkProgressChanged;
         _session.StateChanged += OnSessionStateChanged;
@@ -140,11 +160,29 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
 
     public bool IsUnlocked => _session.IsUnlocked;
 
+    /// <summary>Book entry count is diary metadata: hidden while locked (C2 R5.3, D1).</summary>
+    public bool ShowBookEntryCount => !DiaryEntryLockGate.IsBookLocked(_session);
+
     /// <summary>The reuse option is only offered when a vault exists to reuse from.</summary>
     public bool CanReuseVaultPassword => _vaultSession?.HasVault == true;
 
     /// <summary>Strength hint for the setup password (§四.4).</summary>
     public string SetupStrengthLabel => DiaryPasswordPolicy.EvaluateStrength(SetupPassword).Label;
+
+    /// <summary>Filled strength-meter segments (0–4); any typed password lights at least one (C3 shared visual).</summary>
+    public int SetupStrengthSegments => SetupPassword.Length > 0
+        ? Math.Clamp(DiaryPasswordPolicy.EvaluateStrength(SetupPassword).Score, 1, 4)
+        : 0;
+
+    /// <summary>Cover-preview mark on the book card: the book name's first character.</summary>
+    public string CoverMark => BookName.Trim() is { Length: > 0 } name ? name[..1] : string.Empty;
+
+    /// <summary>
+    /// Set-password button gate (C3, same visual rule as the wizard):
+    /// the forget acknowledgement must be ticked by hand first. The
+    /// service still validates independently.
+    /// </summary>
+    public bool CanSetup => !IsBusy && ForgetAcknowledged;
 
     /// <summary>
     /// The status page's state line (Phase 3 B4): locked vs unlocked
@@ -153,6 +191,34 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     public string StatusText => IsUnlocked
         ? Localizer.GetString("Diary.Encryption.StatusUnlocked")
         : Localizer.GetString("Diary.Encryption.StatusLocked");
+
+    /// <summary>The book card's entry-count line.</summary>
+    public string BookEntryCountText =>
+        Localizer.GetFormatString("Mobile.Profile.BookEntries", BookEntryCount);
+
+    /// <summary>The book card's encryption-state line: plaintext book, or encrypted (locked / unlocked detail stays in the status section).</summary>
+    public string BookEncryptionStateText => HasEncryption
+        ? Localizer.GetString("Book.Management.EncryptionOn")
+        : Localizer.GetString("Book.Management.EncryptionOff");
+
+    /// <summary>
+    /// Setup section heading (C1 §2.1/§2.2): setting the password is
+    /// this book's creation moment, so the heading names the book
+    /// instead of reading as a generic encryption setting.
+    /// </summary>
+    public string SetupTitleText => BookName.Length > 0
+        ? Localizer.GetFormatString("Book.Management.SetupForBook", BookName)
+        : Localizer.GetString("Diary.Encryption.SetupTitle");
+
+    /// <summary>Change-password section heading, naming the book the same way.</summary>
+    public string ChangeTitleText => BookName.Length > 0
+        ? Localizer.GetFormatString("Book.Management.ChangeForBook", BookName)
+        : Localizer.GetString("Diary.Encryption.ChangeTitle");
+
+    /// <summary>Unlock section heading, naming the book being opened.</summary>
+    public string UnlockTitleText => BookName.Length > 0
+        ? Localizer.GetFormatString("Book.Management.UnlockForBook", BookName)
+        : Localizer.GetString("Diary.Encryption.UnlockTitle");
 
     /// <summary>Page-visibility helpers for the view (one page at a time).</summary>
     public bool IsSetupPage => Page == DiaryEncryptionPage.Setup;
@@ -181,6 +247,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     public string ScopeDisclosureCopy => DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted;
     public string PlaintextExportWarningCopy => DiaryEncryptionCopy.PlaintextExportWarning;
     public string SyncPlaceholderCopy => DiaryEncryptionCopy.SyncSettingsPlaceholder;
+    public string PinLockCopy => DiaryEncryptionCopy.PinAndDiaryPasswordAreDifferentLocks;
 
     /// <summary>Raised when a plaintext backup is ready for the shell to save (filename, content).</summary>
     public event Action<string, string>? PlaintextBackupReady;
@@ -188,9 +255,21 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     /// <summary>Short-lived confirmations, surfaced by the shell as a toast.</summary>
     public event Action<string>? ToastRequested;
 
+    /// <summary>
+    /// Raised when THIS page's own unlock / setup / close-encryption
+    /// command made the book readable (C2 R2.5): the shell refreshes
+    /// the diary surfaces from the explicit result instead of
+    /// inferring success from an arbitrary session StateChanged.
+    /// The whole-book login page has its own signal
+    /// (<see cref="BookLoginViewModel.UnlockSucceeded"/>); the two
+    /// presentations never share page state (R3.4).
+    /// </summary>
+    public event Action? BookBecameReadable;
+
     public async Task PrepareAsync()
     {
         await _session.InitializeAsync().ConfigureAwait(false);
+        await RefreshBookAsync().ConfigureAwait(false);
         RefreshState();
         Page = _session.HasEncryption
             ? _session.IsUnlocked ? DiaryEncryptionPage.Status : DiaryEncryptionPage.Unlock
@@ -252,12 +331,51 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
             TaskScheduler.Default);
     }
 
+    /// <summary>
+    /// The whole-book login page unlocked the session (C2): arm the
+    /// idle countdown and resume the unlocked-only background jobs
+    /// exactly as this page's own unlock does, WITHOUT touching
+    /// <see cref="Page"/> — login presentation must never rewrite
+    /// the management page (R3.4), and no status section flashes.
+    /// </summary>
+    public void NotifyUnlockedFromBookLogin()
+    {
+        RefreshState();
+        if (_session.IsUnlocked)
+        {
+            StartCountdown();
+            ResumeBackgroundJobs();
+        }
+    }
+
     private void RefreshState()
     {
         OnPropertyChanged(nameof(HasEncryption));
         OnPropertyChanged(nameof(IsUnlocked));
         OnPropertyChanged(nameof(CanReuseVaultPassword));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(BookEncryptionStateText));
+        OnPropertyChanged(nameof(ShowBookEntryCount));
+    }
+
+    /// <summary>
+    /// Reloads the book card (name, live entry count, and the book id
+    /// threaded into the password flows). Best-effort: without a
+    /// repository (hand-built graphs) the card stays empty and the
+    /// flows pass <see cref="Guid.Empty"/> for the sole book.
+    /// </summary>
+    public async Task RefreshBookAsync()
+    {
+        if (_repository is null)
+        {
+            return;
+        }
+
+        var book = await _repository.GetDefaultBookAsync().ConfigureAwait(false);
+        _bookId = book.Id;
+        BookName = book.Name;
+        var entries = await _repository.ListAsync().ConfigureAwait(false);
+        BookEntryCount = entries.Count(entry => entry.BookId == book.Id);
     }
 
     partial void OnPageChanged(DiaryEncryptionPage value)
@@ -271,7 +389,26 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     partial void OnSetupPasswordChanged(string value)
     {
         OnPropertyChanged(nameof(SetupStrengthLabel));
+        OnPropertyChanged(nameof(SetupStrengthSegments));
     }
+
+    partial void OnForgetAcknowledgedChanged(bool value) => OnPropertyChanged(nameof(CanSetup));
+
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanSetup));
+
+    [RelayCommand]
+    private void ToggleShowSetupPassword() => ShowSetupPassword = !ShowSetupPassword;
+
+    partial void OnBookNameChanged(string value)
+    {
+        OnPropertyChanged(nameof(CoverMark));
+        OnPropertyChanged(nameof(SetupTitleText));
+        OnPropertyChanged(nameof(ChangeTitleText));
+        OnPropertyChanged(nameof(UnlockTitleText));
+    }
+
+    partial void OnBookEntryCountChanged(int value) =>
+        OnPropertyChanged(nameof(BookEntryCountText));
 
     private void OnBulkProgressChanged(object? sender, DiaryBulkJobProgress progress)
     {
@@ -298,6 +435,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
                 StopCountdown();
                 SetupPassword = string.Empty;
                 SetupPasswordConfirm = string.Empty;
+                ShowSetupPassword = false;
                 UnlockPassword = string.Empty;
                 ChangeCurrentPassword = string.Empty;
                 ChangeNewPassword = string.Empty;
@@ -340,12 +478,13 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var result = await _service.SetupAsync(SetupPassword, SetupPasswordConfirm, ForgetAcknowledged);
+            var result = await _service.SetupAsync(SetupPassword, SetupPasswordConfirm, ForgetAcknowledged, bookId: _bookId);
             switch (result)
             {
                 case DiaryPasswordSetupResult.Success:
                     SetupPassword = string.Empty;
                     SetupPasswordConfirm = string.Empty;
+                    ShowSetupPassword = false;
                     ForgetAcknowledged = false;
                     UseSamePasswordAsVault = false;
                     RefreshState();
@@ -357,6 +496,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
                     // rebuild chains off the bulk run's completion
                     // inside the service (Phase 3 B4, plan §六.3).
                     StartBulkJobFireAndForget();
+                    BookBecameReadable?.Invoke();
                     ToastRequested?.Invoke(Localizer.GetString("Diary.Setup.Done"));
                     break;
                 case DiaryPasswordSetupResult.TooShort:
@@ -400,6 +540,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
                     // the FTS rebuild, so the encrypted rows become
                     // searchable again without blocking the unlock.
                     ResumeBackgroundJobs();
+                    BookBecameReadable?.Invoke();
                     break;
                 case DiaryUnlockResult.WrongPassword:
                     SetError(Localizer.GetString("Diary.Error.WrongPassword"));
@@ -459,6 +600,17 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         Page = DiaryEncryptionPage.ChangePassword;
     }
 
+    /// <summary>Back from the change-password section to the management status section.</summary>
+    [RelayCommand]
+    private void OpenStatus()
+    {
+        SetError(string.Empty);
+        ChangeCurrentPassword = string.Empty;
+        ChangeNewPassword = string.Empty;
+        ChangeNewPasswordConfirm = string.Empty;
+        Page = DiaryEncryptionPage.Status;
+    }
+
     [RelayCommand]
     private async Task ChangePasswordAsync()
     {
@@ -466,7 +618,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var result = await _service.ChangePasswordAsync(ChangeCurrentPassword, ChangeNewPassword, ChangeNewPasswordConfirm);
+            var result = await _service.ChangePasswordAsync(ChangeCurrentPassword, ChangeNewPassword, ChangeNewPasswordConfirm, bookId: _bookId);
             switch (result)
             {
                 case DiaryPasswordChangeResult.Success:
@@ -536,11 +688,12 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var result = await _service.CloseEncryptionAsync();
+            var result = await _service.CloseEncryptionAsync(bookId: _bookId);
             if (result.Success)
             {
                 RefreshState();
                 Page = DiaryEncryptionPage.Setup;
+                BookBecameReadable?.Invoke();
                 ToastRequested?.Invoke(Localizer.GetString("Diary.Close.Done"));
             }
             else
@@ -561,7 +714,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var backup = await _service.BuildPlaintextBackupAsync();
+            var backup = await _service.BuildPlaintextBackupAsync(bookId: _bookId);
             var fileName = $"Shiguang-Diary-Plaintext-Backup-{DateTime.Now:yyyyMMdd-HHmmss}.md";
             PlaintextBackupReady?.Invoke(fileName, backup.Text);
             if (backup.SkippedEntryIds.Count > 0)
@@ -611,9 +764,12 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
                             .ConfigureAwait(false);
                         if (outcome == DiaryLockOutcome.DeferredForUnsavedContent)
                         {
+                            // R6.2: no polling — the shell gate's
+                            // PendingLockRetryRequested subscription
+                            // retries the lock the moment the save
+                            // lands or the editor closes.
                             PostToUi(() => LockDeferredNotice = DiaryEncryptionCopy.LockDeferredForUnsavedContent);
-                            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
-                            continue;
+                            return;
                         }
 
                         PostToUi(() => LockDeferredNotice = string.Empty);

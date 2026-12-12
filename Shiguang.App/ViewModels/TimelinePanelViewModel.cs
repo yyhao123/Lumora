@@ -94,6 +94,9 @@ public sealed partial class TimelinePanelViewModel : LocalizedViewModelBase
 
     public ObservableCollection<TimelineDayViewModel> Days { get; } = [];
 
+    /// <summary>Lock cleanup (C2 R4): timeline titles/snippets leave memory.</summary>
+    public void ClearForLock() => Days.Clear();
+
     public event EventHandler<Guid>? EntryOpenRequested;
 
     public async Task LoadAsync()
