@@ -1,8 +1,11 @@
+using Avalonia;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Localization;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 
@@ -87,6 +90,10 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _unlockPassword = string.Empty;
 
+    /// <summary>Eye toggle for the management-page unlock password (default hidden).</summary>
+    [ObservableProperty]
+    private bool _showUnlockPassword;
+
     [ObservableProperty]
     private string _unlockWaitText = string.Empty;
 
@@ -100,6 +107,10 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private string _changeNewPasswordConfirm = string.Empty;
+
+    /// <summary>Eye toggle shared by the three change-password fields (default hidden).</summary>
+    [ObservableProperty]
+    private bool _showChangePassword;
 
     // ---- Bulk job ----
 
@@ -135,6 +146,60 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private string _lockDeferredNotice = string.Empty;
+
+    // ---- Remembered unlock (F2 switch + disclosure) ----
+
+    /// <summary>
+    /// Last custody snapshot read from the session; the switch and
+    /// the status line bind to this, never to an optimistic local
+    /// guess. Refreshed on page prepare, after every unlock / setup /
+    /// change / close, and after every enable / disable attempt.
+    /// </summary>
+    private DiaryKeyCustodyState _rememberedState = DiaryKeyCustodyState.Unsupported;
+
+    /// <summary>True while the switch is being synced from custody state (not a user toggle).</summary>
+    private bool _syncingRememberedSwitch;
+
+    [ObservableProperty]
+    private bool _rememberedUnlockEnabled;
+
+    [ObservableProperty]
+    private bool _confirmingRememberedEnable;
+
+    [ObservableProperty]
+    private string _rememberedEnablePassword = string.Empty;
+
+    [ObservableProperty]
+    private string _rememberedEnableError = string.Empty;
+
+    /// <summary>
+    /// Eye toggle for the enable-confirmation password re-entry
+    /// (default hidden). The user asked for this explicitly after
+    /// the 1.0.26 enable failure read as "my password is wrong"
+    /// when the password had in fact verified and the custody
+    /// store was what failed.
+    /// </summary>
+    [ObservableProperty]
+    private bool _showRememberedEnablePassword;
+
+    /// <summary>
+    /// First-setup checkbox on this management page. This is the
+    /// EXISTING-user path (the book already exists, the password is
+    /// being added later), so it defaults unchecked per the approved
+    /// E1 policy — only the new-book wizard defaults checked. No
+    /// silent downgrade for people who set a password expecting a
+    /// cold-start prompt.
+    /// </summary>
+    [ObservableProperty]
+    private bool _setupRememberUnlock = RememberUnlockDefaults.DefaultEnabledForExistingUser;
+
+    /// <summary>
+    /// Which disclosure narrative to show: Windows DPAPI gets its own
+    /// wording plus the separate weaker-tier sentence (review M8 —
+    /// the Android lock-screen narrative must not cover the
+    /// desktop). Defaults from the OS; settable for tests.
+    /// </summary>
+    public bool UseWindowsDpapiDisclosure { get; set; } = OperatingSystem.IsWindows();
 
     public DiaryEncryptionViewModel(
         IDiaryEncryptionSession session,
@@ -220,6 +285,73 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         ? Localizer.GetFormatString("Book.Management.UnlockForBook", BookName)
         : Localizer.GetString("Diary.Encryption.UnlockTitle");
 
+    // ---- Remembered unlock presentation (F2) ----
+
+    /// <summary>
+    /// The switch row exists only where custody is supported AND the
+    /// session is unlocked (review M8: disabling — and the whole
+    /// management section — is reachable only from the unlocked
+    /// book; unsupported platforms hide the row entirely, plan §2.4).
+    /// </summary>
+    public bool ShowRememberedUnlockSection =>
+        _session.IsRememberedUnlockSupported && HasEncryption && IsUnlocked;
+
+    /// <summary>
+    /// Setup-form checkbox + disclosure: supported platforms only,
+    /// and collapsed while no password is typed, together with the
+    /// disclosure area it belongs to.
+    /// </summary>
+    public bool ShowSetupRememberUnlock =>
+        _session.IsRememberedUnlockSupported && SetupPassword.Length > 0;
+
+    public bool RememberedUnlockSuspended => _rememberedState.IsSuspended;
+
+    /// <summary>
+    /// Status line under the switch (plan §五.2 frozen on-state
+    /// copy; review H2 adds the temporarily-unavailable state —
+    /// enabled but the last automatic unlock failed, a password
+    /// entry self-heals it; never the normal on copy, never a
+    /// zombie On).
+    /// </summary>
+    public string RememberedUnlockStatusText =>
+        !_rememberedState.IsEnabled
+            ? Localizer.GetString("Book.Remembered.StatusOff")
+            : _rememberedState.IsSuspended
+                ? Localizer.GetString("Book.Remembered.StatusSuspended")
+                : _session.RememberedUnlockTemporarilyUnavailable
+                    ? Localizer.GetString("Book.Remembered.StatusTemporarilyUnavailable")
+                    : Localizer.GetString("Book.Remembered.StatusOn");
+
+    /// <summary>
+    /// Enable-confirmation main disclosure (plan §五.1 frozen copy,
+    /// including the forget-password and keep-the-lock-screen
+    /// sentences); the desktop variant replaces the phone narrative.
+    /// </summary>
+    public string RememberedDisclosureText => Localizer.GetString(
+        UseWindowsDpapiDisclosure
+            ? "Book.Remembered.DisclosureDesktop"
+            : "Book.Remembered.Disclosure");
+
+    /// <summary>The separate DPAPI weaker-tier sentence (review M8); desktop only.</summary>
+    public string RememberedDpapiDisclosureText =>
+        Localizer.GetString("Book.Remembered.DpapiDisclosure");
+
+    public bool ShowRememberedDpapiDisclosure => UseWindowsDpapiDisclosure;
+
+    /// <summary>
+    /// The DPAPI sentence under the status line; hidden while the
+    /// enable dialog (which carries the same sentence) is open, so
+    /// it never shows twice on one screen.
+    /// </summary>
+    public bool ShowRememberedDpapiStatusDisclosure =>
+        UseWindowsDpapiDisclosure && !ConfirmingRememberedEnable;
+
+    /// <summary>"Changing the password does not revoke remembered devices" (review M8).</summary>
+    public string RememberedChangePasswordNoteText =>
+        Localizer.GetString("Book.Remembered.ChangePasswordNote");
+
+    public bool HasRememberedEnableError => RememberedEnableError.Length > 0;
+
     /// <summary>Page-visibility helpers for the view (one page at a time).</summary>
     public bool IsSetupPage => Page == DiaryEncryptionPage.Setup;
     public bool IsUnlockPage => Page == DiaryEncryptionPage.Unlock;
@@ -270,6 +402,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     {
         await _session.InitializeAsync().ConfigureAwait(false);
         await RefreshBookAsync().ConfigureAwait(false);
+        await RefreshRememberedUnlockStateAsync().ConfigureAwait(false);
         RefreshState();
         Page = _session.HasEncryption
             ? _session.IsUnlocked ? DiaryEncryptionPage.Status : DiaryEncryptionPage.Unlock
@@ -340,6 +473,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     /// </summary>
     public void NotifyUnlockedFromBookLogin()
     {
+        _ = RefreshRememberedUnlockStateAsync();
         RefreshState();
         if (_session.IsUnlocked)
         {
@@ -356,6 +490,8 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(BookEncryptionStateText));
         OnPropertyChanged(nameof(ShowBookEntryCount));
+        OnPropertyChanged(nameof(ShowRememberedUnlockSection));
+        OnPropertyChanged(nameof(ShowSetupRememberUnlock));
     }
 
     /// <summary>
@@ -390,6 +526,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     {
         OnPropertyChanged(nameof(SetupStrengthLabel));
         OnPropertyChanged(nameof(SetupStrengthSegments));
+        OnPropertyChanged(nameof(ShowSetupRememberUnlock));
     }
 
     partial void OnForgetAcknowledgedChanged(bool value) => OnPropertyChanged(nameof(CanSetup));
@@ -398,6 +535,16 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
 
     [RelayCommand]
     private void ToggleShowSetupPassword() => ShowSetupPassword = !ShowSetupPassword;
+
+    [RelayCommand]
+    private void ToggleShowUnlockPassword() => ShowUnlockPassword = !ShowUnlockPassword;
+
+    [RelayCommand]
+    private void ToggleShowChangePassword() => ShowChangePassword = !ShowChangePassword;
+
+    [RelayCommand]
+    private void ToggleShowRememberedEnablePassword() =>
+        ShowRememberedEnablePassword = !ShowRememberedEnablePassword;
 
     partial void OnBookNameChanged(string value)
     {
@@ -436,10 +583,17 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
                 SetupPassword = string.Empty;
                 SetupPasswordConfirm = string.Empty;
                 ShowSetupPassword = false;
+                ShowUnlockPassword = false;
+                ShowChangePassword = false;
+                ShowRememberedEnablePassword = false;
                 UnlockPassword = string.Empty;
                 ChangeCurrentPassword = string.Empty;
                 ChangeNewPassword = string.Empty;
                 ChangeNewPasswordConfirm = string.Empty;
+                ConfirmingRememberedEnable = false;
+                RememberedEnablePassword = string.Empty;
+                RememberedEnableError = string.Empty;
+                _ = RefreshRememberedUnlockStateAsync();
                 if (_session.HasEncryption)
                 {
                     Page = DiaryEncryptionPage.Unlock;
@@ -478,17 +632,31 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
+            var setupPassword = SetupPassword;
+            var setupRemember = SetupRememberUnlock;
             var result = await _service.SetupAsync(SetupPassword, SetupPasswordConfirm, ForgetAcknowledged, bookId: _bookId);
             switch (result)
             {
                 case DiaryPasswordSetupResult.Success:
+                    // F2: the checkbox was ticked in the same form as
+                    // the disclosure; generate the wrapped key now
+                    // that the meta row has landed and the session is
+                    // unlocked. Failure degrades to not-remembered
+                    // with an explicit notice, never a rollback.
+                    var rememberedNotice = await TryEnableRememberedAfterSetupAsync(
+                        setupPassword, setupRemember);
                     SetupPassword = string.Empty;
                     SetupPasswordConfirm = string.Empty;
                     ShowSetupPassword = false;
                     ForgetAcknowledged = false;
                     UseSamePasswordAsVault = false;
+                    SetupRememberUnlock = RememberUnlockDefaults.DefaultEnabledForExistingUser;
                     RefreshState();
                     Page = DiaryEncryptionPage.Status;
+                    if (rememberedNotice is not null)
+                    {
+                        SetError(rememberedNotice);
+                    }
                     StartCountdown();
                     // The plan's trigger: setting the password starts
                     // one background batch job. Fire-and-forget — the
@@ -532,6 +700,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
             {
                 case DiaryUnlockResult.Success:
                     UnlockPassword = string.Empty;
+                    await RefreshRememberedUnlockStateAsync();
                     RefreshState();
                     Page = DiaryEncryptionPage.Status;
                     StartCountdown();
@@ -597,6 +766,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         ChangeCurrentPassword = string.Empty;
         ChangeNewPassword = string.Empty;
         ChangeNewPasswordConfirm = string.Empty;
+        ShowChangePassword = false;
         Page = DiaryEncryptionPage.ChangePassword;
     }
 
@@ -622,6 +792,11 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
             switch (result)
             {
                 case DiaryPasswordChangeResult.Success:
+                    // The Diary Key is unchanged, so remembered
+                    // unlock stays valid across the change (the
+                    // disclosure note says changing the password
+                    // does not revoke remembered devices, M8).
+                    await RefreshRememberedUnlockStateAsync();
                     ChangeCurrentPassword = string.Empty;
                     ChangeNewPassword = string.Empty;
                     ChangeNewPasswordConfirm = string.Empty;
@@ -648,6 +823,291 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         }
     }
 
+    // ---- Remembered unlock switch flows (F2, plan §四/§五) ----
+
+    /// <summary>
+    /// Re-reads the custody snapshot and syncs the switch + status
+    /// line to it. The switch never shows an optimistic state: it
+    /// shows what custody actually holds.
+    /// </summary>
+    public async Task RefreshRememberedUnlockStateAsync()
+    {
+        _rememberedState = await _session.GetRememberedUnlockStateAsync().ConfigureAwait(false);
+        PostToUi(() =>
+        {
+            _syncingRememberedSwitch = true;
+            try
+            {
+                RememberedUnlockEnabled = _rememberedState.IsEnabled;
+            }
+            finally
+            {
+                _syncingRememberedSwitch = false;
+            }
+
+            OnPropertyChanged(nameof(ShowRememberedUnlockSection));
+            OnPropertyChanged(nameof(ShowSetupRememberUnlock));
+            OnPropertyChanged(nameof(RememberedUnlockSuspended));
+            OnPropertyChanged(nameof(RememberedUnlockStatusText));
+        });
+    }
+
+    partial void OnRememberedUnlockEnabledChanged(bool value)
+    {
+        if (_syncingRememberedSwitch)
+        {
+            return;
+        }
+
+        if (value && !_rememberedState.IsEnabled)
+        {
+            // Turning ON is a protection downgrade: the switch snaps
+            // back off and the confirmation dialog (disclosure +
+            // password re-entry, one dialog) decides. Only a
+            // verified password generates the wrapped key.
+            _syncingRememberedSwitch = true;
+            try
+            {
+                RememberedUnlockEnabled = false;
+            }
+            finally
+            {
+                _syncingRememberedSwitch = false;
+            }
+
+            OpenRememberedEnableConfirm();
+            ResyncRememberedSwitchDeferred();
+        }
+        else if (!value && _rememberedState.IsEnabled)
+        {
+            // Turning OFF raises the protection level: no password
+            // is asked (plan §四), but it is reachable only from the
+            // unlocked session (review M8) — the core re-checks.
+            _ = DisableRememberedUnlockCoreAsync();
+        }
+    }
+
+    /// <summary>
+    /// Re-raises the switch property after the current binding
+    /// update completes. The snap-back above sets the VM value
+    /// inside the ToggleSwitch's own TwoWay binding update, and
+    /// Avalonia's binding reentrancy guard can swallow the echo
+    /// back to the control — the device screenshot (1.0.26)
+    /// showed the switch On while the status line said disabled.
+    /// Posting a bare PropertyChanged re-reads the VM value into
+    /// the control once the guard is released. Also called on
+    /// cancel and after a failed confirmation so the switch can
+    /// never display a state custody does not hold.
+    /// </summary>
+    private void ResyncRememberedSwitchDeferred()
+    {
+        // Dispatcher.UIThread.Post, not the captured context: the
+        // whole point is the control re-reading the value after
+        // the binding guard releases, and the captured context is
+        // only the UI context when the VM happened to be
+        // constructed on the UI thread. Without an Avalonia app
+        // (plain unit tests) the bare raise is harmless inline.
+        if (Application.Current is not null)
+        {
+            Dispatcher.UIThread.Post(ForceRememberedSwitchValue);
+            return;
+        }
+
+        ForceRememberedSwitchValue();
+
+        void ForceRememberedSwitchValue()
+        {
+            // A bare PropertyChanged raise is not enough: the
+            // binding already recorded the snap-back value while
+            // swallowing its echo, so it sees nothing to push.
+            // Two real value changes under the syncing guard force
+            // the control to the custody truth.
+            _syncingRememberedSwitch = true;
+            try
+            {
+                RememberedUnlockEnabled = !_rememberedState.IsEnabled;
+                RememberedUnlockEnabled = _rememberedState.IsEnabled;
+            }
+            finally
+            {
+                _syncingRememberedSwitch = false;
+            }
+        }
+    }
+
+    partial void OnRememberedEnableErrorChanged(string value) =>
+        OnPropertyChanged(nameof(HasRememberedEnableError));
+
+    partial void OnConfirmingRememberedEnableChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowRememberedDpapiStatusDisclosure));
+
+    private void OpenRememberedEnableConfirm()
+    {
+        if (!_session.IsRememberedUnlockSupported || !IsUnlocked || _rememberedState.IsEnabled)
+        {
+            return;
+        }
+
+        RememberedEnablePassword = string.Empty;
+        RememberedEnableError = string.Empty;
+        ShowRememberedEnablePassword = false;
+        ConfirmingRememberedEnable = true;
+    }
+
+    [RelayCommand]
+    private void CancelRememberedEnable()
+    {
+        ConfirmingRememberedEnable = false;
+        RememberedEnablePassword = string.Empty;
+        RememberedEnableError = string.Empty;
+        ShowRememberedEnablePassword = false;
+        ResyncRememberedSwitchDeferred();
+    }
+
+    [RelayCommand]
+    private async Task ConfirmRememberedEnableAsync() =>
+        await ConfirmEnableRememberedUnlockCoreAsync();
+
+    /// <summary>
+    /// The enable confirmation: disclosure was shown in the same
+    /// dialog, the diary password is re-verified inside the session
+    /// (<see cref="IDiaryEncryptionSession.VerifyPassword"/> via
+    /// <see cref="IDiaryEncryptionSession.EnableRememberedUnlockAsync"/>,
+    /// never <c>UnlockAsync</c> — review M7), and only then is the
+    /// wrapped key generated. A wrong password generates nothing and
+    /// counts toward the throttle; no-secure-lock-screen (M2) and
+    /// software-key refusal (M5) surface as explicit dialog errors,
+    /// never a silent failure.
+    /// </summary>
+    public async Task<EnableRememberedUnlockResult> ConfirmEnableRememberedUnlockCoreAsync()
+    {
+        if (!IsUnlocked)
+        {
+            RememberedEnableError = Localizer.GetString("Diary.Error.NotUnlocked");
+            return EnableRememberedUnlockResult.NotUnlocked;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = await _session.EnableRememberedUnlockAsync(RememberedEnablePassword);
+            if (result == EnableRememberedUnlockResult.Enabled)
+            {
+                ConfirmingRememberedEnable = false;
+                RememberedEnablePassword = string.Empty;
+                RememberedEnableError = string.Empty;
+                ShowRememberedEnablePassword = false;
+                ToastRequested?.Invoke(Localizer.GetString("Book.Remembered.EnabledToast"));
+            }
+            else
+            {
+                // The dialog stays open with the reason; the switch
+                // stays off because custody holds nothing.
+                RememberedEnableError = RememberedEnableFailureText(Localizer, result);
+                if (result == EnableRememberedUnlockResult.WrongPassword)
+                {
+                    RememberedEnablePassword = string.Empty;
+                }
+            }
+
+            await RefreshRememberedUnlockStateAsync();
+            ResyncRememberedSwitchDeferred();
+            return result;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Disabling: deletes the wrapped key, the platform key and the
+    /// suspension flag, with no password asked (plan §四) — but only
+    /// from the unlocked session (review M8). A locked caller gets a
+    /// no-op and the switch re-syncs to the real state.
+    /// </summary>
+    public async Task DisableRememberedUnlockCoreAsync()
+    {
+        if (!IsUnlocked)
+        {
+            await RefreshRememberedUnlockStateAsync();
+            return;
+        }
+
+        var wasEnabled = _rememberedState.IsEnabled;
+        IsBusy = true;
+        try
+        {
+            await _session.DisableRememberedUnlockAsync();
+            ConfirmingRememberedEnable = false;
+            RememberedEnablePassword = string.Empty;
+            await RefreshRememberedUnlockStateAsync();
+            if (wasEnabled && !_rememberedState.IsEnabled)
+            {
+                ToastRequested?.Invoke(Localizer.GetString("Book.Remembered.DisabledToast"));
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Explicit, localized reason for every enable refusal — shared
+    /// by the management dialog and the first-setup degradation
+    /// notice so the two surfaces can never word M2/M5 differently.
+    /// </summary>
+    internal static string RememberedEnableFailureText(
+        IFuXLocalizer localizer,
+        EnableRememberedUnlockResult result) => result switch
+    {
+        EnableRememberedUnlockResult.WrongPassword =>
+            localizer.GetString("Diary.Error.WrongPassword"),
+        EnableRememberedUnlockResult.NoSecureLockScreen =>
+            localizer.GetString("Book.Remembered.ErrorNoSecureLockScreen"),
+        EnableRememberedUnlockResult.SoftwareKeyRefused =>
+            localizer.GetString("Book.Remembered.ErrorSoftwareKey"),
+        EnableRememberedUnlockResult.NotUnlocked =>
+            localizer.GetString("Diary.Error.NotUnlocked"),
+        // The password verified; the custody store is what failed.
+        // The copy must say so — the old shared "enabling failed"
+        // line made the user retype a correct password four times
+        // on device (1.0.26) believing it was wrong.
+        EnableRememberedUnlockResult.TransientFailure =>
+            localizer.GetString("Book.Remembered.ErrorStoreFailed"),
+        EnableRememberedUnlockResult.Unsupported =>
+            localizer.GetString("Book.Remembered.ErrorUnsupported"),
+        _ => localizer.GetString("Book.Remembered.ErrorFailed"),
+    };
+
+    /// <summary>
+    /// First-setup remembered-unlock attempt (management form and,
+    /// via the same session call, the wizard): the password was just
+    /// set and the session is unlocked, so enabling re-verifies it
+    /// through the session exactly like the switch flow. Failure
+    /// degrades to "not remembered" with an explicit notice — the
+    /// password setup itself is never rolled back (plan §三).
+    /// Returns the notice to show, or null on success / not asked.
+    /// </summary>
+    internal async Task<string?> TryEnableRememberedAfterSetupAsync(
+        string password,
+        bool requested)
+    {
+        if (!requested || !_session.IsRememberedUnlockSupported)
+        {
+            return null;
+        }
+
+        var result = await _session.EnableRememberedUnlockAsync(password);
+        await RefreshRememberedUnlockStateAsync();
+        return result == EnableRememberedUnlockResult.Enabled
+            ? null
+            : Localizer.GetFormatString(
+                "Book.Remembered.SetupFailed",
+                RememberedEnableFailureText(Localizer, result));
+    }
+
     /// <summary>
     /// Manual lock (Phase 3 B4, plan §六.5/R9): the lock goes through
     /// the save ↔ lock coordinator — the same procedure as auto-lock —
@@ -663,11 +1123,21 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     {
         if (_lockCoordinator is null)
         {
+            // Manual lock without the coordinator still suspends
+            // remembered unlock first (review M3), degrading to a
+            // custody clear when the suspension cannot persist.
+            if (!await _session.SuspendRememberedUnlockAsync())
+            {
+                await _session.ClearRememberedUnlockAsync(
+                    reason: Shiguang.Core.Platform.DiaryKeyCustodyClearReason
+                        .SuspensionPersistFailureDegrade);
+            }
+
             _session.Lock(); // StateChanged handler resets pages and data.
             return;
         }
 
-        var outcome = await _lockCoordinator.RequestLockAsync(_session);
+        var outcome = await _lockCoordinator.RequestLockAsync(_session, DiaryLockReason.Manual);
         LockDeferredNotice = outcome == DiaryLockOutcome.DeferredForUnsavedContent
             ? DiaryEncryptionCopy.LockDeferredForUnsavedContent
             : string.Empty;
@@ -676,6 +1146,17 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task CloseEncryptionAsync()
     {
+        // Review M8: closing encryption (which also deletes the
+        // remembered-unlock wrapped key) is reachable only from the
+        // unlocked session. The status page already implies it;
+        // this guard makes the command itself refuse while locked.
+        if (!IsUnlocked)
+        {
+            ConfirmingClose = false;
+            SetError(Localizer.GetString("Diary.Error.NotUnlocked"));
+            return;
+        }
+
         if (!ConfirmingClose)
         {
             ConfirmingClose = true;
@@ -691,6 +1172,10 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
             var result = await _service.CloseEncryptionAsync(bookId: _bookId);
             if (result.Success)
             {
+                // Meta deletion cleared custody in the session (M8
+                // orphan cleanup); re-read so no stale switch state
+                // survives into the setup page.
+                await RefreshRememberedUnlockStateAsync();
                 RefreshState();
                 Page = DiaryEncryptionPage.Setup;
                 BookBecameReadable?.Invoke();
@@ -760,7 +1245,7 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
                 {
                     if (_lockCoordinator is not null)
                     {
-                        var outcome = await _lockCoordinator.RequestLockAsync(_session, cancellationToken)
+                        var outcome = await _lockCoordinator.RequestLockAsync(_session, DiaryLockReason.Auto, cancellationToken)
                             .ConfigureAwait(false);
                         if (outcome == DiaryLockOutcome.DeferredForUnsavedContent)
                         {

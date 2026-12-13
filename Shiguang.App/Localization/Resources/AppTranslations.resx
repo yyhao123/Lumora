@@ -2677,4 +2677,85 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Book.Cover.Brand" xml:space="preserve">
     <value>SHIGUANG</value>
   </data>
+  <data name="Book.Login.RememberedButton" xml:space="preserve">
+    <value>一键解锁</value>
+  </data>
+  <data name="Book.Login.RememberedHint" xml:space="preserve">
+    <value>已记住解锁，点按进入。使用口令解锁 ›</value>
+  </data>
+  <data name="Book.Login.UsePasswordButton" xml:space="preserve">
+    <value>使用口令解锁</value>
+  </data>
+  <data name="Book.Login.RememberedInvalidated" xml:space="preserve">
+    <value>记住解锁已失效，请输口令。</value>
+  </data>
+  <data name="Book.Login.RememberedTransientFailed" xml:space="preserve">
+    <value>记住解锁暂时不可用，可重试或使用口令解锁。</value>
+  </data>
+  <data name="Book.Login.RememberedNoSecureLockScreen" xml:space="preserve">
+    <value>手机未设置安全锁屏，记住解锁已挂起，请输口令。</value>
+  </data>
+  <data name="Book.Remembered.ToggleLabel" xml:space="preserve">
+    <value>记住解锁</value>
+  </data>
+  <data name="Book.Remembered.CheckboxLabel" xml:space="preserve">
+    <value>记住解锁，冷启动自动进入</value>
+  </data>
+  <data name="Book.Remembered.Disclosure" xml:space="preserve">
+    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令。手机丢失且锁屏被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。须保持手机锁屏。</value>
+  </data>
+  <data name="Book.Remembered.DisclosureDesktop" xml:space="preserve">
+    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令。电脑丢失且 Windows 账户被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。</value>
+  </data>
+  <data name="Book.Remembered.DpapiDisclosure" xml:space="preserve">
+    <value>Windows 记住解锁使用 DPAPI（当前用户作用域）保管密钥：同一 Windows 用户下的任意进程都可解开，锁屏不会阻止解开，其保护弱于 Android 的硬件保管。</value>
+  </data>
+  <data name="Book.Remembered.StatusOn" xml:space="preserve">
+    <value>记住解锁已开启：冷启动自动进入。手动上锁后须输一次口令。</value>
+  </data>
+  <data name="Book.Remembered.StatusOff" xml:space="preserve">
+    <value>记住解锁已关闭：每次冷启动须输口令。</value>
+  </data>
+  <data name="Book.Remembered.StatusSuspended" xml:space="preserve">
+    <value>记住解锁已开启（已挂起）：输一次口令后恢复冷启动自动进入。</value>
+  </data>
+  <data name="Book.Remembered.StatusTemporarilyUnavailable" xml:space="preserve">
+    <value>记住解锁已开启但暂时不可用：输一次口令后将自动修复。</value>
+  </data>
+  <data name="Book.Remembered.ChangePasswordNote" xml:space="preserve">
+    <value>改口令不会撤销已记住解锁的设备；如需撤销，请关闭记住解锁。</value>
+  </data>
+  <data name="Book.Remembered.EnableTitle" xml:space="preserve">
+    <value>开启记住解锁</value>
+  </data>
+  <data name="Book.Remembered.EnablePasswordLabel" xml:space="preserve">
+    <value>重新输入日记口令</value>
+  </data>
+  <data name="Book.Remembered.EnableButton" xml:space="preserve">
+    <value>开启</value>
+  </data>
+  <data name="Book.Remembered.EnabledToast" xml:space="preserve">
+    <value>记住解锁已开启，冷启动将自动进入。</value>
+  </data>
+  <data name="Book.Remembered.DisabledToast" xml:space="preserve">
+    <value>记住解锁已关闭，冷启动须输口令。</value>
+  </data>
+  <data name="Book.Remembered.ErrorNoSecureLockScreen" xml:space="preserve">
+    <value>手机未设置安全锁屏，无法开启记住解锁。请先设置锁屏密码、图案或生物识别锁屏后再开启。</value>
+  </data>
+  <data name="Book.Remembered.ErrorSoftwareKey" xml:space="preserve">
+    <value>本机密钥保管为软件级，无法开启记住解锁。</value>
+  </data>
+  <data name="Book.Remembered.ErrorFailed" xml:space="preserve">
+    <value>记住解锁开启失败，请重试。</value>
+  </data>
+  <data name="Book.Remembered.ErrorStoreFailed" xml:space="preserve">
+    <value>口令已验证，但本机密钥保管失败，记住解锁未开启。请重试；若反复失败，请导出日志反馈。</value>
+  </data>
+  <data name="Book.Remembered.ErrorUnsupported" xml:space="preserve">
+    <value>本机不支持记住解锁。</value>
+  </data>
+  <data name="Book.Remembered.SetupFailed" xml:space="preserve">
+    <value>口令已设置，但记住解锁未能开启（{0}），冷启动仍须输口令。可稍后在日记本管理中开启。</value>
+  </data>
 </root>

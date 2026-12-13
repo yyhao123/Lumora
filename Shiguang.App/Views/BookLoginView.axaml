@@ -74,7 +74,50 @@
         </StackPanel>
       </Border>
 
-      <StackPanel Spacing="7" Margin="0,10,0,0">
+      <!-- Remembered-unlock expiry line: permanent invalidation
+           only (review M1), never for a transient failure. -->
+      <TextBlock Text="{localize:Loc Book.Login.RememberedInvalidated}"
+                 FontSize="13" TextWrapping="Wrap"
+                 TextAlignment="Center"
+                 Foreground="{DynamicResource SgAccent}"
+                 HorizontalAlignment="Center"
+                 IsVisible="{Binding ShowRememberedInvalidatedNotice}" />
+
+      <!-- One-tap state (auto-lock return): primary one-tap entry,
+           secondary password entry. -->
+      <StackPanel Spacing="10" Margin="0,10,0,0"
+                  IsVisible="{Binding ShowRememberedUnlock}">
+        <Button Content="{localize:Loc Book.Login.RememberedButton}"
+                MinHeight="54" FontSize="16" FontWeight="SemiBold"
+                CornerRadius="12"
+                Background="{DynamicResource SgAccent}"
+                Foreground="{DynamicResource SgOnAccent}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                IsEnabled="{Binding CanUnlockRemembered}"
+                Command="{Binding UnlockRememberedCommand}" />
+        <TextBlock Text="{localize:Loc Book.Login.RememberedHint}"
+                   FontSize="12" TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   Foreground="{DynamicResource SgTextMuted}"
+                   HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   Foreground="{DynamicResource SgDanger}"
+                   HorizontalAlignment="Center"
+                   IsVisible="{Binding HasError}" />
+        <Button Content="{localize:Loc Book.Login.UsePasswordButton}"
+                MinHeight="44" FontSize="14"
+                Background="Transparent" BorderThickness="0"
+                Foreground="{DynamicResource SgAccent}"
+                HorizontalAlignment="Center"
+                Command="{Binding UsePasswordCommand}" />
+      </StackPanel>
+
+      <StackPanel Spacing="7" Margin="0,10,0,0"
+                  IsVisible="{Binding ShowPasswordForm}">
         <TextBlock Text="{localize:Loc Diary.Encryption.Password}"
                    FontSize="13" FontWeight="SemiBold"
                    Foreground="{DynamicResource SgTextMuted}" />
@@ -122,7 +165,17 @@
               HorizontalContentAlignment="Center"
               VerticalContentAlignment="Center"
               IsEnabled="{Binding CanSubmit}"
+              IsVisible="{Binding ShowPasswordForm}"
               Command="{Binding SubmitCommand}" />
+
+      <Button Content="{localize:Loc Book.Login.RememberedButton}"
+              MinHeight="44" FontSize="14"
+              Background="Transparent" BorderThickness="0"
+              Foreground="{DynamicResource SgAccent}"
+              HorizontalAlignment="Center"
+              IsVisible="{Binding ShowRememberedReturn}"
+              IsEnabled="{Binding CanUnlockRemembered}"
+              Command="{Binding UseRememberedCommand}" />
 
       <!-- No recovery entry: forgetting is unrecoverable (D6). -->
       <Border Background="{DynamicResource SgSurface}"

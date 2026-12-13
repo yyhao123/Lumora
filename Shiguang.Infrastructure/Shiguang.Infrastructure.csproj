@@ -3,6 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <PackageReference Include="SQLitePCLRaw.bundle_green" />
   </ItemGroup>
 
@@ -15,5 +16,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The Windows DPAPI custody test seam (fake protect/unprotect)
+         is internal; the classification logic is tested on Linux. -->
+    <InternalsVisibleTo Include="Shiguang.Tests" />
+  </ItemGroup>
 
 </Project>

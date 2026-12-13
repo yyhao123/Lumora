@@ -53,7 +53,38 @@ public static class AppBootstrapper
         services.AddSingleton<SqliteDiaryRepository>();
         services.AddSingleton<IDiaryRepository>(provider => provider.GetRequiredService<SqliteDiaryRepository>());
         services.AddSingleton<IDiaryEncryptionMetaStore>(provider => provider.GetRequiredService<SqliteDiaryRepository>());
-        services.AddSingleton<IDiaryEncryptionSession, DiaryEncryptionSession>();
+        // Remembered unlock (F1/F2): custody is a singleton (one
+        // wrapped key, one state file per process) and the session
+        // is its only consumer. Android registers the Keystore
+        // implementation through the overrides; Windows desktop gets
+        // the DPAPI implementation with its state + key files in the
+        // (non-roaming) LocalApplicationData data directory, beside
+        // the database but never inside it; macOS/Linux/iOS keep the
+        // unsupported default and offer no switch (plan §2.4). The
+        // session factory threads custody plus the real default-book
+        // id provider for the AAD binding (review M5).
+        if (PlatformServiceOverrides.DiaryKeyCustodyService is { } diaryKeyCustodyService)
+        {
+            services.AddSingleton<IDiaryKeyCustodyService>(diaryKeyCustodyService);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            services.AddSingleton<IDiaryKeyCustodyService>(
+                new WindowsDiaryKeyCustodyService(
+                    Path.Combine(dataDirectory, WindowsDiaryKeyCustodyService.StateFileName),
+                    Path.Combine(dataDirectory, WindowsDiaryKeyCustodyService.KeyFileName)));
+        }
+        else
+        {
+            services.AddSingleton<IDiaryKeyCustodyService, UnsupportedDiaryKeyCustodyService>();
+        }
+
+        services.AddSingleton<IDiaryEncryptionSession>(provider => new DiaryEncryptionSession(
+            provider.GetRequiredService<IDiaryEncryptionMetaStore>(),
+            provider.GetRequiredService<IDiaryKeyCustodyService>(),
+            async cancellationToken =>
+                (await provider.GetRequiredService<IDiaryRepository>()
+                    .GetDefaultBookAsync(cancellationToken).ConfigureAwait(false)).Id));
         // Phase 3 B5 (plan §三.1 / M16): the KDF calibration sink.
         // Every unlock that runs an Argon2id derivation reports its
         // wall time here; the sink records the sample and writes one
@@ -394,6 +425,13 @@ public static class AppBootstrapper
         // session (registered above). One `diary-unlock:` line per
         // derivation, flushed to startup.log immediately — a kill
         // right after unlock still leaves the sample behind.
+        // Review H5: custody + self-heal diagnostics into the same
+        // retrievable startup log (result codes / exception type
+        // names / levels / clear reasons only, review H6).
+        provider.GetRequiredService<IDiaryKeyCustodyService>().DiagnosticSink =
+            line => CrashLog.Step(line);
+        provider.GetRequiredService<IDiaryEncryptionSession>().RememberedDiagnosticSink =
+            line => CrashLog.Step(line);
         var unlockStatistics = provider.GetRequiredService<UnlockDurationStatistics>();
         provider.GetRequiredService<IDiaryEncryptionSession>().UnlockTimingSink = elapsed =>
         {

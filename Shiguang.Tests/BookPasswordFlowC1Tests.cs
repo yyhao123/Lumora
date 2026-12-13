@@ -6,6 +6,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.ViewModels;
 using Shiguang.App.Views;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -760,6 +761,118 @@ internal sealed class StubDiaryEncryptionSession : IDiaryEncryptionSession
     public string EncryptContent(Guid entryId, string plaintext) => plaintext;
 
     public string DecryptContent(Guid entryId, string envelopeBase64) => envelopeBase64;
+
+    // ---- Remembered unlock stub surface (F1) ----
+
+    public bool RememberedSupported { get; set; }
+
+    public DiaryKeyCustodyState RememberedState { get; set; } = DiaryKeyCustodyState.Disabled;
+
+    public DiaryRememberedUnlockResult RememberedUnlockResult { get; set; } =
+        DiaryRememberedUnlockResult.NotEnabled;
+
+    public int RememberedUnlockAttempts { get; private set; }
+
+    public int ColdStartRememberedAttempts { get; private set; }
+
+    public int SuspendRememberedCount { get; private set; }
+
+    public int ClearRememberedCount { get; private set; }
+
+    public bool IsRememberedUnlockSupported => RememberedSupported;
+
+    public bool RememberedUnlockInvalidatedNoticePending { get; set; }
+
+    public void ConsumeRememberedUnlockInvalidatedNotice() =>
+        RememberedUnlockInvalidatedNoticePending = false;
+
+    public bool RememberedUnlockTemporarilyUnavailable { get; set; }
+
+    public Action<string>? RememberedDiagnosticSink { get; set; }
+
+    public Task<DiaryKeyCustodyState> GetRememberedUnlockStateAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(RememberedSupported ? RememberedState : DiaryKeyCustodyState.Unsupported);
+
+    public Task<DiaryRememberedUnlockResult> UnlockRememberedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        RememberedUnlockAttempts++;
+        if (!RememberedSupported)
+        {
+            return Task.FromResult(DiaryRememberedUnlockResult.Unsupported);
+        }
+
+        if (RememberedUnlockResult == DiaryRememberedUnlockResult.Success)
+        {
+            IsUnlocked = true;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (RememberedUnlockResult == DiaryRememberedUnlockResult.PermanentlyInvalidated)
+        {
+            RememberedUnlockInvalidatedNoticePending = true;
+            RememberedState = DiaryKeyCustodyState.Disabled;
+        }
+
+        return Task.FromResult(RememberedUnlockResult);
+    }
+
+    public Task<DiaryRememberedUnlockResult> TryColdStartRememberedUnlockAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ColdStartRememberedAttempts++;
+        return UnlockRememberedAsync(cancellationToken);
+    }
+
+    public bool VerifyPassword(string password) =>
+        IsUnlocked && (Password is null || password == Password);
+
+    public Task<EnableRememberedUnlockResult> EnableRememberedUnlockAsync(
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        if (!RememberedSupported)
+        {
+            return Task.FromResult(EnableRememberedUnlockResult.Unsupported);
+        }
+
+        if (!VerifyPassword(password))
+        {
+            Throttle.RecordFailure();
+            return Task.FromResult(EnableRememberedUnlockResult.WrongPassword);
+        }
+
+        RememberedState = new DiaryKeyCustodyState(
+            true, true, false, DiaryKeyCustodySecurityLevel.TrustedEnvironment, false);
+        return Task.FromResult(EnableRememberedUnlockResult.Enabled);
+    }
+
+    public Task DisableRememberedUnlockAsync(CancellationToken cancellationToken = default)
+    {
+        RememberedState = DiaryKeyCustodyState.Disabled;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> SuspendRememberedUnlockAsync(CancellationToken cancellationToken = default)
+    {
+        SuspendRememberedCount++;
+        if (RememberedState.IsEnabled)
+        {
+            RememberedState = RememberedState with { IsSuspended = true };
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public Task ClearRememberedUnlockAsync(
+        CancellationToken cancellationToken = default,
+        DiaryKeyCustodyClearReason reason = DiaryKeyCustodyClearReason.CloseEncryption)
+    {
+        ClearRememberedCount++;
+        RememberedState = DiaryKeyCustodyState.Disabled;
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class StubDiaryEncryptionService : IDiaryEncryptionService

@@ -30,6 +30,9 @@ public static class PlatformServiceOverrides
 
     public static IBiometricUnlockService? BiometricUnlockService { get; set; }
 
+    /// <summary>Android's Keystore remembered-unlock custody; Windows desktop gets DPAPI in the bootstrapper, macOS/Linux/iOS the unsupported default.</summary>
+    public static IDiaryKeyCustodyService? DiaryKeyCustodyService { get; set; }
+
     public static INotificationService? NotificationService { get; set; }
 
     /// <summary>Android's FileProvider-backed file opener (Phase 2 package C); other platforms use the shared TopLevel launcher default.</summary>

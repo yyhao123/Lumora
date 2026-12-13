@@ -45,6 +45,8 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         Shiguang.Core.Platform.PlatformServiceOverrides.ImmersiveModeService = new AndroidImmersiveModeService();
         // App-lock biometric unlock (framework BiometricPrompt).
         Shiguang.Core.Platform.PlatformServiceOverrides.BiometricUnlockService = new AndroidBiometricUnlockService();
+        // Remembered unlock custody (Keystore + no-backup state file).
+        Shiguang.Core.Platform.PlatformServiceOverrides.DiaryKeyCustodyService = new AndroidDiaryKeyCustodyService();
         // Retention reminders (framework NotificationManager/AlarmManager).
         Shiguang.Core.Platform.PlatformServiceOverrides.NotificationService = new AndroidNotificationService(this);
         // Attachment open + photo capture (Phase 2 package C): the

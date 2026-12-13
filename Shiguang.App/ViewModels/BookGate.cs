@@ -153,12 +153,22 @@ public sealed class BookGateCoordinator
     private bool _submitting;
     private long _generation;
 
+    // Remembered unlock (plan §2.3, review M4): while the single
+    // cold-start attempt is pending or in flight the gate reads
+    // Unknown — blank/loading, never the login page, never content.
+    // Pending starts true exactly when custody is supported; the
+    // shell runs the attempt after PIN initialization (and after
+    // the PIN actually passes, when one is set).
+    private bool _coldRememberedAttemptPending;
+    private bool _coldRememberedAttemptInFlight;
+
     public BookGateCoordinator(
         IDiaryEncryptionSession? session,
         IDiaryLockCoordinator? lockCoordinator)
     {
         _session = session;
         _lockCoordinator = lockCoordinator;
+        _coldRememberedAttemptPending = session?.IsRememberedUnlockSupported == true;
         if (_lockCoordinator is not null && _session is not null)
         {
             // R6.2: the ONE retry subscription. The coordinator's
@@ -168,7 +178,10 @@ public sealed class BookGateCoordinator
             {
                 if (_session.IsUnlocked)
                 {
-                    _ = _lockCoordinator.RequestLockAsync(_session);
+                    // M3: the deferred retry carries the original
+                    // lock reason (Manual wins any merge).
+                    _ = _lockCoordinator.RequestLockAsync(
+                        _session, _lockCoordinator.DeferredLockReason);
                 }
             };
         }
@@ -180,11 +193,14 @@ public sealed class BookGateCoordinator
     /// <summary>Raised when the pending intent or presentation changes; shells re-project visibility.</summary>
     public event Action? Changed;
 
+    /// <summary>True until the one cold-start remembered attempt has run (custody platforms only).</summary>
+    public bool IsColdRememberedAttemptPending => _coldRememberedAttemptPending;
+
     public BookGateState State
     {
         get
         {
-            if (!_initialized)
+            if (!_initialized || _coldRememberedAttemptPending || _coldRememberedAttemptInFlight)
             {
                 return BookGateState.Unknown;
             }
@@ -236,6 +252,37 @@ public sealed class BookGateCoordinator
 
         _initialized = true;
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Runs the single cold-start remembered-unlock attempt (plan
+    /// §2.3 fixed order: initialization blank → PIN → this attempt →
+    /// success straight in / failure to the login page → pending).
+    /// The gate stays <see cref="BookGateState.Unknown"/> for the
+    /// whole attempt, so neither content nor the login page flashes.
+    /// The session enforces at-most-once per process; this wrapper
+    /// additionally consumes the pending flag so repeat shell calls
+    /// are inert.
+    /// </summary>
+    public async Task<DiaryRememberedUnlockResult> TryColdStartRememberedUnlockAsync()
+    {
+        if (_session is null || !_coldRememberedAttemptPending)
+        {
+            return DiaryRememberedUnlockResult.AlreadyAttempted;
+        }
+
+        _coldRememberedAttemptInFlight = true;
+        Changed?.Invoke();
+        try
+        {
+            return await _session.TryColdStartRememberedUnlockAsync();
+        }
+        finally
+        {
+            _coldRememberedAttemptPending = false;
+            _coldRememberedAttemptInFlight = false;
+            Changed?.Invoke();
+        }
     }
 
     /// <summary>

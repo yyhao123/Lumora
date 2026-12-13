@@ -250,6 +250,8 @@ public sealed class AboutContentTests
         Assert.Equal("2.2.0", ByName("TopSecret.Cryptography.Argon2").Version);
         Assert.Equal("2026.0.1", ByName("SSH.NET").Version);
         Assert.Equal("0.4.7", ByName("Terminal.Avalonia").Version);
+        Assert.Equal("10.0.0", ByName("System.Security.Cryptography.ProtectedData").Version);
+        Assert.Equal("MIT", ByName("System.Security.Cryptography.ProtectedData").License);
         Assert.All(entries, entry => Assert.True(entry.FullText.Length > 500));
     }
 

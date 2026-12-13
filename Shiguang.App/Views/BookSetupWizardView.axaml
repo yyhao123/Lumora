@@ -177,6 +177,23 @@
                        Foreground="{DynamicResource SgTextMuted}" />
           </StackPanel>
         </Border>
+        <!-- Remembered unlock (F2): new-book default checked, with
+             the downgrade disclosure resident beside the checkbox.
+             Inside the password-typed block, so it collapses with
+             the disclosure area when the password is empty (plain
+             book); hidden where custody is unsupported. -->
+        <StackPanel Spacing="4" IsVisible="{Binding ShowRememberUnlockOption}">
+          <CheckBox Content="{localize:Loc Book.Remembered.CheckboxLabel}"
+                    IsChecked="{Binding RememberUnlock}"
+                    MinHeight="48" />
+          <TextBlock Text="{Binding RememberedDisclosureText}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgTextMuted}" />
+          <TextBlock Text="{Binding RememberedDpapiDisclosureText}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     IsVisible="{Binding ShowRememberedDpapiDisclosure}" />
+        </StackPanel>
         <CheckBox Content="{Binding ForgetCheckboxCopy}"
                   IsChecked="{Binding ForgetAcknowledged}"
                   MinHeight="48" />

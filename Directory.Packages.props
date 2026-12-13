@@ -49,6 +49,11 @@
              test host. Test-project only; never shipped. -->
         <PackageVersion Include="Jint" Version="4.2.0" />
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+        <!-- Remembered unlock F2: Windows DPAPI custody (CurrentUser
+             scope). Runtime-supported on Windows only; every call sits
+             behind an OperatingSystem.IsWindows() guard so the shared
+             Infrastructure assembly still loads on Android/Linux. -->
+        <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
         <PackageVersion Include="SQLitePCLRaw.bundle_green" Version="2.1.11" />

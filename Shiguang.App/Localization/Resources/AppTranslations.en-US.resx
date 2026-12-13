@@ -2677,4 +2677,85 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Book.Cover.Brand" xml:space="preserve">
     <value>SHIGUANG</value>
   </data>
+  <data name="Book.Login.RememberedButton" xml:space="preserve">
+    <value>One-tap unlock</value>
+  </data>
+  <data name="Book.Login.RememberedHint" xml:space="preserve">
+    <value>Unlock is remembered on this device. Tap to enter. Use password ›</value>
+  </data>
+  <data name="Book.Login.UsePasswordButton" xml:space="preserve">
+    <value>Use password instead</value>
+  </data>
+  <data name="Book.Login.RememberedInvalidated" xml:space="preserve">
+    <value>Remembered unlock has expired. Please enter your password.</value>
+  </data>
+  <data name="Book.Login.RememberedTransientFailed" xml:space="preserve">
+    <value>Remembered unlock is temporarily unavailable. Retry, or use your password.</value>
+  </data>
+  <data name="Book.Login.RememberedNoSecureLockScreen" xml:space="preserve">
+    <value>No secure lock screen is set, so remembered unlock is suspended. Please enter your password.</value>
+  </data>
+  <data name="Book.Remembered.ToggleLabel" xml:space="preserve">
+    <value>Remember unlock</value>
+  </data>
+  <data name="Book.Remembered.CheckboxLabel" xml:space="preserve">
+    <value>Remember unlock — enter automatically on cold start</value>
+  </data>
+  <data name="Book.Remembered.Disclosure" xml:space="preserve">
+    <value>Once enabled, cold starts enter the diary book automatically without the diary password. If the phone is lost and its lock screen is opened, diary contents can be viewed directly; encryption still prevents diary files or synced data from being read when copied away on their own. Forgetting the password still means encrypted diaries can never be opened. Keep the phone lock screen enabled.</value>
+  </data>
+  <data name="Book.Remembered.DisclosureDesktop" xml:space="preserve">
+    <value>Once enabled, cold starts enter the diary book automatically without the diary password. If the computer is lost and its Windows account is opened, diary contents can be viewed directly; encryption still prevents diary files or synced data from being read when copied away on their own. Forgetting the password still means encrypted diaries can never be opened.</value>
+  </data>
+  <data name="Book.Remembered.DpapiDisclosure" xml:space="preserve">
+    <value>On Windows, remembered unlock keeps the key with DPAPI (current-user scope): any process running as the same Windows user can unwrap it, and the lock screen does not prevent unwrapping. This protection is weaker than Android hardware-backed custody.</value>
+  </data>
+  <data name="Book.Remembered.StatusOn" xml:space="preserve">
+    <value>Remembered unlock is on: cold starts enter automatically. After a manual lock, the password is required once.</value>
+  </data>
+  <data name="Book.Remembered.StatusOff" xml:space="preserve">
+    <value>Remembered unlock is off: the password is required on every cold start.</value>
+  </data>
+  <data name="Book.Remembered.StatusSuspended" xml:space="preserve">
+    <value>Remembered unlock is on (suspended): enter the password once to restore automatic entry on cold start.</value>
+  </data>
+  <data name="Book.Remembered.StatusTemporarilyUnavailable" xml:space="preserve">
+    <value>Remembered unlock is on but temporarily unavailable: entering the password once will repair it automatically.</value>
+  </data>
+  <data name="Book.Remembered.ChangePasswordNote" xml:space="preserve">
+    <value>Changing the password does not revoke devices with remembered unlock; turn remembered unlock off to revoke this device.</value>
+  </data>
+  <data name="Book.Remembered.EnableTitle" xml:space="preserve">
+    <value>Turn on remembered unlock</value>
+  </data>
+  <data name="Book.Remembered.EnablePasswordLabel" xml:space="preserve">
+    <value>Re-enter the diary password</value>
+  </data>
+  <data name="Book.Remembered.EnableButton" xml:space="preserve">
+    <value>Turn on</value>
+  </data>
+  <data name="Book.Remembered.EnabledToast" xml:space="preserve">
+    <value>Remembered unlock is on; cold starts will enter automatically.</value>
+  </data>
+  <data name="Book.Remembered.DisabledToast" xml:space="preserve">
+    <value>Remembered unlock is off; cold starts will require the password.</value>
+  </data>
+  <data name="Book.Remembered.ErrorNoSecureLockScreen" xml:space="preserve">
+    <value>No secure lock screen is set on this phone, so remembered unlock cannot be turned on. Set a lock-screen PIN, pattern, or biometric lock first.</value>
+  </data>
+  <data name="Book.Remembered.ErrorSoftwareKey" xml:space="preserve">
+    <value>This device keeps keys in software only, so remembered unlock cannot be turned on.</value>
+  </data>
+  <data name="Book.Remembered.ErrorFailed" xml:space="preserve">
+    <value>Turning on remembered unlock failed. Please try again.</value>
+  </data>
+  <data name="Book.Remembered.ErrorStoreFailed" xml:space="preserve">
+    <value>Your password verified, but this device's key custody failed, so remembered unlock was not turned on. Please try again; if it keeps failing, export the log and report it.</value>
+  </data>
+  <data name="Book.Remembered.ErrorUnsupported" xml:space="preserve">
+    <value>Remembered unlock is not supported on this device.</value>
+  </data>
+  <data name="Book.Remembered.SetupFailed" xml:space="preserve">
+    <value>The password is set, but remembered unlock could not be turned on ({0}); cold starts will still require the password. You can turn it on later in diary-book management.</value>
+  </data>
 </root>
