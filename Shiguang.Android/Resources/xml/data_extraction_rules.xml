@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Remembered unlock F2, review M6 — backup policy, decided by the
+     user 2026-12-12: FULL EXCLUSION. The diary database (including
+     the encryption meta / verification blob), the settings database
+     (including the PIN hash) and every other piece of app data stay
+     out of both cloud backup and device-to-device transfer; nothing
+     relies on platform defaults any more.
+
+     API 31+ reads this file: <cloud-backup> governs Auto Backup,
+     <device-transfer> governs D2D migration (which allowBackup=
+     "false" alone does NOT stop on Android 12+). Every domain is
+     excluded explicitly, path="." meaning the whole domain, so the
+     policy is reviewable line by line: root (app root), file
+     (filesDir), database (databasesDir), sharedpref
+     (shared_prefs), external (getExternalFilesDir), and the
+     device-protected-storage counterparts (device-*). The
+     remembered-unlock wrapped key additionally lives in the
+     no-backup directory, which no rule can re-include. -->
+<data-extraction-rules>
+	<cloud-backup>
+		<exclude domain="root" path="." />
+		<exclude domain="file" path="." />
+		<exclude domain="database" path="." />
+		<exclude domain="sharedpref" path="." />
+		<exclude domain="external" path="." />
+		<exclude domain="device-root" path="." />
+		<exclude domain="device-file" path="." />
+		<exclude domain="device-database" path="." />
+		<exclude domain="device-sharedpref" path="." />
+	</cloud-backup>
+	<device-transfer>
+		<exclude domain="root" path="." />
+		<exclude domain="file" path="." />
+		<exclude domain="database" path="." />
+		<exclude domain="sharedpref" path="." />
+		<exclude domain="external" path="." />
+		<exclude domain="device-root" path="." />
+		<exclude domain="device-file" path="." />
+		<exclude domain="device-database" path="." />
+		<exclude domain="device-sharedpref" path="." />
+	</device-transfer>
+</data-extraction-rules>

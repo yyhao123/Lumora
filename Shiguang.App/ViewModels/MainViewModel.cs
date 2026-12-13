@@ -629,6 +629,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
             _bookGate.MarkInitialized();
             NotifyBookGateChanged();
+            // Remembered unlock (plan §2.3): the one cold-start
+            // attempt runs before any surface loads or the login
+            // dialog presents; the gate reads Unknown throughout.
+            // Desktop custody is unsupported in F1 (DPAPI is F2),
+            // so this is inert there today.
+            await _bookGate.TryColdStartRememberedUnlockAsync();
+            NotifyBookGateChanged();
             if (_bookGate.State == BookGateState.Locked)
             {
                 ClearDiaryDerivedState();
@@ -648,6 +655,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 await Timeline.LoadAsync();
                 await Statistics.LoadAsync();
                 await RefreshSearchFilterOptionsAsync();
+            }
+
+            if (_bookGate.State == BookGateState.Unlocked && _bookGate.Pending is not null)
+            {
+                await OnBookLoginSucceededAsync();
+            }
+            else if (_bookGate.State == BookGateState.Locked && _bookGate.IsPresenting && BookLogin is not null)
+            {
+                await BookLogin.BeginRoundAsync();
             }
 
             EditorStatus.Update(DiaryEditor.GetStatus());

@@ -1,3 +1,4 @@
+using Shiguang.Core.Platform;
 using Shiguang.Core.Vault;
 
 namespace Shiguang.Core.DiaryEncryption;
@@ -9,6 +10,47 @@ public enum DiaryUnlockResult
     WrongPassword,
     NoEncryption,
     Throttled,
+}
+
+/// <summary>
+/// Outcome of one remembered-unlock attempt (cold-start automatic or
+/// login-page one-tap). Mirrors the custody classification (review
+/// M1): only <see cref="PermanentlyInvalidated"/> cleared the
+/// wrapped key and may show the expiry line; transient outcomes
+/// cleared nothing and the next cold start retries. Remembered
+/// unlock never touches the password throttle in either direction.
+/// </summary>
+public enum DiaryRememberedUnlockResult
+{
+    Success,
+
+    /// <summary>Remembered unlock is off on this device.</summary>
+    NotEnabled,
+
+    /// <summary>Manual lock suspended it: one password entry restores automatic entry.</summary>
+    Suspended,
+
+    /// <summary>No secure lock screen (review M2): suspended until one exists and the password is entered once.</summary>
+    NoSecureLockScreen,
+
+    /// <summary>Permanent invalidation; wrapped key + platform key already cleared, password required.</summary>
+    PermanentlyInvalidated,
+
+    /// <summary>Transient failure (locked device/BFU, Keystore/IO hiccup, timeout): nothing cleared.</summary>
+    TransientFailure,
+
+    Unsupported,
+    NoEncryption,
+
+    /// <summary>
+    /// The attempt finished after a manual lock / disable / close
+    /// superseded it; its late result was discarded and the diary
+    /// stayed locked (review M4 — no lock-then-resurrect).
+    /// </summary>
+    Discarded,
+
+    /// <summary>The one cold-start attempt for this process already ran (review M4).</summary>
+    AlreadyAttempted,
 }
 
 /// <summary>
@@ -24,9 +66,12 @@ public enum DiaryUnlockResult
 /// The session is also the encryption boundary's key holder: the
 /// repository encrypts/decrypts entry content only through
 /// <see cref="EncryptContent"/> / <see cref="DecryptContent"/>; the
-/// raw key buffer never leaves the session. An app restart always
-/// starts locked; setting the diary password (B3) is what creates the
-/// key material the session unlocks against.
+/// raw key buffer never leaves the session except across the custody
+/// trust boundary (remembered unlock, review M7: only between this
+/// session and the platform custody implementation, copies zeroed
+/// after use). An app restart starts locked unless remembered
+/// unlock is enabled and not suspended, in which case the shell's
+/// single cold-start attempt may unlock without the password.
 /// </summary>
 public interface IDiaryEncryptionSession
 {
@@ -150,6 +195,107 @@ public interface IDiaryEncryptionSession
     /// <summary>Locks when the app was backgrounded past the limit. Returns true when it locked.</summary>
     bool CheckForegrounded(DateTimeOffset now);
 
+    /// <summary>True when this platform can remember the Diary Key at all (custody present and supported).</summary>
+    bool IsRememberedUnlockSupported { get; }
+
+    /// <summary>
+    /// True after a permanent invalidation until the login page has
+    /// shown the expiry line once (review M1: the line appears only
+    /// for permanent invalidation, never for transient failure).
+    /// </summary>
+    bool RememberedUnlockInvalidatedNoticePending { get; }
+
+    /// <summary>Consumes <see cref="RememberedUnlockInvalidatedNoticePending"/> after showing it.</summary>
+    void ConsumeRememberedUnlockInvalidatedNotice();
+
+    /// <summary>
+    /// True after a remembered-unlock retrieval failed with a
+    /// hardened platform failure (review H1/H2) and before the
+    /// password entry that self-heals custody: remembered unlock
+    /// is still enabled but temporarily unavailable. The management
+    /// status line must say so (never a zombie "on" with the
+    /// normal copy); the login page says "temporarily
+    /// unavailable", never "expired" (that word is reserved for
+    /// locally provable permanent invalidation).
+    /// </summary>
+    bool RememberedUnlockTemporarilyUnavailable { get; }
+
+    /// <summary>
+    /// Optional remembered-unlock diagnostic sink (review H5):
+    /// self-heal trigger/result lines, same content red line as
+    /// the custody sink (result codes only, review H6).
+    /// </summary>
+    Action<string>? RememberedDiagnosticSink { get; set; }
+
+    /// <summary>Enabled/suspended snapshot for the login page and (F2) the management switch.</summary>
+    Task<DiaryKeyCustodyState> GetRememberedUnlockStateAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One remembered-unlock attempt (login-page one-tap): retrieve
+    /// the wrapped Diary Key from custody, verify it against the
+    /// verification blob, and only then enter the session exactly
+    /// like a password unlock. No throttle is consulted or recorded.
+    /// A result that lands after a manual lock / disable / close
+    /// superseded the attempt is discarded (review M4).
+    /// </summary>
+    Task<DiaryRememberedUnlockResult> UnlockRememberedAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The cold-start automatic attempt: at most once per process
+    /// (the flag lives here, not in a view-model, so activity
+    /// recreation cannot repeat it — review M4). Later calls return
+    /// <see cref="DiaryRememberedUnlockResult.AlreadyAttempted"/>
+    /// without touching custody.
+    /// </summary>
+    Task<DiaryRememberedUnlockResult> TryColdStartRememberedUnlockAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Verifies a password against the CURRENT session key for the
+    /// enable-remembered-unlock flow (review M7): derives the
+    /// candidate key, compares it in fixed time, zeroes the
+    /// candidate, and records throttle failure/success — without
+    /// replacing the session key, touching activity, or clearing a
+    /// suspension. Never reuse <see cref="UnlockAsync"/> for this:
+    /// it would disturb the unlocked session. False while locked.
+    /// </summary>
+    bool VerifyPassword(string password);
+
+    /// <summary>
+    /// Enables remembered unlock: requires an unlocked session and a
+    /// fresh password verification (<see cref="VerifyPassword"/>),
+    /// then hands custody a copy of the Diary Key (zeroed here after
+    /// the call). A wrong password returns
+    /// <see cref="DiaryKeyCustodyStoreResult.TransientFailure"/>-free
+    /// refusal via <see cref="EnableRememberedUnlockResult.WrongPassword"/>.
+    /// </summary>
+    Task<EnableRememberedUnlockResult> EnableRememberedUnlockAsync(
+        string password,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Disables remembered unlock: deletes the wrapped key and the
+    /// platform key. No password required (disabling raises the
+    /// protection level; reachable only from the unlocked book).
+    /// </summary>
+    Task DisableRememberedUnlockAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Persists the manual-lock suspension (fsync) BEFORE the lock
+    /// lands (review M3). False means persistence failed and the
+    /// caller must degrade to <see cref="ClearRememberedUnlockAsync"/>.
+    /// </summary>
+    Task<bool> SuspendRememberedUnlockAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears custody unconditionally (close-encryption, orphan
+    /// cleanup when no meta exists, suspension-persistence degrade).
+    /// Also supersedes any in-flight remembered attempt.
+    /// </summary>
+    Task ClearRememberedUnlockAsync(
+        CancellationToken cancellationToken = default,
+        DiaryKeyCustodyClearReason reason = DiaryKeyCustodyClearReason.CloseEncryption);
+
     /// <summary>
     /// Encrypts one entry's plaintext (UTF-8) under the Diary Key and
     /// returns the base64 envelope for the <c>Content</c> column.
@@ -166,4 +312,16 @@ public interface IDiaryEncryptionSession
     /// mismatch, unknown key version — never unauthenticated plaintext.
     /// </summary>
     string DecryptContent(Guid entryId, string envelopeBase64);
+}
+
+/// <summary>Outcome of enabling remembered unlock (password verification + custody store).</summary>
+public enum EnableRememberedUnlockResult
+{
+    Enabled,
+    WrongPassword,
+    NotUnlocked,
+    Unsupported,
+    NoSecureLockScreen,
+    SoftwareKeyRefused,
+    TransientFailure,
 }

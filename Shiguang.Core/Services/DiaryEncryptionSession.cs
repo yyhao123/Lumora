@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Vault;
 
@@ -20,6 +21,27 @@ namespace Shiguang.Core.Services;
 public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 {
     private readonly IDiaryEncryptionMetaStore _store;
+    private readonly IDiaryKeyCustodyService? _custody;
+    private readonly Func<CancellationToken, Task<Guid>>? _defaultBookIdProvider;
+
+    // Remembered-unlock serialization (review M4): custody
+    // operations run one at a time through this gate, and every
+    // superseding act (lock, suspend, disable, clear, password
+    // unlock) bumps the generation so a late-finishing unwrap is
+    // discarded instead of resurrecting an unlocked session.
+    private readonly SemaphoreSlim _custodyGate = new(1, 1);
+    private long _generation;
+    private bool _coldStartRememberedAttempted;
+    private bool _rememberedInvalidatedNoticePending;
+
+    // Review H2 self-heal: set when a retrieval fails with a
+    // hardened platform failure (custody retained); the next
+    // successful PASSWORD unlock re-stores custody. Manual/M2
+    // suspension password entries never set it (retrieval was not
+    // attempted, the wrapped blob is unharmed), and suspending /
+    // disabling / clearing cancels a pending heal.
+    private bool _rememberedSelfHealPending;
+
     private DiaryEncryptionMetaRecord? _meta;
     private DiaryKeyMaterial? _material;
     private byte[]? _diaryKey;
@@ -27,9 +49,53 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     private DateTimeOffset _nextUnlockAllowedAt = DateTimeOffset.MinValue;
     private bool _initialized;
 
-    public DiaryEncryptionSession(IDiaryEncryptionMetaStore store)
+    /// <param name="custody">
+    /// Remembered-unlock custody (plan §2.3); null means the
+    /// platform does not support it and every remembered path
+    /// reports unsupported.
+    /// </param>
+    /// <param name="defaultBookIdProvider">
+    /// Resolves the sole book's real id for the custody AAD binding
+    /// (review M5 — never Guid.Empty). Production wires this to
+    /// <c>IDiaryRepository.GetDefaultBookAsync</c>.
+    /// </param>
+    public DiaryEncryptionSession(
+        IDiaryEncryptionMetaStore store,
+        IDiaryKeyCustodyService? custody = null,
+        Func<CancellationToken, Task<Guid>>? defaultBookIdProvider = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _custody = custody;
+        _defaultBookIdProvider = defaultBookIdProvider;
+    }
+
+    /// <summary>
+    /// Bound on one remembered-unlock attempt; expiry is a transient
+    /// failure (review M4) and the late result is discarded.
+    /// </summary>
+    public TimeSpan RememberedUnlockTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    public bool IsRememberedUnlockSupported => _custody?.IsSupported == true;
+
+    public bool RememberedUnlockInvalidatedNoticePending => _rememberedInvalidatedNoticePending;
+
+    public void ConsumeRememberedUnlockInvalidatedNotice() =>
+        _rememberedInvalidatedNoticePending = false;
+
+    public bool RememberedUnlockTemporarilyUnavailable => _rememberedSelfHealPending;
+
+    public Action<string>? RememberedDiagnosticSink { get; set; }
+
+    private void LogRememberedDiagnostic(string line)
+    {
+        try
+        {
+            RememberedDiagnosticSink?.Invoke(line);
+        }
+        catch
+        {
+            // Diagnostics are best-effort by definition (H5).
+        }
     }
 
     public bool HasEncryption => _meta is not null;
@@ -65,6 +131,14 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         {
             _meta = await _store.GetMetaAsync(cancellationToken).ConfigureAwait(false);
             _material = _meta?.ToMaterial();
+            if (_meta is null)
+            {
+                // Review M8: no key material means any wrapped
+                // remembered key is an orphan (close-encryption
+                // crash window, restored data) — clear it and never
+                // attempt an unlock against it.
+                await ClearOrphanCustodyAsync(cancellationToken).ConfigureAwait(false);
+            }
             // A corrupt row (meta present, KDF parameter string
             // malformed) keeps _meta so HasEncryption stays true —
             // content operations must refuse rather than silently fall
@@ -116,6 +190,22 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         Throttle.RecordSuccess();
         _nextUnlockAllowedAt = DateTimeOffset.MinValue;
         SetUnlockedKey(diaryKey);
+        // One correct password entry lifts a manual-lock / lock-
+        // screen-removal suspension (plan §三, review M2/M3). Best
+        // effort: a persistence failure keeps the suspension (fail
+        // closed) and never fails the unlock itself. ChangePassword
+        // deliberately does NOT do this.
+        await ClearSuspensionAfterPasswordUnlockAsync(cancellationToken).ConfigureAwait(false);
+        // Review H2 self-heal: if the preceding retrieval failed
+        // with a hardened platform failure, this password entry is
+        // the trust basis (same grade as E6's enable re-entry) to
+        // rebuild custody automatically. Never fails the unlock.
+        if (_rememberedSelfHealPending)
+        {
+            _rememberedSelfHealPending = false;
+            await SelfHealRememberedUnlockAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return DiaryUnlockResult.Success;
     }
 
@@ -143,6 +233,12 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         {
             throw new InvalidOperationException("A diary password is already set.");
         }
+
+        // A wrapped key from a previous book incarnation must never
+        // revive against the new Diary Key (review M8); the
+        // verification-blob check would reject it, but clearing here
+        // keeps custody honest from the start.
+        await ClearOrphanCustodyAsync(cancellationToken).ConfigureAwait(false);
 
         var (material, diaryKey) = DiaryKeyMaterial.Create(password, parameters ?? VaultKdfParameters.CreateDefault());
         try
@@ -220,8 +316,10 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         if (meta is null)
         {
             // The key material is gone (close-encryption flow): the
-            // cached key must go with it.
+            // cached key must go with it, and so must the wrapped
+            // remembered key and its platform key (review M8).
             Lock();
+            await ClearOrphanCustodyAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -248,6 +346,8 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
     public void Lock()
     {
+        // Supersede any in-flight remembered attempt (review M4).
+        Interlocked.Increment(ref _generation);
         if (_diaryKey is not null)
         {
             CryptographicOperations.ZeroMemory(_diaryKey);
@@ -313,6 +413,583 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         return Encoding.UTF8.GetString(plaintext);
     }
 
+    // ---- Remembered unlock (plan §2.3/§三, reviews M1/M2/M4/M7/M8) ----
+
+    public async Task<DiaryKeyCustodyState> GetRememberedUnlockStateAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_custody is null)
+        {
+            return DiaryKeyCustodyState.Unsupported;
+        }
+
+        try
+        {
+            return await _custody.GetStateAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // State reads fail closed: report corrupt, never enabled.
+            return new DiaryKeyCustodyState(
+                _custody.IsSupported, false, false,
+                DiaryKeyCustodySecurityLevel.Unknown, IsCorrupt: true);
+        }
+    }
+
+    public async Task<DiaryRememberedUnlockResult> TryColdStartRememberedUnlockAsync(
+        CancellationToken cancellationToken = default)
+    {
+        // M4: at most one automatic attempt per process, flagged
+        // here in the session so activity recreation or a second
+        // shell cannot repeat it.
+        if (_coldStartRememberedAttempted)
+        {
+            return DiaryRememberedUnlockResult.AlreadyAttempted;
+        }
+
+        _coldStartRememberedAttempted = true;
+        return await UnlockRememberedAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<DiaryRememberedUnlockResult> UnlockRememberedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_custody is null || !_custody.IsSupported)
+        {
+            return DiaryRememberedUnlockResult.Unsupported;
+        }
+
+        if (IsUnlocked)
+        {
+            return DiaryRememberedUnlockResult.Success;
+        }
+
+        if (_meta is null)
+        {
+            await InitializeAsync(cancellationToken).ConfigureAwait(false);
+            if (_meta is null)
+            {
+                // M8: no meta, no attempt, and any orphan wrapped
+                // key is cleared (InitializeAsync does this on the
+                // cold path; repeat here for meta deleted since).
+                await ClearOrphanCustodyAsync(cancellationToken).ConfigureAwait(false);
+                return DiaryRememberedUnlockResult.NoEncryption;
+            }
+        }
+
+        var generation = Interlocked.Read(ref _generation);
+        var attempt = UnlockRememberedCoreAsync(generation, cancellationToken);
+        var finished = await Task.WhenAny(
+            attempt, Task.Delay(RememberedUnlockTimeout)).ConfigureAwait(false);
+        if (finished != attempt)
+        {
+            // M4: timeout is transient, and bumping the generation
+            // guarantees the late unwrap is discarded (and zeroed)
+            // when it eventually lands. The attempt keeps holding
+            // the custody gate until then, so no enable/disable can
+            // interleave with its possible permanent-invalidation
+            // clear.
+            Interlocked.Increment(ref _generation);
+            _ = attempt.ContinueWith(
+                static t => _ = t.Exception,
+                TaskContinuationOptions.OnlyOnFaulted);
+            return DiaryRememberedUnlockResult.TransientFailure;
+        }
+
+        return await attempt.ConfigureAwait(false);
+    }
+
+    private async Task<DiaryRememberedUnlockResult> UnlockRememberedCoreAsync(
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        byte[]? diaryKey = null;
+        await _custodyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (IsUnlocked)
+            {
+                return DiaryRememberedUnlockResult.Success;
+            }
+
+            if (_meta is null)
+            {
+                return DiaryRememberedUnlockResult.NoEncryption;
+            }
+
+            var bookId = await ResolveBookIdAsync(cancellationToken).ConfigureAwait(false);
+            if (bookId == Guid.Empty)
+            {
+                // No real book id, no AAD binding, no attempt (M5).
+                return DiaryRememberedUnlockResult.TransientFailure;
+            }
+
+            var retrieved = await _custody!
+                .TryRetrieveAsync(bookId, _meta.KeyVersion, cancellationToken)
+                .ConfigureAwait(false);
+            switch (retrieved.Outcome)
+            {
+                case DiaryKeyCustodyRetrieveOutcome.NotEnabled:
+                    return DiaryRememberedUnlockResult.NotEnabled;
+                case DiaryKeyCustodyRetrieveOutcome.Suspended:
+                    return DiaryRememberedUnlockResult.Suspended;
+                case DiaryKeyCustodyRetrieveOutcome.NoSecureLockScreen:
+                    return DiaryRememberedUnlockResult.NoSecureLockScreen;
+                case DiaryKeyCustodyRetrieveOutcome.Unsupported:
+                    return DiaryRememberedUnlockResult.Unsupported;
+                case DiaryKeyCustodyRetrieveOutcome.TransientFailure:
+                    // H2: custody was retained; the password entry
+                    // that follows self-heals it.
+                    _rememberedSelfHealPending = true;
+                    return DiaryRememberedUnlockResult.TransientFailure;
+                case DiaryKeyCustodyRetrieveOutcome.PermanentlyInvalidated:
+                    _rememberedSelfHealPending = false;
+                    _rememberedInvalidatedNoticePending = true;
+                    return DiaryRememberedUnlockResult.PermanentlyInvalidated;
+            }
+
+            diaryKey = retrieved.DiaryKey;
+            if (diaryKey is null || diaryKey.Length != DiaryKeyMaterial.DiaryKeySizeBytes)
+            {
+                if (diaryKey is not null)
+                {
+                    CryptographicOperations.ZeroMemory(diaryKey);
+                    diaryKey = null;
+                }
+
+                await _custody.ClearAsync(
+                    cancellationToken, DiaryKeyCustodyClearReason.VerificationMismatch)
+                    .ConfigureAwait(false);
+                _rememberedSelfHealPending = false;
+                _rememberedInvalidatedNoticePending = true;
+                return DiaryRememberedUnlockResult.PermanentlyInvalidated;
+            }
+
+            if (_material is null)
+            {
+                // Corrupt meta row: the unwrapped key cannot be
+                // verified, so it must not enter the session — but
+                // custody did nothing wrong, so nothing is cleared
+                // (M1: not a permanent-invalidation class).
+                CryptographicOperations.ZeroMemory(diaryKey);
+                diaryKey = null;
+                return DiaryRememberedUnlockResult.TransientFailure;
+            }
+
+            // §2.1: the verification blob is the second gate — it
+            // proves this is the CURRENT meta's Diary Key, which is
+            // what stops a revived old wrapped blob.
+            if (!DiaryKeyMaterial.VerifyVerificationBlob(diaryKey, _material.VerificationBlob))
+            {
+                CryptographicOperations.ZeroMemory(diaryKey);
+                diaryKey = null;
+                await _custody.ClearAsync(
+                    cancellationToken, DiaryKeyCustodyClearReason.VerificationMismatch)
+                    .ConfigureAwait(false);
+                _rememberedSelfHealPending = false;
+                _rememberedInvalidatedNoticePending = true;
+                return DiaryRememberedUnlockResult.PermanentlyInvalidated;
+            }
+
+            if (Interlocked.Read(ref _generation) != generation)
+            {
+                // M4: a manual lock / disable / close landed while
+                // the unwrap was in flight. Discard, stay locked,
+                // clear nothing (the suspension stands).
+                CryptographicOperations.ZeroMemory(diaryKey);
+                diaryKey = null;
+                return DiaryRememberedUnlockResult.Discarded;
+            }
+
+            // Same entry path as a password unlock; the throttle is
+            // neither consulted nor recorded (plan §2.3).
+            _rememberedSelfHealPending = false;
+            SetUnlockedKey(diaryKey);
+            diaryKey = null;
+            return DiaryRememberedUnlockResult.Success;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (diaryKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(diaryKey);
+            }
+
+            // M1: an unexpected custody/IO failure is transient.
+            return DiaryRememberedUnlockResult.TransientFailure;
+        }
+        finally
+        {
+            _custodyGate.Release();
+        }
+    }
+
+    public bool VerifyPassword(string password)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        if (_material is null || _diaryKey is null)
+        {
+            return false;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (now < _nextUnlockAllowedAt)
+        {
+            return false;
+        }
+
+        // M7: derive the candidate and compare against the session
+        // key; the candidate is always zeroed and the session key,
+        // activity clock and suspension are untouched.
+        var candidate = DiaryKeyMaterial.Unlock(_material, password);
+        if (candidate is null)
+        {
+            Throttle.RecordFailure();
+            _nextUnlockAllowedAt = now + Throttle.CurrentDelay;
+            return false;
+        }
+
+        try
+        {
+            if (!CryptographicOperations.FixedTimeEquals(candidate, _diaryKey))
+            {
+                Throttle.RecordFailure();
+                _nextUnlockAllowedAt = now + Throttle.CurrentDelay;
+                return false;
+            }
+
+            Throttle.RecordSuccess();
+            _nextUnlockAllowedAt = DateTimeOffset.MinValue;
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(candidate);
+        }
+    }
+
+    public async Task<EnableRememberedUnlockResult> EnableRememberedUnlockAsync(
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        if (_custody is null || !_custody.IsSupported)
+        {
+            return EnableRememberedUnlockResult.Unsupported;
+        }
+
+        if (_meta is null || _diaryKey is null)
+        {
+            return EnableRememberedUnlockResult.NotUnlocked;
+        }
+
+        // E6: enabling is a protection downgrade, so it always
+        // re-verifies the diary password even in an unlocked session.
+        if (!VerifyPassword(password))
+        {
+            return EnableRememberedUnlockResult.WrongPassword;
+        }
+
+        var bookId = await ResolveBookIdAsync(cancellationToken).ConfigureAwait(false);
+        if (bookId == Guid.Empty)
+        {
+            return EnableRememberedUnlockResult.TransientFailure;
+        }
+
+        // M7 trust boundary: custody receives a copy; the copy is
+        // zeroed here as soon as the store call returns.
+        var generation = Interlocked.Read(ref _generation);
+        var copy = (byte[])_diaryKey.Clone();
+        await _custodyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Interlocked.Read(ref _generation) != generation || _diaryKey is null)
+            {
+                // A lock/disable superseded this enable while it
+                // queued behind an attempt: do not resurrect
+                // remembered unlock behind the manual lock.
+                return EnableRememberedUnlockResult.TransientFailure;
+            }
+
+            var result = await _custody
+                .StoreAsync(bookId, _meta.KeyVersion, copy, cancellationToken)
+                .ConfigureAwait(false);
+            return result switch
+            {
+                DiaryKeyCustodyStoreResult.Stored => EnableRememberedUnlockResult.Enabled,
+                DiaryKeyCustodyStoreResult.Unsupported => EnableRememberedUnlockResult.Unsupported,
+                DiaryKeyCustodyStoreResult.NoSecureLockScreen =>
+                    EnableRememberedUnlockResult.NoSecureLockScreen,
+                DiaryKeyCustodyStoreResult.SoftwareKeyRefused =>
+                    EnableRememberedUnlockResult.SoftwareKeyRefused,
+                _ => EnableRememberedUnlockResult.TransientFailure,
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return EnableRememberedUnlockResult.TransientFailure;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+            _custodyGate.Release();
+        }
+    }
+
+    public async Task DisableRememberedUnlockAsync(CancellationToken cancellationToken = default)
+    {
+        // Supersede any in-flight attempt before waiting for the
+        // gate, so its late result is discarded (M4).
+        Interlocked.Increment(ref _generation);
+        _rememberedSelfHealPending = false;
+        await ClearCustodySerializedAsync(
+            DiaryKeyCustodyClearReason.SwitchDisabled, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ClearRememberedUnlockAsync(
+        CancellationToken cancellationToken = default,
+        DiaryKeyCustodyClearReason reason = DiaryKeyCustodyClearReason.CloseEncryption)
+    {
+        Interlocked.Increment(ref _generation);
+        _rememberedSelfHealPending = false;
+        await ClearCustodySerializedAsync(reason, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> SuspendRememberedUnlockAsync(
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _generation);
+        // H2 boundary: a manual/M2 suspension cancels any pending
+        // self-heal — the password entry that lifts the suspension
+        // must not rebuild custody behind the manual lock.
+        _rememberedSelfHealPending = false;
+        if (_custody is null || !_custody.IsSupported)
+        {
+            return true;
+        }
+
+        var operation = SuspendCoreAsync(cancellationToken);
+        var finished = await Task.WhenAny(
+            operation, Task.Delay(RememberedUnlockTimeout)).ConfigureAwait(false);
+        if (finished != operation)
+        {
+            // Bounded wait (M3/M4): report persistence failure so the
+            // lock coordinator degrades to clearing custody; the
+            // queued suspension still runs serialized afterwards.
+            _ = operation.ContinueWith(
+                static t => _ = t.Exception,
+                TaskContinuationOptions.OnlyOnFaulted);
+            return false;
+        }
+
+        return await operation.ConfigureAwait(false);
+    }
+
+    private async Task<bool> SuspendCoreAsync(CancellationToken cancellationToken)
+    {
+        // Deliberately NOT behind the session custody gate: a
+        // manual lock must persist its suspension while a one-tap
+        // unwrap is still in flight (the generation bump already
+        // discards that attempt). Custody's own gate orders this
+        // against store/clear.
+        try
+        {
+            return await _custody!.SetSuspendedAsync(true, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task ClearCustodySerializedAsync(
+        DiaryKeyCustodyClearReason reason,
+        CancellationToken cancellationToken)
+    {
+        if (_custody is null || !_custody.IsSupported)
+        {
+            return;
+        }
+
+        var operation = ClearCoreAsync(reason, cancellationToken);
+        var finished = await Task.WhenAny(
+            operation, Task.Delay(RememberedUnlockTimeout)).ConfigureAwait(false);
+        if (finished != operation)
+        {
+            _ = operation.ContinueWith(
+                static t => _ = t.Exception,
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+    }
+
+    private async Task ClearCoreAsync(
+        DiaryKeyCustodyClearReason reason,
+        CancellationToken cancellationToken)
+    {
+        // Not behind the session custody gate, for the same reason
+        // as SuspendCoreAsync: disable/close must land while an
+        // unwrap is in flight; the generation bump discards it.
+        try
+        {
+            await _custody!.ClearAsync(cancellationToken, reason).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best effort: orphan cleanup retries on the next cold
+            // start / meta reload.
+        }
+    }
+
+    private async Task ClearOrphanCustodyAsync(CancellationToken cancellationToken)
+    {
+        if (_custody is null || !_custody.IsSupported)
+        {
+            return;
+        }
+
+        await ClearCustodySerializedAsync(
+            DiaryKeyCustodyClearReason.OrphanCleanup, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Review H2 self-heal: re-store custody after a hardened
+    /// retrieval failure + successful password unlock. The trust
+    /// basis is the just-completed password verification (E6
+    /// grade); the user already had remembered unlock on, so this
+    /// is not a silent downgrade. A failed re-store turns the
+    /// switch honestly off (custody cleared) instead of leaving a
+    /// zombie On. Bounded and best-effort: never fails the unlock.
+    /// </summary>
+    private async Task SelfHealRememberedUnlockAsync(CancellationToken cancellationToken)
+    {
+        if (_custody is null || !_custody.IsSupported || _meta is null || _diaryKey is null)
+        {
+            return;
+        }
+
+        LogRememberedDiagnostic("custody: self-heal triggered");
+        var operation = SelfHealCoreAsync(cancellationToken);
+        var finished = await Task.WhenAny(
+            operation, Task.Delay(RememberedUnlockTimeout)).ConfigureAwait(false);
+        if (finished != operation)
+        {
+            _ = operation.ContinueWith(
+                static t => _ = t.Exception,
+                TaskContinuationOptions.OnlyOnFaulted);
+            LogRememberedDiagnostic("custody: self-heal result=Timeout");
+        }
+    }
+
+    private async Task SelfHealCoreAsync(CancellationToken cancellationToken)
+    {
+        var bookId = await ResolveBookIdAsync(cancellationToken).ConfigureAwait(false);
+        if (bookId == Guid.Empty || _meta is null || _diaryKey is null)
+        {
+            LogRememberedDiagnostic("custody: self-heal result=TransientFailure");
+            return;
+        }
+
+        var copy = (byte[])_diaryKey.Clone();
+        await _custodyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_diaryKey is null)
+            {
+                // Locked again while queued: do not rebuild behind
+                // the lock; the next failure + password entry heals.
+                LogRememberedDiagnostic("custody: self-heal result=Discarded");
+                return;
+            }
+
+            var result = await _custody!
+                .StoreAsync(bookId, _meta.KeyVersion, copy, cancellationToken)
+                .ConfigureAwait(false);
+            LogRememberedDiagnostic($"custody: self-heal result={result}");
+            if (result != DiaryKeyCustodyStoreResult.Stored)
+            {
+                // Honest off: no zombie switch.
+                await _custody.ClearAsync(
+                    cancellationToken, DiaryKeyCustodyClearReason.SelfHealRebuild)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogRememberedDiagnostic(
+                $"custody: self-heal result=TransientFailure exception={ex.GetType().FullName}");
+            try
+            {
+                await _custody!.ClearAsync(
+                    cancellationToken, DiaryKeyCustodyClearReason.SelfHealRebuild)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best effort; state reads fail closed regardless.
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+            _custodyGate.Release();
+        }
+    }
+
+    private async Task ClearSuspensionAfterPasswordUnlockAsync(CancellationToken cancellationToken)
+    {
+        if (_custody is null || !_custody.IsSupported)
+        {
+            return;
+        }
+
+        // Bounded: a hung custody operation must never hang a
+        // successful password unlock. The queued clear still runs
+        // serialized afterwards; until it lands the suspension
+        // stands (fail closed).
+        var operation = ClearSuspensionCoreAsync(cancellationToken);
+        var finished = await Task.WhenAny(
+            operation, Task.Delay(RememberedUnlockTimeout)).ConfigureAwait(false);
+        if (finished != operation)
+        {
+            _ = operation.ContinueWith(
+                static t => _ = t.Exception,
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+    }
+
+    private async Task ClearSuspensionCoreAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            // False (no secure lock screen yet, or IO failure) keeps
+            // the suspension — fail closed, retry on the next
+            // password unlock.
+            await _custody!.SetSuspendedAsync(false, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Never fail a password unlock over suspension bookkeeping.
+        }
+    }
+
+    private async Task<Guid> ResolveBookIdAsync(CancellationToken cancellationToken)
+    {
+        if (_defaultBookIdProvider is null)
+        {
+            return Guid.Empty;
+        }
+
+        try
+        {
+            return await _defaultBookIdProvider(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Guid.Empty;
+        }
+    }
+
+
     private byte[] RequireKey()
     {
         return _diaryKey ?? throw new InvalidOperationException("The diary is locked.");
@@ -320,6 +997,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
     private void SetUnlockedKey(byte[] diaryKey)
     {
+        Interlocked.Increment(ref _generation);
         if (_diaryKey is not null)
         {
             CryptographicOperations.ZeroMemory(_diaryKey);

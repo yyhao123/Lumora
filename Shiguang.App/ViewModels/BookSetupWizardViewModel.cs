@@ -4,6 +4,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 
@@ -84,6 +85,25 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _errorMessage = string.Empty;
 
+    /// <summary>
+    /// "记住解锁，冷启动自动进入" checkbox (F2). The wizard is the
+    /// NEW-book path, so it defaults checked per the approved E1
+    /// policy, with the downgrade disclosure resident beside it;
+    /// unticking creates the book without remembered unlock. The
+    /// management page's existing-user setup form defaults
+    /// unchecked instead.
+    /// </summary>
+    [ObservableProperty]
+    private bool _rememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
+
+    /// <summary>
+    /// Which disclosure narrative to show beside the checkbox:
+    /// Windows DPAPI gets its own wording plus the separate
+    /// weaker-tier sentence (review M8). Defaults from the OS;
+    /// settable for tests.
+    /// </summary>
+    public bool UseWindowsDpapiDisclosure { get; set; } = OperatingSystem.IsWindows();
+
     public BookSetupWizardViewModel(
         IDiaryRepository repository,
         ISettingsService settings,
@@ -148,6 +168,26 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
 
     public bool HasError => ErrorMessage.Length > 0;
 
+    /// <summary>
+    /// Checkbox + disclosure visibility: supported platforms only,
+    /// and collapsed together with the disclosure area while the
+    /// password is empty (a plaintext book has nothing to remember).
+    /// </summary>
+    public bool ShowRememberUnlockOption =>
+        _session.IsRememberedUnlockSupported && HasPasswordInput;
+
+    /// <summary>Enable disclosure beside the checkbox (plan §五.1 frozen copy).</summary>
+    public string RememberedDisclosureText => Localizer.GetString(
+        UseWindowsDpapiDisclosure
+            ? "Book.Remembered.DisclosureDesktop"
+            : "Book.Remembered.Disclosure");
+
+    /// <summary>The separate DPAPI weaker-tier sentence (review M8); desktop only.</summary>
+    public string RememberedDpapiDisclosureText =>
+        Localizer.GetString("Book.Remembered.DpapiDisclosure");
+
+    public bool ShowRememberedDpapiDisclosure => UseWindowsDpapiDisclosure;
+
     // Frozen copy (DiaryEncryptionCopy) — the same three forget wordings
     // and scope disclosure the management setup section shows.
     public string ForgetMainCopy => DiaryEncryptionCopy.ForgetIsUnrecoverable;
@@ -177,6 +217,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         Password = string.Empty;
         PasswordConfirm = string.Empty;
         ForgetAcknowledged = false;
+        RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
         ShowPassword = false;
         SetError(string.Empty);
         IsOpen = true;
@@ -330,6 +371,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
             await _repository.RenameBookAsync(_bookId, name).ConfigureAwait(true);
 
             var encrypted = HasPasswordInput;
+            string? rememberedNotice = null;
             if (encrypted)
             {
                 var result = await _service
@@ -349,16 +391,38 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
                 // Same trigger as the management setup section: setting
                 // the password starts one background bulk job.
                 StartBulkJobFireAndForget();
+
+                // F2: generate the wrapped key in the same step the
+                // disclosure was shown, now that the meta row has
+                // landed and the session is unlocked. Failure
+                // degrades to not-remembered with an explicit
+                // notice; the book creation is never rolled back.
+                if (RememberUnlock && _session.IsRememberedUnlockSupported)
+                {
+                    var enableResult = await _session
+                        .EnableRememberedUnlockAsync(Password)
+                        .ConfigureAwait(true);
+                    if (enableResult != EnableRememberedUnlockResult.Enabled)
+                    {
+                        rememberedNotice = Localizer.GetFormatString(
+                            "Book.Remembered.SetupFailed",
+                            DiaryEncryptionViewModel.RememberedEnableFailureText(
+                                Localizer, enableResult));
+                    }
+                }
             }
 
             await _settings.SetAsync(SettingKeys.BookSetupWizardCompleted, true).ConfigureAwait(true);
             Password = string.Empty;
             PasswordConfirm = string.Empty;
             ForgetAcknowledged = false;
+            RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
             ShowPassword = false;
             IsOpen = false;
-            ToastRequested?.Invoke(Localizer.GetString(
-                encrypted ? "Book.Wizard.CreatedEncrypted" : "Book.Wizard.CreatedPlaintext"));
+            var createdToast = Localizer.GetString(
+                encrypted ? "Book.Wizard.CreatedEncrypted" : "Book.Wizard.CreatedPlaintext");
+            ToastRequested?.Invoke(
+                rememberedNotice is null ? createdToast : createdToast + " " + rememberedNotice);
             Completed?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
@@ -385,6 +449,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         Password = string.Empty;
         PasswordConfirm = string.Empty;
         ForgetAcknowledged = false;
+        RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
         ShowPassword = false;
         IsOpen = false;
     }
@@ -424,6 +489,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StrengthLabel));
         OnPropertyChanged(nameof(StrengthSegments));
         OnPropertyChanged(nameof(CanCreate));
+        OnPropertyChanged(nameof(ShowRememberUnlockOption));
         if (value.Length == 0)
         {
             // Collapsing the disclosure also drops the tick, so a

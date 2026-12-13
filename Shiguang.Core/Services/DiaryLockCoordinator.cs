@@ -1,5 +1,20 @@
 namespace Shiguang.Core.Services;
 
+/// <summary>
+/// Why a lock was requested (remembered unlock, review M3): the
+/// distinction is semantic, not cosmetic — a manual lock suspends
+/// remembered unlock until the password is entered once, an
+/// automatic lock never does.
+/// </summary>
+public enum DiaryLockReason
+{
+    /// <summary>Idle timeout, background grace, countdown: never suspends remembered unlock.</summary>
+    Auto,
+
+    /// <summary>The user's explicit "lock now": persists the remembered-unlock suspension before locking.</summary>
+    Manual,
+}
+
 /// <summary>Outcome of a lock request through <see cref="IDiaryLockCoordinator"/>.</summary>
 public enum DiaryLockOutcome
 {
@@ -99,6 +114,14 @@ public interface IDiaryLockCoordinator
     void ThrowIfLockCancellationRequested();
 
     /// <summary>
+    /// Reason of the currently deferred lock (review M3): the
+    /// deferred retry must carry the original reason, with Manual
+    /// winning any merge. Read by the shell gate's retry
+    /// subscription when <see cref="PendingLockRetryRequested"/> fires.
+    /// </summary>
+    DiaryLockReason DeferredLockReason { get; }
+
+    /// <summary>
     /// The editor reports a save completed (manual or auto): clears the
     /// dirty-deferral and asks any deferred lock to retry.
     /// </summary>
@@ -115,6 +138,7 @@ public interface IDiaryLockCoordinator
     /// </summary>
     Task<DiaryLockOutcome> RequestLockAsync(
         DiaryEncryption.IDiaryEncryptionSession session,
+        DiaryLockReason reason = DiaryLockReason.Auto,
         CancellationToken cancellationToken = default);
 }
 
@@ -128,6 +152,14 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
     private CancellationTokenSource? _cancelInFlight;
     private TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task<DiaryLockOutcome>? _inFlightLock;
+    private DiaryLockReason _deferredReason = DiaryLockReason.Auto;
+
+    // Single-flight merge state (review M3): a Manual request that
+    // joins an in-flight Auto lock upgrades the flight — the
+    // suspension is persisted before the lock lands if the flight
+    // has not locked yet, and immediately after if it just has.
+    private bool _manualMergeRequested;
+    private bool _suspensionDoneForFlight;
 
     public bool IsLocking
     {
@@ -137,6 +169,11 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
     public bool IsLockDeferred
     {
         get { lock (_gate) { return _deferred; } }
+    }
+
+    public DiaryLockReason DeferredLockReason
+    {
+        get { lock (_gate) { return _deferredReason; } }
     }
 
     public Func<bool>? IsDirtyProvider { get; set; }
@@ -236,6 +273,7 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
     /// </summary>
     public Task<DiaryLockOutcome> RequestLockAsync(
         DiaryEncryption.IDiaryEncryptionSession session,
+        DiaryLockReason reason = DiaryLockReason.Auto,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -244,8 +282,20 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
         {
             if (_inFlightLock is { IsCompleted: false } inFlight)
             {
+                // M3 single-flight merge: Manual wins. The flight
+                // checks this flag before locking (and once more
+                // before completing), so the suspension is never
+                // dropped by joining an automatic lock.
+                if (reason == DiaryLockReason.Manual)
+                {
+                    _manualMergeRequested = true;
+                }
+
                 return inFlight;
             }
+
+            _manualMergeRequested = false;
+            _suspensionDoneForFlight = false;
 
             // Reserve the slot before running the procedure: its
             // synchronous head raises LockDeferred / StateChanged,
@@ -256,19 +306,30 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
             _inFlightLock = completion.Task;
         }
 
-        _ = CompleteLockAsync(completion, session, cancellationToken);
+        _ = CompleteLockAsync(completion, session, reason, cancellationToken);
         return completion.Task;
     }
 
     private async Task CompleteLockAsync(
         TaskCompletionSource<DiaryLockOutcome> completion,
         DiaryEncryption.IDiaryEncryptionSession session,
+        DiaryLockReason reason,
         CancellationToken cancellationToken)
     {
         try
         {
-            completion.TrySetResult(
-                await RequestLockCoreAsync(session, cancellationToken).ConfigureAwait(false));
+            var outcome = await RequestLockCoreAsync(session, reason, cancellationToken)
+                .ConfigureAwait(false);
+            // A Manual request that merged after the flight had
+            // already locked still suspends before any caller sees
+            // completion (M3: AlreadyLocked/deferred/manual intent
+            // always suspends).
+            if (EffectiveReason(reason) == DiaryLockReason.Manual && !SuspensionDone)
+            {
+                await SuspendOrClearAsync(session, cancellationToken).ConfigureAwait(false);
+            }
+
+            completion.TrySetResult(outcome);
         }
         catch (Exception ex)
         {
@@ -276,13 +337,83 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
         }
     }
 
+    private DiaryLockReason EffectiveReason(DiaryLockReason reason)
+    {
+        lock (_gate)
+        {
+            return reason == DiaryLockReason.Manual || _manualMergeRequested
+                ? DiaryLockReason.Manual
+                : DiaryLockReason.Auto;
+        }
+    }
+
+    private bool SuspensionDone
+    {
+        get { lock (_gate) { return _suspensionDoneForFlight; } }
+    }
+
+    /// <summary>
+    /// M3: persist the suspension (fsync) BEFORE the lock lands;
+    /// persistence failure degrades to clearing custody entirely —
+    /// never pretend a suspension holds that did not reach disk.
+    /// </summary>
+    private async Task SuspendOrClearAsync(
+        DiaryEncryption.IDiaryEncryptionSession session,
+        CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (_suspensionDoneForFlight)
+            {
+                return;
+            }
+
+            _suspensionDoneForFlight = true;
+        }
+
+        var persisted = false;
+        try
+        {
+            persisted = await session.SuspendRememberedUnlockAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            persisted = false;
+        }
+
+        if (!persisted)
+        {
+            try
+            {
+                await session.ClearRememberedUnlockAsync(
+                    cancellationToken,
+                    Shiguang.Core.Platform.DiaryKeyCustodyClearReason.SuspensionPersistFailureDegrade)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // The lock itself must still proceed.
+            }
+        }
+    }
+
     private async Task<DiaryLockOutcome> RequestLockCoreAsync(
         DiaryEncryption.IDiaryEncryptionSession session,
+        DiaryLockReason reason,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!session.IsUnlocked)
         {
+            // M3: the manual intent was expressed even though the
+            // diary is already locked — suspend all the same (this
+            // is also what supersedes an in-flight one-tap attempt).
+            if (EffectiveReason(reason) == DiaryLockReason.Manual)
+            {
+                await SuspendOrClearAsync(session, cancellationToken).ConfigureAwait(false);
+            }
+
             return DiaryLockOutcome.AlreadyLocked;
         }
 
@@ -290,9 +421,25 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
         // completes or the editor closes — with the UI notice.
         if (IsDirtyProvider?.Invoke() == true)
         {
+            var effective = EffectiveReason(reason);
             lock (_gate)
             {
                 _deferred = true;
+                // M3: the deferred retry keeps the original reason;
+                // a manual deferral is never downgraded by a later
+                // automatic one.
+                if (effective == DiaryLockReason.Manual)
+                {
+                    _deferredReason = DiaryLockReason.Manual;
+                }
+            }
+
+            if (effective == DiaryLockReason.Manual)
+            {
+                // Suspend now, not when the deferred lock finally
+                // lands: the intent is expressed and a kill in
+                // between must not resurrect automatic entry.
+                await SuspendOrClearAsync(session, cancellationToken).ConfigureAwait(false);
             }
 
             LockDeferred?.Invoke(this, DiaryEncryption.DiaryEncryptionCopy.LockDeferredForUnsavedContent);
@@ -327,11 +474,21 @@ public sealed class DiaryLockCoordinator : IDiaryLockCoordinator
 
                 cts?.Cancel();
                 lock (_gate) { _deferred = false; }
+                if (EffectiveReason(reason) == DiaryLockReason.Manual)
+                {
+                    await SuspendOrClearAsync(session, cancellationToken).ConfigureAwait(false);
+                }
+
                 session.Lock();
                 return DiaryLockOutcome.LockedAfterSaveTimeout;
             }
 
             lock (_gate) { _deferred = false; }
+            if (EffectiveReason(reason) == DiaryLockReason.Manual)
+            {
+                await SuspendOrClearAsync(session, cancellationToken).ConfigureAwait(false);
+            }
+
             session.Lock();
             return DiaryLockOutcome.Locked;
         }

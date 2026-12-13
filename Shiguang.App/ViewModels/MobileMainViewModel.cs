@@ -47,6 +47,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private readonly BookGateCoordinator _bookGate;
 
+    // Remembered unlock (F1): the cold-start attempt is deferred
+    // while the PIN overlay is up and runs the moment the PIN
+    // passes, so the login page never flashes between PIN and
+    // automatic entry (fixed order, plan §七).
+    private bool _coldAttemptDeferredForPin;
+
     [ObservableProperty]
     private int _selectedTab;
 
@@ -209,6 +215,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 or nameof(AppLockViewModel.IsInitialized))
             {
                 NotifyBookGateChanged();
+                if (!AppLock.IsLocked && _coldAttemptDeferredForPin)
+                {
+                    _coldAttemptDeferredForPin = false;
+                    _ = RunDeferredColdAttemptAsync();
+                }
             }
         };
 
@@ -1269,6 +1280,83 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// The one cold-start remembered attempt: it only changes the
+    /// session lock state, and the caller's locked/unlocked
+    /// branches load or present accordingly. The gate reads
+    /// Unknown throughout, so nothing flashes.
+    /// </summary>
+    private async Task<bool> RunColdAttemptThenCheckLockedAsync()
+    {
+        await _bookGate.TryColdStartRememberedUnlockAsync();
+        NotifyBookGateChanged();
+        return _bookGate.State == BookGateState.Locked;
+    }
+
+    /// <summary>
+    /// After the cold attempt and the surface loads: a queued
+    /// pending intent executes on success (fixed order ends with
+    /// pending), and a login round that was presented before the
+    /// attempt refreshes its remembered state / expiry line.
+    /// </summary>
+    private async Task CompleteColdAttemptPresentationAsync()
+    {
+        if (_bookGate.State == BookGateState.Unlocked && _bookGate.Pending is not null)
+        {
+            await OnBookLoginSucceededAsync();
+        }
+        else if (_bookGate.State == BookGateState.Locked && _bookGate.IsPresenting && BookLogin is not null)
+        {
+            await BookLogin.BeginRoundAsync();
+        }
+
+        NotifyBookGateChanged();
+    }
+
+    /// <summary>
+    /// PIN passed after a deferred cold attempt: run the attempt
+    /// now (gate Unknown throughout, no login flash), then load or
+    /// present exactly like the non-PIN startup path.
+    /// </summary>
+    private async Task RunDeferredColdAttemptAsync()
+    {
+        try
+        {
+            await RunColdAttemptThenCheckLockedAsync();
+            if (_bookGate.State == BookGateState.Locked)
+            {
+                ClearDiaryDerivedState();
+                if (SelectedTab != ProfileTabIndex && !_bookGate.IsPresenting)
+                {
+                    SubmitBookIntent(new BookUnlockIntent(
+                        BookUnlockIntentKind.ShowBookTab, SourceForTab(SelectedTab),
+                        TargetTab: SelectedTab));
+                }
+
+                await Profile.RefreshAsync();
+            }
+            else
+            {
+                await RefreshDiarySurfaceAsync();
+                await RefreshFavoritesSurfaceAsync();
+                if (Diary.IsReviewSegment)
+                {
+                    await LoadReviewSurfaceAsync();
+                }
+
+                await LoadStatisticsSurfaceAsync();
+                await Profile.RefreshAsync();
+            }
+
+            await CompleteColdAttemptPresentationAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.RunDeferredColdAttemptAsync", ex);
+            NotifyBookGateChanged();
+        }
+    }
+
     private async Task InitializeAsync()
     {
         // Same contract as the desktop shell: startup data-load failures are
@@ -1295,7 +1383,20 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 IsBookSetupWizardOpen = true;
             }
 
-            if (_bookGate.State == BookGateState.Locked)
+            // Remembered unlock (plan §2.3/§七 fixed order):
+            // initialization blank -> PIN -> one cold-start attempt
+            // -> success straight in / failure to the login page ->
+            // pending. While the PIN is up the gate stays Unknown
+            // and the attempt is deferred to the PIN-pass moment;
+            // only non-book surfaces load underneath.
+            if (AppLock.IsLocked && _bookGate.IsColdRememberedAttemptPending)
+            {
+                _coldAttemptDeferredForPin = true;
+                await Categories.LoadAsync();
+                await Profile.RefreshAsync();
+                await Reminders.LoadAsync();
+            }
+            else if (await RunColdAttemptThenCheckLockedAsync())
             {
                 // Whole-book login (D1): no diary surface loads at
                 // all; the profile loads nickname/book name only.
@@ -1324,6 +1425,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 await Profile.RefreshAsync();
                 await Reminders.LoadAsync();
             }
+
+            if (!_coldAttemptDeferredForPin)
+            {
+                await CompleteColdAttemptPresentationAsync();
+            }
+
             EditorStatus.Update(DiaryEditor.GetStatus());
             // A platform capability that degraded at bootstrap (review
             // item #2) stays visible in the status line instead of

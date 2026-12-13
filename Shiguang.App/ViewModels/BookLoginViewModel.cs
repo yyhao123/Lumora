@@ -44,6 +44,20 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _bookName = string.Empty;
 
+    // Remembered unlock (F1): when enabled and not suspended the
+    // round opens in the one-tap state (primary one-tap button,
+    // secondary password entry); the password form is one tap away
+    // and can return. The invalidated notice shows only after a
+    // permanent invalidation (review M1).
+    [ObservableProperty]
+    private bool _rememberedAvailable;
+
+    [ObservableProperty]
+    private bool _showPasswordForm = true;
+
+    [ObservableProperty]
+    private bool _showRememberedInvalidatedNotice;
+
     public BookLoginViewModel(
         IDiaryEncryptionSession session,
         IFuXLocalizer? localizer = null,
@@ -70,6 +84,19 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
     /// footer; design notes C3).
     /// </summary>
     public bool CanSubmit => !IsBusy && !HasWait;
+
+    /// <summary>One-tap state: remembered unlock is available and the password form is folded away.</summary>
+    public bool ShowRememberedUnlock => RememberedAvailable && !ShowPasswordForm;
+
+    /// <summary>Return-to-one-tap entry, shown only while the password form is folded out.</summary>
+    public bool ShowRememberedReturn => RememberedAvailable && ShowPasswordForm;
+
+    /// <summary>
+    /// One-tap is never blocked by the password throttle (plan §三:
+    /// there is nothing to guess); only an in-flight submission
+    /// disables it.
+    /// </summary>
+    public bool CanUnlockRemembered => !IsBusy && RememberedAvailable;
 
     /// <summary>Two-locks explanation (D3), frozen copy shared with the management page.</summary>
     public string PinLockCopy => DiaryEncryptionCopy.PinAndDiaryPasswordAreDifferentLocks;
@@ -98,7 +125,24 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(CanSubmit));
     }
 
-    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanSubmit));
+    partial void OnIsBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanSubmit));
+        OnPropertyChanged(nameof(CanUnlockRemembered));
+    }
+
+    partial void OnRememberedAvailableChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowRememberedUnlock));
+        OnPropertyChanged(nameof(ShowRememberedReturn));
+        OnPropertyChanged(nameof(CanUnlockRemembered));
+    }
+
+    partial void OnShowPasswordFormChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowRememberedUnlock));
+        OnPropertyChanged(nameof(ShowRememberedReturn));
+    }
 
     partial void OnBookNameChanged(string value) => OnPropertyChanged(nameof(TitleText));
 
@@ -121,6 +165,21 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
             var book = await _repository.GetDefaultBookAsync().ConfigureAwait(false);
             BookName = book.Name;
         }
+
+        // M1: the expiry line belongs to permanent invalidation
+        // only, shown once on the first login round after it.
+        ShowRememberedInvalidatedNotice = _session.RememberedUnlockInvalidatedNoticePending;
+        if (ShowRememberedInvalidatedNotice)
+        {
+            _session.ConsumeRememberedUnlockInvalidatedNotice();
+        }
+
+        var remembered = await _session.GetRememberedUnlockStateAsync().ConfigureAwait(false);
+        RememberedAvailable = remembered.CanAttemptUnlock;
+        // Automatic/one-tap entry is the primary state after an
+        // auto-lock; a suspended or disabled remembered unlock
+        // opens straight on the password form.
+        ShowPasswordForm = !RememberedAvailable;
     }
 
     /// <summary>Ends a round without unlocking (back / tab switch / background): no typed password survives.</summary>
@@ -131,10 +190,95 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
         ErrorMessage = string.Empty;
         WaitText = string.Empty;
         ShowPassword = false;
+        ShowRememberedInvalidatedNotice = false;
     }
 
     [RelayCommand]
     private void ToggleShowPassword() => ShowPassword = !ShowPassword;
+
+    /// <summary>Secondary entry from the one-tap state: fold out the password form.</summary>
+    [RelayCommand]
+    private void UsePassword()
+    {
+        ErrorMessage = string.Empty;
+        ShowPasswordForm = true;
+    }
+
+    /// <summary>Back from the password form to the one-tap state.</summary>
+    [RelayCommand]
+    private void UseRemembered()
+    {
+        ErrorMessage = string.Empty;
+        ShowPasswordForm = false;
+    }
+
+    [RelayCommand]
+    private async Task UnlockRememberedAsync()
+    {
+        await UnlockRememberedCoreAsync();
+    }
+
+    /// <summary>
+    /// One one-tap attempt, single-flight like the password
+    /// submission and sharing its pending-freeze signal. Permanent
+    /// invalidation switches to the password form with the expiry
+    /// line; transient failure keeps the one-tap state (nothing was
+    /// cleared) and still offers the password entry.
+    /// </summary>
+    public async Task<DiaryRememberedUnlockResult> UnlockRememberedCoreAsync()
+    {
+        if (IsBusy)
+        {
+            return DiaryRememberedUnlockResult.TransientFailure;
+        }
+
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        SubmissionStateChanged?.Invoke(true);
+        try
+        {
+            var result = await _session.UnlockRememberedAsync();
+            switch (result)
+            {
+                case DiaryRememberedUnlockResult.Success:
+                    Password = string.Empty;
+                    ErrorMessage = string.Empty;
+                    WaitText = string.Empty;
+                    ShowRememberedInvalidatedNotice = false;
+                    UnlockSucceeded?.Invoke();
+                    break;
+                case DiaryRememberedUnlockResult.PermanentlyInvalidated:
+                    RememberedAvailable = false;
+                    ShowPasswordForm = true;
+                    ShowRememberedInvalidatedNotice = true;
+                    _session.ConsumeRememberedUnlockInvalidatedNotice();
+                    break;
+                case DiaryRememberedUnlockResult.NoSecureLockScreen:
+                    RememberedAvailable = false;
+                    ShowPasswordForm = true;
+                    ErrorMessage = Localizer.GetString("Book.Login.RememberedNoSecureLockScreen");
+                    break;
+                case DiaryRememberedUnlockResult.Suspended:
+                case DiaryRememberedUnlockResult.NotEnabled:
+                case DiaryRememberedUnlockResult.Unsupported:
+                case DiaryRememberedUnlockResult.NoEncryption:
+                    RememberedAvailable = false;
+                    ShowPasswordForm = true;
+                    break;
+                default:
+                    // Transient / discarded: keep one-tap available.
+                    ErrorMessage = Localizer.GetString("Book.Login.RememberedTransientFailed");
+                    break;
+            }
+
+            return result;
+        }
+        finally
+        {
+            IsBusy = false;
+            SubmissionStateChanged?.Invoke(false);
+        }
+    }
 
     [RelayCommand]
     private async Task SubmitAsync()

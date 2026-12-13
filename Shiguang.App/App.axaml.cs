@@ -116,7 +116,7 @@ public partial class App : Application
                         && diaryLockCoordinator is not null
                         && diarySession.IsAutoLockDue(DateTimeOffset.UtcNow))
                     {
-                        _ = diaryLockCoordinator.RequestLockAsync(diarySession);
+                        _ = diaryLockCoordinator.RequestLockAsync(diarySession, DiaryLockReason.Auto);
                     }
                 };
             }
@@ -252,7 +252,7 @@ public partial class App : Application
                         && coordinator is not null
                         && diarySession.IsAutoLockDue(DateTimeOffset.UtcNow))
                     {
-                        _ = coordinator.RequestLockAsync(diarySession);
+                        _ = coordinator.RequestLockAsync(diarySession, DiaryLockReason.Auto);
                     }
                 }
                 catch
