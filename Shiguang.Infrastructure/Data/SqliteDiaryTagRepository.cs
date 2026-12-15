@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -72,10 +73,19 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
         command.CommandText = "INSERT OR IGNORE INTO DiaryEntryTags (EntryId, TagId) VALUES ($entryId, $tagId);";
         command.Parameters.AddWithValue("$entryId", entryId.ToString());
         command.Parameters.AddWithValue("$tagId", tagId.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var assigned = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         // Tag names are part of the search index document for the entry.
         await SearchIndexUpdater.SyncEntryAsync(connection, entryId, cancellationToken).ConfigureAwait(false);
+
+        // Sync journal: tags ride inside the entry payload, so a
+        // tag-set change dirties the entry (no tag tombstones).
+        if (assigned > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+                entryId.ToString("D").ToLowerInvariant(), "entry-tags",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task RemoveAsync(Guid entryId, Guid tagId, CancellationToken cancellationToken = default)
@@ -85,9 +95,16 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
         command.CommandText = "DELETE FROM DiaryEntryTags WHERE EntryId = $entryId AND TagId = $tagId;";
         command.Parameters.AddWithValue("$entryId", entryId.ToString());
         command.Parameters.AddWithValue("$tagId", tagId.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var removed = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await SearchIndexUpdater.SyncEntryAsync(connection, entryId, cancellationToken).ConfigureAwait(false);
+
+        if (removed > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+                entryId.ToString("D").ToLowerInvariant(), "entry-tags",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagNamesByEntryAsync(CancellationToken cancellationToken = default)

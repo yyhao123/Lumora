@@ -131,6 +131,7 @@ public partial class App : Application
                 {
                     DataContext = mainViewModel
                 };
+                WireDesktopCloseSync(desktop.MainWindow);
                 CrashLog.Step("desktop MainWindow created");
             }
             else if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
@@ -194,6 +195,57 @@ public partial class App : Application
             CrashLog.Step("MobileMainView creation failed; showing crash fallback view");
             return new CrashView(BuildCrashMessage(ex));
         }
+    }
+
+    /// <summary>
+    /// Desktop app-close sync trigger (plan M12/M14, B4 wiring;
+    /// mobile already fires it on backgrounding): the first
+    /// close is cancelled while an enabled, unlocked session
+    /// flushes pending changes, capped at 20 s so closing never
+    /// hangs — checkpointed pushes keep partial progress, and
+    /// anything left stays dirty for the next open. Locked or
+    /// disabled sessions close immediately (M14: no sync
+    /// network while locked).
+    /// </summary>
+    private void WireDesktopCloseSync(Window mainWindow)
+    {
+        var closeSyncDone = false;
+        mainWindow.Closing += (_, e) =>
+        {
+            if (closeSyncDone)
+            {
+                return;
+            }
+
+            var coordinator = _serviceProvider
+                ?.GetService<Services.SyncCoordinator>();
+            if (coordinator is not { IsEnabled: true })
+            {
+                return;
+            }
+
+            e.Cancel = true;
+            _ = FlushThenCloseAsync();
+
+            async Task FlushThenCloseAsync()
+            {
+                try
+                {
+                    using var timeout = new CancellationTokenSource(
+                        TimeSpan.FromSeconds(20));
+                    await coordinator.NotifyAppCloseAsync(timeout.Token);
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.WriteCrash("desktop close sync", ex);
+                }
+                finally
+                {
+                    closeSyncDone = true;
+                    mainWindow.Close();
+                }
+            }
+        };
     }
 
     private void ShowFallback(Exception exception)

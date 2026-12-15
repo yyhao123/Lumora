@@ -11,6 +11,21 @@
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <!-- HTTP handler explicitly pinned, not left to the
+         runtime default, for any plain-HTTP use. NOTE
+         (2026-12-15 device evidence): WebDAV sync does NOT
+         use this handler — AndroidMessageHandler wraps
+         HttpURLConnection, whose method whitelist rejects
+         MKCOL/PROPFIND locally, so WebDavClientAdapter pins
+         SocketsHttpHandler explicitly. Android 7+ apps do
+         NOT trust user-installed CAs by default and this app
+         ships no networkSecurityConfig, so a LAN NAS with a
+         self-signed certificate FAILS validation on either
+         handler — self-signed support is an open product
+         decision. INTERNET permission is declared in
+         Properties/AndroidManifest.xml (Release builds do
+         not add it automatically — 2026-12-06 lesson). -->
+    <AndroidHttpClientHandlerType>Xamarin.Android.Net.AndroidMessageHandler</AndroidHttpClientHandlerType>
   </PropertyGroup>
 
   <ItemGroup>

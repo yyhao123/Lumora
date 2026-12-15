@@ -312,6 +312,70 @@ public interface IDiaryEncryptionSession
     /// mismatch, unknown key version — never unauthenticated plaintext.
     /// </summary>
     string DecryptContent(Guid entryId, string envelopeBase64);
+
+    // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
+    // The sync key (HKDF domain shiguang/diary-sync/v1) is derived
+    // inside the session from the Diary Key, used for exactly one
+    // HMAC, and zeroed; it never leaves the session, is never an
+    // encryption key, and exists only while unlocked. Callers get
+    // hashes, never key material.
+
+    /// <summary>Semantic hash (base64url) of a canonical payload under a sync label. Throws while locked.</summary>
+    string ComputeSyncSemanticHash(string label, ReadOnlySpan<byte> canonicalPayload);
+
+    /// <summary>Manifest HMAC (base64url) over the canonical manifest bytes. Throws while locked.</summary>
+    string ComputeSyncManifestHmac(ReadOnlySpan<byte> canonicalManifestBytes);
+
+    /// <summary>Key fingerprint for the join flow (freeze 3). Throws while locked.</summary>
+    string SyncKeyFingerprint { get; }
+
+    /// <summary>
+    /// WebDAV join, empty-book arm (freeze 3 case 2): verifies
+    /// <paramref name="password"/> unwraps the server library's
+    /// key material AND that the unwrapped key's fingerprint
+    /// equals <paramref name="expectedKeyFingerprint"/>, then
+    /// replaces the local meta row and swaps the session key.
+    /// The caller must have established the local book is empty
+    /// (no entries) — entries encrypted under the discarded
+    /// local key would become unreadable. Remembered-unlock
+    /// custody wraps the OLD key, so it is cleared. A wrong
+    /// password changes nothing on either side.
+    /// </summary>
+    Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Password-changed-elsewhere alignment (freeze 3): verifies
+    /// <paramref name="password"/> unwraps the manifest's newer
+    /// key material to the SAME Diary Key this session holds,
+    /// then replaces the local meta row so the new password
+    /// becomes this device's password. The session key does not
+    /// change; remembered unlock (which wraps the key, not the
+    /// password) stays valid. Changing a password never revokes
+    /// already-joined devices — this is alignment, not revocation.
+    /// </summary>
+    Task<DiaryKeyAdoptionResult> AlignKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Outcome of a sync key-material adoption/alignment attempt.</summary>
+public enum DiaryKeyAdoptionResult
+{
+    Adopted,
+    WrongPassword,
+
+    /// <summary>Unwrapped key is not the library key the marker names (or not this session's key, for alignment).</summary>
+    KeyMismatch,
+
+    /// <summary>Material is malformed (bad KDF parameters / unsupported format or key version).</summary>
+    InvalidMaterial,
+
+    NotUnlocked,
 }
 
 /// <summary>Outcome of enabling remembered unlock (password verification + custody store).</summary>

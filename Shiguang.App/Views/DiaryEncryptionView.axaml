@@ -253,6 +253,9 @@
                    FontSize="12" TextWrapping="Wrap"
                    Foreground="{DynamicResource SgTextMuted}"
                    IsVisible="{Binding ShowRememberedUnlockSection}" />
+        <TextBlock Text="{Binding SyncNoRevokeNoteText}"
+                   FontSize="12" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgTextMuted}" />
         <StackPanel Spacing="7">
           <TextBlock Text="{localize:Loc Diary.Encryption.CurrentPassword}"
                      FontSize="13" FontWeight="SemiBold"

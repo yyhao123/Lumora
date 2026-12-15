@@ -1,0 +1,36 @@
+using System.Text.Json.Serialization;
+
+namespace Shiguang.Core.Sync;
+
+/// <summary>
+/// Source-generated JSON metadata for the sync domain (plan §一:
+/// all sync serialization goes through a
+/// <see cref="JsonSerializerContext"/> so own-code IL2026 stays
+/// zero under trimming; no reflection-based JsonSerializer calls
+/// for sync DTOs, ever). Every new sync DTO is added here.
+/// </summary>
+[JsonSerializable(typeof(SyncObjectDescriptor))]
+[JsonSerializable(typeof(SyncTombstoneRecord))]
+[JsonSerializable(typeof(SyncConflictRecord))]
+[JsonSerializable(typeof(SyncResolvedConflictKey))]
+[JsonSerializable(typeof(SyncKeyMaterial))]
+[JsonSerializable(typeof(SyncLibraryMarker))]
+[JsonSerializable(typeof(List<SyncObjectDescriptor>))]
+[JsonSerializable(typeof(List<SyncTombstoneRecord>))]
+[JsonSerializable(typeof(List<SyncConflictRecord>))]
+[JsonSerializable(typeof(List<SyncResolvedConflictKey>))]
+[JsonSerializable(typeof(WebDavCredentialBlob))]
+[JsonSerializable(typeof(SyncEntryPayload))]
+[JsonSerializable(typeof(SyncTemplatePayload))]
+[JsonSerializable(typeof(SyncCategoryPayload))]
+[JsonSerializable(typeof(SyncBookPayload))]
+[JsonSerializable(typeof(SyncSettingPayload))]
+[JsonSerializable(typeof(SyncDefaultTemplatePayload))]
+[JsonSerializable(typeof(SyncAttachmentRef))]
+[JsonSerializable(typeof(SyncEncryptionInfo))]
+[JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(List<SyncAttachmentRef>))]
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+public sealed partial class SyncJsonContext : JsonSerializerContext;

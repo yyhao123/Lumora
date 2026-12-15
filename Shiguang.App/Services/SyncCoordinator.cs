@@ -1,0 +1,670 @@
+using Shiguang.App.Diagnostics;
+using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Sync;
+
+namespace Shiguang.App.Services;
+
+/// <summary>Outcome of the configure step (probe + custody + join assessment).</summary>
+public sealed record SyncConfigureResult(
+    bool Success,
+    WebDavProbeResult? Probe,
+    SyncJoinAssessment? Assessment,
+    WebDavErrorKind? ErrorKind,
+    string? ErrorDetail);
+
+/// <summary>
+/// Owns the WebDAV sync engine's lifecycle in the app (B3):
+/// builds the transport from custody credentials, runs the
+/// capability probe during configuration, and wires the
+/// triggers — app open/close, debounced edits (60 s quiet /
+/// 2 min interval, enforced by the engine), manual, and
+/// unlock-resume (M14: manual lock pauses, unlock补一轮）.
+/// Sync runs only in an unlocked session and only when the
+/// user enabled it; there is no polling of the server (the
+/// debounce timer only reads the local pending count).
+/// </summary>
+public sealed class SyncCoordinator : IDisposable
+{
+    private readonly ISyncLocalStore _store;
+    private readonly IDiaryEncryptionSession _session;
+    private readonly IWebDavCredentialCustodyService _custody;
+    private readonly IWebDavRequestGate _gate;
+    private readonly string _noBackupDirectory;
+    private readonly Func<WebDavCredentials, bool, IWebDavClient> _clientFactory;
+    private readonly SemaphoreSlim _engineLock = new(1, 1);
+    private SyncEngine? _engine;
+    private WebDavCredentials? _credentials;
+    private bool _allowInsecureHttp;
+    private Timer? _debounceTimer;
+    private bool _initialized;
+    private bool _disposed;
+
+    public SyncCoordinator(
+        ISyncLocalStore store,
+        IDiaryEncryptionSession session,
+        IWebDavCredentialCustodyService custody,
+        IWebDavRequestGate gate,
+        string noBackupDirectory,
+        Func<WebDavCredentials, bool, IWebDavClient> clientFactory)
+    {
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        _custody = custody ?? throw new ArgumentNullException(nameof(custody));
+        _gate = gate ?? throw new ArgumentNullException(nameof(gate));
+        _noBackupDirectory = noBackupDirectory
+            ?? throw new ArgumentNullException(nameof(noBackupDirectory));
+        _clientFactory = clientFactory
+            ?? throw new ArgumentNullException(nameof(clientFactory));
+        _session.StateChanged += OnSessionStateChanged;
+    }
+
+    /// <summary>Raised whenever status-visible state may have changed.</summary>
+    public event EventHandler? StateChanged;
+
+    public bool IsCustodySupported => _custody.IsSupported;
+
+    public bool IsEnabled { get; private set; }
+
+    public bool IsConfigured => _credentials is not null;
+
+    public string? ServerUrl => _credentials?.ServerUrl;
+
+    public string? Username => _credentials?.Username;
+
+    public bool IsSyncing { get; private set; }
+
+    public SyncResult? LastResult { get; private set; }
+
+    /// <summary>
+    /// Loads enabled/credentials state and, when enabled and
+    /// unlocked, runs the app-open round. Called by both shells
+    /// after their own initialization; idempotent.
+    /// </summary>
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        _initialized = true;
+        try
+        {
+            IsEnabled = await _store.GetMetaAsync(
+                SyncMetaKeys.Enabled, cancellationToken).ConfigureAwait(false) == "1";
+            _allowInsecureHttp = await _store.GetMetaAsync(
+                SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
+                .ConfigureAwait(false) == "1";
+            await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+            StartDebounceTimer();
+            Notify();
+            if (IsEnabled && _session.IsUnlocked)
+            {
+                await SyncNowAsync(SyncTrigger.AppOpen, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.InitializeAsync", ex);
+        }
+    }
+
+    /// <summary>App-close / backgrounding trigger (best effort, unlocked only).</summary>
+    public async Task NotifyAppCloseAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsEnabled || !_session.IsUnlocked)
+        {
+            return;
+        }
+
+        await SyncNowAsync(SyncTrigger.AppClose, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> SyncNowAsync(
+        SyncTrigger trigger, CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        IsSyncing = true;
+        Notify();
+        try
+        {
+            var result = await engine.SyncAsync(trigger, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            LastResult = result;
+            if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
+            {
+                _ = engine.MeasureClockSkewAsync(CancellationToken.None);
+            }
+
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.SyncNowAsync", ex);
+            LastResult = new SyncResult(SyncOutcome.Failed, Detail: ex.Message);
+            return LastResult;
+        }
+        finally
+        {
+            IsSyncing = false;
+            Notify();
+        }
+    }
+
+    /// <summary>
+    /// Configure step: assess endpoint, probe capabilities,
+    /// persist credentials in custody + probe bits, then assess
+    /// the join case. Nothing is enabled yet — disclosure and
+    /// the join decision come after (visual spec 03/04 order:
+    /// configure → disclosure → four-way).
+    /// </summary>
+    public async Task<SyncConfigureResult> ConfigureAsync(
+        WebDavCredentials credentials,
+        bool allowInsecureHttp,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        WebDavEndpointAssessment assessment;
+        try
+        {
+            assessment = WebDavEndpointPolicy.Assess(
+                credentials.ServerUrl, credentials.Username, allowInsecureHttp);
+        }
+        catch (WebDavSyncException ex)
+        {
+            return new SyncConfigureResult(false, null, null, ex.Kind, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return new SyncConfigureResult(
+                false, null, null, WebDavErrorKind.ClientError, ex.Message);
+        }
+
+        var client = _clientFactory(credentials, allowInsecureHttp);
+        WebDavErrorKind? probeError = null;
+        var probe = await WebDavCapabilityProbe.RunAsync(
+            client, assessment.ServerBindingFingerprint,
+            errorSink: failure => probeError = failure.Kind,
+            // Per-step probe trail (stage/outcome/status only,
+            // never credentials or the server URL).
+            diagnosticSink: CrashLog.Step,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (probeError is WebDavErrorKind.Unauthorized
+            or WebDavErrorKind.CertificateError)
+        {
+            DisposeClient(client);
+            return new SyncConfigureResult(false, probe, null, probeError, null);
+        }
+
+        if (probe.SetupFailure is { } setupFailure)
+        {
+            // Configuration/path failure before any capability
+            // measurement (e.g. read-only server root): report
+            // the real stage + status, never a tier verdict.
+            DisposeClient(client);
+            return new SyncConfigureResult(
+                false, probe, null, setupFailure.Kind,
+                $"probe-setup:{setupFailure.Stage}:"
+                + (setupFailure.StatusCode?.ToString() ?? "none"));
+        }
+
+        if (probe.RequiresUserDecision)
+        {
+            DisposeClient(client);
+            return new SyncConfigureResult(
+                false, probe, null, probeError, "neither-tier");
+        }
+
+        var stored = await _custody.StoreAsync(credentials, cancellationToken)
+            .ConfigureAwait(false);
+        if (stored != WebDavCredentialStoreResult.Stored)
+        {
+            DisposeClient(client);
+            return new SyncConfigureResult(
+                false, probe, null, null, "custody:" + stored);
+        }
+
+        await _store.SetMetaAsync(SyncMetaKeys.InsecureHttpAcknowledged,
+            allowInsecureHttp ? "1" : null, cancellationToken).ConfigureAwait(false);
+        _allowInsecureHttp = allowInsecureHttp;
+
+        await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            DisposeClient(_engineClient);
+            _credentials = credentials;
+            _engineClient = client;
+            _engine = BuildEngine(client);
+        }
+        finally
+        {
+            _engineLock.Release();
+        }
+
+        await _engine!.SaveProbeResultAsync(probe, cancellationToken)
+            .ConfigureAwait(false);
+        var join = await _engine.AssessJoinAsync(cancellationToken)
+            .ConfigureAwait(false);
+        // Configuration counts as initialization for trigger
+        // purposes: unlock-resume and the debounce timer must
+        // work in the same session that just joined.
+        _initialized = true;
+        StartDebounceTimer();
+        Notify();
+        return new SyncConfigureResult(true, probe, join, null, null);
+    }
+
+    public async Task SetEnabledAsync(
+        bool enabled, CancellationToken cancellationToken = default)
+    {
+        IsEnabled = enabled;
+        await _store.SetMetaAsync(SyncMetaKeys.Enabled,
+            enabled ? "1" : null, cancellationToken).ConfigureAwait(false);
+        Notify();
+    }
+
+    /// <summary>Forget the server: clear custody, disable, drop the binding (local data kept).</summary>
+    public async Task ForgetServerAsync(CancellationToken cancellationToken = default)
+    {
+        await SetEnabledAsync(false, cancellationToken).ConfigureAwait(false);
+        await _custody.ClearAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var key in new[]
+                 {
+                     SyncMetaKeys.LibraryId, SyncMetaKeys.Mode,
+                     SyncMetaKeys.KeyFingerprint, SyncMetaKeys.ManifestWatermark,
+                     SyncMetaKeys.ServerBindingFingerprint,
+                     SyncMetaKeys.ProbeIfMatchEnforced,
+                     SyncMetaKeys.ProbeIfNoneMatchEnforced,
+                     SyncMetaKeys.ProbeStrongETags, SyncMetaKeys.ProbePropFindWorks,
+                     SyncMetaKeys.InsecureHttpAcknowledged,
+                 })
+        {
+            await _store.SetMetaAsync(key, null, cancellationToken).ConfigureAwait(false);
+        }
+
+        await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            DisposeClient(_engineClient);
+            _engineClient = null;
+            _engine = null;
+            _credentials = null;
+        }
+        finally
+        {
+            _engineLock.Release();
+        }
+
+        Notify();
+    }
+
+    public async Task<SyncStatus?> GetStatusAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is not null)
+        {
+            return await engine.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // Not configured: pending/conflict counts still show
+        // (M14 locked display uses the same numbers).
+        return new SyncStatus(
+            PendingCount: await _store.PendingCountAsync(cancellationToken)
+                .ConfigureAwait(false),
+            ConflictCount: (await _store.LoadConflictsAsync(cancellationToken)
+                .ConfigureAwait(false)).Count,
+            LastSyncAt: null, BackoffUntil: null, WaitingForBudget: false,
+            RequestsInWindow: 0, UploadedBytesThisMonth: 0,
+            MissingAttachments: [],
+            Capabilities: new SyncCapabilityInfo(null, null, null, null),
+            PasswordChangedElsewhere: false, KeyMaterialConflict: false,
+            DeviceId: null, LibraryId: null, Mode: null);
+    }
+
+    // ---- engine delegations for the wizard/adjudication UI ----
+
+    public async Task<SyncJoinAssessment?> AssessJoinAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        return engine is null
+            ? null
+            : await engine.AssessJoinAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> InitializeLibraryAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var mode = await DeterminedModeAsync(cancellationToken).ConfigureAwait(false);
+        var result = await engine.InitializeLibraryAsync(
+            mode, await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> JoinEmptyBookAsync(
+        string libraryPassword, CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var result = await engine.JoinEmptyBookAsync(
+            libraryPassword,
+            await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> MergeSameKeyAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var result = await engine.MergeSameKeyAsync(
+            await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> ClearLocalAndJoinAsync(
+        string libraryPassword, CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var result = await engine.ClearLocalAndJoinAsync(
+            libraryPassword,
+            await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> WipeServerAndInitializeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var mode = await DeterminedModeAsync(cancellationToken).ConfigureAwait(false);
+        var result = await engine.WipeServerAndInitializeAsync(
+            mode, await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> AlignPasswordAsync(
+        string newPassword, CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var result = await engine.AlignPasswordAsync(newPassword, cancellationToken)
+            .ConfigureAwait(false);
+        LastResult = result;
+        Notify();
+        return result;
+    }
+
+    public async Task<IReadOnlyList<SyncConflictDetail>> GetConflictDetailsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        return engine is null
+            ? []
+            : await engine.GetConflictDetailsAsync(cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    public async Task<string?> GetConflictBodyAsync(
+        SyncConflictRecord conflict, bool loser,
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        return loser
+            ? await engine.GetConflictLoserBodyAsync(conflict, cancellationToken)
+                .ConfigureAwait(false)
+            : await engine.GetConflictWinnerBodyAsync(conflict, cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    public async Task<SyncResult?> ResolveConflictAsync(
+        SyncConflictRecord conflict, SyncConflictResolution resolution,
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        var result = await engine.ResolveConflictAsync(
+            conflict, resolution, cancellationToken).ConfigureAwait(false);
+        Notify();
+        if (result.Outcome == SyncOutcome.Completed && IsEnabled)
+        {
+            // Push the adjudication (new version / copy) right away.
+            await SyncNowAsync(SyncTrigger.Manual, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    public async Task ResolveExpiredAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> keep,
+        IReadOnlyList<(string ObjectType, string ObjectId)> discard,
+        CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return;
+        }
+
+        await engine.ResolveExpiredAsync(keep, discard, cancellationToken)
+            .ConfigureAwait(false);
+        Notify();
+        await SyncNowAsync(SyncTrigger.Manual, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<SyncObjectSummary>> DescribeObjectsAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> objects,
+        CancellationToken cancellationToken = default) =>
+        _store.DescribeObjectsAsync(objects, cancellationToken);
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _session.StateChanged -= OnSessionStateChanged;
+        _debounceTimer?.Dispose();
+        DisposeClient(_engineClient);
+    }
+
+    private IWebDavClient? _engineClient;
+
+    private SyncEngine BuildEngine(IWebDavClient client)
+    {
+        var engine = new SyncEngine(
+            _store, _session, client,
+            new SyncEngineOptions { NoBackupDirectory = _noBackupDirectory },
+            _gate);
+        engine.StateChanged += (_, _) => Notify();
+        return engine;
+    }
+
+    private async Task<SyncEngine?> EnsureEngineAsync(CancellationToken cancellationToken)
+    {
+        if (_engine is not null)
+        {
+            return _engine;
+        }
+
+        await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_engine is not null)
+            {
+                return _engine;
+            }
+
+            var retrieved = await _custody.TryRetrieveAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (retrieved.Credentials is not { } credentials)
+            {
+                return null;
+            }
+
+            try
+            {
+                _engineClient = _clientFactory(credentials, _allowInsecureHttp);
+            }
+            catch (Exception ex) when (ex is WebDavSyncException or ArgumentException)
+            {
+                // Stored endpoint no longer passes policy (e.g.
+                // http acknowledgement lost): stay unconfigured
+                // rather than reaching the network unassessed.
+                CrashLog.Step("sync: stored endpoint refused by policy");
+                return null;
+            }
+
+            _credentials = credentials;
+            _engine = BuildEngine(_engineClient);
+            return _engine;
+        }
+        finally
+        {
+            _engineLock.Release();
+        }
+    }
+
+    private async Task<string> DeterminedModeAsync(CancellationToken cancellationToken)
+    {
+        // Probe bits persisted at configure time decide the tier
+        // a fresh library records (plan §四: mode is the
+        // library's property, fixed at initialization).
+        var ifMatch = await _store.GetMetaAsync(
+            SyncMetaKeys.ProbeIfMatchEnforced, cancellationToken).ConfigureAwait(false);
+        return ifMatch == "1" ? SyncMode.Central : SyncMode.Sharded;
+    }
+
+    private async Task<string?> BindingFingerprintAsync(CancellationToken cancellationToken)
+    {
+        if (_credentials is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return WebDavEndpointPolicy.Assess(
+                _credentials.ServerUrl, _credentials.Username, _allowInsecureHttp)
+                .ServerBindingFingerprint;
+        }
+        catch (Exception ex) when (ex is WebDavSyncException or ArgumentException)
+        {
+            return await _store.GetMetaAsync(
+                SyncMetaKeys.ServerBindingFingerprint, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task<SyncResult> AfterJoinAsync(
+        SyncResult result, CancellationToken cancellationToken)
+    {
+        LastResult = result;
+        if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
+        {
+            await SetEnabledAsync(true, cancellationToken).ConfigureAwait(false);
+        }
+
+        Notify();
+        return result;
+    }
+
+    private void OnSessionStateChanged(object? sender, EventArgs e)
+    {
+        Notify();
+        if (_session.IsUnlocked && IsEnabled && _initialized)
+        {
+            // M14: manual lock paused sync; unlock补一轮.
+            _ = SyncNowAsync(SyncTrigger.UnlockResume);
+        }
+    }
+
+    private void StartDebounceTimer()
+    {
+        _debounceTimer ??= new Timer(
+            _ => _ = DebounceTickAsync(), null,
+            TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private async Task DebounceTickAsync()
+    {
+        try
+        {
+            if (_disposed || !IsEnabled || !_session.IsUnlocked || IsSyncing)
+            {
+                return;
+            }
+
+            // Local check only — no server polling. The engine
+            // applies the 60 s quiet / 2 min interval policy and
+            // defers when it is too early.
+            var pending = await _store.PendingCountAsync().ConfigureAwait(false);
+            if (pending > 0)
+            {
+                await SyncNowAsync(SyncTrigger.DebouncedEdit).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.DebounceTickAsync", ex);
+        }
+    }
+
+    private void Notify() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    private static void DisposeClient(IWebDavClient? client)
+    {
+        (client as IDisposable)?.Dispose();
+    }
+}

@@ -260,7 +260,7 @@
                     CornerRadius="3.5"
                     Background="{DynamicResource SgTextWeak}" />
             <TextBlock VerticalAlignment="Center"
-                       Text="{localize:Loc Shell.WebDav.NotConfigured}"
+                       Text="{Binding SyncCapsuleText}"
                        FontSize="12"
                        Foreground="{DynamicResource SgTextMuted}" />
           </StackPanel>

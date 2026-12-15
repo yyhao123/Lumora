@@ -1,0 +1,2436 @@
+using System.Globalization;
+using System.Text.Json;
+using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Entities;
+
+namespace Shiguang.Core.Sync;
+
+public enum SyncTrigger
+{
+    Manual,
+    AppOpen,
+    AppClose,
+    DebouncedEdit,
+    UnlockResume,
+}
+
+public enum SyncOutcome
+{
+    Completed,
+    NoChange,
+    LockedPaused,
+    EncryptionGateBlocked,
+    NotInitialized,
+    NotJoined,
+    AlreadyInitialized,
+    KeyMismatch,
+    LibraryInconsistent,
+    UpgradeRequired,
+    IntegrityStopped,
+    ExpiredDevice,
+    Deferred,
+    Backoff,
+    RateLimited,
+    Unauthorized,
+    CertificateUnsupported,
+    WrongLibraryPassword,
+    Failed,
+}
+
+public sealed record SyncResult(
+    SyncOutcome Outcome,
+    int Pushed = 0,
+    int Pulled = 0,
+    int Conflicts = 0,
+    int TombstonesApplied = 0,
+    int GcDeleted = 0,
+    int PendingCount = 0,
+    DateTimeOffset? NextEligibleAt = null,
+    IReadOnlyList<(string ObjectType, string ObjectId)>? SuspectedDeleted = null,
+    string? Detail = null);
+
+/// <summary>Capability bits the B3 wizard/settings must surface (B1 review deviation 4).</summary>
+public sealed record SyncCapabilityInfo(
+    bool? IfMatchEnforced, bool? IfNoneMatchEnforced,
+    bool? StrongETags, bool? PropFindWorks);
+
+/// <summary>Status-page data surface (B3 renders; B2 prepares).</summary>
+public sealed record SyncStatus(
+    int PendingCount,
+    int ConflictCount,
+    DateTimeOffset? LastSyncAt,
+    DateTimeOffset? BackoffUntil,
+    bool WaitingForBudget,
+    int RequestsInWindow,
+    long UploadedBytesThisMonth,
+    IReadOnlyList<SyncMissingAttachment> MissingAttachments,
+    SyncCapabilityInfo Capabilities,
+    bool PasswordChangedElsewhere,
+    bool KeyMaterialConflict,
+    string? DeviceId,
+    string? LibraryId,
+    string? Mode,
+    TimeSpan? ClockSkew = null);
+
+public sealed record SyncEngineOptions
+{
+    /// <summary>No-backup directory holding the DeviceId check copy (M14).</summary>
+    public required string NoBackupDirectory { get; init; }
+
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>Checkpoint: manifest commit every N pushed objects (M12).</summary>
+    public int CheckpointObjectCount { get; init; } = 100;
+
+    /// <summary>Checkpoint: or every this long during a bulk push (M12).</summary>
+    public TimeSpan CheckpointInterval { get; init; } = TimeSpan.FromMinutes(5);
+
+    public int MaxConditionalRetries { get; init; } = 3;
+    public int MaxTransientRetries { get; init; } = 3;
+
+    /// <summary>Injectable delay for transient retries (tests use zero).</summary>
+    public Func<TimeSpan, CancellationToken, Task>? DelayAsync { get; init; }
+
+    /// <summary>
+    /// True when the engine wraps the client with the gate
+    /// itself; false when the production adapter already gates
+    /// with the same gate instance (one spend per request).
+    /// </summary>
+    public bool EngineOwnsGating { get; init; }
+}
+
+/// <summary>
+/// Debounce double-parameter policy (M12, frozen): push only
+/// after 60 s without edits, and at most one push round per
+/// 2 minutes. Manual sync and app-close may cross the
+/// interval; nothing crosses a persisted rate-limit backoff.
+/// </summary>
+public static class SyncDebouncePolicy
+{
+    public static readonly TimeSpan EditQuietPeriod = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan MinimumPushInterval = TimeSpan.FromMinutes(2);
+
+    public static (bool Allowed, DateTimeOffset? NextEligibleAt) Evaluate(
+        SyncTrigger trigger, DateTimeOffset now,
+        DateTimeOffset? lastEditAt, DateTimeOffset? lastPushAt,
+        DateTimeOffset? backoffUntil)
+    {
+        if (backoffUntil is { } backoff && now < backoff)
+        {
+            return (false, backoff);
+        }
+
+        var next = now;
+        if (trigger == SyncTrigger.DebouncedEdit && lastEditAt is { } edit)
+        {
+            var eligible = edit + EditQuietPeriod;
+            if (eligible > next)
+            {
+                next = eligible;
+            }
+        }
+
+        // Manual, app-close, and unlock-resume (M14: 解锁后自动
+        // 补一轮） cross the interval; backoff binds everyone.
+        if (trigger is not (SyncTrigger.Manual or SyncTrigger.AppClose
+                or SyncTrigger.UnlockResume)
+            && lastPushAt is { } push)
+        {
+            var eligible = push + MinimumPushInterval;
+            if (eligible > next)
+            {
+                next = eligible;
+            }
+        }
+
+        return next <= now ? (true, null) : (false, next);
+    }
+}
+
+/// <summary>429/403 backoff: Retry-After wins, else exponential 1 min → 30 min cap + jitter (M12).</summary>
+public static class SyncBackoffPolicy
+{
+    public static readonly TimeSpan BaseDelay = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan MaxDelay = TimeSpan.FromMinutes(30);
+
+    public static TimeSpan Compute(int attempt, TimeSpan? retryAfter, double jitterFraction = 0)
+    {
+        if (retryAfter is { } hint && hint > TimeSpan.Zero)
+        {
+            return hint > MaxDelay ? MaxDelay : hint;
+        }
+
+        var exponential = BaseDelay * Math.Pow(2, Math.Min(attempt, 5));
+        if (exponential > MaxDelay)
+        {
+            exponential = MaxDelay;
+        }
+
+        var jitter = TimeSpan.FromTicks((long)(exponential.Ticks * 0.25 * jitterFraction));
+        return exponential + jitter;
+    }
+}
+
+/// <summary>Thrown internally when remote data fails integrity checks; sync stops, local data untouched.</summary>
+public sealed class SyncIntegrityException(string message) : Exception(message);
+
+/// <summary>
+/// The sync engine (plan §五 B2): pull manifest → three-way
+/// compare → total-order adjudication → push (attachment
+/// blobs → version files → manifest commit point), with
+/// bounded conditional-write retry, checkpointed bulk push,
+/// persisted rate-limit backoff, tombstone horizon /
+/// expired-device判定， server GC with reference counting
+/// and a one-round grace, and unlock-session-only operation
+/// (M14: manual lock pauses, unlock resumes with a round,
+/// pending count stays visible while locked).
+///
+/// Both tiers share this round logic: central adjudicates
+/// against the one manifest, sharded against the S4 merged
+/// view of per-device shards and writes only the own shard
+/// (坚果云定档降级档，2026-12-15 真机探针）.
+/// </summary>
+public sealed partial class SyncEngine
+{
+    private readonly ISyncLocalStore _store;
+    private readonly IDiaryEncryptionSession _session;
+    private readonly IWebDavClient _client;
+    private readonly CentralManifestTransport _transport;
+    private readonly ShardedManifestTransport _shardedTransport;
+    private readonly SyncEngineOptions _options;
+    private readonly IWebDavRequestGate? _gate;
+    private readonly SemaphoreSlim _roundLock = new(1, 1);
+    private bool _gateRestored;
+    private readonly HashSet<string> _ensuredCollections = new(StringComparer.Ordinal);
+
+    // B4 request economy (plan S6② steady state ≈ 3+k+a):
+    // collections once ensured and the library marker once
+    // verified against the local binding are cached for this
+    // engine instance instead of re-spending MKCOL×3 + GET
+    // library.json every round (measured 8 requests per
+    // one-entry writing round, 48 per 30-minute session —
+    // over the §七.8 budget of 40). Any failed round drops
+    // both caches, so server-side changes (wiped marker,
+    // deleted collections) are re-discovered on the next
+    // attempt; a fresh process/configure always re-verifies.
+    private SyncLibraryMarker? _verifiedMarker;
+    private long _pendingUploadedBytes;
+    private int _spendsSinceWindowPersist;
+
+    private void InvalidateServerAssumptions()
+    {
+        _ensuredCollections.Clear();
+        _verifiedMarker = null;
+    }
+
+    public SyncEngine(
+        ISyncLocalStore store,
+        IDiaryEncryptionSession session,
+        IWebDavClient client,
+        SyncEngineOptions options,
+        IWebDavRequestGate? gate = null)
+    {
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        ArgumentNullException.ThrowIfNull(client);
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _gate = gate;
+        _client = options.EngineOwnsGating && gate is not null
+            ? new GatedWebDavClient(client, gate)
+            : client;
+        _transport = new CentralManifestTransport(_client);
+        _shardedTransport = new ShardedManifestTransport(_client);
+        if (_gate is not null)
+        {
+            // Persist the rolling window on every spend (韩峻定：
+            // restart must not reset the self-limit) and surface
+            // the waiting state to the status page.
+            _gate.SpendPersisted = timestamps =>
+            {
+                // B4: persisting on every spend costs a database
+                // open + write transaction per request (measured
+                // dominant in bulk first transfer). Persist every
+                // 25 spends and at round end / 429; a crash loses
+                // at most 24 spends of self-limit accounting,
+                // still far inside the server cap headroom.
+                if (++_spendsSinceWindowPersist >= 25)
+                {
+                    _spendsSinceWindowPersist = 0;
+                    _ = PersistRateWindowAsync(timestamps);
+                }
+            };
+            _gate.WaitingChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        _session.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Raised on lock transitions and budget-wait flips (status page).</summary>
+    public event EventHandler? StateChanged;
+
+    private DateTimeOffset Now => _options.TimeProvider.GetUtcNow();
+
+    // ---- initialization / binding (engine side; B3 wizard UI) ----
+
+    /// <summary>
+    /// Initializes a fresh sync library: create-only
+    /// library.json, then write-back verification of
+    /// libraryId/file hash (B1 review deviation 4: when
+    /// If-None-Match is not enforced the read-back is the only
+    /// protection against a raced initialization), binding
+    /// persisted, first sync round uploads the library.
+    /// </summary>
+    public async Task<SyncResult> InitializeLibraryAsync(
+        string mode = SyncMode.Central,
+        string? serverBindingFingerprint = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_session.IsUnlocked)
+        {
+            return new SyncResult(SyncOutcome.LockedPaused,
+                PendingCount: await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false));
+        }
+
+        var gate = await CheckEncryptionGateAsync(cancellationToken).ConfigureAwait(false);
+        if (gate is not null)
+        {
+            return gate;
+        }
+
+        var existing = await _transport.ReadLibraryMarkerAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return new SyncResult(SyncOutcome.AlreadyInitialized,
+                Detail: "library.json already exists; join decision required.");
+        }
+
+        var marker = new SyncLibraryMarker
+        {
+            LibraryId = Guid.NewGuid().ToString("D").ToLowerInvariant(),
+            KeyFingerprint = _session.SyncKeyFingerprint,
+            Mode = mode,
+        };
+        try
+        {
+            await _transport.WriteLibraryMarkerAsync(marker, cancellationToken)
+                .ConfigureAwait(false);
+            AddUploadedBytes(
+                SyncManifestCodec.SerializeLibraryMarker(marker).Length);
+        }
+        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.PreconditionFailed)
+        {
+            // Lost the initialization race (S5): re-read and let
+            // the caller enter the join decision.
+            return new SyncResult(SyncOutcome.AlreadyInitialized,
+                Detail: "Another device initialized the library first.");
+        }
+
+        // Write-back verification (always; load-bearing when
+        // If-None-Match is unenforced): what is on the server
+        // must be exactly the marker we wrote.
+        var readBack = await _client.GetAsync(SyncLayout.LibraryMarkerPath, cancellationToken)
+            .ConfigureAwait(false);
+        var expectedBytes = SyncManifestCodec.SerializeLibraryMarker(marker);
+        if (!string.Equals(
+                SyncKeyDerivation.Sha256Hex(readBack.Content),
+                SyncKeyDerivation.Sha256Hex(expectedBytes),
+                StringComparison.Ordinal))
+        {
+            return new SyncResult(SyncOutcome.IntegrityStopped,
+                Detail: "library.json read-back does not match what was written.");
+        }
+
+        await BindAsync(marker, serverBindingFingerprint, cancellationToken)
+            .ConfigureAwait(false);
+        return await SyncAsync(SyncTrigger.Manual, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Same-key merge binding (freeze 3 case 3): reads the
+    /// marker, verifies the key fingerprint matches this
+    /// diary, and persists the binding. Different-key and
+    /// empty-book joins are B3 wizard flows.
+    /// </summary>
+    public async Task<SyncResult> AdoptLibraryBindingAsync(
+        string? serverBindingFingerprint = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_session.IsUnlocked)
+        {
+            return new SyncResult(SyncOutcome.LockedPaused);
+        }
+
+        var marker = await _transport.ReadLibraryMarkerAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (marker is null)
+        {
+            return new SyncResult(SyncOutcome.NotInitialized);
+        }
+
+        if (!string.Equals(marker.KeyFingerprint, _session.SyncKeyFingerprint,
+                StringComparison.Ordinal))
+        {
+            return new SyncResult(SyncOutcome.KeyMismatch,
+                Detail: "Server library belongs to a different diary key.");
+        }
+
+        await BindAsync(marker, serverBindingFingerprint, cancellationToken)
+            .ConfigureAwait(false);
+        return new SyncResult(SyncOutcome.Completed);
+    }
+
+    private async Task BindAsync(
+        SyncLibraryMarker marker, string? serverBindingFingerprint,
+        CancellationToken cancellationToken)
+    {
+        await _store.SetMetaAsync(SyncMetaKeys.LibraryId, marker.LibraryId, cancellationToken)
+            .ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.Mode, marker.Mode, cancellationToken)
+            .ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.KeyFingerprint, marker.KeyFingerprint,
+            cancellationToken).ConfigureAwait(false);
+        if (serverBindingFingerprint is not null)
+        {
+            await _store.SetMetaAsync(SyncMetaKeys.ServerBindingFingerprint,
+                serverBindingFingerprint, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Persists probe capability bits for the B3 wizard/settings disclosure.</summary>
+    public async Task SaveProbeResultAsync(
+        WebDavProbeResult result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        // Tri-state bits: unmeasured (null) clears the key so
+        // status reads "unknown", never a fabricated false.
+        await _store.SetMetaAsync(SyncMetaKeys.ProbeIfMatchEnforced,
+            MetaBool(result.IfMatchEnforced), cancellationToken).ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.ProbeIfNoneMatchEnforced,
+            MetaBool(result.IfNoneMatchEnforced), cancellationToken).ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.ProbeStrongETags,
+            MetaBool(result.StrongETags), cancellationToken).ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.ProbePropFindWorks,
+            MetaBool(result.PropFindDepth1Works), cancellationToken).ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.ServerBindingFingerprint,
+            result.ServerBindingFingerprint, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Expired-device confirmation (M10); B3 UI collects keep/discard.</summary>
+    public async Task ResolveExpiredAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> keep,
+        IReadOnlyList<(string ObjectType, string ObjectId)> discard,
+        CancellationToken cancellationToken = default)
+    {
+        await _store.ResolveExpiredObjectsAsync(keep, discard, cancellationToken)
+            .ConfigureAwait(false);
+        var pendingHorizon = await _store.GetMetaAsync(
+            "pendingExpiredHorizon", cancellationToken).ConfigureAwait(false);
+        if (pendingHorizon is not null)
+        {
+            await _store.SetMetaAsync(SyncMetaKeys.TombstoneHorizon, pendingHorizon,
+                cancellationToken).ConfigureAwait(false);
+            await _store.SetMetaAsync("pendingExpiredHorizon", null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    // ---- status ----
+
+    public async Task<SyncStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var month = Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var uploaded = await _store.GetMetaAsync(
+            SyncMetaKeys.UploadedBytesMonth(month), cancellationToken).ConfigureAwait(false);
+        return new SyncStatus(
+            PendingCount: await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false),
+            ConflictCount: (await _store.LoadConflictsAsync(cancellationToken)
+                .ConfigureAwait(false)).Count,
+            LastSyncAt: ParseMetaTime(await _store.GetMetaAsync(
+                SyncMetaKeys.LastSyncAtUtc, cancellationToken).ConfigureAwait(false)),
+            BackoffUntil: ParseMetaTime(await _store.GetMetaAsync(
+                SyncMetaKeys.BackoffUntilUtc, cancellationToken).ConfigureAwait(false)),
+            WaitingForBudget: _gate?.IsWaitingForBudget ?? false,
+            RequestsInWindow: _gate?.RequestsInWindow ?? 0,
+            UploadedBytesThisMonth: long.TryParse(uploaded, out var bytes) ? bytes : 0,
+            MissingAttachments: await _store.GetMissingAttachmentsAsync(cancellationToken)
+                .ConfigureAwait(false),
+            Capabilities: new SyncCapabilityInfo(
+                ParseMetaBool(await _store.GetMetaAsync(SyncMetaKeys.ProbeIfMatchEnforced,
+                    cancellationToken).ConfigureAwait(false)),
+                ParseMetaBool(await _store.GetMetaAsync(SyncMetaKeys.ProbeIfNoneMatchEnforced,
+                    cancellationToken).ConfigureAwait(false)),
+                ParseMetaBool(await _store.GetMetaAsync(SyncMetaKeys.ProbeStrongETags,
+                    cancellationToken).ConfigureAwait(false)),
+                ParseMetaBool(await _store.GetMetaAsync(SyncMetaKeys.ProbePropFindWorks,
+                    cancellationToken).ConfigureAwait(false))),
+            PasswordChangedElsewhere: ParseMetaBool(await _store.GetMetaAsync(
+                SyncMetaKeys.PasswordChangedElsewhere, cancellationToken).ConfigureAwait(false)) == true,
+            KeyMaterialConflict: ParseMetaBool(await _store.GetMetaAsync(
+                SyncMetaKeys.KeyMaterialConflict, cancellationToken).ConfigureAwait(false)) == true,
+            DeviceId: await _store.GetMetaAsync(SyncMetaKeys.DeviceId, cancellationToken)
+                .ConfigureAwait(false),
+            LibraryId: await _store.GetMetaAsync(SyncMetaKeys.LibraryId, cancellationToken)
+                .ConfigureAwait(false),
+            Mode: await _store.GetMetaAsync(SyncMetaKeys.Mode, cancellationToken)
+                .ConfigureAwait(false),
+            ClockSkew: long.TryParse(await _store.GetMetaAsync(
+                    SyncMetaKeys.ClockSkewMinutes, cancellationToken)
+                .ConfigureAwait(false), out var skewMinutes)
+                ? TimeSpan.FromMinutes(skewMinutes)
+                : null);
+    }
+
+    // ---- main round ----
+
+    public async Task<SyncResult> SyncAsync(
+        SyncTrigger trigger,
+        IProgress<SyncBaselineProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        await _roundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await SyncRoundWithRetriesAsync(trigger, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _roundLock.Release();
+        }
+    }
+
+    private async Task<SyncResult> SyncRoundWithRetriesAsync(
+        SyncTrigger trigger, IProgress<SyncBaselineProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        await RestoreRateWindowAsync(cancellationToken).ConfigureAwait(false);
+
+        // Unlock-session only (M14): locked = paused, pending
+        // count visible, zero network requests.
+        if (!_session.IsUnlocked)
+        {
+            return new SyncResult(SyncOutcome.LockedPaused,
+                PendingCount: await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false));
+        }
+
+        var gate = await CheckEncryptionGateAsync(cancellationToken).ConfigureAwait(false);
+        if (gate is not null)
+        {
+            return gate;
+        }
+
+        var backoffUntil = ParseMetaTime(await _store.GetMetaAsync(
+            SyncMetaKeys.BackoffUntilUtc, cancellationToken).ConfigureAwait(false));
+        var lastEdit = ParseMetaTime(await _store.GetMetaAsync(
+            SyncMetaKeys.LastEditAtUtc, cancellationToken).ConfigureAwait(false));
+        var lastPush = ParseMetaTime(await _store.GetMetaAsync(
+            "lastPushAtUtc", cancellationToken).ConfigureAwait(false));
+        var (allowed, nextEligible) = SyncDebouncePolicy.Evaluate(
+            trigger, Now, lastEdit, lastPush, backoffUntil);
+        if (!allowed)
+        {
+            var outcome = backoffUntil is { } b && Now < b
+                ? SyncOutcome.Backoff
+                : SyncOutcome.Deferred;
+            return new SyncResult(outcome,
+                PendingCount: await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false),
+                NextEligibleAt: nextEligible);
+        }
+
+        var conditionalAttempts = 0;
+        var transientAttempts = 0;
+        while (true)
+        {
+            try
+            {
+                SyncResult result;
+                try
+                {
+                    result = await SyncRoundOnceAsync(progress, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Failed round: cached collections/marker may
+                    // no longer match the server; re-discover.
+                    InvalidateServerAssumptions();
+                    throw;
+                }
+                if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
+                {
+                    await _store.SetMetaAsync(SyncMetaKeys.BackoffAttempt, "0",
+                        cancellationToken).ConfigureAwait(false);
+                    await _store.SetMetaAsync(SyncMetaKeys.BackoffUntilUtc, null,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                await FlushUploadedBytesAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                await FlushRateWindowAsync().ConfigureAwait(false);
+                return result;
+            }
+            catch (WebDavSyncException ex) when (
+                ex.Kind == WebDavErrorKind.PreconditionFailed
+                && conditionalAttempts < _options.MaxConditionalRetries)
+            {
+                // Another device committed first: re-read,
+                // re-merge, retry (bounded).
+                conditionalAttempts++;
+            }
+            catch (WebDavSyncException ex) when (
+                ex.Kind is WebDavErrorKind.TooManyRequests or WebDavErrorKind.Forbidden)
+            {
+                // Rate limit (M12): persist backoff, stop the
+                // whole round — no per-file retry storm.
+                var attemptRaw = await _store.GetMetaAsync(
+                    SyncMetaKeys.BackoffAttempt, cancellationToken).ConfigureAwait(false);
+                var attempt = int.TryParse(attemptRaw, out var parsed) ? parsed : 0;
+                var delay = SyncBackoffPolicy.Compute(attempt, ex.RetryAfter,
+                    Random.Shared.NextDouble());
+                var until = Now + delay;
+                await _store.SetMetaAsync(SyncMetaKeys.BackoffAttempt,
+                    (attempt + 1).ToString(CultureInfo.InvariantCulture), cancellationToken)
+                    .ConfigureAwait(false);
+                await _store.SetMetaAsync(SyncMetaKeys.BackoffUntilUtc,
+                    until.ToString("O"), cancellationToken).ConfigureAwait(false);
+                if (_gate is not null)
+                {
+                    await PersistRateWindowAsync(_gate.SnapshotTimestamps())
+                        .ConfigureAwait(false);
+                }
+
+                return new SyncResult(SyncOutcome.RateLimited,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    NextEligibleAt: until,
+                    Detail: $"被服务端限流，{Math.Ceiling(delay.TotalMinutes)} 分钟后自动继续。");
+            }
+            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.Unauthorized)
+            {
+                // 401 never retries; the wizard re-checks the
+                // app password (B3).
+                return new SyncResult(SyncOutcome.Unauthorized,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false));
+            }
+            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.CertificateError)
+            {
+                // Explicit unsupported path for self-signed
+                // servers (B1 review deviation 1).
+                return new SyncResult(SyncOutcome.CertificateUnsupported,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    Detail: "证书验证失败：自签证书服务器暂不支持（Android 默认不信任用户 CA）。");
+            }
+            catch (WebDavSyncException ex) when (
+                ex.Kind is WebDavErrorKind.ServerError or WebDavErrorKind.NetworkError
+                    or WebDavErrorKind.Locked
+                && transientAttempts < _options.MaxTransientRetries)
+            {
+                transientAttempts++;
+                var delay = TimeSpan.FromSeconds(Math.Pow(2, transientAttempts));
+                if (_options.DelayAsync is { } delayAsync)
+                {
+                    await delayAsync(delay, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await Task.Delay(delay, _options.TimeProvider, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (SyncIntegrityException ex)
+            {
+                return new SyncResult(SyncOutcome.IntegrityStopped,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    Detail: ex.Message);
+            }
+            catch (WebDavSyncException ex)
+            {
+                return new SyncResult(SyncOutcome.Failed,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    Detail: ex.Message);
+            }
+        }
+    }
+
+    private async Task<SyncResult?> CheckEncryptionGateAsync(CancellationToken cancellationToken)
+    {
+        // 开启门禁 (M4): HasEncryption and zero plaintext rows;
+        // per-entry assertion happens again at prepare/push.
+        if (!_session.HasEncryption)
+        {
+            return new SyncResult(SyncOutcome.EncryptionGateBlocked,
+                Detail: "尚未设置日记口令，不能开启同步。");
+        }
+
+        var plaintext = await _store.CountPlaintextRowsAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return plaintext > 0
+            ? new SyncResult(SyncOutcome.EncryptionGateBlocked,
+                Detail: $"仍有 {plaintext} 篇未加密，批量加密完成前不能同步。")
+            : null;
+    }
+
+    private async Task<SyncResult> SyncRoundOnceAsync(
+        IProgress<SyncBaselineProgress>? progress, CancellationToken cancellationToken)
+    {
+        var deviceId = await _store.EnsureDeviceIdAsync(
+            _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
+
+        // Local preparation first: baseline + reconciliation
+        // scan are zero-network (M11).
+        var prepared = await _store.PrepareAsync(_session, deviceId, progress, cancellationToken)
+            .ConfigureAwait(false);
+        var localObjects = prepared.Objects.ToDictionary(
+            o => (o.ObjectType, o.ObjectId));
+        var localTombstones = await _store.LoadTombstonesAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var marker = _verifiedMarker
+            ?? await _transport.ReadLibraryMarkerAsync(cancellationToken)
+                .ConfigureAwait(false);
+        var boundLibraryId = await _store.GetMetaAsync(SyncMetaKeys.LibraryId, cancellationToken)
+            .ConfigureAwait(false);
+        if (marker is null)
+        {
+            return new SyncResult(
+                boundLibraryId is null ? SyncOutcome.NotInitialized : SyncOutcome.LibraryInconsistent,
+                PendingCount: await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false),
+                Detail: boundLibraryId is null
+                    ? "同步目录尚未初始化。"
+                    : "已绑定的同步目录标记消失，已停同步。");
+        }
+
+        if (!string.Equals(marker.KeyFingerprint, _session.SyncKeyFingerprint,
+                StringComparison.Ordinal))
+        {
+            return new SyncResult(SyncOutcome.KeyMismatch,
+                Detail: "同步目录属于另一把日记钥匙，拒绝合并。");
+        }
+
+        if (boundLibraryId is null)
+        {
+            return new SyncResult(SyncOutcome.NotJoined,
+                Detail: "同步目录已存在，需要先完成加入判定。");
+        }
+
+        if (!string.Equals(boundLibraryId, marker.LibraryId, StringComparison.Ordinal))
+        {
+            return new SyncResult(SyncOutcome.LibraryInconsistent,
+                Detail: "同步目录与本地绑定不一致，已停同步。");
+        }
+
+        _verifiedMarker = marker;
+
+        // Adjudication view + write predecessor, per tier.
+        // Central: both are the one manifest. Sharded: the
+        // view is the S4 merge of every shard, the predecessor
+        // is this device's own shard (single-writer, §四).
+        var sharded = marker.Mode == SyncMode.Sharded;
+        RemoteManifest? remote;
+        SyncManifest? manifest;
+        IReadOnlyList<SyncObjectDescriptor> shardLosers = [];
+        HashSet<string> roundShardIds = new(StringComparer.Ordinal);
+        var binding = new SyncServerBinding(
+            await _store.GetMetaAsync(SyncMetaKeys.ServerBindingFingerprint, cancellationToken)
+                .ConfigureAwait(false) ?? "",
+            marker.LibraryId, marker.KeyFingerprint, marker.Mode);
+        if (sharded)
+        {
+            var shardSet = await _shardedTransport.ReadAllAsync(deviceId, cancellationToken)
+                .ConfigureAwait(false);
+            var missingShards = await CheckKnownShardsAsync(
+                marker.LibraryId, shardSet, cancellationToken).ConfigureAwait(false);
+            if (missingShards.Count > 0)
+            {
+                // Stale enumeration: adjudicating, writing or
+                // GC-ing over a partial shard set can overwrite
+                // the own shard, misjudge an expired device, or
+                // delete version files a missing shard still
+                // references. Abort retryably, nothing written.
+                return new SyncResult(SyncOutcome.Deferred,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    Detail: "服务端分片列表不完整（已知分片缺失），本轮已推迟重试。");
+            }
+
+            roundShardIds = shardSet.Shards
+                .Select(s => s.Manifest.ShardDeviceId!).ToHashSet(StringComparer.Ordinal);
+            foreach (var shard in shardSet.Shards)
+            {
+                if (!SyncManifestValidator.IsConsistentWithLibrary(
+                        shard.Manifest, marker, binding))
+                {
+                    return new SyncResult(SyncOutcome.LibraryInconsistent,
+                        Detail: "分片与 library.json 不一致，已停同步。");
+                }
+
+                var shardWatermark = await LoadShardWatermarkAsync(
+                    marker.LibraryId, shard.Manifest.ShardDeviceId!, cancellationToken)
+                    .ConfigureAwait(false);
+                var validation = ValidateManifest(
+                    shard.Manifest, shard.FileBytes, shardWatermark);
+                if (validation == ManifestAcceptance.AcceptedReadOnlyUnknownSchema)
+                {
+                    return new SyncResult(SyncOutcome.UpgradeRequired,
+                        Detail: "服务端分片 schema 高于本端支持版本，请升级应用。");
+                }
+
+                if (validation is not ManifestAcceptance.Accepted)
+                {
+                    throw new SyncIntegrityException(
+                        $"Shard integrity check failed: {validation}.");
+                }
+
+                await SaveShardWatermarkAsync(
+                    marker.LibraryId, shard.Manifest.ShardDeviceId!,
+                    new ManifestWatermark(
+                        shard.Manifest.ManifestRevision, shard.FileSha256Hex),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            remote = shardSet.OwnShard;
+            manifest = shardSet.Merged;
+            shardLosers = shardSet.LoserCandidates;
+        }
+        else
+        {
+            remote = await _transport.ReadAsync(cancellationToken).ConfigureAwait(false);
+            manifest = remote?.Manifest;
+            if (manifest is not null)
+            {
+                if (!SyncManifestValidator.IsConsistentWithLibrary(manifest, marker, binding))
+                {
+                    return new SyncResult(SyncOutcome.LibraryInconsistent,
+                        Detail: "manifest 与 library.json 不一致，已停同步。");
+                }
+
+                var watermark = await LoadWatermarkAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                var validation = ValidateManifest(manifest, remote!.FileBytes, watermark);
+                if (validation == ManifestAcceptance.AcceptedReadOnlyUnknownSchema)
+                {
+                    return new SyncResult(SyncOutcome.UpgradeRequired,
+                        Detail: "服务端 manifest schema 高于本端支持版本，请升级应用。");
+                }
+
+                if (validation is not ManifestAcceptance.Accepted)
+                {
+                    throw new SyncIntegrityException(
+                        $"Manifest integrity check failed: {validation}.");
+                }
+
+                await SaveWatermarkAsync(
+                    new ManifestWatermark(manifest.ManifestRevision, remote.FileSha256Hex),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var remoteDescriptors = (manifest?.Descriptors ?? [])
+            .ToDictionary(d => (d.ObjectType, d.ObjectId));
+        var remoteTombstones = (manifest?.Tombstones ?? [])
+            .ToDictionary(t => (t.ObjectType, t.ObjectId));
+        var allTombstones = new Dictionary<(string, string), SyncTombstoneRecord>();
+        foreach (var tombstone in remoteTombstones.Values.Concat(localTombstones))
+        {
+            var key = (tombstone.ObjectType, tombstone.ObjectId);
+            if (!allTombstones.TryGetValue(key, out var existing)
+                || tombstone.DeletedHlc > existing.DeletedHlc)
+            {
+                allTombstones[key] = tombstone;
+            }
+        }
+
+        // Expired-device判定 (M10): horizon advanced past what
+        // this device has seen, and locally-synced objects are
+        // absent from the manifest with no tombstone to check —
+        // suspected already permanently deleted elsewhere.
+        var localHorizon = long.TryParse(await _store.GetMetaAsync(
+            SyncMetaKeys.TombstoneHorizon, cancellationToken).ConfigureAwait(false),
+            out var parsedHorizon) ? parsedHorizon : 0;
+        var remoteHorizon = manifest?.TombstoneHorizon ?? 0;
+        if (remoteHorizon > localHorizon)
+        {
+            var suspected = localObjects.Values
+                .Where(o => o.LastSyncedHash is not null
+                            && !remoteDescriptors.ContainsKey((o.ObjectType, o.ObjectId))
+                            && !allTombstones.ContainsKey((o.ObjectType, o.ObjectId)))
+                .Select(o => (o.ObjectType, o.ObjectId)).ToList();
+            if (suspected.Count > 0)
+            {
+                await _store.SetMetaAsync("pendingExpiredHorizon",
+                    remoteHorizon.ToString(CultureInfo.InvariantCulture), cancellationToken)
+                    .ConfigureAwait(false);
+                return new SyncResult(SyncOutcome.ExpiredDevice,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    SuspectedDeleted: suspected,
+                    Detail: "本机离线过久，部分对象疑似已被其他设备彻底删除，需确认后继续。");
+            }
+        }
+
+        // ---- adjudication ----
+        var finalDescriptors = new Dictionary<(string, string), SyncObjectDescriptor>(
+            remoteDescriptors);
+        var pushes = new List<LocalSyncObject>();
+        var pulls = new List<SyncObjectDescriptor>();
+        var alignBaselines = new List<SyncObjectDescriptor>();
+        var newConflicts = new List<SyncConflictRecord>();
+        var tombstonesToApply = new List<SyncTombstoneRecord>();
+        var resolvedKeys = (manifest?.ResolvedConflicts ?? [])
+            .Select(k => (k.ObjectType, k.ObjectId, k.WinnerHash, k.LoserHash)).ToHashSet();
+        var existingConflicts = (manifest?.Conflicts ?? [])
+            .Where(c => !resolvedKeys.Contains(
+                (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash))).ToList();
+
+        // Reconciliation for deletions around the journal: a
+        // synced object whose local row is gone (and no
+        // tombstone yet) is a local permanent deletion, not a
+        // pull candidate — resurrecting it would undo the
+        // user's delete.
+        var stateSnapshots = await _store.LoadSyncStatesAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var snapshot in stateSnapshots)
+        {
+            var key = (snapshot.ObjectType, snapshot.ObjectId);
+            if (snapshot.LastSyncedHash is not null
+                && !localObjects.ContainsKey(key)
+                && !allTombstones.ContainsKey(key)
+                && snapshot.ObjectType is SyncObjectType.Entry
+                    or SyncObjectType.Category or SyncObjectType.Template)
+            {
+                allTombstones[key] = new SyncTombstoneRecord
+                {
+                    ObjectType = snapshot.ObjectType,
+                    ObjectId = snapshot.ObjectId,
+                    LastHash = snapshot.LastSyncedHash,
+                    DeletedHlc = Math.Max(
+                        HybridLogicalClock.FromWallClock(Now),
+                        remoteDescriptors.TryGetValue(key, out var rd) ? rd.EditHlc : 0),
+                    DeviceId = deviceId,
+                };
+            }
+        }
+
+        var allKeys = localObjects.Keys
+            .Union(remoteDescriptors.Keys)
+            .Union(allTombstones.Keys).ToList();
+        foreach (var key in allKeys)
+        {
+            localObjects.TryGetValue(key, out var local);
+            remoteDescriptors.TryGetValue(key, out var remoteDescriptor);
+
+            if (allTombstones.TryGetValue(key, out var tombstone))
+            {
+                // Terminal (S3/M9): outranks total order. A
+                // concurrent local edit survives only as a
+                // conflict record (its version file is uploaded
+                // below before the local row goes).
+                finalDescriptors.Remove(key);
+                if (local is not null)
+                {
+                    if (local.Dirty
+                        && !string.Equals(local.SemanticHash, tombstone.LastHash,
+                            StringComparison.Ordinal)
+                        && local.LastSyncedHash is not null)
+                    {
+                        newConflicts.Add(new SyncConflictRecord
+                        {
+                            ObjectType = key.Item1,
+                            ObjectId = key.Item2,
+                            WinnerHash = tombstone.LastHash ?? "",
+                            LoserHash = local.SemanticHash,
+                            LoserDeviceId = deviceId,
+                            LoserTitle = local.Title,
+                            DetectedHlc = Math.Max(local.EditHlc, tombstone.DeletedHlc),
+                            LoserPayload = local.InlinePayload,
+                        });
+                        pushes.Add(local); // retain loser version file
+                    }
+
+                    tombstonesToApply.Add(tombstone);
+                }
+                else if (!remoteTombstones.ContainsKey(key))
+                {
+                    // Local tombstone, object already absent
+                    // locally: nothing to apply.
+                }
+
+                continue;
+            }
+
+            if (local is null && remoteDescriptor is not null)
+            {
+                pulls.Add(remoteDescriptor);
+                continue;
+            }
+
+            if (local is not null && remoteDescriptor is null)
+            {
+                if (local.LastSyncedHash is null)
+                {
+                    pushes.Add(local);
+                }
+                else
+                {
+                    // Synced before, absent remotely, no
+                    // tombstone, horizon did not advance: the
+                    // manifest lost a descriptor it once had.
+                    // Never silently delete or re-upload.
+                    throw new SyncIntegrityException(
+                        $"Object {key.Item1}/{key.Item2} vanished from the manifest without a tombstone.");
+                }
+
+                continue;
+            }
+
+            if (local is null || remoteDescriptor is null)
+            {
+                continue;
+            }
+
+            var classification = SyncMergeCore.Classify(
+                local.SemanticHash, local.LastSyncedHash, remoteDescriptor.SemanticHash);
+            switch (classification)
+            {
+                case MergeClassification.NoChange:
+                    if (local.Dirty)
+                    {
+                        // Dirty but hash-identical to baseline:
+                        // semantic suppression, align only.
+                        alignBaselines.Add(remoteDescriptor);
+                    }
+
+                    break;
+                case MergeClassification.FastForwardPush:
+                    pushes.Add(local);
+                    break;
+                case MergeClassification.FastForwardPull:
+                    pulls.Add(remoteDescriptor);
+                    break;
+                case MergeClassification.ConvergedBothChanged:
+                    alignBaselines.Add(remoteDescriptor);
+                    break;
+                case MergeClassification.Conflict:
+                {
+                    var localDescriptor = local.ToDescriptor();
+                    var winner = SyncMergeCore.Winner(localDescriptor, remoteDescriptor);
+                    var localWins = ReferenceEquals(winner, localDescriptor);
+                    var loser = localWins ? remoteDescriptor : localDescriptor;
+                    newConflicts.Add(new SyncConflictRecord
+                    {
+                        ObjectType = key.Item1,
+                        ObjectId = key.Item2,
+                        WinnerHash = winner.SemanticHash,
+                        LoserHash = loser.SemanticHash,
+                        LoserDeviceId = loser.DeviceId,
+                        LoserTitle = localWins ? null : local.Title,
+                        DetectedHlc = Math.Max(local.EditHlc, remoteDescriptor.EditHlc),
+                        // B3: small-object losers have no version
+                        // file; retain the inline payload so the
+                        // adjudication UI can restore them.
+                        LoserPayload = loser.Payload,
+                    });
+                    if (localWins)
+                    {
+                        pushes.Add(local);
+                    }
+                    else
+                    {
+                        // Retain the local loser version file
+                        // before applying the winner.
+                        pushes.Add(local);
+                        pulls.Add(remoteDescriptor);
+                        finalDescriptors[key] = remoteDescriptor;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        // Sharded tier (S4): non-winner authored candidates are
+        // conflict losers even when this device never edited
+        // the object — without this, a third device would see
+        // the winner and silently lose the other version.
+        // Baseline/local-identical candidates are ancestors in
+        // effect, not conflicts; tombstoned objects stay
+        // terminal-handled above.
+        foreach (var loser in shardLosers)
+        {
+            var key = (loser.ObjectType, loser.ObjectId);
+            if (allTombstones.ContainsKey(key)
+                || !remoteDescriptors.TryGetValue(key, out var winner))
+            {
+                continue;
+            }
+
+            localObjects.TryGetValue(key, out var localObject);
+            if (string.Equals(loser.SemanticHash, localObject?.LastSyncedHash,
+                    StringComparison.Ordinal)
+                || string.Equals(loser.SemanticHash, localObject?.SemanticHash,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            newConflicts.Add(new SyncConflictRecord
+            {
+                ObjectType = loser.ObjectType,
+                ObjectId = loser.ObjectId,
+                WinnerHash = winner.SemanticHash,
+                LoserHash = loser.SemanticHash,
+                LoserDeviceId = loser.DeviceId,
+                DetectedHlc = Math.Max(winner.EditHlc, loser.EditHlc),
+                LoserPayload = loser.Payload,
+            });
+        }
+
+        // Dedupe conflicts against existing/resolved (S2).
+        var conflictKeys = existingConflicts
+            .Select(c => (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash)).ToHashSet();
+        newConflicts = newConflicts
+            .Where(c => !conflictKeys.Contains(
+                            (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash))
+                        && !resolvedKeys.Contains(
+                            (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash)))
+            .GroupBy(c => (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash))
+            .Select(g => g.First()).ToList();
+        // Loser titles render in the conflict list without
+        // decrypting (B3); fetch the remote loser's title when
+        // the local winner path left it unknown.
+        for (var i = 0; i < newConflicts.Count; i++)
+        {
+            var conflict = newConflicts[i];
+            if (conflict.LoserTitle is null
+                && conflict.LoserPayload is { ValueKind: JsonValueKind.Object } inline
+                && inline.TryGetProperty("name", out var nameElement)
+                && nameElement.ValueKind == JsonValueKind.String)
+            {
+                newConflicts[i] = conflict = conflict with
+                {
+                    LoserTitle = nameElement.GetString(),
+                };
+            }
+            if (conflict.ObjectType == SyncObjectType.Entry
+                && conflict.LoserTitle is null
+                && Guid.TryParse(conflict.ObjectId, out var conflictEntryId))
+            {
+                try
+                {
+                    var loserBytes = await _client.GetAsync(
+                        SyncLayout.EntryVersionPath(conflictEntryId, conflict.LoserHash),
+                        cancellationToken).ConfigureAwait(false);
+                    var loserPayload = JsonSerializer.Deserialize(
+                        loserBytes.Content, SyncJsonContext.Default.SyncEntryPayload);
+                    if (loserPayload is not null)
+                    {
+                        newConflicts[i] = conflict with { LoserTitle = loserPayload.Title };
+                    }
+                }
+                catch (WebDavSyncException)
+                {
+                    // Title is display sugar; the record stands.
+                }
+            }
+        }
+
+        var allConflicts = existingConflicts.Concat(newConflicts).ToList();
+
+        // Tombstone expiry → horizon (M10, only moves forward).
+        var horizon = Math.Max(localHorizon, remoteHorizon);
+        var expiredTombstones = allTombstones.Values
+            .Where(t => HybridLogicalClock.WallMillis(t.DeletedHlc)
+                        < Now.AddDays(-90).ToUnixTimeMilliseconds())
+            .ToList();
+        foreach (var expired in expiredTombstones)
+        {
+            horizon = Math.Max(horizon, expired.DeletedHlc);
+            allTombstones.Remove((expired.ObjectType, expired.ObjectId));
+        }
+
+        // Key material decision (freeze 3 / S5 carry-forward).
+        var (keyMaterial, keyMaterialChanged, pendingGeneration) =
+            await DecideKeyMaterialAsync(manifest, deviceId, cancellationToken)
+                .ConfigureAwait(false);
+
+        // ---- pulls (verify, then raw-apply) ----
+        var pulled = 0;
+        // Small objects first so entries find their category/book,
+        // templates before the default pointer.
+        foreach (var descriptor in pulls.OrderBy(PullOrder))
+        {
+            await PullObjectAsync(descriptor, cancellationToken).ConfigureAwait(false);
+            pulled++;
+        }
+
+        var tombstonesApplied = 0;
+        // Tombstone applies wait until after the push phase:
+        // a concurrent local edit's loser version file must be
+        // safely on the server before its local row goes.
+
+        // ---- pushes, checkpointed ----
+        var remoteBlobHashes = await RemoteReferencedBlobHashesAsync(
+            remoteDescriptors.Values, cancellationToken).ConfigureAwait(false);
+        var pushDescriptors = pushes
+            .Select(p => (Object: p, Descriptor: p.ToDescriptor())).ToList();
+        // Conflict/tombstone losers upload files but do not
+        // become the manifest descriptor.
+        var loserKeys = newConflicts
+            .Select(c => (c.ObjectType, c.ObjectId, c.LoserHash)).ToHashSet();
+
+        var manifestChanged = keyMaterialChanged
+            || newConflicts.Count > 0
+            || horizon != remoteHorizon
+            || expiredTombstones.Count > 0
+            || finalDescriptors.Count != remoteDescriptors.Count
+            || allTombstones.Keys.Any(k => !remoteTombstones.ContainsKey(k))
+            || manifest is null
+            // Sharded: a joined device with no shard yet
+            // creates one on its first round (S4: 新设备加入
+            // 即新建分片）, even when it only pulled.
+            || (sharded && remote is null);
+
+        var predecessor = remote;
+        var pushedCount = 0;
+        var pushedDescriptors = new List<SyncObjectDescriptor>();
+        var chunkStart = Now;
+        var index = 0;
+        while (index < pushDescriptors.Count)
+        {
+            if (!_session.IsUnlocked)
+            {
+                // Manual lock mid-round: stop before the commit
+                // point; uploaded files are inert orphans.
+                return new SyncResult(SyncOutcome.LockedPaused,
+                    Pushed: pushedCount, Pulled: pulled,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false));
+            }
+
+            var chunk = new List<(LocalSyncObject Object, SyncObjectDescriptor Descriptor)>();
+            while (index < pushDescriptors.Count
+                   && chunk.Count < _options.CheckpointObjectCount)
+            {
+                var item = pushDescriptors[index++];
+                await UploadObjectFilesAsync(item.Object, remoteBlobHashes, cancellationToken)
+                    .ConfigureAwait(false);
+                chunk.Add(item);
+                if (Now - chunkStart >= _options.CheckpointInterval
+                    && index < pushDescriptors.Count)
+                {
+                    break;
+                }
+            }
+
+            foreach (var (obj, descriptor) in chunk)
+            {
+                var isLoser = loserKeys.Contains(
+                    (obj.ObjectType, obj.ObjectId, obj.SemanticHash));
+                if (!isLoser)
+                {
+                    finalDescriptors[(obj.ObjectType, obj.ObjectId)] = descriptor;
+                    pushedDescriptors.Add(descriptor);
+                }
+
+                pushedCount++;
+            }
+
+            if (manifestChanged || chunk.Any(c => !loserKeys.Contains(
+                    (c.Object.ObjectType, c.Object.ObjectId, c.Object.SemanticHash))))
+            {
+                predecessor = await WriteManifestAsync(
+                    marker, predecessor, deviceId, finalDescriptors.Values.ToList(),
+                    allTombstones.Values.ToList(), allConflicts,
+                    manifest?.ResolvedConflicts ?? [], manifest?.Extension ?? new(),
+                    horizon, keyMaterial, cancellationToken,
+                    ancestorSources: remoteDescriptors.Values.Concat(shardLosers).ToList(),
+                    baselines: localObjects.ToDictionary(
+                        pair => pair.Key, pair => pair.Value.LastSyncedHash))
+                    .ConfigureAwait(false);
+                manifestChanged = false;
+                await _store.MarkSyncedAsync(pushedDescriptors, cancellationToken)
+                    .ConfigureAwait(false);
+                pushedDescriptors.Clear();
+                await FlushUploadedBytesAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (pendingGeneration is { } generation)
+                {
+                    await _store.SetMetaAsync(SyncMetaKeys.WrappedKeyGeneration,
+                        generation.ToString(CultureInfo.InvariantCulture), cancellationToken)
+                        .ConfigureAwait(false);
+                    await _store.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null,
+                        cancellationToken).ConfigureAwait(false);
+                    pendingGeneration = null;
+                }
+            }
+
+            chunkStart = Now;
+        }
+
+        if (manifestChanged)
+        {
+            predecessor = await WriteManifestAsync(
+                marker, predecessor, deviceId, finalDescriptors.Values.ToList(),
+                allTombstones.Values.ToList(), allConflicts,
+                manifest?.ResolvedConflicts ?? [], manifest?.Extension ?? new(),
+                horizon, keyMaterial, cancellationToken,
+                ancestorSources: remoteDescriptors.Values.Concat(shardLosers).ToList(),
+                baselines: localObjects.ToDictionary(
+                    pair => pair.Key, pair => pair.Value.LastSyncedHash))
+                .ConfigureAwait(false);
+            if (pendingGeneration is { } generation)
+            {
+                await _store.SetMetaAsync(SyncMetaKeys.WrappedKeyGeneration,
+                    generation.ToString(CultureInfo.InvariantCulture), cancellationToken)
+                    .ConfigureAwait(false);
+                await _store.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        // Tombstone applies after loser files are uploaded and
+        // the manifest commit landed.
+        foreach (var tombstone in tombstonesToApply)
+        {
+            await _store.ApplyTombstoneAsync(tombstone, cancellationToken)
+                .ConfigureAwait(false);
+            tombstonesApplied++;
+        }
+
+        // Mirror remote tombstones/conflicts locally; prune expired.
+        await _store.RecordTombstonesAsync(
+            allTombstones.Values.ToList(), cancellationToken).ConfigureAwait(false);
+        await _store.PruneTombstonesAsync(expiredTombstones, cancellationToken)
+            .ConfigureAwait(false);
+        await _store.RecordConflictsAsync(allConflicts, cancellationToken)
+            .ConfigureAwait(false);
+        await _store.RemoveConflictsAsync(
+            manifest?.ResolvedConflicts ?? [], cancellationToken).ConfigureAwait(false);
+        if (alignBaselines.Count > 0)
+        {
+            await _store.MarkSyncedAsync(alignBaselines, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await _store.SetMetaAsync(SyncMetaKeys.TombstoneHorizon,
+            horizon.ToString(CultureInfo.InvariantCulture), cancellationToken)
+            .ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.LastSyncAtUtc, Now.ToString("O"),
+            cancellationToken).ConfigureAwait(false);
+        if (pushedCount > 0 || predecessor != remote)
+        {
+            await _store.SetMetaAsync("lastPushAtUtc", Now.ToString("O"), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        // ---- server GC (grace: tombstone already in the
+        // pulled manifest at round start) ----
+        var gcDeleted = 0;
+        var gcEligible = remoteTombstones.Values
+            .Where(t => allTombstones.ContainsKey((t.ObjectType, t.ObjectId))
+                        || expiredTombstones.Any(e =>
+                            e.ObjectType == t.ObjectType && e.ObjectId == t.ObjectId))
+            .ToList();
+        if (gcEligible.Count > 0 && predecessor is not null)
+        {
+            gcDeleted = await GarbageCollectAsync(
+                gcEligible, predecessor, marker, deviceId, roundShardIds, cancellationToken).ConfigureAwait(false);
+        }
+
+        var pending = await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false);
+        var outcome = pushedCount == 0 && pulled == 0 && tombstonesApplied == 0
+                      && newConflicts.Count == 0 && predecessor == remote
+            ? SyncOutcome.NoChange
+            : SyncOutcome.Completed;
+        return new SyncResult(outcome,
+            Pushed: pushedCount, Pulled: pulled, Conflicts: newConflicts.Count,
+            TombstonesApplied: tombstonesApplied, GcDeleted: gcDeleted,
+            PendingCount: pending);
+    }
+
+    private static int PullOrder(SyncObjectDescriptor descriptor) => descriptor.ObjectType switch
+    {
+        SyncObjectType.Book => 0,
+        SyncObjectType.Category => 1,
+        SyncObjectType.Template => 2,
+        SyncObjectType.Entry => 3,
+        _ => 4, // settings, incl. default-template pointer last
+    };
+
+    private ManifestAcceptance ValidateManifest(
+        SyncManifest manifest, byte[] fileBytes, ManifestWatermark? watermark)
+    {
+        // HMAC verification needs the sync key; the session
+        // exposes manifest HMAC computation, so verify by
+        // recomputing over the canonical form.
+        if (manifest.ManifestRevision < 1
+            || (manifest.ManifestRevision > 1 && string.IsNullOrEmpty(manifest.PrevManifestHash))
+            || (manifest.ManifestRevision == 1 && manifest.PrevManifestHash is not null)
+            || string.IsNullOrEmpty(manifest.LibraryId)
+            || manifest.Mode is not (SyncMode.Central or SyncMode.Sharded))
+        {
+            return ManifestAcceptance.RejectedMalformed;
+        }
+
+        var expected = _session.ComputeSyncManifestHmac(
+            SyncManifestCodec.CanonicalBytesForHmac(manifest));
+        if (string.IsNullOrEmpty(manifest.Hmac)
+            || !string.Equals(expected, manifest.Hmac, StringComparison.Ordinal))
+        {
+            return ManifestAcceptance.RejectedHmacMismatch;
+        }
+
+        if (manifest.SchemaVersion > SyncManifest.MaxSupportedSchemaVersion)
+        {
+            return ManifestAcceptance.AcceptedReadOnlyUnknownSchema;
+        }
+
+        if (watermark is not null)
+        {
+            if (manifest.ManifestRevision < watermark.Revision)
+            {
+                return ManifestAcceptance.RejectedRollback;
+            }
+
+            if (manifest.ManifestRevision == watermark.Revision
+                && !string.Equals(SyncKeyDerivation.Sha256Hex(fileBytes),
+                    watermark.FileSha256Hex, StringComparison.Ordinal))
+            {
+                return ManifestAcceptance.RejectedRollback;
+            }
+
+            if (manifest.ManifestRevision == watermark.Revision + 1
+                && !string.Equals(manifest.PrevManifestHash, watermark.FileSha256Hex,
+                    StringComparison.Ordinal))
+            {
+                return ManifestAcceptance.RejectedChainMismatch;
+            }
+        }
+
+        return ManifestAcceptance.Accepted;
+    }
+
+    private async Task<RemoteManifest> WriteManifestAsync(
+        SyncLibraryMarker marker, RemoteManifest? predecessor, string deviceId,
+        List<SyncObjectDescriptor> descriptors, List<SyncTombstoneRecord> tombstones,
+        List<SyncConflictRecord> conflicts, List<SyncResolvedConflictKey> resolved,
+        Dictionary<string, JsonElement> extension, long horizon,
+        SyncKeyMaterial? keyMaterial, CancellationToken cancellationToken,
+        IReadOnlyList<SyncObjectDescriptor>? ancestorSources = null,
+        IReadOnlyDictionary<(string, string), string?>? baselines = null)
+    {
+        var sharded = marker.Mode == SyncMode.Sharded;
+        if (sharded)
+        {
+            descriptors = descriptors
+                .Where(d => string.Equals(d.DeviceId, deviceId, StringComparison.Ordinal))
+                .Select(d => StampAncestorChain(
+                    d, predecessor, ancestorSources, baselines))
+                .ToList();
+        }
+        var next = new SyncManifest
+        {
+            SchemaVersion = SyncManifest.MaxSupportedSchemaVersion,
+            LibraryId = marker.LibraryId,
+            Mode = marker.Mode,
+            // Sharded (S4): the shard carries only this
+            // device's authored descriptors/tombstones —
+            // republishing another device's pointers would
+            // resurrect them after their author supersedes or
+            // deletes them. Conflicts/resolved/keyMaterial/
+            // horizon are library-level carry-forward copies
+            // that merge by union/max/total order on read, so
+            // writing the merged set is safe and keeps them
+            // alive if the detecting device never returns.
+            ShardDeviceId = sharded ? deviceId : null,
+            Retired = sharded && (predecessor?.Manifest.Retired ?? false),
+            KeyFingerprint = marker.KeyFingerprint,
+            ManifestRevision = (predecessor?.Manifest.ManifestRevision ?? 0) + 1,
+            PrevManifestHash = predecessor?.FileSha256Hex,
+            TombstoneHorizon = horizon,
+            KeyMaterial = keyMaterial,
+            Descriptors = descriptors,
+            Tombstones = sharded
+                ? tombstones.Where(t => string.Equals(
+                    t.DeviceId, deviceId, StringComparison.Ordinal)).ToList()
+                : tombstones,
+            Conflicts = conflicts,
+            ResolvedConflicts = resolved,
+            Extension = extension,
+        };
+        next = next with
+        {
+            Hmac = _session.ComputeSyncManifestHmac(
+                SyncManifestCodec.CanonicalBytesForHmac(next)),
+        };
+        var written = sharded
+            ? await _shardedTransport.WriteOwnShardAsync(
+                next, predecessor, deviceId, cancellationToken).ConfigureAwait(false)
+            : await _transport.WriteAsync(next, predecessor, cancellationToken)
+                .ConfigureAwait(false);
+        AddUploadedBytes(written.FileBytes.Length);
+        if (sharded)
+        {
+            await SaveShardWatermarkAsync(
+                marker.LibraryId, deviceId,
+                new ManifestWatermark(
+                    written.Manifest.ManifestRevision, written.FileSha256Hex),
+                cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await SaveWatermarkAsync(
+                new ManifestWatermark(written.Manifest.ManifestRevision, written.FileSha256Hex),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// Stamps the ancestor hash chain into a shard descriptor's
+    /// extension bag (S4 supplement): baseline, parent hash and
+    /// the previous own-shard descriptor, plus every chain
+    /// those versions declared. Without it, an ancestor whose
+    /// intermediate versions have left the candidate set reads
+    /// as a concurrent conflict loser to other devices.
+    /// Bounded to the 128 most recent ancestors; central mode
+    /// never stamps (single descriptor, no candidate set).
+    /// </summary>
+    private static SyncObjectDescriptor StampAncestorChain(
+        SyncObjectDescriptor descriptor,
+        RemoteManifest? predecessor,
+        IReadOnlyList<SyncObjectDescriptor>? ancestorSources,
+        IReadOnlyDictionary<(string, string), string?>? baselines)
+    {
+        var key = (descriptor.ObjectType, descriptor.ObjectId);
+        var byHash = new Dictionary<string, SyncObjectDescriptor>(StringComparer.Ordinal);
+        foreach (var source in ancestorSources ?? [])
+        {
+            if (source.ObjectType == descriptor.ObjectType
+                && source.ObjectId == descriptor.ObjectId)
+            {
+                byHash[source.SemanticHash] = source;
+            }
+        }
+
+        var previousOwn = predecessor?.Manifest.Descriptors.FirstOrDefault(d =>
+            d.ObjectType == descriptor.ObjectType && d.ObjectId == descriptor.ObjectId);
+        if (previousOwn is not null)
+        {
+            byHash[previousOwn.SemanticHash] = previousOwn;
+        }
+
+        var chain = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { descriptor.SemanticHash };
+        void Add(string? hash)
+        {
+            if (hash is not null && seen.Add(hash))
+            {
+                chain.Add(hash);
+            }
+        }
+
+        void AddWithChain(string? hash)
+        {
+            Add(hash);
+            if (hash is not null && byHash.TryGetValue(hash, out var source))
+            {
+                Add(source.ParentHash);
+                foreach (var ancestor in SyncMergeCore.AncestorHashes(source))
+                {
+                    Add(ancestor);
+                }
+            }
+        }
+
+        AddWithChain(baselines?.GetValueOrDefault(key));
+        AddWithChain(descriptor.ParentHash);
+        if (previousOwn is not null
+            && !string.Equals(previousOwn.SemanticHash, descriptor.SemanticHash,
+                StringComparison.Ordinal))
+        {
+            AddWithChain(previousOwn.SemanticHash);
+        }
+
+        foreach (var ancestor in SyncMergeCore.AncestorHashes(descriptor))
+        {
+            Add(ancestor);
+        }
+
+        if (chain.Count == 0)
+        {
+            return descriptor;
+        }
+
+        var extension = descriptor.ExtensionData is null
+            ? new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            : new Dictionary<string, JsonElement>(
+                descriptor.ExtensionData, StringComparer.Ordinal);
+        extension[SyncMergeCore.AncestorChainExtensionKey] =
+            JsonSerializer.SerializeToElement(
+                chain.Take(128).ToList(), SyncJsonContext.Default.ListString);
+        return descriptor with { ExtensionData = extension };
+    }
+
+    private async Task<(SyncKeyMaterial? Material, bool Changed, long? PendingGeneration)>
+        DecideKeyMaterialAsync(
+            SyncManifest? manifest, string deviceId, CancellationToken cancellationToken)
+    {
+        var remoteMaterial = manifest?.KeyMaterial;
+        var localGeneration = long.TryParse(await _store.GetMetaAsync(
+            SyncMetaKeys.WrappedKeyGeneration, cancellationToken).ConfigureAwait(false),
+            out var parsed) ? parsed : 0;
+        var dirty = await _store.GetMetaAsync(SyncMetaKeys.KeyMaterialDirty, cancellationToken)
+            .ConfigureAwait(false) == "1";
+        var baseGeneration = long.TryParse(await _store.GetMetaAsync(
+            SyncMetaKeys.KeyMaterialBaseGeneration, cancellationToken).ConfigureAwait(false),
+            out var parsedBase) ? parsedBase : localGeneration;
+
+        if (remoteMaterial is null)
+        {
+            var generation = Math.Max(localGeneration, 1);
+            var material = await _store.GetLocalKeyMaterialAsync(
+                deviceId, generation, cancellationToken).ConfigureAwait(false);
+            return (material, material is not null, generation);
+        }
+
+        if (dirty && remoteMaterial.WrappedKeyGeneration <= baseGeneration)
+        {
+            // This device changed the password: increment and
+            // upload the new material (freeze 3).
+            var generation = remoteMaterial.WrappedKeyGeneration + 1;
+            var material = await _store.GetLocalKeyMaterialAsync(
+                deviceId, generation, cancellationToken).ConfigureAwait(false);
+            return (material, true, generation);
+        }
+
+        if (dirty && remoteMaterial.WrappedKeyGeneration > baseGeneration)
+        {
+            // Concurrent password changes: same-generation
+            // total order decides which material is carried;
+            // the loser is flagged, never auto-adjudicated
+            // into use (freeze 3).
+            var localMaterial = await _store.GetLocalKeyMaterialAsync(
+                deviceId, remoteMaterial.WrappedKeyGeneration, cancellationToken)
+                .ConfigureAwait(false);
+            if (localMaterial is not null
+                && SyncMergeCore.CompareKeyMaterial(localMaterial, remoteMaterial) > 0)
+            {
+                return (localMaterial, true, remoteMaterial.WrappedKeyGeneration);
+            }
+
+            await _store.SetMetaAsync(SyncMetaKeys.KeyMaterialConflict, "1",
+                cancellationToken).ConfigureAwait(false);
+            await _store.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null,
+                cancellationToken).ConfigureAwait(false);
+            return (remoteMaterial, false, null);
+        }
+
+        if (remoteMaterial.WrappedKeyGeneration > localGeneration)
+        {
+            // Same wrapping material at a higher generation
+            // (backup restore / same-key merge): this device
+            // already holds the current password material, so
+            // align the generation silently instead of prompting
+            // for a password it already has.
+            var localMaterial = await _store.GetLocalKeyMaterialAsync(
+                deviceId, remoteMaterial.WrappedKeyGeneration, cancellationToken)
+                .ConfigureAwait(false);
+            if (localMaterial is not null
+                && string.Equals(localMaterial.WrappedDiaryKey,
+                    remoteMaterial.WrappedDiaryKey, StringComparison.Ordinal)
+                && string.Equals(localMaterial.VerificationBlob,
+                    remoteMaterial.VerificationBlob, StringComparison.Ordinal)
+                && string.Equals(localMaterial.KdfParameters,
+                    remoteMaterial.KdfParameters, StringComparison.Ordinal))
+            {
+                await _store.SetMetaAsync(SyncMetaKeys.WrappedKeyGeneration,
+                    remoteMaterial.WrappedKeyGeneration.ToString(
+                        CultureInfo.InvariantCulture),
+                    cancellationToken).ConfigureAwait(false);
+                await _store.SetMetaAsync(
+                    SyncMetaKeys.PasswordChangedElsewhere, null, cancellationToken)
+                    .ConfigureAwait(false);
+                return (remoteMaterial, false, null);
+            }
+
+            // Password changed elsewhere: carry the newer
+            // material forward verbatim (S5), never push the
+            // old one back; local meta keeps working (same
+            // Diary Key) until the user verifies the new
+            // password in B3.
+            await _store.SetMetaAsync(SyncMetaKeys.RemoteKeyGenerationSeen,
+                remoteMaterial.WrappedKeyGeneration.ToString(CultureInfo.InvariantCulture),
+                cancellationToken).ConfigureAwait(false);
+            await _store.SetMetaAsync(SyncMetaKeys.PasswordChangedElsewhere, "1",
+                cancellationToken).ConfigureAwait(false);
+            return (remoteMaterial, false, null);
+        }
+
+        if (remoteMaterial.WrappedKeyGeneration == localGeneration && localGeneration > 0)
+        {
+            var localMaterial = await _store.GetLocalKeyMaterialAsync(
+                deviceId, localGeneration, cancellationToken).ConfigureAwait(false);
+            if (localMaterial is not null
+                && !string.Equals(
+                    SyncMergeCore.MaterialHash(localMaterial),
+                    SyncMergeCore.MaterialHash(remoteMaterial),
+                    StringComparison.Ordinal)
+                && !string.Equals(localMaterial.ChangedByDeviceId, deviceId,
+                    StringComparison.Ordinal))
+            {
+                // Same generation, different material, not ours:
+                // carry the total-order winner, flag conflict.
+                var winner = SyncMergeCore.CompareKeyMaterial(localMaterial, remoteMaterial) > 0
+                    ? localMaterial
+                    : remoteMaterial;
+                await _store.SetMetaAsync(SyncMetaKeys.KeyMaterialConflict, "1",
+                    cancellationToken).ConfigureAwait(false);
+                return (winner, !ReferenceEquals(winner, remoteMaterial), null);
+            }
+        }
+
+        return (remoteMaterial, false, null);
+    }
+
+    // ---- transfer helpers ----
+
+    private async Task EnsureCollectionAsync(string path, CancellationToken cancellationToken)
+    {
+        if (_ensuredCollections.Add(path))
+        {
+            await _client.CreateCollectionAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task UploadObjectFilesAsync(
+        LocalSyncObject obj, HashSet<string> remoteBlobHashes,
+        CancellationToken cancellationToken)
+    {
+        // Order (freeze 2): attachment blobs → version file →
+        // manifest commit point. Create-only PUTs are
+        // idempotent; a 412 means the content-addressed file
+        // already exists.
+        foreach (var hash in obj.AttachmentHashes)
+        {
+            if (remoteBlobHashes.Contains(hash))
+            {
+                continue; // dedup by manifest-known references
+            }
+
+            var blob = await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
+                .ConfigureAwait(false);
+            if (blob is null)
+            {
+                continue; // missing file: annotated in payload
+            }
+
+            await EnsureCollectionAsync(SyncLayout.AttachmentsDirectory, cancellationToken)
+                .ConfigureAwait(false);
+            try
+            {
+                await _client.PutAsync(SyncLayout.AttachmentPath(hash), blob,
+                    WebDavWriteCondition.CreateOnly, "application/octet-stream",
+                    cancellationToken).ConfigureAwait(false);
+                AddUploadedBytes(blob.Length);
+            }
+            catch (WebDavSyncException ex) when (
+                ex.Kind == WebDavErrorKind.PreconditionFailed)
+            {
+                // Already present (dedup race).
+            }
+
+            remoteBlobHashes.Add(hash);
+            await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (obj.VersionFileBytes is { } bytes
+            && obj.ObjectType is SyncObjectType.Entry or SyncObjectType.Template)
+        {
+            // Per-entry assertion (M4): payload encryption must
+            // be aes-256-gcm; alg:"none" is refused on push.
+            AssertPayloadEncrypted(obj.ObjectType, bytes);
+            var id = Guid.Parse(obj.ObjectId);
+            var directory = obj.ObjectType == SyncObjectType.Entry
+                ? $"{SyncLayout.EntriesDirectory}/{id:D}"
+                : $"{SyncLayout.TemplatesDirectory}/{id:D}";
+            await EnsureCollectionAsync(SyncLayout.Root, cancellationToken)
+                .ConfigureAwait(false);
+            await EnsureCollectionAsync(
+                obj.ObjectType == SyncObjectType.Entry
+                    ? SyncLayout.EntriesDirectory
+                    : SyncLayout.TemplatesDirectory,
+                cancellationToken).ConfigureAwait(false);
+            await EnsureCollectionAsync(directory, cancellationToken).ConfigureAwait(false);
+            var path = obj.ObjectType == SyncObjectType.Entry
+                ? SyncLayout.EntryVersionPath(id, obj.SemanticHash)
+                : SyncLayout.TemplateVersionPath(id, obj.SemanticHash);
+            try
+            {
+                await _client.PutAsync(path, bytes, WebDavWriteCondition.CreateOnly,
+                    "application/json", cancellationToken).ConfigureAwait(false);
+                AddUploadedBytes(bytes.Length);
+            }
+            catch (WebDavSyncException ex) when (
+                ex.Kind == WebDavErrorKind.PreconditionFailed)
+            {
+                // Same version already uploaded (idempotent).
+            }
+        }
+    }
+
+    private static void AssertPayloadEncrypted(string objectType, byte[] bytes)
+    {
+        var info = objectType == SyncObjectType.Entry
+            ? JsonSerializer.Deserialize(bytes, SyncJsonContext.Default.SyncEntryPayload)
+                ?.Encryption
+            : JsonSerializer.Deserialize(bytes, SyncJsonContext.Default.SyncTemplatePayload)
+                ?.Encryption;
+        if (!SyncPayloadCrypto.IsAcceptable(info))
+        {
+            throw new SyncIntegrityException(
+                "Refusing to push a non-encrypted payload (alg:\"none\" is refused).");
+        }
+    }
+
+    private async Task PullObjectAsync(
+        SyncObjectDescriptor descriptor, CancellationToken cancellationToken)
+    {
+        byte[]? versionBytes = null;
+        var blobs = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if (descriptor.ObjectType is SyncObjectType.Entry or SyncObjectType.Template)
+        {
+            var id = Guid.Parse(descriptor.ObjectId);
+            var path = descriptor.ObjectType == SyncObjectType.Entry
+                ? SyncLayout.EntryVersionPath(id, descriptor.SemanticHash)
+                : SyncLayout.TemplateVersionPath(id, descriptor.SemanticHash);
+            var downloaded = await _client.GetAsync(path, cancellationToken)
+                .ConfigureAwait(false);
+            versionBytes = downloaded.Content;
+            var attachmentHashes = VerifyDownloadedPayload(descriptor, versionBytes);
+            foreach (var hash in attachmentHashes)
+            {
+                if (await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
+                        .ConfigureAwait(false) is not null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var blob = await _client.GetAsync(
+                        SyncLayout.AttachmentPath(hash), cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!string.Equals(SyncKeyDerivation.Sha256Hex(blob.Content), hash,
+                            StringComparison.Ordinal))
+                    {
+                        throw new SyncIntegrityException(
+                            "Attachment blob hash mismatch; stopping sync.");
+                    }
+
+                    blobs[hash] = blob.Content;
+                    await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
+                }
+                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+                {
+                    // Annotated missing on the source device;
+                    // the reference applies without bytes.
+                }
+            }
+        }
+        else
+        {
+            VerifySmallPayload(descriptor);
+        }
+
+        await _store.ApplyRemoteObjectAsync(
+            descriptor, versionBytes, blobs, _session, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Verifies a downloaded version file against its
+    /// descriptor semantic hash (decrypt body, recompute
+    /// canonical hash) and returns referenced attachment
+    /// hashes. Tampering stops sync before anything applies.
+    /// </summary>
+    private List<string> VerifyDownloadedPayload(
+        SyncObjectDescriptor descriptor, byte[] bytes)
+    {
+        if (descriptor.ObjectType == SyncObjectType.Entry)
+        {
+            var payload = JsonSerializer.Deserialize(
+                    bytes, SyncJsonContext.Default.SyncEntryPayload)
+                ?? throw new SyncIntegrityException("Entry payload is empty.");
+            if (!SyncPayloadCrypto.IsAcceptable(payload.Encryption))
+            {
+                throw new SyncIntegrityException(
+                    "Refusing a non-encrypted entry payload (alg:\"none\").");
+            }
+
+            var entryId = Guid.Parse(payload.Id);
+            string plaintext;
+            try
+            {
+                plaintext = _session.DecryptContent(entryId, payload.ContentEnvelope);
+            }
+            catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException
+                                       or FormatException)
+            {
+                throw new SyncIntegrityException(
+                    "Entry payload failed decryption; stopping sync.");
+            }
+
+            var hash = _session.ComputeSyncSemanticHash(
+                SyncKeyDerivation.EntryLabel,
+                SyncCanonicalPayloads.Entry(
+                    entryId, Guid.Parse(payload.BookId), payload.Title,
+                    Enum.Parse<EntryEditorMode>(payload.EditorMode),
+                    DateOnly.Parse(payload.DiaryDate, CultureInfo.InvariantCulture),
+                    SyncCanonicalPayloads.ParseTimestamp(payload.CreatedAt),
+                    payload.CategoryId is null ? null : Guid.Parse(payload.CategoryId),
+                    payload.Mood, payload.Weather, payload.IsPinned, payload.IsFavorite,
+                    payload.DeletedAt is null
+                        ? null
+                        : SyncCanonicalPayloads.ParseTimestamp(payload.DeletedAt),
+                    payload.Tags, payload.Attachments, plaintext));
+            if (!string.Equals(hash, descriptor.SemanticHash, StringComparison.Ordinal))
+            {
+                throw new SyncIntegrityException(
+                    "Entry payload semantic hash mismatch; stopping sync.");
+            }
+
+            return payload.Attachments
+                .Where(a => a.ContentHash is not null && !a.Missing)
+                .Select(a => a.ContentHash!).Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        var template = JsonSerializer.Deserialize(
+                bytes, SyncJsonContext.Default.SyncTemplatePayload)
+            ?? throw new SyncIntegrityException("Template payload is empty.");
+        if (!SyncPayloadCrypto.IsAcceptable(template.Encryption))
+        {
+            throw new SyncIntegrityException(
+                "Refusing a non-encrypted template payload (alg:\"none\").");
+        }
+
+        var templateId = Guid.Parse(template.Id);
+        string body;
+        try
+        {
+            body = _session.DecryptContent(templateId, template.ContentEnvelope);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException
+                                   or FormatException)
+        {
+            throw new SyncIntegrityException(
+                "Template payload failed decryption; stopping sync.");
+        }
+
+        var templateHash = _session.ComputeSyncSemanticHash(
+            SyncKeyDerivation.TemplateLabel,
+            SyncCanonicalPayloads.Template(
+                templateId, template.Name, body, template.SortOrder,
+                SyncCanonicalPayloads.ParseTimestamp(template.CreatedAt)));
+        if (!string.Equals(templateHash, descriptor.SemanticHash, StringComparison.Ordinal))
+        {
+            throw new SyncIntegrityException(
+                "Template payload semantic hash mismatch; stopping sync.");
+        }
+
+        return [];
+    }
+
+    private void VerifySmallPayload(SyncObjectDescriptor descriptor)
+    {
+        string hash;
+        switch (descriptor.ObjectType)
+        {
+            case SyncObjectType.Category:
+            {
+                var payload = descriptor.Payload?.Deserialize(
+                    SyncJsonContext.Default.SyncCategoryPayload)
+                    ?? throw new SyncIntegrityException("Category payload missing.");
+                hash = _session.ComputeSyncSemanticHash(
+                    SyncKeyDerivation.CategoryLabel,
+                    SyncCanonicalPayloads.Category(
+                        Guid.Parse(payload.Id), Guid.Parse(payload.BookId), payload.Name,
+                        payload.SortOrder,
+                        SyncCanonicalPayloads.ParseTimestamp(payload.CreatedAt)));
+                break;
+            }
+            case SyncObjectType.Book:
+            {
+                var payload = descriptor.Payload?.Deserialize(
+                    SyncJsonContext.Default.SyncBookPayload)
+                    ?? throw new SyncIntegrityException("Book payload missing.");
+                hash = _session.ComputeSyncSemanticHash(
+                    SyncKeyDerivation.BookLabel,
+                    SyncCanonicalPayloads.Book(
+                        Guid.Parse(payload.Id), payload.Name,
+                        SyncCanonicalPayloads.ParseTimestamp(payload.CreatedAt)));
+                break;
+            }
+            case SyncObjectType.Setting
+                when descriptor.ObjectId == SyncSettingWhitelist.DefaultTemplateObjectId:
+            {
+                var payload = descriptor.Payload?.Deserialize(
+                    SyncJsonContext.Default.SyncDefaultTemplatePayload);
+                hash = _session.ComputeSyncSemanticHash(
+                    SyncKeyDerivation.SettingLabel,
+                    SyncCanonicalPayloads.DefaultTemplate(payload));
+                break;
+            }
+            case SyncObjectType.Setting:
+            {
+                var payload = descriptor.Payload?.Deserialize(
+                    SyncJsonContext.Default.SyncSettingPayload);
+                hash = _session.ComputeSyncSemanticHash(
+                    SyncKeyDerivation.SettingLabel,
+                    SyncCanonicalPayloads.Setting(
+                        descriptor.ObjectId, payload?.ValueType ?? "n", payload?.Value));
+                break;
+            }
+            default:
+                throw new SyncIntegrityException(
+                    $"Unknown sync object type '{descriptor.ObjectType}'.");
+        }
+
+        if (!string.Equals(hash, descriptor.SemanticHash, StringComparison.Ordinal))
+        {
+            throw new SyncIntegrityException(
+                "Small-object payload semantic hash mismatch; stopping sync.");
+        }
+    }
+
+    private async Task<HashSet<string>> RemoteReferencedBlobHashesAsync(
+        IEnumerable<SyncObjectDescriptor> descriptors, CancellationToken cancellationToken)
+    {
+        // Attachment existence is judged without per-file HEAD
+        // (M12): blobs this device has uploaded or downloaded
+        // before are remembered in SyncMeta, and create-only
+        // PUT 412s cover anything else idempotently (another
+        // device may have uploaded the same content first).
+        // Local reference alone does NOT prove server presence.
+        _ = descriptors;
+        var raw = await _store.GetMetaAsync("knownAttachmentBlobs", cancellationToken)
+            .ConfigureAwait(false);
+        return string.IsNullOrEmpty(raw)
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private async Task RememberBlobAsync(string hash, CancellationToken cancellationToken)
+    {
+        var known = await RemoteReferencedBlobHashesAsync([], cancellationToken)
+            .ConfigureAwait(false);
+        if (known.Add(hash))
+        {
+            await _store.SetMetaAsync("knownAttachmentBlobs",
+                string.Join(",", known), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // ---- GC ----
+
+    private async Task<int> GarbageCollectAsync(
+        List<SyncTombstoneRecord> eligible, RemoteManifest committed,
+        SyncLibraryMarker marker, string deviceId,
+        HashSet<string> roundShardIds,
+        CancellationToken cancellationToken)
+    {
+        // Re-read and re-verify the manifest before deleting
+        // anything (M9: 清理前重读复核）, then reference-count:
+        // version files referenced by a descriptor or an
+        // unresolved conflict are retained — an unresolved
+        // conflict is a live reference, and deleting its loser
+        // file would break 另存为新篇 recovery (acceptance 6).
+        // Sharded: re-read every shard and count loser
+        // candidates as references too — a version file some
+        // shard still points at is live however the merge
+        // adjudicated it, and GC must never delete under a
+        // shard it has not seen.
+        var deleted = 0;
+        try
+        {
+            SyncManifest manifest;
+            var referencedHashes = new HashSet<string>(StringComparer.Ordinal);
+            if (marker.Mode == SyncMode.Sharded)
+            {
+                var shardSet = await _shardedTransport.ReadAllAsync(
+                    deviceId, cancellationToken).ConfigureAwait(false);
+                if (shardSet.Merged is null)
+                {
+                    return 0;
+                }
+
+                // GC reference counting is only sound over the
+                // complete shard set: a stale re-enumeration
+                // omitting a shard the round started with could
+                // delete version files that shard still
+                // references. Abandon this round's GC instead.
+                var rereadIds = shardSet.Shards
+                    .Select(s => s.Manifest.ShardDeviceId!)
+                    .ToHashSet(StringComparer.Ordinal);
+                if (!roundShardIds.IsSubsetOf(rereadIds))
+                {
+                    return 0;
+                }
+
+                foreach (var shard in shardSet.Shards)
+                {
+                    var shardWatermark = await LoadShardWatermarkAsync(
+                        marker.LibraryId, shard.Manifest.ShardDeviceId!,
+                        cancellationToken).ConfigureAwait(false);
+                    if (ValidateManifest(shard.Manifest, shard.FileBytes, shardWatermark)
+                        is not ManifestAcceptance.Accepted)
+                    {
+                        return 0;
+                    }
+
+                    foreach (var descriptor in shard.Manifest.Descriptors)
+                    {
+                        referencedHashes.Add(descriptor.SemanticHash);
+                    }
+                }
+
+                manifest = shardSet.Merged;
+            }
+            else
+            {
+                var reread = await _transport.ReadAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (reread is null)
+                {
+                    return 0;
+                }
+
+                var watermark = await LoadWatermarkAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (ValidateManifest(reread.Manifest, reread.FileBytes, watermark)
+                    is not ManifestAcceptance.Accepted)
+                {
+                    return 0;
+                }
+
+                manifest = reread.Manifest;
+                foreach (var descriptor in manifest.Descriptors)
+                {
+                    referencedHashes.Add(descriptor.SemanticHash);
+                }
+            }
+
+            foreach (var conflict in manifest.Conflicts)
+            {
+                referencedHashes.Add(conflict.WinnerHash);
+                referencedHashes.Add(conflict.LoserHash);
+            }
+
+            foreach (var tombstone in eligible)
+            {
+                if (tombstone.ObjectType is not (SyncObjectType.Entry or SyncObjectType.Template)
+                    || !Guid.TryParse(tombstone.ObjectId, out var id))
+                {
+                    continue;
+                }
+
+                var directory = tombstone.ObjectType == SyncObjectType.Entry
+                    ? $"{SyncLayout.EntriesDirectory}/{id:D}"
+                    : $"{SyncLayout.TemplatesDirectory}/{id:D}";
+                IReadOnlyList<WebDavResourceEntry> children;
+                try
+                {
+                    children = await _client.ListAsync(directory, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+                {
+                    continue;
+                }
+
+                foreach (var child in children)
+                {
+                    var hash = child.Name.EndsWith(".json", StringComparison.Ordinal)
+                        ? child.Name[..^5]
+                        : child.Name;
+                    if (referencedHashes.Contains(hash))
+                    {
+                        continue;
+                    }
+
+                    await _client.DeleteAsync($"{directory}/{child.Name}", cancellationToken)
+                        .ConfigureAwait(false);
+                    deleted++;
+                }
+            }
+
+            // Attachment blobs: candidates queued at delete
+            // time, minus anything still referenced locally or
+            // by an unresolved conflict loser's payload.
+            var candidates = await _store.GetGcBlobCandidatesAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (candidates.Count > 0)
+            {
+                var referenced = new HashSet<string>(
+                    await _store.GetReferencedAttachmentHashesAsync(cancellationToken)
+                        .ConfigureAwait(false), StringComparer.Ordinal);
+                foreach (var conflict in manifest.Conflicts
+                             .Where(c => c.ObjectType == SyncObjectType.Entry))
+                {
+                    try
+                    {
+                        var loser = await _client.GetAsync(
+                            SyncLayout.EntryVersionPath(
+                                Guid.Parse(conflict.ObjectId), conflict.LoserHash),
+                            cancellationToken).ConfigureAwait(false);
+                        var payload = JsonSerializer.Deserialize(
+                            loser.Content, SyncJsonContext.Default.SyncEntryPayload);
+                        foreach (var attachment in payload?.Attachments ?? [])
+                        {
+                            if (attachment.ContentHash is not null)
+                            {
+                                referenced.Add(attachment.ContentHash);
+                            }
+                        }
+                    }
+                    catch (WebDavSyncException)
+                    {
+                        // Unreadable loser: keep all candidates.
+                        return deleted;
+                    }
+                }
+
+                var processed = new List<string>();
+                foreach (var candidate in candidates)
+                {
+                    processed.Add(candidate);
+                    if (referenced.Contains(candidate))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        await _client.DeleteAsync(
+                            SyncLayout.AttachmentPath(candidate), cancellationToken)
+                            .ConfigureAwait(false);
+                        deleted++;
+                    }
+                    catch (WebDavSyncException ex) when (
+                        ex.Kind == WebDavErrorKind.NotFound)
+                    {
+                        // Already gone.
+                    }
+                }
+
+                await _store.ClearGcBlobCandidatesAsync(processed, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is WebDavSyncException or SyncIntegrityException)
+        {
+            // GC is best-effort; the next round retries. Sync
+            // success never depends on cleanup.
+        }
+
+        _ = committed;
+        return deleted;
+    }
+
+    // ---- meta helpers ----
+
+    private async Task<ManifestWatermark?> LoadWatermarkAsync(
+        CancellationToken cancellationToken)
+    {
+        var raw = await _store.GetMetaAsync(SyncMetaKeys.ManifestWatermark, cancellationToken)
+            .ConfigureAwait(false);
+        if (raw is null)
+        {
+            return null;
+        }
+
+        var parts = raw.Split(':', 2);
+        return parts.Length == 2 && long.TryParse(parts[0], out var revision)
+            ? new ManifestWatermark(revision, parts[1])
+            : null;
+    }
+
+    private async Task SaveWatermarkAsync(
+        ManifestWatermark watermark, CancellationToken cancellationToken) =>
+        await _store.SetMetaAsync(SyncMetaKeys.ManifestWatermark,
+            $"{watermark.Revision}:{watermark.FileSha256Hex}", cancellationToken)
+            .ConfigureAwait(false);
+
+    // Per-shard rollback watermarks (S2/S4), scoped by
+    // libraryId so a wiped-and-reinitialized library (revisions
+    // restart at 1) never trips a stale watermark from the
+    // previous library under the same device ids.
+    private async Task<ManifestWatermark?> LoadShardWatermarkAsync(
+        string libraryId, string shardDeviceId, CancellationToken cancellationToken)
+    {
+        var raw = await _store.GetMetaAsync(
+            SyncMetaKeys.ShardWatermark(libraryId, shardDeviceId), cancellationToken)
+            .ConfigureAwait(false);
+        if (raw is null)
+        {
+            return null;
+        }
+
+        var parts = raw.Split(':', 2);
+        return parts.Length == 2 && long.TryParse(parts[0], out var revision)
+            ? new ManifestWatermark(revision, parts[1])
+            : null;
+    }
+
+    /// <summary>
+    /// Known-shard completeness gate (M2 review): shards are
+    /// never deleted, so the set of shard ids ever seen in
+    /// this library only grows. Returns the known ids missing
+    /// from this enumeration (stale listing); when complete,
+    /// persists the union. Callers must not adjudicate, write
+    /// or GC when the result is non-empty.
+    /// </summary>
+    private async Task<List<string>> CheckKnownShardsAsync(
+        string libraryId, ShardSet shardSet, CancellationToken cancellationToken)
+    {
+        var present = shardSet.Shards
+            .Select(s => s.Manifest.ShardDeviceId!)
+            .ToHashSet(StringComparer.Ordinal);
+        var raw = await _store.GetMetaAsync(
+            SyncMetaKeys.KnownShards(libraryId), cancellationToken).ConfigureAwait(false);
+        var known = string.IsNullOrEmpty(raw)
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.Ordinal);
+        var missing = known.Where(id => !present.Contains(id)).ToList();
+        if (missing.Count > 0)
+        {
+            return missing;
+        }
+
+        if (!present.IsSubsetOf(known))
+        {
+            known.UnionWith(present);
+            await _store.SetMetaAsync(
+                SyncMetaKeys.KnownShards(libraryId),
+                string.Join(",", known.OrderBy(id => id, StringComparer.Ordinal)),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return missing;
+    }
+
+    private async Task SaveShardWatermarkAsync(
+        string libraryId, string shardDeviceId, ManifestWatermark watermark,
+        CancellationToken cancellationToken) =>
+        await _store.SetMetaAsync(
+            SyncMetaKeys.ShardWatermark(libraryId, shardDeviceId),
+            $"{watermark.Revision}:{watermark.FileSha256Hex}", cancellationToken)
+            .ConfigureAwait(false);
+
+    // B4: accumulate in memory, flush at checkpoints and round
+    // end — a meta read+write per uploaded file made bulk
+    // first transfer spend most of its time in database opens.
+    // The monthly figure is an estimate for the status page;
+    // a crash loses at most one checkpoint of accounting.
+    private void AddUploadedBytes(long bytes) => _pendingUploadedBytes += bytes;
+
+    private async Task FlushUploadedBytesAsync(CancellationToken cancellationToken)
+    {
+        if (_pendingUploadedBytes == 0)
+        {
+            return;
+        }
+
+        var pending = _pendingUploadedBytes;
+        _pendingUploadedBytes = 0;
+        var month = Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var key = SyncMetaKeys.UploadedBytesMonth(month);
+        var current = long.TryParse(await _store.GetMetaAsync(key, cancellationToken)
+            .ConfigureAwait(false), out var parsed) ? parsed : 0;
+        await _store.SetMetaAsync(key,
+            (current + pending).ToString(CultureInfo.InvariantCulture), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task FlushRateWindowAsync()
+    {
+        if (_gate is not null)
+        {
+            _spendsSinceWindowPersist = 0;
+            await PersistRateWindowAsync(_gate.SnapshotTimestamps())
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task RestoreRateWindowAsync(CancellationToken cancellationToken)
+    {
+        if (_gate is null || _gateRestored)
+        {
+            return;
+        }
+
+        _gateRestored = true;
+        var raw = await _store.GetMetaAsync(SyncMetaKeys.RateLimitWindow, cancellationToken)
+            .ConfigureAwait(false);
+        if (string.IsNullOrEmpty(raw))
+        {
+            return;
+        }
+
+        var timestamps = raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => long.TryParse(part, out var millis)
+                ? DateTimeOffset.FromUnixTimeMilliseconds(millis)
+                : (DateTimeOffset?)null)
+            .Where(t => t is not null).Select(t => t!.Value);
+        _gate.RestoreTimestamps(timestamps);
+    }
+
+    private async Task PersistRateWindowAsync(IReadOnlyList<DateTimeOffset> timestamps)
+    {
+        try
+        {
+            await _store.SetMetaAsync(SyncMetaKeys.RateLimitWindow,
+                string.Join(",", timestamps.Select(
+                    t => t.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture))),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort; the 429 path persists again.
+        }
+    }
+
+    private static DateTimeOffset? ParseMetaTime(string? raw) =>
+        raw is not null
+        && DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind, out var value)
+            ? value
+            : null;
+
+    private static string? MetaBool(bool? value) => value switch
+    {
+        true => "1",
+        false => "0",
+        null => null,
+    };
+
+    private static bool? ParseMetaBool(string? raw) => raw switch
+    {
+        "1" => true,
+        "0" => false,
+        _ => null,
+    };
+}

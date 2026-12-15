@@ -83,6 +83,18 @@ namespace Shiguang.Infrastructure.Data;
 ///   diary password is set, B3). Fresh databases get the Encryption
 ///   column in CreateV2SchemaAsync directly, so new and migrated
 ///   schemas agree.
+/// - v14 (WebDAV sync B2, plan §五 B2 / M11): sync bookkeeping only —
+///   SyncState / SyncTombstones / SyncConflicts / SyncMeta tables plus
+///   the nullable DiaryAttachments.ContentHash column and its index.
+///   Add-only: no existing table or column is altered, no hash is
+///   computed inside the migration (the lazy baseline at first sync
+///   enable does that, in batches), and an older build opening a v14
+///   database simply ignores the new tables (the sync engine's
+///   reconciliation scan catches whatever it wrote).
+/// - v15 (WebDAV sync B3): SyncConflicts gains LoserTitle /
+///   LoserPayload so the adjudication list renders the loser
+///   title offline and small-object losers stay restorable.
+///   Add-only nullable columns.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -119,6 +131,8 @@ internal static class DatabaseMigrator
         new(11, MigrateToV11Async),
         new(12, MigrateToV12Async),
         new(13, MigrateToV13Async),
+        new(14, MigrateToV14Async),
+        new(15, MigrateToV15Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -148,6 +162,7 @@ internal static class DatabaseMigrator
                 await EnsureEntryEditorModeColumnAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureDiaryEncryptionObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -571,6 +586,117 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV13Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureDiaryEncryptionObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v14 step (WebDAV sync B2, plan M11): sync tables + the
+    /// attachment content-hash column. The DDL lives in
+    /// <see cref="EnsureSyncObjectsAsync"/> so the step and the
+    /// already-current safety net share one idempotent
+    /// implementation. Add-only — nothing existing is altered,
+    /// and no semantic/content hash is computed here (lazy
+    /// baseline, plan §五 B2).
+    /// </summary>
+    private static async Task MigrateToV14Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v15 step (WebDAV sync B3): conflict loser title/payload
+    /// columns; DDL shared with the safety net via
+    /// <see cref="EnsureSyncObjectsAsync"/>.
+    /// </summary>
+    private static async Task MigrateToV15Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureSyncObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS SyncState (
+                ObjectType TEXT NOT NULL,
+                ObjectId TEXT NOT NULL,
+                SemanticHash TEXT NULL,
+                LastSyncedHash TEXT NULL,
+                ParentHash TEXT NULL,
+                EditHlc INTEGER NOT NULL DEFAULT 0,
+                DeviceId TEXT NULL,
+                Dirty INTEGER NOT NULL DEFAULT 0,
+                ChangeKind TEXT NULL,
+                LastSyncAt TEXT NULL,
+                PRIMARY KEY (ObjectType, ObjectId)
+            );
+
+            CREATE TABLE IF NOT EXISTS SyncTombstones (
+                ObjectType TEXT NOT NULL,
+                ObjectId TEXT NOT NULL,
+                LastSemanticHash TEXT NULL,
+                DeletedHlc INTEGER NOT NULL DEFAULT 0,
+                DeviceId TEXT NOT NULL DEFAULT '',
+                ExpiresAt TEXT NULL,
+                PRIMARY KEY (ObjectType, ObjectId)
+            );
+
+            CREATE TABLE IF NOT EXISTS SyncConflicts (
+                Id TEXT NOT NULL PRIMARY KEY,
+                ObjectType TEXT NOT NULL,
+                ObjectId TEXT NOT NULL,
+                WinnerHash TEXT NOT NULL,
+                LoserHash TEXT NOT NULL,
+                LoserDeviceId TEXT NOT NULL DEFAULT '',
+                DetectedAt TEXT NOT NULL,
+                ResolvedAt TEXT NULL,
+                Resolution TEXT NULL,
+                UNIQUE (ObjectType, ObjectId, WinnerHash, LoserHash)
+            );
+
+            CREATE TABLE IF NOT EXISTS SyncMeta (
+                Key TEXT NOT NULL PRIMARY KEY,
+                Value TEXT NOT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
+
+        // v15: loser title/payload for the adjudication UI.
+        if (await TableExistsAsync(connection, "SyncConflicts", cancellationToken).ConfigureAwait(false))
+        {
+            var conflictColumns = await GetColumnNamesAsync(
+                connection, "SyncConflicts", cancellationToken).ConfigureAwait(false);
+            if (!conflictColumns.Contains("LoserTitle"))
+            {
+                await ExecuteAsync(connection, """
+                    ALTER TABLE SyncConflicts ADD COLUMN LoserTitle TEXT NULL;
+                    """, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!conflictColumns.Contains("LoserPayload"))
+            {
+                await ExecuteAsync(connection, """
+                    ALTER TABLE SyncConflicts ADD COLUMN LoserPayload TEXT NULL;
+                    """, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        // ContentHash is nullable: existing rows are backfilled
+        // lazily by the sync baseline (hashing every attachment
+        // file inside a migration would stall first launch and
+        // fail on missing files, plan §五 B2).
+        if (await TableExistsAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false))
+        {
+            var columns = await GetColumnNamesAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false);
+            if (!columns.Contains("ContentHash"))
+            {
+                await ExecuteAsync(connection, """
+                    ALTER TABLE DiaryAttachments ADD COLUMN ContentHash TEXT NULL;
+                    """, cancellationToken).ConfigureAwait(false);
+            }
+
+            await ExecuteAsync(connection, """
+                CREATE INDEX IF NOT EXISTS IX_DiaryAttachments_ContentHash
+                    ON DiaryAttachments (ContentHash);
+                """, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task EnsureDiaryEncryptionObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)

@@ -1212,7 +1212,7 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
     <value>WebDAV sync</value>
   </data>
   <data name="Mobile.Profile.WebDavStatus" xml:space="preserve">
-    <value>Not set up · coming in a later version</value>
+    <value>Not configured · sync to your own WebDAV</value>
   </data>
   <data name="Mobile.Profile.LearnMore" xml:space="preserve">
     <value>Learn more</value>
@@ -1344,7 +1344,7 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
     <value>Export a backup</value>
   </data>
   <data name="Mobile.Sync.Body" xml:space="preserve">
-    <value>Sync will come in a later version. You will be able to sync your diary to your own WebDAV cloud, and the data stays yours.</value>
+    <value>Sync your diary to your own WebDAV server: bodies are ciphertext, titles and attachment originals are plaintext, disclosed item by item before enabling.</value>
   </data>
   <data name="Mobile.Sync.Now" xml:space="preserve">
     <value>Everything is stored on this device for now. To keep a copy early, export all entries and save the file to your cloud yourself.</value>
@@ -1831,7 +1831,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>I switched phones. How do I move my data?</value>
   </data>
   <data name="About.Faq.Migration.Answer" xml:space="preserve">
-    <value>This version can export every diary entry to one Markdown file from the backup on the Me page, so you can keep and read it on the new device. To be plain: WebDAV sync is not available yet, and the app cannot yet move everything onto a new device in one step. This answer will be updated when sync ships.</value>
+    <value>Enable WebDAV sync on the Me page, then join from the new device with the same server account (you will need the diary password from the device that created the library). You can also export every entry to one Markdown backup file. Before enabling sync, read the disclosure list item by item: bodies are ciphertext; titles and attachment originals are plaintext.</value>
   </data>
   <data name="About.Faq.Restore.Question" xml:space="preserve">
     <value>Can I restore a deleted diary entry?</value>
@@ -1864,7 +1864,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>SSH credentials. Server passwords and private keys are stored only as ciphertext in the vault. They are decrypted in memory for a connection and wiped afterward. Host fingerprints are stored on this device and used only to check identity when connecting.</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>Sync today. This version does not yet offer cloud sync (WebDAV is planned). Backup export on the Me page is something you run and keep yourself. Exported files do not pass through us.</value>
+    <value>Sync. WebDAV sync is optional and goes to your own server: diary and template bodies sync as ciphertext, while titles, dates, mood, category/tag names and attachment originals are plaintext — an itemized disclosure is shown before enabling. The vault, novels and SSH credentials never sync. Backup export is manual and kept by you.</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>No vault yet · credentials are stored encrypted</value>
@@ -2757,5 +2757,635 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Book.Remembered.SetupFailed" xml:space="preserve">
     <value>The password is set, but remembered unlock could not be turned on ({0}); cold starts will still require the password. You can turn it on later in diary-book management.</value>
+  </data>
+  <data name="Sync.Title" xml:space="preserve">
+    <value>WebDAV Sync</value>
+  </data>
+  <data name="Sync.Unsupported.Title" xml:space="preserve">
+    <value>Sync is not supported on this platform</value>
+  </data>
+  <data name="Sync.Unsupported.Body" xml:space="preserve">
+    <value>Sync credentials must be kept in platform secure storage (Android Keystore / Windows DPAPI). This platform has none available, so sync is not offered — Shiguang never stores your server password in plaintext.</value>
+  </data>
+  <data name="Sync.Locked.Body" xml:space="preserve">
+    <value>The diary is locked. Sync runs only while unlocked and resumes automatically after unlock.</value>
+  </data>
+  <data name="Sync.Status.NotConfigured" xml:space="preserve">
+    <value>Not configured</value>
+  </data>
+  <data name="Sync.Status.Disabled" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Sync.Status.Synced" xml:space="preserve">
+    <value>Synced</value>
+  </data>
+  <data name="Sync.Status.Waiting" xml:space="preserve">
+    <value>Waiting to continue</value>
+  </data>
+  <data name="Sync.Status.Syncing" xml:space="preserve">
+    <value>Syncing…</value>
+  </data>
+  <data name="Sync.Status.Pending" xml:space="preserve">
+    <value>{0} pending</value>
+  </data>
+  <data name="Sync.Status.Conflicts" xml:space="preserve">
+    <value>{0} conflicts</value>
+  </data>
+  <data name="Sync.Status.LastSync" xml:space="preserve">
+    <value>Last synced {0}</value>
+  </data>
+  <data name="Sync.Status.NeverSynced" xml:space="preserve">
+    <value>Never synced</value>
+  </data>
+  <data name="Sync.Status.UploadedThisMonth" xml:space="preserve">
+    <value>About {0} uploaded this month (local estimate)</value>
+  </data>
+  <data name="Sync.Status.UploadedFootnote" xml:space="preserve">
+    <value>Providers such as Jianguoyun free tier cap requests/traffic; this estimate is indicative only.</value>
+  </data>
+  <data name="Sync.Status.TriggerLine" xml:space="preserve">
+    <value>On app open/close, debounced after edits, manual · unlocked only · no polling</value>
+  </data>
+  <data name="Sync.Status.SyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="Sync.Status.Configure" xml:space="preserve">
+    <value>Set up sync server</value>
+  </data>
+  <data name="Sync.Status.Reconfigure" xml:space="preserve">
+    <value>Change server</value>
+  </data>
+  <data name="Sync.Status.Enable" xml:space="preserve">
+    <value>Turn on sync</value>
+  </data>
+  <data name="Sync.Status.Disable" xml:space="preserve">
+    <value>Turn off sync</value>
+  </data>
+  <data name="Sync.Status.DisableConfirm" xml:space="preserve">
+    <value>Turning off stops automatic sync; local and server data are kept. Turn off?</value>
+  </data>
+  <data name="Sync.Status.DisableYes" xml:space="preserve">
+    <value>Turn off</value>
+  </data>
+  <data name="Sync.Status.Forget" xml:space="preserve">
+    <value>Forget this server (clear credentials)</value>
+  </data>
+  <data name="Sync.Status.ForgetConfirm" xml:space="preserve">
+    <value>This clears the stored server credentials and turns sync off. Server data is kept. Continue?</value>
+  </data>
+  <data name="Sync.Status.Server" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="Sync.Status.Account" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="Sync.Status.Guarantee" xml:space="preserve">
+    <value>Guarantee level</value>
+  </data>
+  <data name="Sync.Guarantee.Central" xml:space="preserve">
+    <value>Central</value>
+  </data>
+  <data name="Sync.Guarantee.Sharded" xml:space="preserve">
+    <value>Degraded</value>
+  </data>
+  <data name="Sync.Guarantee.CentralLine" xml:space="preserve">
+    <value>Conditional writes serialize commits · conflicts surface immediately</value>
+  </data>
+  <data name="Sync.Guarantee.ShardedLine" xml:space="preserve">
+    <value>This server does not enforce conditional writes, so Shiguang syncs via per-device shards: concurrent writes never lose data, but conflicts may surface one round later.</value>
+  </data>
+  <data name="Sync.Capability.IfMatch" xml:space="preserve">
+    <value>Conditional write If-Match</value>
+  </data>
+  <data name="Sync.Capability.StrongETags" xml:space="preserve">
+    <value>Strong ETag</value>
+  </data>
+  <data name="Sync.Capability.IfNoneMatch" xml:space="preserve">
+    <value>If-None-Match create</value>
+  </data>
+  <data name="Sync.Capability.Supported" xml:space="preserve">
+    <value>Supported</value>
+  </data>
+  <data name="Sync.Capability.Unsupported" xml:space="preserve">
+    <value>Not supported</value>
+  </data>
+  <data name="Sync.Capability.NotProvided" xml:space="preserve">
+    <value>Not provided</value>
+  </data>
+  <data name="Sync.Capability.Unknown" xml:space="preserve">
+    <value>Not checked</value>
+  </data>
+  <data name="Sync.Capability.StrongETagsFootnote" xml:space="preserve">
+    <value>Recorded as a capability bit; it does not affect sharded-tier safety.</value>
+  </data>
+  <data name="Sync.Capability.IfNoneMatchFootnote" xml:space="preserve">
+    <value>First writes are verified by read-back, never silently trusted.</value>
+  </data>
+  <data name="Sync.Capability.ClockSkew" xml:space="preserve">
+    <value>Clock skew</value>
+  </data>
+  <data name="Sync.Capability.ClockSkewFast" xml:space="preserve">
+    <value>This device is about {0} minutes fast; calibrate the system clock or conflict winners may be judged backwards.</value>
+  </data>
+  <data name="Sync.Capability.ClockSkewSlow" xml:space="preserve">
+    <value>This device is about {0} minutes slow; calibrate the system clock or conflict winners may be judged backwards.</value>
+  </data>
+  <data name="Sync.Capability.Dpapi" xml:space="preserve">
+    <value>Credentials are protected by Windows DPAPI (weaker than Android Keystore).</value>
+  </data>
+  <data name="Sync.Backoff.Banner" xml:space="preserve">
+    <value>Rate-limited by the server; resumes automatically in about {0} minutes. Writing is unaffected and pending changes are safe.</value>
+  </data>
+  <data name="Sync.Backoff.RetryDisabled" xml:space="preserve">
+    <value>Manual retry is unavailable during backoff</value>
+  </data>
+  <data name="Sync.Budget.Waiting" xml:space="preserve">
+    <value>Local request budget reached; continuing when the window recovers.</value>
+  </data>
+  <data name="Sync.NoRevoke.Note" xml:space="preserve">
+    <value>Changing the password only re-wraps the same key; it does not invalidate the old password on already-joined devices.</value>
+  </data>
+  <data name="Sync.NoRevoke.Full" xml:space="preserve">
+    <value>Changing the password only re-wraps the same key and does not invalidate the old password on already-joined devices; true revocation requires key rotation with full re-encryption, which is not in this release.</value>
+  </data>
+  <data name="Sync.PasswordChanged.Banner" xml:space="preserve">
+    <value>The diary password was changed on another device. Enter the new password to align; this device keeps working meanwhile.</value>
+  </data>
+  <data name="Sync.PasswordChanged.Action" xml:space="preserve">
+    <value>Align with new password</value>
+  </data>
+  <data name="Sync.KeyConflict.Banner" xml:space="preserve">
+    <value>Two devices changed the password. Re-confirm with the password set on the winning device; Shiguang never adjudicates passwords automatically.</value>
+  </data>
+  <data name="Sync.Unauthorized.Banner" xml:space="preserve">
+    <value>The server rejected the credentials (401). Make sure you use an app password, not the login password, and reconfigure.</value>
+  </data>
+  <data name="Sync.Certificate.Banner" xml:space="preserve">
+    <value>Certificate validation failed: self-signed servers are not supported (the app does not trust user CAs). Use a trusted certificate, or http on your local network with the risk acknowledged.</value>
+  </data>
+  <data name="Sync.Expired.Banner" xml:space="preserve">
+    <value>This device was offline for a long time; {0} items may have been permanently deleted elsewhere and need confirmation.</value>
+  </data>
+  <data name="Sync.Expired.Action" xml:space="preserve">
+    <value>Review items</value>
+  </data>
+  <data name="Sync.MissingAttachments" xml:space="preserve">
+    <value>{0} attachment files are missing locally; they are annotated in sync, never silently skipped.</value>
+  </data>
+  <data name="Sync.Configure.Title" xml:space="preserve">
+    <value>Set up sync server</value>
+  </data>
+  <data name="Sync.Configure.Step" xml:space="preserve">
+    <value>1/3</value>
+  </data>
+  <data name="Sync.Configure.Hint" xml:space="preserve">
+    <value>Use an app password, not your login password. Credentials stay in on-device secure storage and never sync.</value>
+  </data>
+  <data name="Sync.Configure.JianguoyunHint" xml:space="preserve">
+    <value>The Nutstore root is read-only: first create a sync folder in Nutstore (e.g. shiguang), then point the server address into that folder, e.g. https://dav.jianguoyun.com/dav/shiguang/.</value>
+  </data>
+  <data name="Sync.Configure.Provider.Jianguoyun" xml:space="preserve">
+    <value>Jianguoyun</value>
+  </data>
+  <data name="Sync.Configure.Provider.Nextcloud" xml:space="preserve">
+    <value>Nextcloud</value>
+  </data>
+  <data name="Sync.Configure.Provider.Synology" xml:space="preserve">
+    <value>Synology</value>
+  </data>
+  <data name="Sync.Configure.Provider.Custom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Sync.Configure.Url" xml:space="preserve">
+    <value>Server URL</value>
+  </data>
+  <data name="Sync.Configure.UrlFootnote" xml:space="preserve">
+    <value>https by default; LAN http requires an explicit risk acknowledgement. Self-signed servers are not supported.</value>
+  </data>
+  <data name="Sync.Configure.Username" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="Sync.Configure.AppPassword" xml:space="preserve">
+    <value>App password</value>
+  </data>
+  <data name="Sync.Configure.HttpAck" xml:space="preserve">
+    <value>I understand LAN http is unencrypted — credentials and sync traffic can be sniffed on the local network — and want to continue.</value>
+  </data>
+  <data name="Sync.Configure.Probe" xml:space="preserve">
+    <value>Check and continue</value>
+  </data>
+  <data name="Sync.Configure.Probing" xml:space="preserve">
+    <value>Checking server capabilities…</value>
+  </data>
+  <data name="Sync.Configure.ProbingBody" xml:space="preserve">
+    <value>Runs the conditional-write double assertion to decide central vs degraded tier; probe files are cleaned up afterwards.</value>
+  </data>
+  <data name="Sync.Configure.Error.Unauthorized" xml:space="preserve">
+    <value>Credentials rejected (401). Use an app password generated in the provider's security settings, not the login password; we will not keep retrying.</value>
+  </data>
+  <data name="Sync.Configure.Error.Certificate" xml:space="preserve">
+    <value>Certificate validation failed: self-signed servers are not supported. Use a trusted certificate, or LAN http with the risk acknowledged.</value>
+  </data>
+  <data name="Sync.Configure.Error.Insecure" xml:space="preserve">
+    <value>http is allowed only for local-network addresses with the risk acknowledged; public addresses require https.</value>
+  </data>
+  <data name="Sync.Configure.Error.InvalidUrl" xml:space="preserve">
+    <value>Invalid server URL: it must be a full https (or LAN http) address without embedded credentials.</value>
+  </data>
+  <data name="Sync.Configure.Error.Generic" xml:space="preserve">
+    <value>Connection failed ({0}). Check the URL, account and network, then retry.</value>
+  </data>
+  <data name="Sync.Configure.Error.NeitherTier" xml:space="preserve">
+    <value>This server neither enforces conditional writes nor supports directory listing, so neither sync tier can work safely. Setup stopped.</value>
+  </data>
+  <data name="Sync.Configure.Error.SetupFailed" xml:space="preserve">
+    <value>The check failed during setup ({0}) before server sync capabilities could be measured. Verify the folder in the server address exists and is writable, and the account and app password are correct, then retry.</value>
+  </data>
+  <data name="Sync.Configure.Error.ReadOnlyRoot" xml:space="preserve">
+    <value>Could not create the sync directory under this address (read-only server root, or the folder does not exist). Create a sync folder in your drive first (e.g. shiguang), point the server address into it, e.g. https://dav.jianguoyun.com/dav/shiguang/, then retry. ({0})</value>
+  </data>
+  <data name="Sync.Configure.Error.Custody" xml:space="preserve">
+    <value>Credentials could not be written to secure storage; setup stopped (no plaintext fallback).</value>
+  </data>
+  <data name="Sync.Disclosure.Title" xml:space="preserve">
+    <value>Please review before enabling</value>
+  </data>
+  <data name="Sync.Disclosure.Step" xml:space="preserve">
+    <value>Disclosure</value>
+  </data>
+  <data name="Sync.Disclosure.CiphertextTitle" xml:space="preserve">
+    <value>The server cannot see</value>
+  </data>
+  <data name="Sync.Disclosure.PlaintextTitle" xml:space="preserve">
+    <value>Plaintext visible to the server</value>
+  </data>
+  <data name="Sync.Disclosure.RisksTitle" xml:space="preserve">
+    <value>Also know this</value>
+  </data>
+  <data name="Sync.Disclosure.BodyCiphertext" xml:space="preserve">
+    <value>Diary bodies (ciphertext)</value>
+  </data>
+  <data name="Sync.Disclosure.TemplateBodyCiphertext" xml:space="preserve">
+    <value>Template bodies (ciphertext)</value>
+  </data>
+  <data name="Sync.Disclosure.PasswordItself" xml:space="preserve">
+    <value>The diary password itself</value>
+  </data>
+  <data name="Sync.Disclosure.EntryMetadata" xml:space="preserve">
+    <value>Titles, dates, mood, weather, editor mode, pin/favorite marks, deletion times</value>
+  </data>
+  <data name="Sync.Disclosure.Names" xml:space="preserve">
+    <value>Category names, tag names, book name, template names</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentsPlaintext" xml:space="preserve">
+    <value>Attachment original files with file name, size and type (attachments sync by default; no separate switch)</value>
+  </data>
+  <data name="Sync.Disclosure.CountsAndTimes" xml:space="preserve">
+    <value>Word counts, entry counts, creation/modification times, sort order</value>
+  </data>
+  <data name="Sync.Disclosure.SettingsWhitelist" xml:space="preserve">
+    <value>Synced setting values: editor font/size, autosave switch and interval, theme, default editor mode, default-template pointer (nickname, reminder copy and reminder times never sync)</value>
+  </data>
+  <data name="Sync.Disclosure.IdsAndRhythm" xml:space="preserve">
+    <value>Object ids and ownership, add/delete rhythm, device ids and edit order, conflict loser titles</value>
+  </data>
+  <data name="Sync.Disclosure.OfflineGuessing" xml:space="preserve">
+    <value>Offline password guessing: the wrapped key material and KDF parameters live on the server, so anyone with a copy can guess the diary password offline without limit — password strength is the protection strength; use a long password.</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentHash" xml:space="preserve">
+    <value>Attachment existence is confirmable: attachments are content-hash addressed, so the server can confirm whether you hold a known file.</value>
+  </data>
+  <data name="Sync.Disclosure.ServerResidue" xml:space="preserve">
+    <value>Deletion residue: permanent deletion clears the server's current copy, but residue in server history, recycle bins and backups is outside Shiguang's control.</value>
+  </data>
+  <data name="Sync.Disclosure.VaultExcluded" xml:space="preserve">
+    <value>Vault excluded: the password vault, novel shelf and SSH credentials are not synced.</value>
+  </data>
+  <data name="Sync.Disclosure.Acknowledge" xml:space="preserve">
+    <value>I have read each item and understand the plaintext scope and risks</value>
+  </data>
+  <data name="Sync.Disclosure.Confirm" xml:space="preserve">
+    <value>Understand and enable sync</value>
+  </data>
+  <data name="Sync.Disclosure.NotNow" xml:space="preserve">
+    <value>Not now</value>
+  </data>
+  <data name="Sync.Join.Step" xml:space="preserve">
+    <value>Join</value>
+  </data>
+  <data name="Sync.Join.Initialize.Title" xml:space="preserve">
+    <value>This is the first device</value>
+  </data>
+  <data name="Sync.Join.Initialize.Body" xml:space="preserve">
+    <value>The server sync directory is empty. This device's diary will initialize the library and upload; other devices can join the same directory later.</value>
+  </data>
+  <data name="Sync.Join.Initialize.LocalCount" xml:space="preserve">
+    <value>{0} local entries · encrypted</value>
+  </data>
+  <data name="Sync.Join.Initialize.FirstUpload" xml:space="preserve">
+    <value>The first upload runs in batches; if rate-limited it resumes across windows without re-sending confirmed content.</value>
+  </data>
+  <data name="Sync.Join.Initialize.Action" xml:space="preserve">
+    <value>Initialize and upload</value>
+  </data>
+  <data name="Sync.Join.Empty.Title" xml:space="preserve">
+    <value>Enter that library's diary password</value>
+  </data>
+  <data name="Sync.Join.Empty.Body" xml:space="preserve">
+    <value>The server already has a sync library. Enter the diary password from the device that created it — the same password text is not the same key, and the password you just set here may differ.</value>
+  </data>
+  <data name="Sync.Join.Empty.Password" xml:space="preserve">
+    <value>That library's diary password</value>
+  </data>
+  <data name="Sync.Join.Empty.PasswordFootnote" xml:space="preserve">
+    <value>The password only unwraps the key on this device and never reaches the server. A wrong password only errors; nothing changes on either side.</value>
+  </data>
+  <data name="Sync.Join.Empty.Retained" xml:space="preserve">
+    <value>Templates, categories and settings already on this device are kept and merged upward after joining — never silently discarded.</value>
+  </data>
+  <data name="Sync.Join.Empty.Action" xml:space="preserve">
+    <value>Join and sync</value>
+  </data>
+  <data name="Sync.Join.Empty.WrongPassword" xml:space="preserve">
+    <value>That library password is incorrect; nothing changed on either side.</value>
+  </data>
+  <data name="Sync.Join.Merge.Title" xml:space="preserve">
+    <value>Same diary</value>
+  </data>
+  <data name="Sync.Join.Merge.Body" xml:space="preserve">
+    <value>This device and the server hold the same key. They will merge both ways: unique content is kept, double-edited items go to the conflict list, nothing is silently chosen.</value>
+  </data>
+  <data name="Sync.Join.Merge.Counts" xml:space="preserve">
+    <value>{0} local · about {1} on server</value>
+  </data>
+  <data name="Sync.Join.Merge.DeviceConflict" xml:space="preserve">
+    <value>Whole-library copy detected: a new device id will be generated to avoid clashing with the original device.</value>
+  </data>
+  <data name="Sync.Join.Merge.Action" xml:space="preserve">
+    <value>Merge and enable sync</value>
+  </data>
+  <data name="Sync.Join.Different.Title" xml:space="preserve">
+    <value>Two different diaries</value>
+  </data>
+  <data name="Sync.Join.Different.Body" xml:space="preserve">
+    <value>This device and the server hold different keys. Nothing merges automatically and no side is silently chosen. Pick one:</value>
+  </data>
+  <data name="Sync.Join.Different.ChangeDirectory" xml:space="preserve">
+    <value>Use a different sync directory</value>
+  </data>
+  <data name="Sync.Join.Different.ChangeDirectoryBody" xml:space="preserve">
+    <value>Safest: switch to an empty directory or another account; neither side changes.</value>
+  </data>
+  <data name="Sync.Join.Different.ExportClear" xml:space="preserve">
+    <value>Export local, clear local, then join</value>
+  </data>
+  <data name="Sync.Join.Different.ExportClearBody" xml:space="preserve">
+    <value>First exports your {0} local entries as a backup file, then clears this device and joins with that library's password.</value>
+  </data>
+  <data name="Sync.Join.Different.WipeServer" xml:space="preserve">
+    <value>Clear the server, keep local</value>
+  </data>
+  <data name="Sync.Join.Different.WipeServerBody" xml:space="preserve">
+    <value>Deletes every server copy of the library and re-initializes from this device; other devices can no longer sync the old library.</value>
+  </data>
+  <data name="Sync.Join.Different.Action" xml:space="preserve">
+    <value>Continue with selection</value>
+  </data>
+  <data name="Sync.Join.Different.Cancel" xml:space="preserve">
+    <value>Cancel, don't enable sync</value>
+  </data>
+  <data name="Sync.Join.Export.Done" xml:space="preserve">
+    <value>Backup exported: {0}</value>
+  </data>
+  <data name="Sync.Join.Export.Failed" xml:space="preserve">
+    <value>Export failed; stopped without clearing anything.</value>
+  </data>
+  <data name="Sync.Join.Export.PasswordTitle" xml:space="preserve">
+    <value>Export done — enter that library's password to join</value>
+  </data>
+  <data name="Sync.Wipe.Title" xml:space="preserve">
+    <value>Clear the server</value>
+  </data>
+  <data name="Sync.Wipe.Hero" xml:space="preserve">
+    <value>This cannot be undone</value>
+  </data>
+  <data name="Sync.Wipe.Body" xml:space="preserve">
+    <value>This deletes every server copy of the sync library: version files for about {0} entries, attachment copies and all history pointers. Other devices lose their sync source.</value>
+  </data>
+  <data name="Sync.Wipe.Keeps" xml:space="preserve">
+    <value>Not deleted: this device's diary and local diaries on other devices. But the server copies cannot be recovered.</value>
+  </data>
+  <data name="Sync.Wipe.TypePhrase" xml:space="preserve">
+    <value>Type 清空服务端 to confirm</value>
+  </data>
+  <data name="Sync.Wipe.Phrase" xml:space="preserve">
+    <value>清空服务端</value>
+  </data>
+  <data name="Sync.Wipe.Confirm" xml:space="preserve">
+    <value>Clear and initialize from local</value>
+  </data>
+  <data name="Sync.Wipe.Back" xml:space="preserve">
+    <value>Back, don't clear</value>
+  </data>
+  <data name="Sync.Conflicts.Title" xml:space="preserve">
+    <value>Conflicts</value>
+  </data>
+  <data name="Sync.Conflicts.Intro" xml:space="preserve">
+    <value>The winning version is in your diary and the other is fully retained; nothing is lost before you adjudicate.</value>
+  </data>
+  <data name="Sync.Conflicts.Empty" xml:space="preserve">
+    <value>No conflicts awaiting adjudication.</value>
+  </data>
+  <data name="Sync.Conflicts.Winner" xml:space="preserve">
+    <value>Winner</value>
+  </data>
+  <data name="Sync.Conflicts.Loser" xml:space="preserve">
+    <value>Other version</value>
+  </data>
+  <data name="Sync.Conflicts.LatestVersionTime" xml:space="preserve">
+    <value>Latest version {0}</value>
+  </data>
+  <data name="Sync.Conflicts.ThisDevice" xml:space="preserve">
+    <value>This device</value>
+  </data>
+  <data name="Sync.Conflicts.OtherDevice" xml:space="preserve">
+    <value>Another device</value>
+  </data>
+  <data name="Sync.Conflicts.Adjudicate" xml:space="preserve">
+    <value>Adjudicate ›</value>
+  </data>
+  <data name="Sync.Conflicts.TombstoneChip" xml:space="preserve">
+    <value>Permanently deleted</value>
+  </data>
+  <data name="Sync.Conflicts.TombstoneLine" xml:space="preserve">
+    <value>Permanently deleted elsewhere / edited offline here</value>
+  </data>
+  <data name="Sync.Conflicts.ClockNote" xml:space="preserve">
+    <value>Clock skew can make the actually-later edit lose; the losing version is always retained and recoverable here.</value>
+  </data>
+  <data name="Sync.Conflict.Title" xml:space="preserve">
+    <value>Adjudicate conflict</value>
+  </data>
+  <data name="Sync.Conflict.SummaryNote" xml:space="preserve">
+    <value>Paragraph summaries of both versions (tap to decrypt the full text locally)</value>
+  </data>
+  <data name="Sync.Conflict.CurrentWinner" xml:space="preserve">
+    <value>Current winner</value>
+  </data>
+  <data name="Sync.Conflict.OtherVersion" xml:space="preserve">
+    <value>Other version</value>
+  </data>
+  <data name="Sync.Conflict.ViewFull" xml:space="preserve">
+    <value>View full text ›</value>
+  </data>
+  <data name="Sync.Conflict.HowTo" xml:space="preserve">
+    <value>How to resolve</value>
+  </data>
+  <data name="Sync.Conflict.KeepLocal" xml:space="preserve">
+    <value>Keep this device's</value>
+  </data>
+  <data name="Sync.Conflict.KeepLocalBody" xml:space="preserve">
+    <value>Keep the current winner; the other version moves to the resolved record, recoverable for 90 days.</value>
+  </data>
+  <data name="Sync.Conflict.KeepOther" xml:space="preserve">
+    <value>Keep the other</value>
+  </data>
+  <data name="Sync.Conflict.KeepOtherBody" xml:space="preserve">
+    <value>Push the other version as a new version; this device's version is likewise kept in the resolved record.</value>
+  </data>
+  <data name="Sync.Conflict.KeepCopy" xml:space="preserve">
+    <value>Keep both · copy</value>
+  </data>
+  <data name="Sync.Conflict.KeepCopyBody" xml:space="preserve">
+    <value>Save the other version as a new entry (fresh id, decrypted and re-encrypted); both coexist.</value>
+  </data>
+  <data name="Sync.Conflict.Confirm" xml:space="preserve">
+    <value>Confirm resolution</value>
+  </data>
+  <data name="Sync.Conflict.SaveAsNew" xml:space="preserve">
+    <value>Save as new entry</value>
+  </data>
+  <data name="Sync.Conflict.Discard" xml:space="preserve">
+    <value>Discard this version</value>
+  </data>
+  <data name="Sync.Conflict.TombstoneBody" xml:space="preserve">
+    <value>This entry was permanently deleted on another device; your offline-edited version is retained here. It can only be saved as a new entry or discarded, never restored as the original.</value>
+  </data>
+  <data name="Sync.Conflict.FullText" xml:space="preserve">
+    <value>Full text (decrypted locally)</value>
+  </data>
+  <data name="Sync.Conflict.Untitled" xml:space="preserve">
+    <value>(untitled)</value>
+  </data>
+  <data name="Sync.Conflict.Done" xml:space="preserve">
+    <value>Resolved; takes effect after sync.</value>
+  </data>
+  <data name="Sync.Expired.Title" xml:space="preserve">
+    <value>Baseline rebuild confirmation</value>
+  </data>
+  <data name="Sync.Expired.Hero" xml:space="preserve">
+    <value>{0} items need confirmation</value>
+  </data>
+  <data name="Sync.Expired.Body" xml:space="preserve">
+    <value>This device was offline beyond the deletion-record horizon. The items below were probably permanently deleted elsewhere. By default they move to the recycle bin and are never silently re-uploaded; unchecked items re-upload.</value>
+  </data>
+  <data name="Sync.Expired.ToRecycle" xml:space="preserve">
+    <value>To recycle bin</value>
+  </data>
+  <data name="Sync.Expired.Reupload" xml:space="preserve">
+    <value>Re-upload</value>
+  </data>
+  <data name="Sync.Expired.Footnote" xml:space="preserve">
+    <value>Checked = recycle bin (recoverable); unchecked = re-upload to the server. Offline-created, never-synced content is not listed and uploads normally.</value>
+  </data>
+  <data name="Sync.Expired.Confirm" xml:space="preserve">
+    <value>Confirm and continue syncing</value>
+  </data>
+  <data name="Sync.Expired.BatchRecycle" xml:space="preserve">
+    <value>Move all to recycle bin</value>
+  </data>
+  <data name="Sync.Align.Title" xml:space="preserve">
+    <value>Enter the new password to align</value>
+  </data>
+  <data name="Sync.Align.ConflictTitle" xml:space="preserve">
+    <value>Two devices changed the password</value>
+  </data>
+  <data name="Sync.Align.Body" xml:space="preserve">
+    <value>The diary password was changed on another device. This device can keep writing and syncing and never pushes the old material back; after verifying, this device's password aligns.</value>
+  </data>
+  <data name="Sync.Align.ConflictBody" xml:space="preserve">
+    <value>Two devices changed the password concurrently; the server carries the winning material. Re-confirm with the winning password — Shiguang never adjudicates passwords automatically.</value>
+  </data>
+  <data name="Sync.Align.NewPassword" xml:space="preserve">
+    <value>New password</value>
+  </data>
+  <data name="Sync.Align.Action" xml:space="preserve">
+    <value>Verify and align</value>
+  </data>
+  <data name="Sync.Align.Later" xml:space="preserve">
+    <value>Later</value>
+  </data>
+  <data name="Sync.Align.Wrong" xml:space="preserve">
+    <value>That password is incorrect; this device's password is unchanged.</value>
+  </data>
+  <data name="Sync.Align.Done" xml:space="preserve">
+    <value>Aligned; this device's password is updated.</value>
+  </data>
+  <data name="Sync.Outcome.Completed" xml:space="preserve">
+    <value>Sync complete.</value>
+  </data>
+  <data name="Sync.Outcome.NoChange" xml:space="preserve">
+    <value>Already up to date.</value>
+  </data>
+  <data name="Sync.Outcome.Locked" xml:space="preserve">
+    <value>Diary locked; sync paused with {0} pending.</value>
+  </data>
+  <data name="Sync.Outcome.Deferred" xml:space="preserve">
+    <value>Debouncing after edits; will sync automatically shortly.</value>
+  </data>
+  <data name="Sync.Outcome.Backoff" xml:space="preserve">
+    <value>Backing off; resumes in about {0} minutes.</value>
+  </data>
+  <data name="Sync.Outcome.RateLimited" xml:space="preserve">
+    <value>Rate-limited; resumes in about {0} minutes.</value>
+  </data>
+  <data name="Sync.Outcome.Unauthorized" xml:space="preserve">
+    <value>Credentials rejected (401); reconfigure with an app password.</value>
+  </data>
+  <data name="Sync.Outcome.Certificate" xml:space="preserve">
+    <value>Certificate validation failed: self-signed servers are not supported.</value>
+  </data>
+  <data name="Sync.Outcome.EncryptionGate" xml:space="preserve">
+    <value>Set a diary password and finish encrypting before enabling sync.</value>
+  </data>
+  <data name="Sync.Outcome.Integrity" xml:space="preserve">
+    <value>Server data failed integrity checks; sync stopped, local data intact.</value>
+  </data>
+  <data name="Sync.Outcome.Upgrade" xml:space="preserve">
+    <value>The server sync format is newer than this build; upgrade the app to sync.</value>
+  </data>
+  <data name="Sync.Outcome.Failed" xml:space="preserve">
+    <value>Sync failed: {0}</value>
+  </data>
+  <data name="Sync.Common.Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Sync.Common.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus.On" xml:space="preserve">
+    <value>On · {0} pending · {1} conflicts</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus.Off" xml:space="preserve">
+    <value>Configured · off</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus.NotConfigured" xml:space="preserve">
+    <value>Not configured · sync to your own WebDAV</value>
+  </data>
+  <data name="Shell.WebDav.On" xml:space="preserve">
+    <value>WebDAV on</value>
+  </data>
+  <data name="Shell.WebDav.Pending" xml:space="preserve">
+    <value>WebDAV {0} pending</value>
   </data>
 </root>

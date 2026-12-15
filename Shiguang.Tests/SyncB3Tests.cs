@@ -1,0 +1,663 @@
+using System.Reflection;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using Shiguang.App.Bootstrap;
+using Shiguang.App.Services;
+using Shiguang.App.ViewModels;
+using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Entities;
+using Shiguang.Core.Platform;
+using Shiguang.Core.Services;
+using Shiguang.Core.Sync;
+using Shiguang.Core.Vault;
+using Shiguang.Infrastructure.Data;
+using Shiguang.Infrastructure.Options;
+
+namespace Shiguang.Tests;
+
+/// <summary>
+/// WebDAV sync B3 (plan §五 B3): join four-way wizard paths,
+/// disclosure对账， conflict adjudication, expired-device UI
+/// flow, password alignment — driven through the production
+/// view-model + coordinator over the fake transport, plus a
+/// production-DI topology check.
+/// </summary>
+[Collection("SyncEngineB2")]
+public sealed class SyncB3Tests
+{
+    private const string PasswordA = "library password alpha";
+    private const string PasswordB = "different password beta";
+
+    private static VaultKdfParameters FastParameters() => new(
+        MemorySizeKiB: 8192, Iterations: 1, DegreeOfParallelism: 1,
+        Salt: new byte[VaultKdfParameters.SaltSizeBytes]);
+
+    private sealed class FakeCustody : IWebDavCredentialCustodyService
+    {
+        private WebDavCredentials? _credentials;
+        public bool IsSupported => true;
+        public Action<string>? DiagnosticSink { get; set; }
+
+        public Task<WebDavCredentialStoreResult> StoreAsync(
+            WebDavCredentials credentials, CancellationToken cancellationToken = default)
+        {
+            _credentials = credentials;
+            return Task.FromResult(WebDavCredentialStoreResult.Stored);
+        }
+
+        public Task<WebDavCredentialRetrieveResult> TryRetrieveAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(_credentials is null
+                ? WebDavCredentialRetrieveResult.Fail(
+                    WebDavCredentialRetrieveOutcome.NotStored)
+                : new WebDavCredentialRetrieveResult(
+                    WebDavCredentialRetrieveOutcome.Retrieved, _credentials));
+
+        public Task<bool> ClearAsync(CancellationToken cancellationToken = default)
+        {
+            _credentials = null;
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class FakeExport : IExportFileService
+    {
+        public string? LastContent { get; private set; }
+        public Task<string?> SaveTextFileAsync(
+            string fileName, string content, CancellationToken cancellationToken = default)
+        {
+            LastContent = content;
+            return Task.FromResult<string?>("/tmp/" + fileName);
+        }
+    }
+
+    private sealed class Device : IDisposable
+    {
+        public required string DirectoryPath { get; init; }
+        public required SqliteDiaryRepository Diary { get; init; }
+        public required SqliteDiaryCategoryRepository Categories { get; init; }
+        public required SqliteDiaryTagRepository Tags { get; init; }
+        public required SqliteTemplateService Templates { get; init; }
+        public required SqliteSettingsService Settings { get; init; }
+        public required DiaryEncryptionSession Session { get; init; }
+        public required SqliteSyncStore Store { get; init; }
+        public required SyncCoordinator Coordinator { get; init; }
+        public required SyncSettingsViewModel ViewModel { get; init; }
+        public required FakeExport Export { get; init; }
+
+        public async Task<DiaryEntry> WriteEntryAsync(string title, string content)
+        {
+            var entry = new DiaryEntry
+            {
+                Title = title,
+                Content = content,
+                DiaryDate = new DateOnly(2026, 12, 14),
+            };
+            await Diary.SaveAsync(entry);
+            return entry;
+        }
+
+        public async Task ConfigureWizardAsync()
+        {
+            ViewModel.ServerUrl = "https://dav.example.com/dav/";
+            ViewModel.Username = "user@example.com";
+            ViewModel.AppPassword = "app-password";
+            await ViewModel.ConfigureCommand.ExecuteAsync(null);
+            Assert.Equal(SyncPage.Disclosure, ViewModel.Page);
+            ViewModel.DisclosureAcknowledged = true;
+            await ViewModel.ConfirmDisclosureCommand.ExecuteAsync(null);
+        }
+
+        public void Dispose()
+        {
+            Coordinator.Dispose();
+            try
+            {
+                System.IO.Directory.Delete(DirectoryPath, recursive: true);
+            }
+            catch
+            {
+                // Temp cleanup best-effort.
+            }
+        }
+    }
+
+    private static async Task<Device> CreateDeviceAsync(
+        FakeWebDavServer server, string password, Device? copyKeyFrom = null)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var storage = new StorageOptions(Path.Combine(directory, "shiguang.db"));
+        var diary = new SqliteDiaryRepository(storage);
+        var session = new DiaryEncryptionSession(diary);
+        diary.EncryptionSession = session;
+        var store = new SqliteSyncStore(storage);
+        var coordinator = new SyncCoordinator(
+            store, session, new FakeCustody(), new WebDavRequestGate(),
+            Path.Combine(directory, "no-backup"),
+            (_, _) => server);
+        var export = new FakeExport();
+        var device = new Device
+        {
+            DirectoryPath = directory,
+            Diary = diary,
+            Categories = new SqliteDiaryCategoryRepository(storage),
+            Tags = new SqliteDiaryTagRepository(storage),
+            Templates = new SqliteTemplateService(storage),
+            Settings = new SqliteSettingsService(storage),
+            Session = session,
+            Store = store,
+            Coordinator = coordinator,
+            Export = export,
+            ViewModel = new SyncSettingsViewModel(
+                coordinator, session, diary,
+                new SqliteDiaryTagRepository(storage), export),
+        };
+
+        if (copyKeyFrom is null)
+        {
+            await session.SetupAsync(password, FastParameters());
+        }
+        else
+        {
+            var meta = await copyKeyFrom.Diary.GetMetaAsync();
+            await diary.SaveMetaAsync(meta!);
+            // Fresh device holding the same key material (not a
+            // whole-database copy): the meta save journals
+            // keyMaterialDirty, which a real join/align clears.
+            await store.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null);
+            await session.InitializeAsync();
+            Assert.Equal(DiaryUnlockResult.Success, await session.UnlockAsync(password));
+        }
+
+        return device;
+    }
+
+    private static async Task<Device> CreateInitializedAsync(FakeWebDavServer server)
+    {
+        var a = await CreateDeviceAsync(server, PasswordA);
+        await a.WriteEntryAsync("第一篇", "<p>正文一</p>");
+        await a.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinInitialize, a.ViewModel.Page);
+        await a.ViewModel.JoinInitializeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, a.ViewModel.Page);
+        Assert.True(a.Coordinator.IsEnabled);
+        return a;
+    }
+
+    // ---- disclosure对账 + whitelist (韩峻定稿) ----
+
+    [Fact]
+    public void Disclosure_CoversEveryDtoField_Exactly()
+    {
+        var dtoTypes = new[]
+        {
+            typeof(SyncEntryPayload), typeof(SyncTemplatePayload),
+            typeof(SyncCategoryPayload), typeof(SyncBookPayload),
+            typeof(SyncSettingPayload), typeof(SyncDefaultTemplatePayload),
+            typeof(SyncAttachmentRef), typeof(SyncEncryptionInfo),
+            typeof(SyncObjectDescriptor), typeof(SyncTombstoneRecord),
+            typeof(SyncConflictRecord), typeof(SyncResolvedConflictKey),
+            typeof(SyncKeyMaterial), typeof(SyncLibraryMarker),
+        };
+        var wireFields = dtoTypes
+            .SelectMany(type => type
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(property => (
+                    Type: type.Name,
+                    Json: property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name))
+                .Where(field => field.Json is not null)
+                .Select(field => $"{field.Type}.{field.Json}"))
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(wireFields, SyncDisclosure.CoveredDtoFields);
+    }
+
+    [Fact]
+    public void Whitelist_IsEditorThemeSixKeys_NoUserText()
+    {
+        Assert.Equal(
+            new[]
+            {
+                "AppTheme", "AutoSaveEnabled", "AutoSaveIntervalSeconds",
+                "EditorFontFamily", "EditorFontSize", "NewEntryEditorMode",
+            },
+            SyncSettingWhitelist.Keys.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.False(SyncSettingWhitelist.IsWhitelisted(SettingKeys.ProfileNickname));
+    }
+
+    [Fact]
+    public void Disclosure_SectionsInFrozenOrder()
+    {
+        var sections = SyncDisclosure.Items.Select(i => i.Section).ToList();
+        Assert.Equal(
+            sections.OrderBy(s => (int)s).ToList(), sections);
+        Assert.Contains(SyncDisclosure.Items,
+            i => i.Id == "attachments-plaintext");
+        Assert.Contains(SyncDisclosure.Items,
+            i => i.Id == "offline-password-guessing");
+        Assert.Contains(SyncDisclosure.Items,
+            i => i.Id == "server-residue");
+    }
+
+    // ---- join four-way ----
+
+    [Fact]
+    public async Task Join_Initialize_DisclosureGateBlocksUntilAcknowledged()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateDeviceAsync(server, PasswordA);
+        await a.WriteEntryAsync("第一篇", "<p>正文</p>");
+
+        a.ViewModel.ServerUrl = "https://dav.example.com/dav/";
+        a.ViewModel.Username = "user@example.com";
+        a.ViewModel.AppPassword = "app-password";
+        await a.ViewModel.ConfigureCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Disclosure, a.ViewModel.Page);
+
+        // Gate: unacknowledged confirm does not advance.
+        await a.ViewModel.ConfirmDisclosureCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Disclosure, a.ViewModel.Page);
+
+        a.ViewModel.DisclosureAcknowledged = true;
+        await a.ViewModel.ConfirmDisclosureCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinInitialize, a.ViewModel.Page);
+        await a.ViewModel.JoinInitializeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, a.ViewModel.Page);
+        Assert.True(server.Exists(SyncLayout.LibraryMarkerPath));
+        Assert.True(server.Exists(SyncLayout.ManifestPath));
+    }
+
+    [Fact]
+    public async Task Join_EmptyBook_WrongPasswordChangesNothing_RightPasswordJoinsAndRetains()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+
+        using var b = await CreateDeviceAsync(server, PasswordB);
+        // Empty book with retained objects: template/category/setting.
+        var template = await b.Templates.CreateAsync("本机模板", "<p>模板体</p>");
+        await b.Categories.CreateAsync("本机分类");
+        await b.Settings.SetAsync(SettingKeys.EditorFontSize, 19);
+
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.True(b.ViewModel.JoinRetainedObjects);
+
+        b.ViewModel.LibraryPassword = "wrong password entirely";
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.True(b.ViewModel.HasError);
+        Assert.Empty(await b.Diary.ListAsync());
+
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        var pulled = Assert.Single(await b.Diary.ListAsync());
+        Assert.Equal("第一篇", pulled.Title);
+        Assert.Equal("<p>正文一</p>", pulled.Content);
+
+        // Retained template uploaded and reaches A.
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        var aTemplates = await a.Templates.ListAsync();
+        Assert.Contains(aTemplates, t => t.Id == template.Id);
+    }
+
+    [Fact]
+    public async Task Join_SameKeyMerge_DeviceIdConflictRegenerates()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        var aDeviceId = await a.Store.GetMetaAsync(SyncMetaKeys.DeviceId);
+
+        using var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
+        await b.WriteEntryAsync("B 独有", "<p>b</p>");
+        // Simulate whole-database copy: B carries A's DeviceId
+        // (meta + no-backup copy) but was never bound.
+        await b.Store.SetMetaAsync(SyncMetaKeys.DeviceId, aDeviceId);
+        var copyDir = Path.Combine(b.DirectoryPath, "no-backup");
+        System.IO.Directory.CreateDirectory(copyDir);
+        await File.WriteAllTextAsync(
+            Path.Combine(copyDir, "sync-device-id.txt"), aDeviceId!);
+
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinMerge, b.ViewModel.Page);
+        Assert.True(b.ViewModel.JoinDeviceIdConflict);
+        await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.NotEqual(aDeviceId, await b.Store.GetMetaAsync(SyncMetaKeys.DeviceId));
+        Assert.Equal(2, (await b.Diary.ListAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Join_DifferentKey_ExportClearJoin()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+
+        using var b = await CreateDeviceAsync(server, PasswordB);
+        await b.WriteEntryAsync("B 本地篇", "<p>将被导出后清空</p>");
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinDifferent, b.ViewModel.Page);
+        Assert.Equal(0, b.ViewModel.DifferentKeyChoice); // safest preselected
+
+        b.ViewModel.DifferentKeyChoice = 1;
+        await b.ViewModel.DifferentKeyContinueCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.NotNull(b.Export.LastContent);
+        Assert.Contains("B 本地篇", b.Export.LastContent);
+
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        var entries = await b.Diary.ListAsync();
+        Assert.Single(entries);
+        Assert.Equal("第一篇", entries[0].Title);
+    }
+
+    [Fact]
+    public async Task Join_DifferentKey_WipeServerNeedsExactPhrase()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+
+        using var b = await CreateDeviceAsync(server, PasswordB);
+        await b.WriteEntryAsync("B 本地篇", "<p>以本地为准</p>");
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinDifferent, b.ViewModel.Page);
+
+        b.ViewModel.DifferentKeyChoice = 2;
+        await b.ViewModel.DifferentKeyContinueCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.WipeConfirm, b.ViewModel.Page);
+        Assert.False(b.ViewModel.CanConfirmWipe);
+        b.ViewModel.WipePhrase = "清空";
+        Assert.False(b.ViewModel.CanConfirmWipe);
+        b.ViewModel.WipePhrase = "清空服务端";
+        Assert.True(b.ViewModel.CanConfirmWipe);
+
+        await b.ViewModel.ConfirmWipeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        var marker = SyncManifestCodec.DeserializeLibraryMarker(
+            server.ReadRaw(SyncLayout.LibraryMarkerPath)!);
+        Assert.Equal(b.Session.SyncKeyFingerprint, marker.KeyFingerprint);
+        var manifest = SyncManifestCodec.Deserialize(
+            server.ReadRaw(SyncLayout.ManifestPath)!);
+        Assert.Single(manifest.Descriptors,
+            d => d.ObjectType == SyncObjectType.Entry);
+    }
+
+    // ---- password change alignment ----
+
+    [Fact]
+    public async Task PasswordChangedElsewhere_OldDeviceAlignsWithNewPassword()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
+        await b.ConfigureWizardAsync();
+        await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+
+        // A changes the diary password and syncs the new material.
+        Assert.True(await a.Session.ChangePasswordAsync(
+            PasswordA, "brand new password", FastParameters()));
+        // ChangePassword journals keyMaterialDirty via repository
+        // path in production; here set it as the journal would.
+        await a.Store.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, "1");
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+
+        // B syncs: sees newer generation, banner state, still works.
+        var bSync = await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        await b.ViewModel.RefreshStatusAsync();
+        var bStatus = await b.Coordinator.GetStatusAsync();
+        Assert.True(b.ViewModel.PasswordChangedElsewhere,
+            $"sync={bSync?.Outcome} {bSync?.Detail} elsewhere={bStatus?.PasswordChangedElsewhere} conflict={bStatus?.KeyMaterialConflict}");
+
+        b.ViewModel.OpenAlignPasswordCommand.Execute(null);
+        Assert.Equal(SyncPage.AlignPassword, b.ViewModel.Page);
+        b.ViewModel.LibraryPassword = PasswordA; // old password no longer aligns
+        await b.ViewModel.AlignPasswordCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.AlignPassword, b.ViewModel.Page);
+        Assert.True(b.ViewModel.HasError);
+
+        b.ViewModel.LibraryPassword = "brand new password";
+        await b.ViewModel.AlignPasswordCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        await b.ViewModel.RefreshStatusAsync();
+        Assert.False(b.ViewModel.PasswordChangedElsewhere);
+
+        // B's local password is now the new one.
+        b.Session.Lock();
+        Assert.Equal(DiaryUnlockResult.Success,
+            await b.Session.UnlockAsync("brand new password"));
+    }
+
+    // ---- conflicts ----
+
+    private async Task<(Device A, Device B, DiaryEntry Entry)> CreateConflictAsync(
+        FakeWebDavServer server)
+    {
+        var a = await CreateInitializedAsync(server);
+        var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
+        await b.ConfigureWizardAsync();
+        await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        var entry = (await a.Diary.ListAsync())[0];
+
+        var aEntry = (await a.Diary.ListAsync())[0];
+        aEntry.Content = "<p>A 版本</p>";
+        await a.Diary.SaveAsync(aEntry);
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+
+        var bEntry = (await b.Diary.ListAsync())[0];
+        bEntry.Content = "<p>B 版本</p>";
+        await b.Diary.SaveAsync(bEntry);
+        var result = await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Equal(1, result!.Conflicts);
+        return (a, b, entry);
+    }
+
+    [Fact]
+    public async Task Conflict_KeepLoser_PushesNewVersionToOtherDevice()
+    {
+        var server = new FakeWebDavServer();
+        var (a, b, _) = await CreateConflictAsync(server);
+        using var _a = a;
+        using var _b = b;
+
+        await b.ViewModel.OpenConflictsCommand.ExecuteAsync(null);
+        var item = Assert.Single(b.ViewModel.Conflicts);
+        Assert.Equal("第一篇", item.Title); // loser title plaintext first
+        b.ViewModel.OpenConflictCommand.Execute(item);
+        Assert.Equal(SyncPage.ConflictDetail, b.ViewModel.Page);
+        Assert.Contains("版本", b.ViewModel.LoserSummaryText);
+        Assert.Contains("版本", b.ViewModel.WinnerSummaryText);
+
+        var loserBody = item.Detail.LoserIsThisDevice ? "B 版本" : "A 版本";
+        b.ViewModel.ConflictChoice = 1; // 保留对方/输家
+        await b.ViewModel.ConfirmConflictResolutionCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Conflicts, b.ViewModel.Page);
+        Assert.Empty(b.ViewModel.Conflicts);
+
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        var aEntry = Assert.Single(await a.Diary.ListAsync());
+        Assert.Contains(loserBody, aEntry.Content);
+        var bEntry = Assert.Single(await b.Diary.ListAsync());
+        Assert.Contains(loserBody, bEntry.Content);
+    }
+
+    [Fact]
+    public async Task Conflict_SaveCopy_NewIdReEncrypted()
+    {
+        var server = new FakeWebDavServer();
+        var (a, b, entry) = await CreateConflictAsync(server);
+        using var _a = a;
+        using var _b = b;
+
+        await b.ViewModel.OpenConflictsCommand.ExecuteAsync(null);
+        var item = Assert.Single(b.ViewModel.Conflicts);
+        b.ViewModel.OpenConflictCommand.Execute(item);
+        b.ViewModel.ConflictChoice = 2; // 两份都留 · 副本
+        await b.ViewModel.ConfirmConflictResolutionCommand.ExecuteAsync(null);
+        Assert.True(b.ViewModel.ErrorMessage.Length == 0, b.ViewModel.ErrorMessage);
+
+        var entries = await b.Diary.ListAsync();
+        var inventory = await b.Store.GetLocalInventoryAsync();
+        Assert.True(entries.Count == 2,
+            $"entries={entries.Count} inventory={inventory} page={b.ViewModel.Page} status={b.ViewModel.StatusMessage}");
+        Assert.Contains(entries, e => e.Id == entry.Id);
+        var copy = entries.Single(e => e.Id != entry.Id);
+        Assert.Contains("版本", copy.Content);
+
+        // The copy syncs as its own object to A.
+        var aSync = await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        var manifest = SyncManifestCodec.Deserialize(
+            server.ReadRaw(SyncLayout.ManifestPath)!);
+        Assert.True((await a.Diary.ListAsync()).Count == 2,
+            $"aSync={aSync?.Outcome} {aSync?.Detail} manifestEntries={manifest.Descriptors.Count(d => d.ObjectType == SyncObjectType.Entry)} bLast={b.Coordinator.LastResult?.Outcome} {b.Coordinator.LastResult?.Detail}");
+    }
+
+    [Fact]
+    public async Task Conflict_TombstoneTerminal_SaveAsNewOnly()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
+        await b.ConfigureWizardAsync();
+        await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        var entry = (await a.Diary.ListAsync())[0];
+
+        await a.Diary.DeleteAsync(entry.Id);
+        await a.Diary.DeletePermanentlyAsync(entry.Id);
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+
+        var bEntry = (await b.Diary.ListAsync())[0];
+        bEntry.Content = "<p>离线编辑保留</p>";
+        await b.Diary.SaveAsync(bEntry);
+        await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Empty(await b.Diary.ListAsync()); // tombstone applied
+
+        await b.ViewModel.OpenConflictsCommand.ExecuteAsync(null);
+        var item = Assert.Single(b.ViewModel.Conflicts);
+        Assert.True(item.Detail.IsTombstoneTerminal);
+        b.ViewModel.OpenConflictCommand.Execute(item);
+        Assert.True(b.ViewModel.ConflictIsTombstone);
+
+        await b.ViewModel.SaveConflictAsNewCommand.ExecuteAsync(null);
+        var saved = Assert.Single(await b.Diary.ListAsync());
+        Assert.NotEqual(entry.Id, saved.Id);
+        Assert.Contains("离线编辑保留", saved.Content);
+    }
+
+    // ---- expired device UI ----
+
+    [Fact]
+    public async Task Expired_SuspectedDeleted_DefaultRecycle_ConfirmContinues()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
+        await b.ConfigureWizardAsync();
+        await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        var entry = (await a.Diary.ListAsync())[0];
+
+        await a.Diary.DeleteAsync(entry.Id);
+        await a.Diary.DeletePermanentlyAsync(entry.Id);
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+
+        // Simulate 91 days: tombstone cleared, horizon advanced.
+        var manifest = SyncManifestCodec.Deserialize(
+            server.ReadRaw(SyncLayout.ManifestPath)!);
+        var tombstone = Assert.Single(manifest.Tombstones);
+        var aged = manifest with
+        {
+            Tombstones = [],
+            TombstoneHorizon = tombstone.DeletedHlc,
+            ManifestRevision = manifest.ManifestRevision + 1,
+            PrevManifestHash = SyncKeyDerivation.Sha256Hex(
+                server.ReadRaw(SyncLayout.ManifestPath)!),
+        };
+        aged = aged with
+        {
+            Hmac = a.Session.ComputeSyncManifestHmac(
+                SyncManifestCodec.CanonicalBytesForHmac(aged)),
+        };
+        server.Corrupt(SyncLayout.ManifestPath, SyncManifestCodec.Serialize(aged));
+
+        await b.ViewModel.SyncNowCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Expired, b.ViewModel.Page);
+        var item = Assert.Single(b.ViewModel.ExpiredItems);
+        Assert.Equal("第一篇", item.Title);
+        Assert.True(item.ToRecycleBin); // safe default
+
+        await b.ViewModel.ConfirmExpiredCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.Empty(await b.Diary.ListAsync()); // in recycle bin, not live
+    }
+
+    // ---- triggers / locked ----
+
+    [Fact]
+    public async Task LockedSync_PausesWithPendingCount_UnlockResumes()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        await a.WriteEntryAsync("待同步篇", "<p>x</p>");
+        a.Session.Lock();
+        var requestsBefore = server.RequestCount;
+        var locked = await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Equal(SyncOutcome.LockedPaused, locked!.Outcome);
+        Assert.True(locked.PendingCount > 0);
+        Assert.Equal(requestsBefore, server.RequestCount); // zero network
+
+        Assert.Equal(DiaryUnlockResult.Success,
+            await a.Session.UnlockAsync(PasswordA));
+        // Unlock-resume is fire-and-forget; poll the manifest.
+        for (var i = 0; i < 50; i++)
+        {
+            var manifest = SyncManifestCodec.Deserialize(
+                server.ReadRaw(SyncLayout.ManifestPath)!);
+            if (manifest.Descriptors.Count(
+                    d => d.ObjectType == SyncObjectType.Entry) == 2)
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.Fail("unlock-resume round did not push the pending entry");
+    }
+
+    [Fact]
+    public async Task Configure_Unauthorized401_AppPasswordHintNoRetryStorm()
+    {
+        var server = new FakeWebDavServer();
+        server.ForcedStatusByMethod["PUT"] = 401;
+        server.ForcedStatusByMethod["MKCOL"] = 401;
+        using var a = await CreateDeviceAsync(server, PasswordA);
+        a.ViewModel.OpenConfigureCommand.Execute(null);
+        a.ViewModel.ServerUrl = "https://dav.example.com/dav/";
+        a.ViewModel.Username = "user@example.com";
+        a.ViewModel.AppPassword = "login-password";
+        await a.ViewModel.ConfigureCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Configure, a.ViewModel.Page);
+        Assert.Contains("应用密码", a.ViewModel.ErrorMessage);
+        Assert.False(a.Coordinator.IsConfigured);
+    }
+
+    [Fact]
+    public void ProductionDi_SyncGraphResolves_SharedInstances()
+    {
+        LocalizationTestHost.ReleaseUiObservers();
+        using var provider = AppBootstrapper.BuildServiceProvider();
+        var coordinator = provider.GetRequiredService<SyncCoordinator>();
+        var viewModel = provider.GetRequiredService<SyncSettingsViewModel>();
+        Assert.Same(viewModel, provider.GetRequiredService<SyncSettingsViewModel>());
+        Assert.Same(coordinator, provider.GetRequiredService<SyncCoordinator>());
+        var mobile = provider.GetRequiredService<MobileMainViewModel>();
+        Assert.Same(viewModel, mobile.SyncSettings);
+        var desktop = provider.GetRequiredService<MainViewModel>();
+        Assert.Same(viewModel, desktop.SyncSettings);
+    }
+}

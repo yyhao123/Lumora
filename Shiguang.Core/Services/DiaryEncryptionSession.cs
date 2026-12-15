@@ -413,6 +413,54 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         return Encoding.UTF8.GetString(plaintext);
     }
 
+    // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
+    // Derive-use-zero per call: the sync key is an HMAC key only,
+    // lives in memory for the unlocked session, and is never
+    // persisted, never in custody, never sent to the server.
+    // Diary-content encryption (DiaryCrypto) is untouched.
+
+    public string ComputeSyncSemanticHash(string label, ReadOnlySpan<byte> canonicalPayload)
+    {
+        var syncKey = Sync.SyncKeyDerivation.DeriveSyncKey(RequireKey());
+        try
+        {
+            return Sync.SyncKeyDerivation.ComputeSemanticHash(syncKey, label, canonicalPayload);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(syncKey);
+        }
+    }
+
+    public string ComputeSyncManifestHmac(ReadOnlySpan<byte> canonicalManifestBytes)
+    {
+        var syncKey = Sync.SyncKeyDerivation.DeriveSyncKey(RequireKey());
+        try
+        {
+            return Sync.SyncKeyDerivation.ComputeManifestHmac(syncKey, canonicalManifestBytes);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(syncKey);
+        }
+    }
+
+    public string SyncKeyFingerprint
+    {
+        get
+        {
+            var syncKey = Sync.SyncKeyDerivation.DeriveSyncKey(RequireKey());
+            try
+            {
+                return Sync.SyncKeyDerivation.ComputeKeyFingerprint(syncKey);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(syncKey);
+            }
+        }
+    }
+
     // ---- Remembered unlock (plan §2.3/§三, reviews M1/M2/M4/M7/M8) ----
 
     public async Task<DiaryKeyCustodyState> GetRememberedUnlockStateAsync(
@@ -993,6 +1041,135 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     private byte[] RequireKey()
     {
         return _diaryKey ?? throw new InvalidOperationException("The diary is locked.");
+    }
+
+
+    // ---- WebDAV sync key-material adoption / alignment (B3, freeze 3) ----
+
+    public async Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(password);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedKeyFingerprint);
+        if (_diaryKey is null)
+        {
+            return DiaryKeyAdoptionResult.NotUnlocked;
+        }
+
+        var material = ValidateAdoptableMaterial(record);
+        if (material is null)
+        {
+            return DiaryKeyAdoptionResult.InvalidMaterial;
+        }
+
+        var candidateKey = DiaryKeyMaterial.Unlock(material, password, UnlockTimingSink);
+        if (candidateKey is null)
+        {
+            return DiaryKeyAdoptionResult.WrongPassword;
+        }
+
+        try
+        {
+            // The marker's fingerprint is the identity check: the
+            // password may unwrap SOME key, but only the library
+            // key may replace the local meta (freeze 3).
+            var syncKey = Sync.SyncKeyDerivation.DeriveSyncKey(candidateKey);
+            string fingerprint;
+            try
+            {
+                fingerprint = Sync.SyncKeyDerivation.ComputeKeyFingerprint(syncKey);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(syncKey);
+            }
+
+            if (!string.Equals(fingerprint, expectedKeyFingerprint, StringComparison.Ordinal))
+            {
+                return DiaryKeyAdoptionResult.KeyMismatch;
+            }
+
+            await _store.SaveMetaAsync(record, cancellationToken).ConfigureAwait(false);
+            _meta = record;
+            _material = material;
+            // Custody wraps the discarded empty-book key; it must
+            // never revive against the adopted key (review M8).
+            await ClearOrphanCustodyAsync(cancellationToken).ConfigureAwait(false);
+            SetUnlockedKey(candidateKey);
+            candidateKey = null;
+            return DiaryKeyAdoptionResult.Adopted;
+        }
+        finally
+        {
+            if (candidateKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(candidateKey);
+            }
+        }
+    }
+
+    public async Task<DiaryKeyAdoptionResult> AlignKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(password);
+        if (_diaryKey is null)
+        {
+            return DiaryKeyAdoptionResult.NotUnlocked;
+        }
+
+        var material = ValidateAdoptableMaterial(record);
+        if (material is null)
+        {
+            return DiaryKeyAdoptionResult.InvalidMaterial;
+        }
+
+        var candidateKey = DiaryKeyMaterial.Unlock(material, password, UnlockTimingSink);
+        if (candidateKey is null)
+        {
+            return DiaryKeyAdoptionResult.WrongPassword;
+        }
+
+        try
+        {
+            // Alignment only: the newer material must wrap the
+            // very key this session already holds. Anything else
+            // is a different library and must go through the join
+            // flow, never a silent meta swap.
+            if (!CryptographicOperations.FixedTimeEquals(candidateKey, _diaryKey))
+            {
+                return DiaryKeyAdoptionResult.KeyMismatch;
+            }
+
+            await _store.SaveMetaAsync(record, cancellationToken).ConfigureAwait(false);
+            _meta = record;
+            _material = material;
+            Touch();
+            return DiaryKeyAdoptionResult.Adopted;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(candidateKey);
+        }
+    }
+
+    private static DiaryKeyMaterial? ValidateAdoptableMaterial(DiaryEncryptionMetaRecord record)
+    {
+        if (record.FormatVersion != DiaryEncryptionMetaRecord.CurrentFormatVersion
+            || record.KeyVersion != DiaryEncryptionMetaRecord.CurrentKeyVersion
+            || record.WrappedDiaryKey.Length == 0
+            || record.VerificationBlob.Length == 0)
+        {
+            return null;
+        }
+
+        return record.ToMaterial();
     }
 
     private void SetUnlockedKey(byte[] diaryKey)
