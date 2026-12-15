@@ -134,6 +134,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         {
             _syncCoordinator.StateChanged += (_, _) =>
                 OnPropertyChanged(nameof(SyncCapsuleText));
+            _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
         }
 
         DiaryEncryption = diaryEncryption;
@@ -526,6 +527,63 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
 
         NotifyBookGateChanged();
+    }
+
+    private bool _syncRefreshRunning;
+    private bool _syncRefreshQueued;
+
+    /// <summary>
+    /// A sync round / join applied remote changes locally: reload
+    /// every diary surface (list, statistics rail, category/tag
+    /// counts) instead of leaving pre-sync values on screen.
+    /// Fires off the UI thread; coalesced so overlapping rounds
+    /// queue at most one extra refresh.
+    /// </summary>
+    private void OnSyncLocalDataChanged(object? sender, EventArgs e)
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => OnSyncLocalDataChanged(sender, e), null);
+            return;
+        }
+
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
+        if (_syncRefreshRunning)
+        {
+            _syncRefreshQueued = true;
+            return;
+        }
+
+        _ = RefreshAfterSyncAsync();
+    }
+
+    private async Task RefreshAfterSyncAsync()
+    {
+        _syncRefreshRunning = true;
+        try
+        {
+            do
+            {
+                _syncRefreshQueued = false;
+                if (CanLoadBookSurfaces)
+                {
+                    await RefreshBookSurfacesAsync();
+                }
+            }
+            while (_syncRefreshQueued);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.RefreshAfterSyncAsync", ex);
+        }
+        finally
+        {
+            _syncRefreshRunning = false;
+        }
     }
 
     private async Task RefreshBookSurfacesAsync()

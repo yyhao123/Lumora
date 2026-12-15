@@ -49,6 +49,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private readonly Services.SyncCoordinator? _syncCoordinator;
 
+    private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
+
     // Remembered unlock (F1): the cold-start attempt is deferred
     // while the PIN overlay is up and runs the moment the PIN
     // passes, so the login page never flashes between PIN and
@@ -172,6 +174,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         DiaryEncryption = diaryEncryption;
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
+        if (_syncCoordinator is not null)
+        {
+            _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
+        }
         _encryptionSession = encryptionSession;
         _exportFileService = exportFileService;
         BookSetupWizard = bookSetupWizard;
@@ -1171,6 +1177,62 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         await Categories.LoadAsync();
         await Profile.RefreshAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
+    }
+
+    private bool _syncRefreshRunning;
+    private bool _syncRefreshQueued;
+
+    /// <summary>
+    /// A sync round / join applied remote changes locally: reload
+    /// diary surfaces (stream, statistics, category counts,
+    /// profile totals) instead of leaving pre-sync values.
+    /// Fires off the UI thread; coalesced like the desktop shell.
+    /// </summary>
+    private void OnSyncLocalDataChanged(object? sender, EventArgs e)
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => OnSyncLocalDataChanged(sender, e), null);
+            return;
+        }
+
+        if (!CanLoadBookSurfaces)
+        {
+            return;
+        }
+
+        if (_syncRefreshRunning)
+        {
+            _syncRefreshQueued = true;
+            return;
+        }
+
+        _ = RefreshAfterSyncAsync();
+    }
+
+    private async Task RefreshAfterSyncAsync()
+    {
+        _syncRefreshRunning = true;
+        try
+        {
+            do
+            {
+                _syncRefreshQueued = false;
+                if (CanLoadBookSurfaces)
+                {
+                    await RefreshBookSurfacesAsync();
+                }
+            }
+            while (_syncRefreshQueued);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.RefreshAfterSyncAsync", ex);
+        }
+        finally
+        {
+            _syncRefreshRunning = false;
+        }
     }
 
     private async Task ExecutePendingIntentAsync(BookUnlockIntent intent)

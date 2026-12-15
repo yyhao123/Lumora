@@ -61,6 +61,17 @@ public sealed class SyncCoordinator : IDisposable
     /// <summary>Raised whenever status-visible state may have changed.</summary>
     public event EventHandler? StateChanged;
 
+    /// <summary>
+    /// Raised after a sync round / join / adjudication applied
+    /// changes to the local store (pulled entries, tombstones,
+    /// categories, templates, settings). Shells subscribe to
+    /// reload diary surfaces — list, statistics, category/tag
+    /// counts — which otherwise keep their pre-sync values
+    /// (2026-12-15 desktop acceptance: entries pulled but the
+    /// statistics rail stayed at 0). May fire off the UI thread.
+    /// </summary>
+    public event EventHandler? LocalDataChanged;
+
     public bool IsCustodySupported => _custody.IsSupported;
 
     public bool IsEnabled { get; private set; }
@@ -140,6 +151,11 @@ public sealed class SyncCoordinator : IDisposable
             if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
             {
                 _ = engine.MeasureClockSkewAsync(CancellationToken.None);
+            }
+
+            if (result.Outcome == SyncOutcome.Completed)
+            {
+                LocalDataChanged?.Invoke(this, EventArgs.Empty);
             }
 
             return result;
@@ -474,6 +490,10 @@ public sealed class SyncCoordinator : IDisposable
         var result = await engine.ResolveConflictAsync(
             conflict, resolution, cancellationToken).ConfigureAwait(false);
         Notify();
+        if (result.Outcome == SyncOutcome.Completed)
+        {
+            LocalDataChanged?.Invoke(this, EventArgs.Empty);
+        }
         if (result.Outcome == SyncOutcome.Completed && IsEnabled)
         {
             // Push the adjudication (new version / copy) right away.
@@ -498,6 +518,7 @@ public sealed class SyncCoordinator : IDisposable
         await engine.ResolveExpiredAsync(keep, discard, cancellationToken)
             .ConfigureAwait(false);
         Notify();
+        LocalDataChanged?.Invoke(this, EventArgs.Empty);
         await SyncNowAsync(SyncTrigger.Manual, cancellationToken).ConfigureAwait(false);
     }
 
@@ -617,6 +638,11 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         Notify();
+        if (result.Outcome == SyncOutcome.Completed)
+        {
+            LocalDataChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         return result;
     }
 

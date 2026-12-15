@@ -351,6 +351,60 @@ public sealed class SyncB3Tests
     }
 
     [Fact]
+    public async Task Join_Pull_RaisesLocalDataChanged_StatisticsRefreshFromZero()
+    {
+        // 2026-12-15 desktop acceptance: entries pulled on join
+        // but the statistics rail / category counts stayed at
+        // their pre-sync 0 values — no shell reloaded surfaces
+        // after a sync round. The coordinator now raises
+        // LocalDataChanged and both shells reload on it; this
+        // pins the event + the statistics reload it drives.
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+
+        var statistics = new StatisticsPanelViewModel(
+            new DiaryStatisticsService(b.Diary));
+        await statistics.LoadAsync();
+        Assert.Equal(0, statistics.TotalEntries);
+
+        var refreshes = 0;
+        b.Coordinator.LocalDataChanged += (_, _) =>
+        {
+            refreshes++;
+            _ = statistics.LoadAsync();
+        };
+
+        await b.ConfigureWizardAsync();
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.True(refreshes >= 1);
+
+        // The shell reload is fire-and-forget; wait for it to land.
+        for (var i = 0; i < 50 && statistics.TotalEntries == 0; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(1, statistics.TotalEntries);
+        Assert.True(statistics.TotalWords > 0);
+
+        // A later manual round that pulls a new entry raises it too.
+        await a.WriteEntryAsync("第二篇", "<p>正文二</p>");
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        var before = refreshes;
+        await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.True(refreshes > before);
+        for (var i = 0; i < 50 && statistics.TotalEntries < 2; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(2, statistics.TotalEntries);
+    }
+
+    [Fact]
     public async Task Join_SameKeyMerge_DeviceIdConflictRegenerates()
     {
         var server = new FakeWebDavServer();
