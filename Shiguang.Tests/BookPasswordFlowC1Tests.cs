@@ -133,21 +133,22 @@ public sealed class BookPasswordFlowC1Tests
     // ---- Wizard creation flows ----------------------------------------
 
     [Fact]
-    public async Task Wizard_CreatePlaintextBook_RenamesAndCompletes()
+    public async Task Wizard_EmptyPassword_CannotCreate()
     {
         var fixture = WizardFixture.Create();
         Assert.True(await fixture.Wizard.TryOpenAsync());
         fixture.Wizard.BookName = "  我的旅行日记  ";
 
-        // No password: extras collapsed, create directly available.
+        // Mandatory password (2026-12-13 ruling): no password, no
+        // creation — there is no plaintext-book path.
         Assert.False(fixture.Wizard.HasPasswordInput);
-        Assert.True(fixture.Wizard.CanCreate);
+        Assert.False(fixture.Wizard.CanCreate);
 
         await fixture.Wizard.CreateBookCommand.ExecuteAsync(null);
 
-        Assert.False(fixture.Wizard.IsOpen);
-        Assert.Equal("我的旅行日记", fixture.Repository.Book.Name);
-        Assert.True(await fixture.Settings.GetAsync(SettingKeys.BookSetupWizardCompleted, false));
+        Assert.True(fixture.Wizard.IsOpen);
+        Assert.Equal("My Diary", fixture.Repository.Book.Name);
+        Assert.False(await fixture.Settings.GetAsync(SettingKeys.BookSetupWizardCompleted, false));
         Assert.Empty(fixture.Service.SetupCalls);
     }
 
@@ -182,7 +183,7 @@ public sealed class BookPasswordFlowC1Tests
     }
 
     [Fact]
-    public async Task Wizard_ShortOrMismatchedPassword_ErrorsWithoutSideEffects()
+    public async Task Wizard_ShortOrMismatchedPassword_CannotCreate_WithoutSideEffects()
     {
         var fixture = WizardFixture.Create();
         Assert.True(await fixture.Wizard.TryOpenAsync());
@@ -191,10 +192,11 @@ public sealed class BookPasswordFlowC1Tests
         fixture.Wizard.PasswordConfirm = "short";
         fixture.Wizard.ForgetAcknowledged = true;
 
+        // Too short: the create gate itself stays closed.
+        Assert.False(fixture.Wizard.CanCreate);
         await fixture.Wizard.CreateBookCommand.ExecuteAsync(null);
 
         Assert.True(fixture.Wizard.IsOpen);
-        Assert.True(fixture.Wizard.HasError);
         // No rename, no setup, no completion: the wizard stays usable
         // and the first-use check still sees an untouched book.
         Assert.Equal("My Diary", fixture.Repository.Book.Name);
@@ -203,25 +205,30 @@ public sealed class BookPasswordFlowC1Tests
 
         fixture.Wizard.Password = "long enough password";
         fixture.Wizard.PasswordConfirm = "different password";
+        Assert.False(fixture.Wizard.CanCreate);
         await fixture.Wizard.CreateBookCommand.ExecuteAsync(null);
-        Assert.True(fixture.Wizard.HasError);
+        Assert.True(fixture.Wizard.IsOpen);
         Assert.Empty(fixture.Service.SetupCalls);
+
+        // Matching confirmation opens the gate.
+        fixture.Wizard.PasswordConfirm = "long enough password";
+        Assert.True(fixture.Wizard.CanCreate);
     }
 
     [Fact]
-    public async Task Wizard_ClearingPassword_CollapsesExtrasAndDropsTick()
+    public async Task Wizard_ClearingPassword_BlocksCreateAgain()
     {
         var fixture = WizardFixture.Create();
         Assert.True(await fixture.Wizard.TryOpenAsync());
         fixture.Wizard.Password = "correct horse battery";
+        fixture.Wizard.PasswordConfirm = "correct horse battery";
         fixture.Wizard.ForgetAcknowledged = true;
-        Assert.True(fixture.Wizard.HasPasswordInput);
+        Assert.True(fixture.Wizard.CanCreate);
 
         fixture.Wizard.Password = string.Empty;
 
         Assert.False(fixture.Wizard.HasPasswordInput);
-        Assert.False(fixture.Wizard.ForgetAcknowledged);
-        Assert.True(fixture.Wizard.CanCreate);
+        Assert.False(fixture.Wizard.CanCreate);
     }
 
     [Fact]
@@ -349,7 +356,7 @@ public sealed class BookPasswordFlowC1Tests
     // ---- View level: real mobile shell --------------------------------
 
     [HostedFact]
-    public void Shell_FirstUse_WizardOverlayShows_AndPlaintextCreateClosesIt()
+    public void Shell_FirstUse_WizardOverlayShows_EmptyPasswordCannotCreate()
     {
         RunSync(() =>
         {
@@ -357,13 +364,25 @@ public sealed class BookPasswordFlowC1Tests
             var (view, window) = ShowShell(fixture);
             PumpUntil(() => fixture.Shell.IsBookSetupWizardOpen, "the wizard overlay to open");
 
+            var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
             Assert.True(wizardView.IsEffectivelyVisible);
-            // Password empty: disclosure / tick collapsed, create enabled.
-            var create = FindButtonByCommand(wizardView, fixture.Shell.BookSetupWizard!.CreateBookCommand);
+            // Mandatory password: disclosure / tick resident from the
+            // start, create disabled until password + confirmation +
+            // tick all hold.
+            var create = FindButtonByCommand(wizardView, wizard.CreateBookCommand);
+            Assert.False(create.IsEnabled);
+            var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>()
+                .First(c => Equals(c.Content, wizard.ForgetCheckboxCopy));
+            Assert.True(checkbox.IsEffectivelyVisible);
+
+            wizard.Password = "correct horse battery";
+            wizard.PasswordConfirm = "correct horse battery";
+            PumpDispatcher(200);
+            Assert.False(create.IsEnabled);
+            checkbox.IsChecked = true;
+            PumpDispatcher(200);
             Assert.True(create.IsEnabled);
-            var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>().Single();
-            Assert.False(checkbox.IsEffectivelyVisible);
 
             create.Command!.Execute(null);
             PumpUntil(() => !fixture.Shell.IsBookSetupWizardOpen, "the wizard to close");
@@ -438,7 +457,8 @@ public sealed class BookPasswordFlowC1Tests
             wizard.PasswordConfirm = "correct horse battery";
             PumpDispatcher(200);
 
-            var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>().Single();
+            var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>()
+                .First(c => Equals(c.Content, wizard.ForgetCheckboxCopy));
             Assert.True(checkbox.IsEffectivelyVisible);
             var texts = wizardView.GetVisualDescendants().OfType<TextBlock>()
                 .Where(block => block.IsEffectivelyVisible)
@@ -925,11 +945,6 @@ internal sealed class StubDiaryEncryptionService : IDiaryEncryptionService
         return Task.FromResult(new DiaryBulkJobResult(
             DiaryBulkJobDirection.Encrypt, DiaryBulkJobState.Completed, 0, 0, 0, 0));
     }
-
-    public Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(
-        CancellationToken cancellationToken = default,
-        Guid bookId = default) =>
-        Task.FromResult(new DiaryCloseEncryptionResult(true, 0, null));
 
     public Task<DiaryPlaintextBackup> BuildPlaintextBackupAsync(
         CancellationToken cancellationToken = default,

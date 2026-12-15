@@ -7,11 +7,11 @@
              x:DataType="vm:BookSetupWizardViewModel">
   <!-- First-use book creation (C3 visual landing; design
        Shiguang-BookCreate.png + design notes). Name first, password
-       optional: an empty password collapses the strength meter,
-       disclosure card and acknowledgement tick, and the main button
-       still creates a plaintext book directly. Diary-book
-       management's set-password section reuses this visual with
-       only the heading and main-button copy swapped. -->
+       mandatory (2026-12-13 ruling): strength meter, confirmation,
+       disclosure card and acknowledgement tick are always shown and
+       all gate the create button; there is no plaintext book.
+       Diary-book management's set-password section reuses this
+       visual with only the heading and main-button copy swapped. -->
   <UserControl.Styles>
     <Style Selector="TextBox.book-password:focus /template/ Border#PART_BorderElement">
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
@@ -89,7 +89,7 @@
                 <Border Width="6" Height="6" CornerRadius="3"
                         VerticalAlignment="Center"
                         Background="{DynamicResource SgAccent}" />
-                <TextBlock Text="{localize:Loc Book.Wizard.OptionalBadge}"
+                <TextBlock Text="{localize:Loc Book.Wizard.PasswordBadge}"
                            FontSize="11" FontWeight="SemiBold"
                            Foreground="{DynamicResource SgAccent}" />
               </StackPanel>
@@ -108,7 +108,7 @@
       </StackPanel>
 
       <StackPanel Spacing="7">
-        <TextBlock Text="{localize:Loc Book.Wizard.PasswordOptionalLabel}"
+        <TextBlock Text="{localize:Loc Book.Wizard.PasswordLabel}"
                    FontSize="13" FontWeight="SemiBold"
                    Foreground="{DynamicResource SgTextMuted}" />
         <Grid>
@@ -138,8 +138,8 @@
                    Foreground="{DynamicResource SgTextMuted}" />
       </StackPanel>
 
-      <!-- Password extras: only while a password is typed. -->
-      <StackPanel Spacing="14" IsVisible="{Binding HasPasswordInput}">
+      <!-- Password extras: always visible (mandatory password). -->
+      <StackPanel Spacing="14">
         <views:PasswordStrengthMeterView Score="{Binding StrengthSegments}"
                                          Label="{Binding StrengthLabel}" />
         <StackPanel Spacing="7">
@@ -178,10 +178,8 @@
           </StackPanel>
         </Border>
         <!-- Remembered unlock (F2): new-book default checked, with
-             the downgrade disclosure resident beside the checkbox.
-             Inside the password-typed block, so it collapses with
-             the disclosure area when the password is empty (plain
-             book); hidden where custody is unsupported. -->
+             the downgrade disclosure resident beside the checkbox;
+             hidden where custody is unsupported. -->
         <StackPanel Spacing="4" IsVisible="{Binding ShowRememberUnlockOption}">
           <CheckBox Content="{localize:Loc Book.Remembered.CheckboxLabel}"
                     IsChecked="{Binding RememberUnlock}"
@@ -213,11 +211,6 @@
               VerticalContentAlignment="Center"
               IsEnabled="{Binding CanCreate}"
               Command="{Binding CreateBookCommand}" />
-      <TextBlock Text="{localize:Loc Book.Wizard.PlaintextNote}"
-                 FontSize="12" TextWrapping="Wrap"
-                 TextAlignment="Center"
-                 HorizontalAlignment="Center"
-                 Foreground="{DynamicResource SgTextMuted}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

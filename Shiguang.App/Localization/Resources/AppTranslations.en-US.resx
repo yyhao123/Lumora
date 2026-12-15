@@ -2482,12 +2482,6 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Diary.Error.NotUnlocked" xml:space="preserve">
     <value>Unlock the diary before changing the password.</value>
   </data>
-  <data name="Diary.Error.CloseConfirm" xml:space="preserve">
-    <value>Closing encryption will decrypt every entry back to plaintext and delete the key material. Tap confirm again to proceed.</value>
-  </data>
-  <data name="Diary.Error.CloseFailed" xml:space="preserve">
-    <value>Failed to close encryption.</value>
-  </data>
   <data name="Diary.Error.JobStartFailed" xml:space="preserve">
     <value>Failed to start the bulk encryption job, please try again later.</value>
   </data>
@@ -2502,9 +2496,6 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Diary.PasswordChanged" xml:space="preserve">
     <value>Diary password changed. The old password no longer works; encrypted entries are unaffected.</value>
-  </data>
-  <data name="Diary.Close.Done" xml:space="preserve">
-    <value>Encryption is off; all entries are back to plaintext.</value>
   </data>
   <data name="Diary.Encryption.SetupTitle" xml:space="preserve">
     <value>Set diary password</value>
@@ -2544,9 +2535,6 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Diary.Encryption.LockButton" xml:space="preserve">
     <value>Lock</value>
-  </data>
-  <data name="Diary.Encryption.CloseButton" xml:space="preserve">
-    <value>Turn off encryption</value>
   </data>
   <data name="Diary.Encryption.ExportButton" xml:space="preserve">
     <value>Export plaintext backup</value>
@@ -2632,20 +2620,14 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Book.Wizard.DefaultName" xml:space="preserve">
     <value>My Diary</value>
   </data>
-  <data name="Book.Wizard.PasswordOptionalLabel" xml:space="preserve">
-    <value>Diary password (optional)</value>
+  <data name="Book.Wizard.PasswordLabel" xml:space="preserve">
+    <value>Diary password</value>
   </data>
   <data name="Book.Wizard.PasswordHint" xml:space="preserve">
-    <value>At least 8 characters; leave empty to create a plaintext book first</value>
+    <value>At least 8 characters; a forgotten password cannot be recovered</value>
   </data>
   <data name="Book.Wizard.CreateButton" xml:space="preserve">
     <value>Create diary book</value>
-  </data>
-  <data name="Book.Wizard.PlaintextNote" xml:space="preserve">
-    <value>You can create the book without a password and add one later in Diary book management.</value>
-  </data>
-  <data name="Book.Wizard.CreatedPlaintext" xml:space="preserve">
-    <value>Your diary book is ready.</value>
   </data>
   <data name="Book.Wizard.CreatedEncrypted" xml:space="preserve">
     <value>Your diary book is ready and its password is set.</value>
@@ -2660,13 +2642,13 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Diary book</value>
   </data>
   <data name="Book.Wizard.Subtitle" xml:space="preserve">
-    <value>The password is optional. Without one you can start writing right away; you can add one later in Diary book management.</value>
+    <value>Set a password for this diary book; its contents are stored encrypted. The password is verified only on this device and cannot be recovered if forgotten.</value>
   </data>
   <data name="Book.Wizard.PreviewState" xml:space="preserve">
     <value>New diary book · nothing written yet</value>
   </data>
-  <data name="Book.Wizard.OptionalBadge" xml:space="preserve">
-    <value>Password optional</value>
+  <data name="Book.Wizard.PasswordBadge" xml:space="preserve">
+    <value>Password protected</value>
   </data>
   <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
     <value>Before you set a password</value>

@@ -12,10 +12,12 @@ namespace Shiguang.App.ViewModels;
 
 /// <summary>
 /// The first-use book-creation wizard (C1, eDiary-style alignment plan
-/// §2.1 entry A): a new user names the diary book and may set its
-/// password in the same step — the password is optional, an empty one
-/// creates a plaintext book and the password can be added later from
-/// diary-book management. One view-model for both shells (mobile
+/// §2.1 entry A): a new user names the diary book and sets its
+/// password in the same step — the password is mandatory (user ruling
+/// 2026-12-13: no plaintext book, so synced data is always
+/// ciphertext); creation requires a long-enough password, a matching
+/// confirmation and the forget acknowledgement. One view-model for
+/// both shells (mobile
 /// full-screen overlay, desktop dialog); the shells only host it and
 /// react to <see cref="Completed"/>.
 ///
@@ -72,7 +74,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _passwordConfirm = string.Empty;
 
-    /// <summary>The manual forget = unrecoverable tick; only shown (and required) once a password is typed.</summary>
+    /// <summary>The manual forget = unrecoverable tick; always shown and required before creation.</summary>
     [ObservableProperty]
     private bool _forgetAcknowledged;
 
@@ -127,13 +129,13 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         _bookName = Localizer.GetString("Book.Wizard.DefaultName");
     }
 
-    /// <summary>Raised after the book was created (plaintext or encrypted); the shell closes the wizard and refreshes.</summary>
+    /// <summary>Raised after the book was created (always encrypted); the shell closes the wizard and refreshes.</summary>
     public event EventHandler? Completed;
 
     /// <summary>Short-lived confirmations, surfaced by the shell as a toast / status line.</summary>
     public event Action<string>? ToastRequested;
 
-    /// <summary>True once the user typed a password: strength meter, disclosure card and the acknowledgement tick appear; empty keeps them collapsed and the create button directly creates a plaintext book.</summary>
+    /// <summary>True once the user typed a password (strength-meter input; the extras are always visible now that the password is mandatory).</summary>
     public bool HasPasswordInput => Password.Length > 0;
 
     public string StrengthLabel => DiaryPasswordPolicy.EvaluateStrength(Password).Label;
@@ -159,22 +161,19 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     }
 
     /// <summary>
-    /// Create-button gate: always available for a plaintext book; with a
-    /// password typed, the forget acknowledgement must be ticked by hand
-    /// first (length / confirmation errors surface on submit, like the
-    /// management setup section).
+    /// Create-button gate (mandatory password): a long-enough password,
+    /// a matching confirmation and the hand-ticked forget
+    /// acknowledgement must all hold before creation is available.
     /// </summary>
-    public bool CanCreate => !IsBusy && (!HasPasswordInput || ForgetAcknowledged);
+    public bool CanCreate => !IsBusy
+        && DiaryPasswordPolicy.IsLongEnough(Password)
+        && string.Equals(Password, PasswordConfirm, StringComparison.Ordinal)
+        && ForgetAcknowledged;
 
     public bool HasError => ErrorMessage.Length > 0;
 
-    /// <summary>
-    /// Checkbox + disclosure visibility: supported platforms only,
-    /// and collapsed together with the disclosure area while the
-    /// password is empty (a plaintext book has nothing to remember).
-    /// </summary>
-    public bool ShowRememberUnlockOption =>
-        _session.IsRememberedUnlockSupported && HasPasswordInput;
+    /// <summary>Checkbox + disclosure visibility: supported platforms only (the password is mandatory, so there is always something to remember).</summary>
+    public bool ShowRememberUnlockOption => _session.IsRememberedUnlockSupported;
 
     /// <summary>Enable disclosure beside the checkbox (plan §五.1 frozen copy).</summary>
     public string RememberedDisclosureText => Localizer.GetString(
@@ -338,19 +337,16 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         // Validate before any side effect: a rejected password must not
         // rename the book (a renamed book reads as "existing user" to
         // the first-use check, which would retire the wizard early).
-        if (HasPasswordInput)
+        if (!DiaryPasswordPolicy.IsLongEnough(Password))
         {
-            if (!DiaryPasswordPolicy.IsLongEnough(Password))
-            {
-                SetError(Localizer.GetFormatString("Diary.Error.TooShort", DiaryPasswordPolicy.MinLength));
-                return;
-            }
+            SetError(Localizer.GetFormatString("Diary.Error.TooShort", DiaryPasswordPolicy.MinLength));
+            return;
+        }
 
-            if (!string.Equals(Password, PasswordConfirm, StringComparison.Ordinal))
-            {
-                SetError(Localizer.GetString("Diary.Error.Mismatch"));
-                return;
-            }
+        if (!string.Equals(Password, PasswordConfirm, StringComparison.Ordinal))
+        {
+            SetError(Localizer.GetString("Diary.Error.Mismatch"));
+            return;
         }
 
         IsBusy = true;
@@ -370,45 +366,41 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
 
             await _repository.RenameBookAsync(_bookId, name).ConfigureAwait(true);
 
-            var encrypted = HasPasswordInput;
             string? rememberedNotice = null;
-            if (encrypted)
+            var result = await _service
+                .SetupAsync(Password, PasswordConfirm, ForgetAcknowledged, bookId: _bookId)
+                .ConfigureAwait(true);
+            if (result != DiaryPasswordSetupResult.Success)
             {
-                var result = await _service
-                    .SetupAsync(Password, PasswordConfirm, ForgetAcknowledged, bookId: _bookId)
+                // AlreadySetup can only mean the book gained a
+                // password between the check and here; the name is
+                // kept and book management owns the password from
+                // there. The flag stays unset — HasEncryption
+                // suppresses the wizard on the next launch anyway.
+                SetError(Localizer.GetString("Diary.Error.AlreadySetup"));
+                return;
+            }
+
+            // Same trigger as the management setup section: setting
+            // the password starts one background bulk job.
+            StartBulkJobFireAndForget();
+
+            // F2: generate the wrapped key in the same step the
+            // disclosure was shown, now that the meta row has
+            // landed and the session is unlocked. Failure
+            // degrades to not-remembered with an explicit
+            // notice; the book creation is never rolled back.
+            if (RememberUnlock && _session.IsRememberedUnlockSupported)
+            {
+                var enableResult = await _session
+                    .EnableRememberedUnlockAsync(Password)
                     .ConfigureAwait(true);
-                if (result != DiaryPasswordSetupResult.Success)
+                if (enableResult != EnableRememberedUnlockResult.Enabled)
                 {
-                    // AlreadySetup can only mean the book gained a
-                    // password between the check and here; the name is
-                    // kept and book management owns the password from
-                    // there. The flag stays unset — HasEncryption
-                    // suppresses the wizard on the next launch anyway.
-                    SetError(Localizer.GetString("Diary.Error.AlreadySetup"));
-                    return;
-                }
-
-                // Same trigger as the management setup section: setting
-                // the password starts one background bulk job.
-                StartBulkJobFireAndForget();
-
-                // F2: generate the wrapped key in the same step the
-                // disclosure was shown, now that the meta row has
-                // landed and the session is unlocked. Failure
-                // degrades to not-remembered with an explicit
-                // notice; the book creation is never rolled back.
-                if (RememberUnlock && _session.IsRememberedUnlockSupported)
-                {
-                    var enableResult = await _session
-                        .EnableRememberedUnlockAsync(Password)
-                        .ConfigureAwait(true);
-                    if (enableResult != EnableRememberedUnlockResult.Enabled)
-                    {
-                        rememberedNotice = Localizer.GetFormatString(
-                            "Book.Remembered.SetupFailed",
-                            DiaryEncryptionViewModel.RememberedEnableFailureText(
-                                Localizer, enableResult));
-                    }
+                    rememberedNotice = Localizer.GetFormatString(
+                        "Book.Remembered.SetupFailed",
+                        DiaryEncryptionViewModel.RememberedEnableFailureText(
+                            Localizer, enableResult));
                 }
             }
 
@@ -419,8 +411,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
             RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
             ShowPassword = false;
             IsOpen = false;
-            var createdToast = Localizer.GetString(
-                encrypted ? "Book.Wizard.CreatedEncrypted" : "Book.Wizard.CreatedPlaintext");
+            var createdToast = Localizer.GetString("Book.Wizard.CreatedEncrypted");
             ToastRequested?.Invoke(
                 rememberedNotice is null ? createdToast : createdToast + " " + rememberedNotice);
             Completed?.Invoke(this, EventArgs.Empty);
@@ -490,13 +481,9 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StrengthSegments));
         OnPropertyChanged(nameof(CanCreate));
         OnPropertyChanged(nameof(ShowRememberUnlockOption));
-        if (value.Length == 0)
-        {
-            // Collapsing the disclosure also drops the tick, so a
-            // re-typed password always needs a fresh acknowledgement.
-            ForgetAcknowledged = false;
-        }
     }
+
+    partial void OnPasswordConfirmChanged(string value) => OnPropertyChanged(nameof(CanCreate));
 
     partial void OnForgetAcknowledgedChanged(bool value) => OnPropertyChanged(nameof(CanCreate));
 

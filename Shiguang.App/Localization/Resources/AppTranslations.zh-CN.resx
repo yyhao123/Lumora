@@ -2482,12 +2482,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Diary.Error.NotUnlocked" xml:space="preserve">
     <value>请先解锁日记再改口令。</value>
   </data>
-  <data name="Diary.Error.CloseConfirm" xml:space="preserve">
-    <value>关闭加密会把全部日记解密回明文并删除密钥材料。请再次点击确认。</value>
-  </data>
-  <data name="Diary.Error.CloseFailed" xml:space="preserve">
-    <value>关闭加密失败。</value>
-  </data>
   <data name="Diary.Error.JobStartFailed" xml:space="preserve">
     <value>批量加密作业启动失败，请稍后重试。</value>
   </data>
@@ -2502,9 +2496,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Diary.PasswordChanged" xml:space="preserve">
     <value>日记口令已更改，旧口令已失效，已加密内容不受影响。</value>
-  </data>
-  <data name="Diary.Close.Done" xml:space="preserve">
-    <value>加密已关闭，全部日记已解密回明文。</value>
   </data>
   <data name="Diary.Encryption.SetupTitle" xml:space="preserve">
     <value>设置日记口令</value>
@@ -2544,9 +2535,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Diary.Encryption.LockButton" xml:space="preserve">
     <value>锁定</value>
-  </data>
-  <data name="Diary.Encryption.CloseButton" xml:space="preserve">
-    <value>关闭加密</value>
   </data>
   <data name="Diary.Encryption.ExportButton" xml:space="preserve">
     <value>导出明文备份</value>
@@ -2632,20 +2620,14 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Book.Wizard.DefaultName" xml:space="preserve">
     <value>我的日记</value>
   </data>
-  <data name="Book.Wizard.PasswordOptionalLabel" xml:space="preserve">
-    <value>日记口令（可选）</value>
+  <data name="Book.Wizard.PasswordLabel" xml:space="preserve">
+    <value>日记口令</value>
   </data>
   <data name="Book.Wizard.PasswordHint" xml:space="preserve">
-    <value>至少 8 位；留空则先创建明文本</value>
+    <value>至少 8 位；忘记口令将无法打开日记</value>
   </data>
   <data name="Book.Wizard.CreateButton" xml:space="preserve">
     <value>创建日记本</value>
-  </data>
-  <data name="Book.Wizard.PlaintextNote" xml:space="preserve">
-    <value>不设口令也能创建，之后随时可在「日记本管理」补设。</value>
-  </data>
-  <data name="Book.Wizard.CreatedPlaintext" xml:space="preserve">
-    <value>日记本已创建。</value>
   </data>
   <data name="Book.Wizard.CreatedEncrypted" xml:space="preserve">
     <value>日记本已创建，口令已设置。</value>
@@ -2660,13 +2642,13 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>日记本</value>
   </data>
   <data name="Book.Wizard.Subtitle" xml:space="preserve">
-    <value>口令可选。不设置时，打开应用即可直接记录；之后也能在「日记本管理」中补设。</value>
+    <value>为这本日记设置口令，内容将加密保存。口令只在本机验证，忘记后无法找回。</value>
   </data>
   <data name="Book.Wizard.PreviewState" xml:space="preserve">
     <value>新日记本 · 尚未写入内容</value>
   </data>
-  <data name="Book.Wizard.OptionalBadge" xml:space="preserve">
-    <value>口令保护可选</value>
+  <data name="Book.Wizard.PasswordBadge" xml:space="preserve">
+    <value>口令保护</value>
   </data>
   <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
     <value>设置口令前请确认</value>

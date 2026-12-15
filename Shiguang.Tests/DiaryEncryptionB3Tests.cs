@@ -421,60 +421,6 @@ public sealed class DiaryEncryptionB3Tests
         Assert.Equal(DiaryBulkJobState.Completed, first.FinalState);
     }
 
-    // --- Reverse job + close gate (§五.2) -------------------------------
-
-    [Fact]
-    public async Task CloseEncryption_DecryptsAll_DeletesMeta_AndClearsHasEncryption()
-    {
-        var fixture = await CreateFixtureAsync();
-        var entry = await SeedEntryAsync(fixture.Repository, "关闭加密后应回明文");
-        var before = await ReadRawRowAsync(fixture.DatabasePath, entry.Id);
-        await SetupUnlockedAsync(fixture);
-        var (_, forward) = await fixture.Job.RunEncryptAsync();
-        Assert.Equal(DiaryBulkJobState.Completed, forward.FinalState);
-
-        var result = await fixture.Service.CloseEncryptionAsync();
-        Assert.True(result.Success);
-        Assert.Equal(0, result.RemainingEncryptedRows);
-        Assert.Null(await fixture.Repository.GetMetaAsync());
-        Assert.False(fixture.Session.HasEncryption);
-        Assert.False(fixture.Session.IsUnlocked);
-
-        var raw = await ReadRawRowAsync(fixture.DatabasePath, entry.Id);
-        Assert.Equal(0, raw.Encryption);
-        Assert.Equal("关闭加密后应回明文", raw.Content);
-        Assert.Equal(before.UpdatedAt, raw.UpdatedAt);
-    }
-
-    [Fact]
-    public async Task CloseEncryption_RefusesWhenACorruptRowRemains_MetaKept()
-    {
-        var fixture = await CreateFixtureAsync();
-        var good = await SeedEntryAsync(fixture.Repository, "好的那篇");
-        var corrupt = await SeedEntryAsync(fixture.Repository, "会被损坏的那篇");
-        await SetupUnlockedAsync(fixture);
-        var (_, forward) = await fixture.Job.RunEncryptAsync();
-        Assert.Equal(DiaryBulkJobState.Completed, forward.FinalState);
-
-        // Corrupt one envelope in place: the reverse job cannot decrypt
-        // it, so it stays encrypted and the gate must refuse the close.
-        var raw = await ReadRawRowAsync(fixture.DatabasePath, corrupt.Id);
-        var bytes = Convert.FromBase64String(raw.Content);
-        bytes[^1] ^= 0xFF;
-        await SetRawContentAsync(fixture.DatabasePath, corrupt.Id, Convert.ToBase64String(bytes));
-
-        var result = await fixture.Service.CloseEncryptionAsync();
-        Assert.False(result.Success);
-        Assert.Equal(1, result.RemainingEncryptedRows);
-        Assert.NotNull(await fixture.Repository.GetMetaAsync());
-        Assert.True(fixture.Session.HasEncryption);
-
-        // The good row still decrypted back to plaintext.
-        var goodRaw = await ReadRawRowAsync(fixture.DatabasePath, good.Id);
-        Assert.Equal(0, goodRaw.Encryption);
-        Assert.Equal("好的那篇", goodRaw.Content);
-    }
-
     // --- Intermediate state (§五.3 / M18) -------------------------------
 
     [Fact]

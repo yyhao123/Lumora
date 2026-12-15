@@ -472,15 +472,6 @@
                 HorizontalContentAlignment="Center"
                 IsEnabled="{Binding !IsBusy}"
                 Command="{Binding ExportPlaintextBackupCommand}" />
-        <Button Content="{localize:Loc Diary.Encryption.CloseButton}"
-                MinHeight="48" FontSize="15"
-                Background="{DynamicResource SgControlBackground}"
-                BorderBrush="{DynamicResource SgBorderStrong}"
-                BorderThickness="1" CornerRadius="12"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Center"
-                IsEnabled="{Binding !IsBusy}"
-                Command="{Binding CloseEncryptionCommand}" />
         <TextBlock Text="{Binding ErrorMessage}"
                    FontSize="13" TextWrapping="Wrap"
                    Foreground="{DynamicResource SgDanger}"
