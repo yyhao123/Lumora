@@ -3370,4 +3370,16 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Shell.WebDav.Pending" xml:space="preserve">
     <value>WebDAV {0} pending</value>
   </data>
+  <data name="Sync.Status.NotJoined" xml:space="preserve">
+    <value>Not joined yet</value>
+  </data>
+  <data name="Sync.Status.ResumeJoin" xml:space="preserve">
+    <value>Continue joining</value>
+  </data>
+  <data name="Sync.NoBook.Body" xml:space="preserve">
+    <value>No diary book on this device yet: choose Continue joining and enter the diary password from your other device to fetch the encrypted book from the server.</value>
+  </data>
+  <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
+    <value>The server has no sync library yet and this device has no diary book: create a book and set a password in Settings → Diary book management first, then initialize sync.</value>
+  </data>
 </root>

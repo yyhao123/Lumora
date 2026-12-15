@@ -123,7 +123,8 @@ public sealed class SyncB3Tests
     }
 
     private static async Task<Device> CreateDeviceAsync(
-        FakeWebDavServer server, string password, Device? copyKeyFrom = null)
+        FakeWebDavServer server, string password, Device? copyKeyFrom = null,
+        bool setupBook = true)
     {
         var directory = Path.Combine(
             Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
@@ -155,7 +156,12 @@ public sealed class SyncB3Tests
                 new SqliteDiaryTagRepository(storage), export),
         };
 
-        if (copyKeyFrom is null)
+        if (!setupBook)
+        {
+            // Desktop first run: no book, no password, no key.
+            await session.InitializeAsync();
+        }
+        else if (copyKeyFrom is null)
         {
             await session.SetupAsync(password, FastParameters());
         }
@@ -302,6 +308,46 @@ public sealed class SyncB3Tests
         await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
         var aTemplates = await a.Templates.ListAsync();
         Assert.Contains(aTemplates, t => t.Id == template.Id);
+    }
+
+    [Fact]
+    public async Task Join_NoLocalBook_FirstRunPasswordJoinsDirectly()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+
+        // Desktop first run: no book at all. Configuring sync
+        // must route straight to the password join page — no
+        // local book creation first (2026-12-15 correction).
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+        Assert.True(b.ViewModel.HasNoBook);
+        Assert.False(b.ViewModel.IsLocked);
+
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+
+        // Wrong password: explicit error, still no local book.
+        b.ViewModel.LibraryPassword = "wrong password entirely";
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.True(b.ViewModel.HasError);
+        Assert.True(b.ViewModel.HasNoBook);
+        Assert.False(b.Session.HasEncryption);
+        Assert.Empty(await b.Diary.ListAsync());
+
+        // Right password unwraps the library key, creates the
+        // local book meta and pulls the entries.
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.False(b.ViewModel.HasNoBook);
+        Assert.True(b.Session.HasEncryption);
+        Assert.True(b.Session.IsUnlocked);
+        Assert.True(b.ViewModel.IsJoined);
+        Assert.True(b.Coordinator.IsEnabled);
+        var pulled = Assert.Single(await b.Diary.ListAsync());
+        Assert.Equal("第一篇", pulled.Title);
+        Assert.Equal("<p>正文一</p>", pulled.Content);
     }
 
     [Fact]

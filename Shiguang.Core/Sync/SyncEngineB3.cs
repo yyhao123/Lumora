@@ -21,6 +21,9 @@ public enum SyncJoinCase
     DifferentKeyRefused,
 
     Locked,
+
+    /// <summary>本机还没有日记本（未设口令、无密钥材料）→ 先建本再加入，不是「已上锁」。</summary>
+    NoLocalBook,
     EncryptionGateBlocked,
 }
 
@@ -78,6 +81,29 @@ public sealed partial class SyncEngine
     {
         var inventory = await _store.GetLocalInventoryAsync(cancellationToken)
             .ConfigureAwait(false);
+        if (!_session.HasEncryption)
+        {
+            // First run without a book (desktop join,
+            // 2026-12-15): the server library already carries
+            // password-wrapped key material, so joining is
+            // just entering the diary password — no local book
+            // creation first. Only an empty server needs a
+            // local book before it can be initialized.
+            var existing = await _transport.ReadLibraryMarkerAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (existing is null)
+            {
+                return new SyncJoinAssessment(
+                    SyncJoinCase.NoLocalBook, inventory, null, 0, false);
+            }
+
+            return new SyncJoinAssessment(
+                inventory.IsEmptyBook
+                    ? SyncJoinCase.EmptyBookJoin
+                    : SyncJoinCase.DifferentKeyRefused,
+                inventory, existing.Mode, null, false);
+        }
+
         if (!_session.IsUnlocked)
         {
             return new SyncJoinAssessment(

@@ -1055,8 +1055,12 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(password);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedKeyFingerprint);
-        if (_diaryKey is null)
+        if (_meta is not null && _diaryKey is null)
         {
+            // Existing book but locked: refuse. No book at all
+            // (_meta null, first run) may adopt directly — the
+            // password unwraps the library key and creates the
+            // local book meta in one step.
             return DiaryKeyAdoptionResult.NotUnlocked;
         }
 

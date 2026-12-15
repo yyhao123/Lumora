@@ -163,6 +163,10 @@
           </Border>
           <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Locked.Body}"
                      IsVisible="{Binding IsLocked}" />
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding HasNoBook}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.NoBook.Body}" />
+          </Border>
 
           <!-- Status card: conclusion first, guarantee chip resident -->
           <Border Classes="sync-card">
@@ -210,6 +214,10 @@
               <TextBlock Classes="sync-note"
                          Text="{localize:Loc Sync.Backoff.RetryDisabled}"
                          IsVisible="{Binding InBackoff}" />
+              <Button Classes="sync-primary"
+                      Content="{localize:Loc Sync.Status.ResumeJoin}"
+                      Command="{Binding ResumeJoinCommand}"
+                      IsVisible="{Binding ShowResumeJoin}" />
               <Button Classes="sync-primary"
                       Content="{localize:Loc Sync.Status.Enable}"
                       Command="{Binding EnableCommand}"

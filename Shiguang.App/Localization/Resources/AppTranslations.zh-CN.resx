@@ -3370,4 +3370,16 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Shell.WebDav.Pending" xml:space="preserve">
     <value>WebDAV 待同步 {0}</value>
   </data>
+  <data name="Sync.Status.NotJoined" xml:space="preserve">
+    <value>尚未加入</value>
+  </data>
+  <data name="Sync.Status.ResumeJoin" xml:space="preserve">
+    <value>继续加入同步库</value>
+  </data>
+  <data name="Sync.NoBook.Body" xml:space="preserve">
+    <value>本机还没有日记本：点「继续加入同步库」，输入另一台设备的日记口令，即可获取服务器上的加密日记本。</value>
+  </data>
+  <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
+    <value>服务器上还没有同步库，本机也没有日记本：先到「设置 → 日记本管理」创建日记本并设置口令，再回来初始化同步。</value>
+  </data>
 </root>
