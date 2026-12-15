@@ -327,7 +327,7 @@ public sealed class RememberedUnlockF2Tests
     // ---- M8 reachability ---------------------------------------------
 
     [Fact]
-    public async Task DisableAndClose_WhileLocked_Refused()
+    public async Task Disable_WhileLocked_Refused()
     {
         var fixture = await CreateFixtureAsync();
         Assert.Equal(
@@ -340,31 +340,17 @@ public sealed class RememberedUnlockF2Tests
         await fixture.Management.DisableRememberedUnlockCoreAsync();
         Assert.True((await fixture.Session.GetRememberedUnlockStateAsync()).IsEnabled);
         Assert.True(File.Exists(fixture.StateFilePath));
-
-        fixture.Management.CloseEncryptionCommand.Execute(null);
-        await WaitUntilAsync(
-            () => fixture.Management.HasError, "the locked close refusal");
-        Assert.False(fixture.Management.ConfirmingClose);
         Assert.True(fixture.Session.HasEncryption);
-        Assert.True((await fixture.Session.GetRememberedUnlockStateAsync()).IsEnabled);
     }
 
     [Fact]
-    public async Task CloseEncryption_Unlocked_DeletesWrappedKey()
+    public void Management_NoCloseEncryptionEntry()
     {
-        var fixture = await CreateFixtureAsync();
-        Assert.Equal(
-            EnableRememberedUnlockResult.Enabled,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
-        await fixture.Management.RefreshRememberedUnlockStateAsync();
-
-        fixture.Management.CloseEncryptionCommand.Execute(null);
-        Assert.True(fixture.Management.ConfirmingClose);
-        fixture.Management.CloseEncryptionCommand.Execute(null);
-        await WaitUntilAsync(
-            () => !fixture.Session.HasEncryption, "encryption to close");
-        Assert.False(File.Exists(fixture.StateFilePath));
-        Assert.False(fixture.Management.RememberedUnlockEnabled);
+        // Mandatory book password (2026-12-13 ruling): closing
+        // encryption would reopen the plaintext path, so neither the
+        // command nor the service method exists anymore.
+        Assert.Null(typeof(DiaryEncryptionViewModel).GetProperty("CloseEncryptionCommand"));
+        Assert.Null(typeof(IDiaryEncryptionService).GetMethod("CloseEncryptionAsync"));
     }
 
     [Fact]
@@ -488,7 +474,8 @@ public sealed class RememberedUnlockF2Tests
         var wizard = CreateWizard(fixture);
         Assert.True(await wizard.TryOpenAsync());
         Assert.True(wizard.RememberUnlock);
-        Assert.False(wizard.ShowRememberUnlockOption);
+        // Mandatory password: the option is resident from the start.
+        Assert.True(wizard.ShowRememberUnlockOption);
 
         wizard.Password = DiaryPassword;
         wizard.PasswordConfirm = DiaryPassword;
@@ -507,7 +494,7 @@ public sealed class RememberedUnlockF2Tests
     }
 
     [Fact]
-    public async Task Wizard_UncheckedOrPlaintext_NoWrappedKey_OptionCollapses()
+    public async Task Wizard_Unchecked_NoWrappedKey_OptionStaysResident()
     {
         var fixture = await CreateFixtureAsync(setupPassword: false);
         var wizard = CreateWizard(fixture);
@@ -516,7 +503,10 @@ public sealed class RememberedUnlockF2Tests
         wizard.Password = DiaryPassword;
         Assert.True(wizard.ShowRememberUnlockOption);
         wizard.Password = string.Empty;
-        Assert.False(wizard.ShowRememberUnlockOption);
+        // Mandatory password: clearing blocks creation, the option
+        // itself stays resident.
+        Assert.True(wizard.ShowRememberUnlockOption);
+        Assert.False(wizard.CanCreate);
 
         wizard.Password = DiaryPassword;
         wizard.PasswordConfirm = DiaryPassword;
@@ -973,7 +963,36 @@ public sealed class RememberedUnlockF2Tests
     }
 
     [HostedFact]
-    public async Task WizardView_CheckboxCheckedByDefault_DisclosureResident_Collapses()
+    public void ManagementView_NoCloseEncryptionButton()
+    {
+        var session = new StubDiaryEncryptionSession
+        {
+            HasEncryption = true,
+            IsUnlocked = true,
+            RememberedSupported = true,
+            RememberedState = DiaryKeyCustodyState.Disabled,
+        };
+        var management = new DiaryEncryptionViewModel(
+            session, new StubDiaryEncryptionService(session))
+        {
+            Page = DiaryEncryptionPage.Status,
+        };
+        RunSync(() =>
+        {
+            var view = new DiaryEncryptionView { DataContext = management };
+            var window = new Window { Content = view, Width = 440, Height = 900 };
+            window.Show();
+            PumpDispatcher(300);
+            Assert.DoesNotContain("关闭加密", VisibleTexts(view));
+            Assert.DoesNotContain(
+                view.GetVisualDescendants().OfType<Button>(),
+                b => (b.Content as string)?.Contains("关闭加密") == true);
+            window.Close();
+        });
+    }
+
+    [HostedFact]
+    public async Task WizardView_CheckboxCheckedByDefault_DisclosureResident()
     {
         var fixture = await CreateFixtureAsync(setupPassword: false);
         var wizard = CreateWizard(fixture);
@@ -987,17 +1006,19 @@ public sealed class RememberedUnlockF2Tests
 
             var rememberBox = view.GetVisualDescendants().OfType<CheckBox>()
                 .First(c => (c.Content as string)?.Contains("记住解锁") == true);
-            Assert.False(rememberBox.IsEffectivelyVisible);
+            // Mandatory password: resident and checked from the start.
+            Assert.True(rememberBox.IsEffectivelyVisible);
+            Assert.True(rememberBox.IsChecked);
+            Assert.Contains(FrozenDisclosure, VisibleTexts(view));
 
             wizard.Password = DiaryPassword;
             PumpDispatcher(200);
             Assert.True(rememberBox.IsEffectivelyVisible);
             Assert.True(rememberBox.IsChecked);
-            Assert.Contains(FrozenDisclosure, VisibleTexts(view));
 
             wizard.Password = string.Empty;
             PumpDispatcher(200);
-            Assert.False(rememberBox.IsEffectivelyVisible);
+            Assert.True(rememberBox.IsEffectivelyVisible);
             window.Close();
         });
     }

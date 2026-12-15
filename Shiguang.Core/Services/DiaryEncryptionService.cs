@@ -24,12 +24,6 @@ public enum DiaryPasswordChangeResult
     NotUnlocked,
 }
 
-/// <summary>Outcome of the close-encryption flow.</summary>
-public sealed record DiaryCloseEncryptionResult(
-    bool Success,
-    int RemainingEncryptedRows,
-    string? FailureReason);
-
 /// <summary>
 /// A plaintext backup built while unlocked: the document plus the ids
 /// of entries that could not be decrypted (skipped, listed, never
@@ -39,7 +33,7 @@ public sealed record DiaryPlaintextBackup(string Text, IReadOnlyList<Guid> Skipp
 
 /// <summary>
 /// The diary-encryption flows (Phase 3 B3, plan §四/§五.2): password
-/// setup, password change, close-encryption, and the plaintext-backup
+/// setup, password change, and the plaintext-backup
 /// export. This is the orchestration layer — the cryptography lives in
 /// <see cref="DiaryKeyMaterial"/> / <see cref="DiaryCrypto"/>, the key
 /// lives in the session, the rows live in the bulk store.
@@ -47,7 +41,7 @@ public sealed record DiaryPlaintextBackup(string Text, IReadOnlyList<Guid> Skipp
 /// Setup and the bulk job are two steps on purpose: the setup page
 /// chains <see cref="SetupAsync"/> → <see cref="StartBulkEncryptionAsync"/>
 /// (the plan's "setting the password triggers one background batch
-/// job"), while tests and the close flow await the job directly.
+/// job"), while tests await the job directly.
 /// </summary>
 public interface IDiaryEncryptionService
 {
@@ -89,16 +83,6 @@ public interface IDiaryEncryptionService
     /// <see cref="DiaryBulkEncryptionJob.ProgressChanged"/>.
     /// </summary>
     Task<DiaryBulkJobResult> StartBulkEncryptionAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Closes encryption: reverse-decrypts the whole library, then —
-    /// only when <c>COUNT(Encryption = 1) = 0</c> — deletes the key
-    /// material row and locks. Any residual ciphertext row refuses the
-    /// close (the material stays, nothing is lost).
-    /// </summary>
-    Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(
-        CancellationToken cancellationToken = default,
-        Guid bookId = default);
 
     /// <summary>
     /// Builds the plaintext backup (the only export the app offers,
@@ -216,39 +200,6 @@ public sealed class DiaryEncryptionService : IDiaryEncryptionService
         }
 
         return result;
-    }
-
-    public async Task<DiaryCloseEncryptionResult> CloseEncryptionAsync(
-        CancellationToken cancellationToken = default,
-        Guid bookId = default)
-    {
-        await EnsureSoleBookAsync(bookId, cancellationToken).ConfigureAwait(false);
-
-        if (!_session.IsUnlocked)
-        {
-            return new DiaryCloseEncryptionResult(false, -1, "须先解锁日记才能关闭加密。");
-        }
-
-        var (started, _) = await BulkJob.RunDecryptAsync(cancellationToken).ConfigureAwait(false);
-        if (!started)
-        {
-            return new DiaryCloseEncryptionResult(false, -1, "已有批量作业在运行，请等待它完成后再关闭加密。");
-        }
-
-        // The gate (plan §五.2, M9(f)): never delete the key material
-        // while a ciphertext row remains — that row would be lost
-        // forever. Undecryptable rows (corrupt envelope) fail their
-        // reverse step and stay encrypted, so the gate catches them.
-        var remaining = await _bulkStore.CountEncryptedRowsAsync(cancellationToken).ConfigureAwait(false);
-        if (remaining > 0)
-        {
-            return new DiaryCloseEncryptionResult(
-                false, remaining, $"仍有 {remaining} 篇未解密回明文，密钥材料未删除。");
-        }
-
-        await _metaStore.DeleteMetaAsync(cancellationToken).ConfigureAwait(false);
-        await _session.ReloadMetaAsync(cancellationToken).ConfigureAwait(false);
-        return new DiaryCloseEncryptionResult(true, 0, null);
     }
 
     public async Task<DiaryPlaintextBackup> BuildPlaintextBackupAsync(

@@ -133,7 +133,7 @@ public sealed class BookVisualC3Tests
     // ---- Book-creation visual landing -------------------------------
 
     [HostedFact]
-    public void WizardView_PreviewFollowsName_EmptyCollapses_TypedShowsMeterAndGate()
+    public void WizardView_PreviewFollowsName_MandatoryPasswordExtrasResidentAndGate()
     {
         RunSync(() =>
         {
@@ -145,21 +145,26 @@ public sealed class BookVisualC3Tests
             var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
 
-            // Preview follows the name; password empty keeps the
-            // meter / disclosure / tick collapsed and create live.
+            // Preview follows the name; mandatory password (2026-12-13
+            // ruling): meter / disclosure / tick resident from the
+            // start, create gated until everything holds.
             wizard.BookName = "旅行日记";
             PumpDispatcher(200);
             Assert.Equal("旅", wizard.CoverMark);
             Assert.Contains("旅行日记", VisibleTexts(wizardView));
-            Assert.Contains("口令保护可选", VisibleTexts(wizardView));
+            Assert.Contains("口令保护", VisibleTexts(wizardView));
             var meter = wizardView.GetVisualDescendants()
                 .OfType<PasswordStrengthMeterView>().Single();
-            Assert.False(meter.IsEffectivelyVisible);
+            Assert.True(meter.IsEffectivelyVisible);
             var create = FindButtonByCommand(wizardView, wizard.CreateBookCommand);
-            Assert.True(create.IsEnabled);
+            Assert.False(create.IsEnabled);
+            var texts = VisibleTexts(wizardView);
+            Assert.Contains("设置口令前请确认", texts);
+            Assert.Contains(DiaryEncryptionCopy.ForgetIsUnrecoverable, texts);
+            Assert.Contains(DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted, texts);
 
-            // Typed password: meter segments light, disclosure and
-            // tick appear, create is gated on the manual tick.
+            // Typed password: meter segments light; create still
+            // gated on the manual tick.
             wizard.Password = "Abcdefgh12345!";
             wizard.PasswordConfirm = "Abcdefgh12345!";
             PumpDispatcher(200);
@@ -167,25 +172,21 @@ public sealed class BookVisualC3Tests
             Assert.Equal(3, meter.Score);
             Assert.Equal(3, meter.GetVisualDescendants().OfType<Border>()
                 .Count(border => border.Classes.Contains("filled")));
-            var texts = VisibleTexts(wizardView);
-            Assert.Contains("设置口令前请确认", texts);
-            Assert.Contains(DiaryEncryptionCopy.ForgetIsUnrecoverable, texts);
-            Assert.Contains(DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted, texts);
             Assert.False(create.IsEnabled);
 
-            var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>().Single();
+            var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>()
+                .First(c => Equals(c.Content, wizard.ForgetCheckboxCopy));
             checkbox.IsChecked = true;
             PumpDispatcher(200);
             Assert.True(create.IsEnabled);
 
-            // Clearing the password collapses everything again and
-            // drops the tick; plaintext creation is live.
+            // Clearing the password closes the gate again; the extras
+            // stay resident (no plaintext path to fall back to).
             wizard.Password = string.Empty;
             PumpDispatcher(200);
-            Assert.False(meter.IsEffectivelyVisible);
-            Assert.False(checkbox.IsEffectivelyVisible);
-            Assert.False(wizard.ForgetAcknowledged);
-            Assert.True(create.IsEnabled);
+            Assert.True(meter.IsEffectivelyVisible);
+            Assert.True(checkbox.IsEffectivelyVisible);
+            Assert.False(create.IsEnabled);
             window.Close();
         });
     }

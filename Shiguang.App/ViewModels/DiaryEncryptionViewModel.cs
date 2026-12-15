@@ -129,11 +129,6 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private int _bulkFailed;
 
-    // ---- Close encryption ----
-
-    [ObservableProperty]
-    private bool _confirmingClose;
-
     // ---- Book card (C1 diary-book management) ----
 
     [ObservableProperty]
@@ -1141,55 +1136,6 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         LockDeferredNotice = outcome == DiaryLockOutcome.DeferredForUnsavedContent
             ? DiaryEncryptionCopy.LockDeferredForUnsavedContent
             : string.Empty;
-    }
-
-    [RelayCommand]
-    private async Task CloseEncryptionAsync()
-    {
-        // Review M8: closing encryption (which also deletes the
-        // remembered-unlock wrapped key) is reachable only from the
-        // unlocked session. The status page already implies it;
-        // this guard makes the command itself refuse while locked.
-        if (!IsUnlocked)
-        {
-            ConfirmingClose = false;
-            SetError(Localizer.GetString("Diary.Error.NotUnlocked"));
-            return;
-        }
-
-        if (!ConfirmingClose)
-        {
-            ConfirmingClose = true;
-            SetError(Localizer.GetString("Diary.Error.CloseConfirm"));
-            return;
-        }
-
-        ConfirmingClose = false;
-        SetError(string.Empty);
-        IsBusy = true;
-        try
-        {
-            var result = await _service.CloseEncryptionAsync(bookId: _bookId);
-            if (result.Success)
-            {
-                // Meta deletion cleared custody in the session (M8
-                // orphan cleanup); re-read so no stale switch state
-                // survives into the setup page.
-                await RefreshRememberedUnlockStateAsync();
-                RefreshState();
-                Page = DiaryEncryptionPage.Setup;
-                BookBecameReadable?.Invoke();
-                ToastRequested?.Invoke(Localizer.GetString("Diary.Close.Done"));
-            }
-            else
-            {
-                SetError(result.FailureReason ?? Localizer.GetString("Diary.Error.CloseFailed"));
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
     }
 
     [RelayCommand]
