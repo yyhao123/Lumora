@@ -5,6 +5,7 @@ using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
+using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -159,7 +160,13 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.CommandText = "UPDATE DiaryBooks SET Name = $name WHERE Id = $id;";
         command.Parameters.AddWithValue("$name", name);
         command.Parameters.AddWithValue("$id", bookId.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var renamed = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (renamed > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Book,
+                bookId.ToString("D").ToLowerInvariant(), "book-rename",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyList<DiaryEntry>> ListByDateAsync(DateOnly date, CancellationToken cancellationToken = default)
@@ -403,6 +410,74 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         // (plan §六.3); an encrypted row only has its index row
         // removed — its ciphertext never enters the index.
         await SearchIndexUpdater.SyncEntryAsync(connection, entry.Id, plaintextContent, storedEncrypted, cancellationToken).ConfigureAwait(false);
+
+        // Sync journal (plan §五 B2): the plaintext is in hand at
+        // the encryption boundary, so compute the semantic hash
+        // over the full aggregate (tags + attachments read back
+        // on this connection) and store it with the dirty mark;
+        // the engine can then suppress an unchanged push without
+        // decrypting. When an attachment hash is not yet
+        // backfilled the hash is left unknown (null) instead of
+        // recording a value the backfill would invalidate.
+        string? semanticHash = null;
+        if (EncryptionSession is { IsUnlocked: true } session)
+        {
+            var tags = new List<string>();
+            await using (var tagCommand = connection.CreateCommand())
+            {
+                tagCommand.CommandText = """
+                    SELECT t.Name FROM DiaryEntryTags et
+                    JOIN DiaryTags t ON t.Id = et.TagId
+                    WHERE et.EntryId = $id;
+                    """;
+                tagCommand.Parameters.AddWithValue("$id", entry.Id.ToString());
+                await using var tagReader = await tagCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await tagReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    tags.Add(tagReader.GetString(0));
+                }
+            }
+
+            var attachments = new List<SyncAttachmentRef>();
+            var hashesComplete = true;
+            await using (var attachmentCommand = connection.CreateCommand())
+            {
+                attachmentCommand.CommandText = """
+                    SELECT ContentHash, FileName, ContentType, Kind, SizeBytes
+                    FROM DiaryAttachments WHERE DiaryEntryId = $id;
+                    """;
+                attachmentCommand.Parameters.AddWithValue("$id", entry.Id.ToString());
+                await using var attachmentReader = await attachmentCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await attachmentReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var contentHash = attachmentReader.IsDBNull(0) ? null : attachmentReader.GetString(0);
+                    hashesComplete &= contentHash is not null;
+                    attachments.Add(new SyncAttachmentRef
+                    {
+                        ContentHash = contentHash,
+                        FileName = attachmentReader.GetString(1),
+                        ContentType = attachmentReader.GetString(2),
+                        Kind = attachmentReader.GetString(3),
+                        SizeBytes = attachmentReader.IsDBNull(4) ? null : attachmentReader.GetInt64(4),
+                    });
+                }
+            }
+
+            if (hashesComplete)
+            {
+                semanticHash = session.ComputeSyncSemanticHash(
+                    SyncKeyDerivation.EntryLabel,
+                    SyncCanonicalPayloads.Entry(
+                        entry.Id, entry.BookId, entry.Title, entry.EditorMode,
+                        entry.DiaryDate, entry.CreatedAt, entry.CategoryId,
+                        entry.Mood, entry.Weather, entry.IsPinned, entry.IsFavorite,
+                        entry.DeletedAt, tags, attachments, plaintextContent));
+            }
+        }
+
+        await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+            entry.Id.ToString("D").ToLowerInvariant(), "entry-save", semanticHash,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -499,9 +574,21 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.Parameters.AddWithValue("$updatedAt", entry.UpdatedAt.ToString("O"));
         command.Parameters.AddWithValue("$id", entry.Id.ToString());
 
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var updated = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await SearchIndexUpdater.SyncEntryAsync(connection, entry.Id, cancellationToken).ConfigureAwait(false);
+
+        // Sync journal: metadata updates bypass SaveAsync (pin /
+        // favorite / mood / weather / category / title / date),
+        // so they mark dirty here; the hash is cleared because
+        // the plaintext may not be available (locked metadata
+        // change) and the engine recomputes it unlocked.
+        if (updated > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+                entry.Id.ToString("D").ToLowerInvariant(), "entry-metadata",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -517,9 +604,16 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.Parameters.AddWithValue("$deletedAt", DateTimeOffset.UtcNow.ToString("O"));
         command.Parameters.AddWithValue("$id", id.ToString());
 
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var deleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
+
+        if (deleted > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+                id.ToString("D").ToLowerInvariant(), "entry-soft-delete",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyList<DiaryEntry>> ListDeletedAsync(CancellationToken cancellationToken = default)
@@ -555,60 +649,136 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.CommandText = "UPDATE DiaryEntries SET DeletedAt = NULL WHERE Id = $id AND DeletedAt IS NOT NULL;";
         command.Parameters.AddWithValue("$id", id.ToString());
 
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var restored = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         // The entry is live again: put it back into the search index
         // (SyncEntryAsync recomputes the row and skips deleted entries).
         await SearchIndexUpdater.SyncEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
+
+        if (restored > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+                id.ToString("D").ToLowerInvariant(), "entry-restore",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
+    /// <summary>
+    /// Permanent deletion (plan M9): ONE transaction captures
+    /// the attachment paths/hashes, raises the terminal
+    /// tombstone + dirty mark, and deletes the entry / tag
+    /// links / attachment rows; local attachment files are
+    /// deleted best-effort after commit. A live or missing
+    /// entry (removed = 0) raises NO tombstone. The future
+    /// recycle-bin 30-day auto-clean MUST reuse this path —
+    /// deleting rows any other way would resurrect the entry
+    /// from another device on the next sync.
+    /// </summary>
     public async Task DeletePermanentlyAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
 
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        // Guard: only a recycled entry may be purged. The DELETE below is
-        // conditional on DeletedAt being set, and the dependent rows are
-        // only cleaned up when the entry row was actually removed.
-        await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
-
-        await using var deleteCommand = connection.CreateCommand();
-        deleteCommand.CommandText = "DELETE FROM DiaryEntries WHERE Id = $id AND DeletedAt IS NOT NULL;";
-        deleteCommand.Parameters.AddWithValue("$id", id.ToString());
-        var removed = await deleteCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        if (removed == 0)
+        // Guard: only a recycled entry may be purged.
+        var recycled = await SyncJournal.ScalarAsync(connection, null,
+            "SELECT COUNT(*) FROM DiaryEntries WHERE Id = $id AND DeletedAt IS NOT NULL;",
+            cancellationToken, ("$id", id.ToString())).ConfigureAwait(false);
+        if (Convert.ToInt64(recycled) == 0)
         {
             return;
         }
 
-        await using var tagCommand = connection.CreateCommand();
-        tagCommand.CommandText = "DELETE FROM DiaryEntryTags WHERE EntryId = $id;";
-        tagCommand.Parameters.AddWithValue("$id", id.ToString());
-        await tagCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
 
-        // Attachment records go with the entry — and so do their
-        // files (Phase 2 package C clears the old orphan-file debt):
-        // capture the paths before the rows go, then delete the
-        // files best-effort and drop the entry's folder if it ends
-        // up empty. Soft delete deliberately does none of this —
-        // a restored entry needs its files back.
         var attachmentPaths = new List<string>();
+        var attachmentHashes = new List<string>();
         await using (var pathCommand = connection.CreateCommand())
         {
-            pathCommand.CommandText = "SELECT LocalPath FROM DiaryAttachments WHERE DiaryEntryId = $id;";
+            pathCommand.CommandText =
+                "SELECT LocalPath, ContentHash FROM DiaryAttachments WHERE DiaryEntryId = $id;";
             pathCommand.Parameters.AddWithValue("$id", id.ToString());
             await using var pathReader = await pathCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await pathReader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 attachmentPaths.Add(pathReader.GetString(0));
+                if (!pathReader.IsDBNull(1))
+                {
+                    attachmentHashes.Add(pathReader.GetString(1));
+                }
             }
         }
 
-        await using var attachmentCommand = connection.CreateCommand();
-        attachmentCommand.CommandText = "DELETE FROM DiaryAttachments WHERE DiaryEntryId = $id;";
-        attachmentCommand.Parameters.AddWithValue("$id", id.ToString());
-        await attachmentCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var objectId = id.ToString("D").ToLowerInvariant();
+        var lastHash = await SyncJournal.ScalarAsync(connection, null,
+            "SELECT COALESCE(SemanticHash, LastSyncedHash) FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
+            cancellationToken, ("$t", SyncObjectType.Entry), ("$id", objectId)).ConfigureAwait(false) as string;
+
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var sqliteTransaction = (SqliteTransaction)transaction;
+            await SyncJournal.MarkTombstoneAsync(connection, sqliteTransaction,
+                SyncObjectType.Entry, objectId, lastHash, cancellationToken).ConfigureAwait(false);
+
+            // Queue the attachment blobs for server GC (reference
+            // counting at cleanup time decides what actually goes).
+            if (attachmentHashes.Count > 0)
+            {
+                var existing = await SyncJournal.GetMetaAsync(connection, sqliteTransaction,
+                    SyncMetaKeys.GcBlobCandidates, cancellationToken).ConfigureAwait(false);
+                var candidates = new HashSet<string>(StringComparer.Ordinal);
+                if (!string.IsNullOrEmpty(existing))
+                {
+                    foreach (var hash in existing.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        candidates.Add(hash);
+                    }
+                }
+
+                foreach (var hash in attachmentHashes)
+                {
+                    candidates.Add(hash);
+                }
+
+                await SyncJournal.SetMetaAsync(connection, sqliteTransaction,
+                    SyncMetaKeys.GcBlobCandidates, string.Join(",", candidates),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            await using (var tagCommand = connection.CreateCommand())
+            {
+                tagCommand.Transaction = sqliteTransaction;
+                tagCommand.CommandText = "DELETE FROM DiaryEntryTags WHERE EntryId = $id;";
+                tagCommand.Parameters.AddWithValue("$id", id.ToString());
+                await tagCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await using (var attachmentCommand = connection.CreateCommand())
+            {
+                attachmentCommand.Transaction = sqliteTransaction;
+                attachmentCommand.CommandText = "DELETE FROM DiaryAttachments WHERE DiaryEntryId = $id;";
+                attachmentCommand.Parameters.AddWithValue("$id", id.ToString());
+                await attachmentCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await using (var deleteCommand = connection.CreateCommand())
+            {
+                deleteCommand.Transaction = sqliteTransaction;
+                deleteCommand.CommandText = "DELETE FROM DiaryEntries WHERE Id = $id AND DeletedAt IS NOT NULL;";
+                deleteCommand.Parameters.AddWithValue("$id", id.ToString());
+                var removed = await deleteCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                if (removed == 0)
+                {
+                    // Raced with a restore: roll the tombstone back
+                    // with everything else — no tombstone for a
+                    // live entry, ever.
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         string? entryFolder = null;
         foreach (var path in attachmentPaths)
@@ -1041,6 +1211,20 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.Parameters.AddWithValue("$updatedAt", meta.UpdatedAt.ToString("O"));
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // Sync journal (freeze 3): new wrapped-key material must
+        // reach the manifest with an incremented
+        // wrappedKeyGeneration on the next sync — but only from
+        // the device that changed the password, which is this
+        // write. The engine performs the increment against the
+        // manifest generation and clears the flag after commit.
+        var baseGeneration = await SyncJournal.GetMetaAsync(connection, null,
+            SyncMetaKeys.WrappedKeyGeneration, cancellationToken).ConfigureAwait(false);
+        await SyncJournal.SetMetaAsync(connection, null,
+            SyncMetaKeys.KeyMaterialBaseGeneration, baseGeneration ?? "0",
+            cancellationToken).ConfigureAwait(false);
+        await SyncJournal.SetMetaAsync(connection, null,
+            SyncMetaKeys.KeyMaterialDirty, "1", cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteMetaAsync(CancellationToken cancellationToken = default)

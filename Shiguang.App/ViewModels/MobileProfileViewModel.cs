@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Services;
 using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -29,8 +30,7 @@ public enum MobileProfilePage
 /// The redesigned mobile 我的 tab (design by 沈清和， structure echoing
 /// eDiary's profile page, content entirely Shiguang's own): a header with
 /// an editable nickname, a live statistics row computed from the
-/// repository, an honest WebDAV status card (sync is not implemented yet,
-/// and the card says so), three shortcut tiles （密码管理器 / 回收站 /
+/// repository, an honest WebDAV status card (live coordinator state), three shortcut tiles （密码管理器 / 回收站 /
 /// 设置）, and list rows leading to sub-pages hosted inside the tab.
 ///
 /// The sub-pages deliberately reuse the feature view-models and services
@@ -48,6 +48,8 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     private readonly ISettingsService _settingsService;
     private readonly IExportFileService _exportFileService;
     private readonly IDiaryEncryptionSession? _encryptionSession;
+    private readonly SyncCoordinator? _syncCoordinator;
+    private string _syncStatusText = string.Empty;
     private int? _companionDays;
     private DateTimeOffset? _bookCreatedAt;
     private int _bookDays;
@@ -86,7 +88,8 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         ISettingsService settingsService,
         IExportFileService exportFileService,
         IFuXLocalizer? localizer = null,
-        IDiaryEncryptionSession? encryptionSession = null)
+        IDiaryEncryptionSession? encryptionSession = null,
+        SyncCoordinator? syncCoordinator = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -94,6 +97,52 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         _settingsService = settingsService;
         _exportFileService = exportFileService;
         _encryptionSession = encryptionSession;
+        _syncCoordinator = syncCoordinator;
+        if (_syncCoordinator is not null)
+        {
+            _syncCoordinator.StateChanged += (_, _) => _ = RefreshSyncStatusAsync();
+            _ = RefreshSyncStatusAsync();
+        }
+    }
+
+    /// <summary>Live WebDAV card line (B3); honest states only, never a fake timestamp.</summary>
+    public string SyncStatusText => _syncStatusText.Length > 0
+        ? _syncStatusText
+        : Localizer.GetString("Mobile.Profile.WebDavStatus.NotConfigured");
+
+    private async Task RefreshSyncStatusAsync()
+    {
+        if (_syncCoordinator is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_syncCoordinator.IsConfigured)
+            {
+                _syncStatusText = Localizer.GetString(
+                    "Mobile.Profile.WebDavStatus.NotConfigured");
+            }
+            else if (!_syncCoordinator.IsEnabled)
+            {
+                _syncStatusText = Localizer.GetString("Mobile.Profile.WebDavStatus.Off");
+            }
+            else
+            {
+                var status = await _syncCoordinator.GetStatusAsync()
+                    .ConfigureAwait(true);
+                _syncStatusText = Localizer.GetFormatString(
+                    "Mobile.Profile.WebDavStatus.On",
+                    status?.PendingCount ?? 0, status?.ConflictCount ?? 0);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileProfileViewModel.RefreshSyncStatusAsync", ex);
+        }
+
+        OnPropertyChanged(nameof(SyncStatusText));
     }
 
     /// <summary>

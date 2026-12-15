@@ -48,6 +48,8 @@ PACKAGES = [
     ("SSH.NET", "ssh.net", "2026.0.1", None),
     ("Terminal.Avalonia", "terminal.avalonia", "0.4.7", None),
     ("Terminal.Pty", "terminal.pty", "0.4.7", None),
+    ("WebDAVClient", "webdavclient", "3.3.0",
+     "WebDAV 同步传输层。"),
     ("System.Security.Cryptography.ProtectedData",
      "system.security.cryptography.protecteddata", "10.0.0",
      "Windows 桌面记住解锁的 DPAPI 保管（当前用户作用域）。"),

@@ -48,6 +48,14 @@
              executes the shipped shell's pure MD functions in the
              test host. Test-project only; never shipped. -->
         <PackageVersion Include="Jint" Version="4.2.0" />
+        <!-- WebDAV sync B1 (plan §五 B1): transport library, MIT.
+             Pinned at 3.3.0 per the approved plan; the conditional-write
+             shim in Shiguang.Infrastructure/Sync wraps its DavClient
+             If-Match / If-None-Match options — upgrading requires
+             re-running the probe + adapter header tests, because the
+             central-manifest correctness argument rests on the exact
+             condition headers this version emits. -->
+        <PackageVersion Include="WebDAVClient" Version="3.3.0" />
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <!-- Remembered unlock F2: Windows DPAPI custody (CurrentUser
              scope). Runtime-supported on Windows only; every call sits

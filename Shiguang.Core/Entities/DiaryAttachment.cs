@@ -28,5 +28,13 @@ public sealed class DiaryAttachment
     /// </summary>
     public long? SizeBytes { get; set; }
 
+    /// <summary>
+    /// SHA-256 lowercase hex of the file bytes (schema v14,
+    /// WebDAV sync): the content-addressed blob name. Null
+    /// until computed (lazy baseline backfill) or when the
+    /// file is missing.
+    /// </summary>
+    public string? ContentHash { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

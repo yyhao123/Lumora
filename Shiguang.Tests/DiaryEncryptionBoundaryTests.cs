@@ -142,7 +142,7 @@ public sealed class DiaryEncryptionBoundaryTests
 
         await repository.SaveAsync(new DiaryEntry { Title = "Fresh", Content = "new database" });
 
-        Assert.Equal(13L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(15L, await GetUserVersionAsync(databasePath));
 
         var entryColumns = await GetColumnNamesAsync(databasePath, "DiaryEntries");
         Assert.Contains("Encryption", entryColumns);
@@ -219,7 +219,7 @@ public sealed class DiaryEncryptionBoundaryTests
         var repository = new SqliteDiaryRepository(new StorageOptions(databasePath));
         var entries = await repository.ListAsync();
 
-        Assert.Equal(13L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(15L, await GetUserVersionAsync(databasePath));
         var entry = Assert.Single(entries, item => item.Id == entryId);
         Assert.Equal("plain old content", entry.Content);
         Assert.False(entry.IsEncrypted);
@@ -242,7 +242,7 @@ public sealed class DiaryEncryptionBoundaryTests
         // Re-running the migration (safety-net path) is a no-op.
         var reopened = new SqliteDiaryRepository(new StorageOptions(databasePath));
         Assert.Single(await reopened.ListAsync(), item => item.Id == entryId);
-        Assert.Equal(13L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(15L, await GetUserVersionAsync(databasePath));
     }
 
     // --- Locked-read contract (§六.1) ---------------------------------

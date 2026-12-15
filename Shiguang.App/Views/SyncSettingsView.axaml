@@ -1,0 +1,822 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             xmlns:views="using:Shiguang.App.Views"
+             x:Class="Shiguang.App.Views.SyncSettingsView"
+             x:DataType="vm:SyncSettingsViewModel">
+  <!-- WebDAV sync B3 (visual spec 01-13 by 沈清和): status page,
+       configure+probe, three-section disclosure gate, join
+       four-way wizard, conflict adjudication, expired-device
+       confirmation, password alignment. Mobile single column;
+       the status groups wrap into two columns on desktop. -->
+  <UserControl.Resources>
+    <views:SyncChoiceConverter x:Key="SyncChoiceConverter" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Border.sync-card">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="Button.sync-primary">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.sync-ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.sync-secondary">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.sync-danger">
+      <Setter Property="Background" Value="#C53031" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.sync-danger:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="Button.sync-primary:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="TextBlock.sync-body">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="LineHeight" Value="21" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="TextBlock.sync-note">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="LineHeight" Value="18" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="TextBlock.sync-group">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="Margin" Value="2,16,0,6" />
+    </Style>
+    <Style Selector="TextBlock.sync-hero">
+      <Setter Property="FontSize" Value="21" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border.sync-banner">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="13,11" />
+    </Style>
+    <Style Selector="RadioButton.sync-option">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,10" />
+    </Style>
+    <Style Selector="TextBox.sync-input">
+      <Setter Property="MinHeight" Value="50" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="20,16,20,28" Spacing="10" MaxWidth="760"
+                HorizontalAlignment="Center">
+
+      <!-- Unsupported platform (M13: no plaintext fallback) -->
+      <StackPanel Spacing="10" IsVisible="{Binding IsUnsupported}">
+        <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Unsupported.Title}" />
+        <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Unsupported.Body}" />
+      </StackPanel>
+
+      <StackPanel Spacing="10" IsVisible="{Binding !IsUnsupported}">
+
+        <!-- ============ 01/02 Status ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsStatusPage}">
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding InBackoff}">
+            <TextBlock Classes="sync-body" Text="{Binding BackoffText}" />
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding WaitingForBudget}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Budget.Waiting}" />
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgDangerSurface}"
+                  IsVisible="{Binding ShowUnauthorizedBanner}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Unauthorized.Banner}" />
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgDangerSurface}"
+                  IsVisible="{Binding ShowCertificateBanner}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Certificate.Banner}" />
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding ShowAlignBanner}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="sync-body"
+                         Text="{localize:Loc Sync.PasswordChanged.Banner}"
+                         IsVisible="{Binding PasswordChangedElsewhere}" />
+              <TextBlock Classes="sync-body"
+                         Text="{localize:Loc Sync.KeyConflict.Banner}"
+                         IsVisible="{Binding KeyMaterialConflict}" />
+              <Button Classes="sync-secondary"
+                      Content="{localize:Loc Sync.PasswordChanged.Action}"
+                      Command="{Binding OpenAlignPasswordCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding ShowExpiredBanner}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="sync-body" Text="{Binding ExpiredBannerText}" />
+              <Button Classes="sync-secondary"
+                      Content="{localize:Loc Sync.Expired.Action}"
+                      Command="{Binding OpenExpiredCommand}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Locked.Body}"
+                     IsVisible="{Binding IsLocked}" />
+
+          <!-- Status card: conclusion first, guarantee chip resident -->
+          <Border Classes="sync-card">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock FontSize="17" FontWeight="SemiBold"
+                           Text="{Binding HeadlineText}" />
+                <Border Grid.Column="1" CornerRadius="10" Padding="9,3"
+                        Background="{DynamicResource SgAccentWash}"
+                        BorderBrush="{DynamicResource SgChipBorder}"
+                        BorderThickness="1"
+                        IsVisible="{Binding IsConfigured}">
+                  <TextBlock FontSize="11.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SgAccentBright}"
+                             Text="{Binding ModeText}" />
+                </Border>
+              </Grid>
+              <TextBlock Classes="sync-note" Text="{Binding LastSyncText}" />
+              <StackPanel Orientation="Horizontal" Spacing="14">
+                <TextBlock FontSize="13" Foreground="{DynamicResource SgAccentBright}"
+                           Text="{Binding PendingText}" />
+                <TextBlock FontSize="13" Foreground="{DynamicResource SgAccentBright}"
+                           Text="{Binding ConflictCountText}" />
+              </StackPanel>
+              <TextBlock Classes="sync-note" Text="{Binding StatusMessage}"
+                         IsVisible="{Binding HasStatusMessage}" />
+              <TextBlock Classes="sync-note" Foreground="{DynamicResource SgDanger}"
+                         Text="{Binding ErrorMessage}"
+                         IsVisible="{Binding HasError}" />
+            </StackPanel>
+          </Border>
+
+          <WrapPanel>
+            <StackPanel Width="340" Margin="0,0,16,0" Spacing="8">
+              <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Title}" />
+              <Button Classes="sync-primary"
+                      Content="{localize:Loc Sync.Status.Configure}"
+                      Command="{Binding OpenConfigureCommand}"
+                      IsVisible="{Binding !IsConfigured}" />
+              <Button Classes="sync-primary"
+                      Content="{localize:Loc Sync.Status.SyncNow}"
+                      Command="{Binding SyncNowCommand}"
+                      IsEnabled="{Binding CanSyncNow}"
+                      IsVisible="{Binding IsEnabled}" />
+              <TextBlock Classes="sync-note"
+                         Text="{localize:Loc Sync.Backoff.RetryDisabled}"
+                         IsVisible="{Binding InBackoff}" />
+              <Button Classes="sync-primary"
+                      Content="{localize:Loc Sync.Status.Enable}"
+                      Command="{Binding EnableCommand}"
+                      IsVisible="{Binding ShowEnableButton}" />
+              <Button Classes="sync-secondary"
+                      Content="{Binding ConflictCountText}"
+                      Command="{Binding OpenConflictsCommand}"
+                      IsVisible="{Binding HasConflicts}" />
+              <Border Classes="sync-card">
+                <StackPanel Spacing="5">
+                  <TextBlock Classes="sync-body" Text="{Binding UploadedText}" />
+                  <TextBlock Classes="sync-note"
+                             Text="{localize:Loc Sync.Status.UploadedFootnote}" />
+                  <TextBlock Classes="sync-note"
+                             Text="{localize:Loc Sync.Status.TriggerLine}" />
+                  <TextBlock Classes="sync-note" Text="{Binding MissingAttachmentsText}"
+                             IsVisible="{Binding HasMissingAttachments}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Width="340" Spacing="8" IsVisible="{Binding IsConfigured}">
+              <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Status.Server}" />
+              <Border Classes="sync-card">
+                <StackPanel Spacing="5">
+                  <TextBlock Classes="sync-body" Text="{Binding ServerUrlText}" />
+                  <TextBlock Classes="sync-note" Text="{Binding UsernameText}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="sync-body"
+                               Text="{localize:Loc Sync.Status.Guarantee}" />
+                    <TextBlock Grid.Column="1" Classes="sync-body"
+                               Text="{Binding ModeText}" />
+                  </Grid>
+                  <TextBlock Classes="sync-note" Text="{Binding GuaranteeLineText}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Capability rows: expanded only when degraded/abnormal -->
+              <Border Classes="sync-card" IsVisible="{Binding ShowCapabilities}">
+                <StackPanel Spacing="7">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="sync-body"
+                               Text="{localize:Loc Sync.Capability.IfMatch}" />
+                    <TextBlock Grid.Column="1" Classes="sync-body"
+                               Foreground="{DynamicResource SgDanger}"
+                               Text="{Binding IfMatchText}" />
+                  </Grid>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="sync-body"
+                               Text="{localize:Loc Sync.Capability.StrongETags}" />
+                    <TextBlock Grid.Column="1" Classes="sync-body"
+                               Foreground="{DynamicResource SgAccentBright}"
+                               Text="{Binding StrongETagsText}" />
+                  </Grid>
+                  <TextBlock Classes="sync-note"
+                             Text="{localize:Loc Sync.Capability.StrongETagsFootnote}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="sync-body"
+                               Text="{localize:Loc Sync.Capability.IfNoneMatch}" />
+                    <TextBlock Grid.Column="1" Classes="sync-body"
+                               Text="{Binding IfNoneMatchText}" />
+                  </Grid>
+                  <TextBlock Classes="sync-note"
+                             Text="{localize:Loc Sync.Capability.IfNoneMatchFootnote}" />
+                  <StackPanel Spacing="3" IsVisible="{Binding ShowClockSkew}">
+                    <TextBlock Classes="sync-body"
+                               Text="{localize:Loc Sync.Capability.ClockSkew}" />
+                    <TextBlock Classes="sync-note" Text="{Binding ClockSkewText}" />
+                  </StackPanel>
+                  <TextBlock Classes="sync-note"
+                             Text="{localize:Loc Sync.Capability.Dpapi}"
+                             IsVisible="{Binding ShowDpapiRow}" />
+                </StackPanel>
+              </Border>
+
+              <Button Classes="sync-secondary"
+                      Content="{localize:Loc Sync.Status.Reconfigure}"
+                      Command="{Binding OpenConfigureCommand}" />
+              <Button Classes="sync-ghost"
+                      Content="{localize:Loc Sync.Status.Disable}"
+                      Command="{Binding AskDisableCommand}"
+                      IsVisible="{Binding IsEnabled}" />
+              <StackPanel Spacing="6" IsVisible="{Binding ConfirmingDisable}">
+                <TextBlock Classes="sync-note"
+                           Text="{localize:Loc Sync.Status.DisableConfirm}" />
+                <Button Classes="sync-secondary"
+                        Content="{localize:Loc Sync.Status.DisableYes}"
+                        Command="{Binding ConfirmDisableCommand}" />
+                <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Cancel}"
+                        Command="{Binding CancelDisableCommand}" />
+              </StackPanel>
+              <Button Classes="sync-ghost"
+                      Content="{localize:Loc Sync.Status.Forget}"
+                      Command="{Binding AskForgetCommand}" />
+              <StackPanel Spacing="6" IsVisible="{Binding ConfirmingForget}">
+                <TextBlock Classes="sync-note"
+                           Text="{localize:Loc Sync.Status.ForgetConfirm}" />
+                <Button Classes="sync-danger"
+                        Content="{localize:Loc Sync.Status.Forget}"
+                        Command="{Binding ConfirmForgetCommand}" />
+                <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Cancel}"
+                        Command="{Binding CancelForgetCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </WrapPanel>
+
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}">
+            <TextBlock Classes="sync-body" Text="{Binding NoRevokeText}" />
+          </Border>
+        </StackPanel>
+
+        <!-- ============ 04 Configure + probe ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsConfigurePage}" MaxWidth="520">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Configure.Title}" />
+            <TextBlock Grid.Column="1" Classes="sync-note"
+                       Text="{localize:Loc Sync.Configure.Step}" />
+          </Grid>
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Configure.Hint}" />
+          <WrapPanel>
+            <Button Classes="sync-secondary" Width="104" Margin="0,0,8,8"
+                    Content="{localize:Loc Sync.Configure.Provider.Jianguoyun}"
+                    Command="{Binding SelectProviderCommand}" CommandParameter="jianguoyun" />
+            <Button Classes="sync-secondary" Width="104" Margin="0,0,8,8"
+                    Content="{localize:Loc Sync.Configure.Provider.Nextcloud}"
+                    Command="{Binding SelectProviderCommand}" CommandParameter="nextcloud" />
+            <Button Classes="sync-secondary" Width="104" Margin="0,0,8,8"
+                    Content="{localize:Loc Sync.Configure.Provider.Synology}"
+                    Command="{Binding SelectProviderCommand}" CommandParameter="synology" />
+            <Button Classes="sync-secondary" Width="104" Margin="0,0,8,8"
+                    Content="{localize:Loc Sync.Configure.Provider.Custom}"
+                    Command="{Binding SelectProviderCommand}" CommandParameter="custom" />
+          </WrapPanel>
+          <TextBlock Classes="sync-note" TextWrapping="Wrap"
+                     IsVisible="{Binding IsJianguoyunProvider}"
+                     Text="{localize:Loc Sync.Configure.JianguoyunHint}" />
+          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Configure.Url}" />
+          <TextBox Classes="sync-input" Text="{Binding ServerUrl, Mode=TwoWay}" />
+          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Configure.UrlFootnote}" />
+          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Configure.Username}" />
+          <TextBox Classes="sync-input" Text="{Binding Username, Mode=TwoWay}" />
+          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Configure.AppPassword}" />
+          <Grid>
+            <TextBox Classes="sync-input" Text="{Binding AppPassword, Mode=TwoWay}"
+                     PasswordChar="●" RevealPassword="{Binding ShowAppPassword}"
+                     Padding="14,0,52,0" />
+            <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Width="48" Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                    Command="{Binding ToggleShowAppPasswordCommand}">
+              <Grid Width="24" Height="24">
+                <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                      StrokeThickness="1.6"
+                      Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                      StrokeThickness="1.6" Data="M4,4 L20,20"
+                      IsVisible="{Binding ShowAppPassword}" />
+              </Grid>
+            </Button>
+          </Grid>
+          <CheckBox IsChecked="{Binding HttpAcknowledged, Mode=TwoWay}"
+                    IsVisible="{Binding IsHttpUrl}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Configure.HttpAck}" />
+          </CheckBox>
+          <Border Classes="sync-card" IsVisible="{Binding IsBusy}">
+            <StackPanel Spacing="5">
+              <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                         Text="{localize:Loc Sync.Configure.Probing}" />
+              <TextBlock Classes="sync-note"
+                         Text="{localize:Loc Sync.Configure.ProbingBody}" />
+              <ProgressBar IsIndeterminate="True" Foreground="{DynamicResource SgAccent}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.Configure.Probe}"
+                  Command="{Binding ConfigureCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 03 Disclosure ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsDisclosurePage}" MaxWidth="560">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Disclosure.Title}" />
+            <TextBlock Grid.Column="1" Classes="sync-note"
+                       Text="{localize:Loc Sync.Disclosure.Step}" />
+          </Grid>
+          <Border Classes="sync-card" Background="#243A2C">
+            <StackPanel Spacing="6">
+              <TextBlock FontWeight="SemiBold" Foreground="#6EC98C"
+                         Text="{localize:Loc Sync.Disclosure.CiphertextTitle}" />
+              <ItemsControl ItemsSource="{Binding CiphertextLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SyncDisclosureLine">
+                    <TextBlock Classes="sync-body" Text="{Binding Text}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-card">
+            <StackPanel Spacing="6">
+              <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SgAccentBright}"
+                         Text="{localize:Loc Sync.Disclosure.PlaintextTitle}" />
+              <ItemsControl ItemsSource="{Binding PlaintextLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SyncDisclosureLine">
+                    <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                      <TextBlock Text="●" FontSize="8" Margin="0,5,8,0"
+                                 Foreground="{DynamicResource SgAccent}" />
+                      <TextBlock Grid.Column="1" Classes="sync-body" Text="{Binding Text}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-card">
+            <StackPanel Spacing="6">
+              <TextBlock FontWeight="SemiBold"
+                         Text="{localize:Loc Sync.Disclosure.RisksTitle}" />
+              <ItemsControl ItemsSource="{Binding RiskLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SyncDisclosureLine">
+                    <TextBlock Classes="sync-body" Margin="0,3" Text="{Binding Text}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <CheckBox IsChecked="{Binding DisclosureAcknowledged, Mode=TwoWay}">
+            <TextBlock Classes="sync-body"
+                       Text="{localize:Loc Sync.Disclosure.Acknowledge}" />
+          </CheckBox>
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.Disclosure.Confirm}"
+                  Command="{Binding ConfirmDisclosureCommand}"
+                  IsEnabled="{Binding DisclosureAcknowledged}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Disclosure.NotNow}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 05 Join: initialize ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsJoinInitializePage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Join.Initialize.Title}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Join.Initialize.Body}" />
+          <Border Classes="sync-card">
+            <StackPanel Spacing="5">
+              <TextBlock Classes="sync-body" Text="{Binding JoinLocalCountText}" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Status.Guarantee}" />
+                <TextBlock Grid.Column="1" Classes="sync-body" Text="{Binding ModeText}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}">
+            <TextBlock Classes="sync-body"
+                       Text="{localize:Loc Sync.Join.Initialize.FirstUpload}" />
+          </Border>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary"
+                  Content="{localize:Loc Sync.Join.Initialize.Action}"
+                  Command="{Binding JoinInitializeCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 06 Join: empty book ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsJoinEmptyPage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Join.Empty.Title}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Join.Empty.Body}" />
+          <TextBlock Classes="sync-note" Text="{Binding StatusMessage}"
+                     IsVisible="{Binding HasStatusMessage}" />
+          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Join.Empty.Password}" />
+          <Grid>
+            <TextBox Classes="sync-input" Text="{Binding LibraryPassword, Mode=TwoWay}"
+                     PasswordChar="●" RevealPassword="{Binding ShowLibraryPassword}"
+                     Padding="14,0,52,0" />
+            <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Width="48" Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                    Command="{Binding ToggleShowLibraryPasswordCommand}">
+              <Grid Width="24" Height="24">
+                <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                      StrokeThickness="1.6"
+                      Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                      StrokeThickness="1.6" Data="M4,4 L20,20"
+                      IsVisible="{Binding ShowLibraryPassword}" />
+              </Grid>
+            </Button>
+          </Grid>
+          <TextBlock Classes="sync-note"
+                     Text="{localize:Loc Sync.Join.Empty.PasswordFootnote}" />
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding JoinRetainedObjects}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Join.Empty.Retained}" />
+          </Border>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.Join.Empty.Action}"
+                  Command="{Binding JoinEmptyCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 07 Join: same-key merge ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsJoinMergePage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Join.Merge.Title}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Join.Merge.Body}" />
+          <Border Classes="sync-card">
+            <StackPanel Spacing="5">
+              <TextBlock Classes="sync-body" Text="{Binding JoinMergeCountsText}" />
+              <TextBlock Classes="sync-note"
+                         Text="{localize:Loc Sync.Join.Merge.DeviceConflict}"
+                         IsVisible="{Binding JoinDeviceIdConflict}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.Join.Merge.Action}"
+                  Command="{Binding JoinMergeCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 08 Join: different key ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsJoinDifferentPage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Foreground="{DynamicResource SgDanger}"
+                     Text="{localize:Loc Sync.Join.Different.Title}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Join.Different.Body}" />
+          <Border Classes="sync-card">
+            <RadioButton Classes="sync-option" GroupName="different-key"
+                         IsChecked="{Binding DifferentKeyChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=0, Mode=TwoWay}">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                           Text="{localize:Loc Sync.Join.Different.ChangeDirectory}" />
+                <TextBlock Classes="sync-note"
+                           Text="{localize:Loc Sync.Join.Different.ChangeDirectoryBody}" />
+              </StackPanel>
+            </RadioButton>
+          </Border>
+          <Border Classes="sync-card">
+            <RadioButton Classes="sync-option" GroupName="different-key"
+                         IsChecked="{Binding DifferentKeyChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=1, Mode=TwoWay}">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                           Text="{localize:Loc Sync.Join.Different.ExportClear}" />
+                <TextBlock Classes="sync-note" Text="{Binding JoinDifferentExportBody}" />
+              </StackPanel>
+            </RadioButton>
+          </Border>
+          <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
+                  BorderThickness="1">
+            <RadioButton Classes="sync-option" GroupName="different-key"
+                         IsChecked="{Binding DifferentKeyChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=2, Mode=TwoWay}">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SgDanger}"
+                           Text="{localize:Loc Sync.Join.Different.WipeServer}" />
+                <TextBlock Classes="sync-note"
+                           Text="{localize:Loc Sync.Join.Different.WipeServerBody}" />
+              </StackPanel>
+            </RadioButton>
+          </Border>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary"
+                  Content="{localize:Loc Sync.Join.Different.Action}"
+                  Command="{Binding DifferentKeyContinueCommand}"
+                  IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-ghost"
+                  Content="{localize:Loc Sync.Join.Different.Cancel}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 09 Wipe confirm ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsWipeConfirmPage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Foreground="{DynamicResource SgDanger}"
+                     Text="{localize:Loc Sync.Wipe.Hero}" />
+          <TextBlock Classes="sync-body" Text="{Binding WipeBodyText}" />
+          <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
+                  BorderThickness="1">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Wipe.Keeps}" />
+          </Border>
+          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Wipe.TypePhrase}" />
+          <TextBox Classes="sync-input" Text="{Binding WipePhrase, Mode=TwoWay}" />
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-danger" Content="{localize:Loc Sync.Wipe.Confirm}"
+                  Command="{Binding ConfirmWipeCommand}"
+                  IsEnabled="{Binding CanConfirmWipe}" />
+          <Button Classes="sync-secondary" Content="{localize:Loc Sync.Wipe.Back}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 10 Conflict list ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsConflictsPage}" MaxWidth="560">
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Conflicts.Title}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Conflicts.Intro}" />
+          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Conflicts.Empty}"
+                     IsVisible="{Binding !HasConflicts}" />
+          <ItemsControl ItemsSource="{Binding Conflicts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SyncConflictItemViewModel">
+                <Border Classes="sync-card" Margin="0,0,0,10">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock FontSize="16" FontWeight="SemiBold"
+                                 TextWrapping="Wrap" Text="{Binding Title}" />
+                      <Border Grid.Column="1" CornerRadius="8" Padding="7,2"
+                              Background="{DynamicResource SgDangerSurface}"
+                              IsVisible="{Binding Detail.IsTombstoneTerminal}">
+                        <TextBlock FontSize="11" Foreground="{DynamicResource SgDanger}"
+                                   Text="{localize:Loc Sync.Conflicts.TombstoneChip}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Classes="sync-note" Text="{Binding WinnerLine}" />
+                    <TextBlock Classes="sync-note" Text="{Binding LoserLine}" />
+                    <TextBlock Classes="sync-note" Text="{Binding TimeLine}" />
+                    <Button Classes="sync-ghost" HorizontalAlignment="Right"
+                            Content="{localize:Loc Sync.Conflicts.Adjudicate}"
+                            Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).OpenConflictCommand}"
+                            CommandParameter="{Binding}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}">
+            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Conflicts.ClockNote}" />
+          </Border>
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ 11 Conflict detail ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsConflictDetailPage}" MaxWidth="560">
+          <TextBlock Classes="sync-hero" Text="{Binding ConflictTitleText}" />
+          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Conflict.SummaryNote}" />
+          <Border Classes="sync-card" Background="{DynamicResource SgAccentWash}"
+                  BorderBrush="{DynamicResource SgChipBorder}" BorderThickness="1">
+            <StackPanel Spacing="5">
+              <TextBlock FontWeight="SemiBold"
+                         Text="{localize:Loc Sync.Conflict.CurrentWinner}" />
+              <TextBlock Classes="sync-body" Text="{Binding WinnerSummaryText}" />
+              <Button Classes="sync-ghost" HorizontalAlignment="Right"
+                      Content="{localize:Loc Sync.Conflict.ViewFull}"
+                      Command="{Binding ViewWinnerFullTextCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-card">
+            <StackPanel Spacing="5">
+              <TextBlock FontWeight="SemiBold"
+                         Text="{localize:Loc Sync.Conflict.OtherVersion}" />
+              <TextBlock Classes="sync-body" Text="{Binding LoserSummaryText}" />
+              <Button Classes="sync-ghost" HorizontalAlignment="Right"
+                      Content="{localize:Loc Sync.Conflict.ViewFull}"
+                      Command="{Binding ViewLoserFullTextCommand}" />
+            </StackPanel>
+          </Border>
+
+          <StackPanel Spacing="8" IsVisible="{Binding !ConflictIsTombstone}">
+            <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Conflict.HowTo}" />
+            <Border Classes="sync-card">
+              <RadioButton Classes="sync-option" GroupName="conflict-choice"
+                           IsChecked="{Binding ConflictChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=0, Mode=TwoWay}">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                             Text="{localize:Loc Sync.Conflict.KeepLocal}" />
+                  <TextBlock Classes="sync-note" Text="{Binding KeepLocalBodyText}" />
+                </StackPanel>
+              </RadioButton>
+            </Border>
+            <Border Classes="sync-card" IsVisible="{Binding ConflictCanRestore}">
+              <RadioButton Classes="sync-option" GroupName="conflict-choice"
+                           IsChecked="{Binding ConflictChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=1, Mode=TwoWay}">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                             Text="{localize:Loc Sync.Conflict.KeepOther}" />
+                  <TextBlock Classes="sync-note" Text="{Binding KeepOtherBodyText}" />
+                </StackPanel>
+              </RadioButton>
+            </Border>
+            <Border Classes="sync-card" IsVisible="{Binding ConflictCanCopy}">
+              <RadioButton Classes="sync-option" GroupName="conflict-choice"
+                           IsChecked="{Binding ConflictChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=2, Mode=TwoWay}">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                             Text="{localize:Loc Sync.Conflict.KeepCopy}" />
+                  <TextBlock Classes="sync-note"
+                             Text="{localize:Loc Sync.Conflict.KeepCopyBody}" />
+                </StackPanel>
+              </RadioButton>
+            </Border>
+            <Button Classes="sync-primary" Content="{localize:Loc Sync.Conflict.Confirm}"
+                    Command="{Binding ConfirmConflictResolutionCommand}"
+                    IsEnabled="{Binding !IsBusy}" />
+          </StackPanel>
+
+          <StackPanel Spacing="8" IsVisible="{Binding ConflictIsTombstone}">
+            <TextBlock Classes="sync-body"
+                       Text="{localize:Loc Sync.Conflict.TombstoneBody}" />
+            <Button Classes="sync-primary" Content="{localize:Loc Sync.Conflict.SaveAsNew}"
+                    Command="{Binding SaveConflictAsNewCommand}"
+                    IsEnabled="{Binding !IsBusy}" />
+            <Button Classes="sync-ghost" Content="{localize:Loc Sync.Conflict.Discard}"
+                    Command="{Binding DiscardConflictCommand}"
+                    IsEnabled="{Binding !IsBusy}" />
+          </StackPanel>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding OpenConflictsCommand}" />
+        </StackPanel>
+
+        <!-- Full text (local decrypt) -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsFullTextPage}" MaxWidth="560">
+          <TextBlock Classes="sync-hero" Text="{Binding FullTextTitle}" />
+          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Conflict.FullText}" />
+          <Border Classes="sync-card">
+            <TextBlock Classes="sync-body" Text="{Binding FullText}" />
+          </Border>
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
+                  Command="{Binding BackToConflictDetailCommand}" />
+        </StackPanel>
+
+        <!-- ============ 12 Expired device ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsExpiredPage}" MaxWidth="560">
+          <TextBlock Classes="sync-hero" Text="{Binding ExpiredHeroText}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Expired.Body}" />
+          <ItemsControl ItemsSource="{Binding ExpiredItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SyncExpiredItemViewModel">
+                <Border Classes="sync-card" Margin="0,0,0,8">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <CheckBox IsChecked="{Binding ToRecycleBin, Mode=TwoWay}"
+                              VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="2" Margin="8,0">
+                      <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                                 Text="{Binding Title}" />
+                      <TextBlock Classes="sync-note" Text="{Binding Detail}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                      <TextBlock FontSize="12" Foreground="{DynamicResource SgAccentBright}"
+                                 Text="{localize:Loc Sync.Expired.ToRecycle}"
+                                 IsVisible="{Binding ToRecycleBin}" />
+                      <TextBlock FontSize="12" Foreground="{DynamicResource SgSuccess}"
+                                 Text="{localize:Loc Sync.Expired.Reupload}"
+                                 IsVisible="{Binding !ToRecycleBin}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Expired.Footnote}" />
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.Expired.Confirm}"
+                  Command="{Binding ConfirmExpiredCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-secondary"
+                  Content="{localize:Loc Sync.Expired.BatchRecycle}"
+                  Command="{Binding BatchRecycleExpiredCommand}"
+                  IsEnabled="{Binding !IsBusy}" />
+        </StackPanel>
+
+        <!-- ============ 13 Align password ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsAlignPasswordPage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Align.Title}"
+                     IsVisible="{Binding !KeyMaterialConflict}" />
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Align.ConflictTitle}"
+                     IsVisible="{Binding KeyMaterialConflict}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Align.Body}"
+                     IsVisible="{Binding !KeyMaterialConflict}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Align.ConflictBody}"
+                     IsVisible="{Binding KeyMaterialConflict}" />
+          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Align.NewPassword}" />
+          <Grid>
+            <TextBox Classes="sync-input" Text="{Binding LibraryPassword, Mode=TwoWay}"
+                     PasswordChar="●" RevealPassword="{Binding ShowLibraryPassword}"
+                     Padding="14,0,52,0" />
+            <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Width="48" Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                    Command="{Binding ToggleShowLibraryPasswordCommand}">
+              <Grid Width="24" Height="24">
+                <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                      StrokeThickness="1.6"
+                      Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                      StrokeThickness="1.6" Data="M4,4 L20,20"
+                      IsVisible="{Binding ShowLibraryPassword}" />
+              </Grid>
+            </Button>
+          </Grid>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}">
+            <TextBlock Classes="sync-body" Text="{Binding NoRevokeFullText}" />
+          </Border>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.Align.Action}"
+                  Command="{Binding AlignPasswordCommand}" IsEnabled="{Binding !IsBusy}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Align.Later}"
+                  Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

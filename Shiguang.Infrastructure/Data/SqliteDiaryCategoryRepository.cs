@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -87,6 +88,9 @@ public sealed class SqliteDiaryCategoryRepository : IDiaryCategoryRepository
         command.Parameters.AddWithValue("$createdAt", category.CreatedAt.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
+        await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Category,
+            category.Id.ToString("D").ToLowerInvariant(), "category-create",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
         return category;
     }
 
@@ -99,20 +103,52 @@ public sealed class SqliteDiaryCategoryRepository : IDiaryCategoryRepository
         command.CommandText = "UPDATE DiaryCategories SET Name = $name WHERE Id = $id;";
         command.Parameters.AddWithValue("$name", name.Trim());
         command.Parameters.AddWithValue("$id", id.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var renamed = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (renamed > 0)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Category,
+                id.ToString("D").ToLowerInvariant(), "category-rename",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        // Entries are never deleted with their category: they fall back to
-        // "uncategorized" (CategoryId = NULL), then the category row goes.
+        // Entries are never deleted with their category: they fall
+        // back to "uncategorized" (CategoryId = NULL), then the
+        // category row goes. Sync (M9): the same transaction
+        // raises the category tombstone and re-dirties every
+        // affected entry (ids captured BEFORE the UPDATE), so
+        // the forced-null CategoryId propagates and the category
+        // cannot be resurrected through a conflicting entry.
+        var affectedEntryIds = new List<string>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.CommandText = "SELECT Id FROM DiaryEntries WHERE CategoryId = $id;";
+            select.Parameters.AddWithValue("$id", id.ToString());
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                affectedEntryIds.Add(reader.GetString(0));
+            }
+        }
+
+        var objectId = id.ToString("D").ToLowerInvariant();
+        var lastHash = await SyncJournal.ScalarAsync(connection, null,
+            "SELECT COALESCE(SemanticHash, LastSyncedHash) FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
+            cancellationToken, ("$t", SyncObjectType.Category), ("$id", objectId)).ConfigureAwait(false) as string;
+        var existed = Convert.ToInt64(await SyncJournal.ScalarAsync(connection, null,
+            "SELECT COUNT(*) FROM DiaryCategories WHERE Id = $id;",
+            cancellationToken, ("$id", id.ToString())).ConfigureAwait(false)) > 0;
+
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false))
         {
+            var sqliteTransaction = (SqliteTransaction)transaction;
             await using (var clear = connection.CreateCommand())
             {
-                clear.Transaction = (SqliteTransaction)transaction;
+                clear.Transaction = sqliteTransaction;
                 clear.CommandText = "UPDATE DiaryEntries SET CategoryId = NULL WHERE CategoryId = $id;";
                 clear.Parameters.AddWithValue("$id", id.ToString());
                 await clear.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -120,10 +156,24 @@ public sealed class SqliteDiaryCategoryRepository : IDiaryCategoryRepository
 
             await using (var delete = connection.CreateCommand())
             {
-                delete.Transaction = (SqliteTransaction)transaction;
+                delete.Transaction = sqliteTransaction;
                 delete.CommandText = "DELETE FROM DiaryCategories WHERE Id = $id;";
                 delete.Parameters.AddWithValue("$id", id.ToString());
                 await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (existed)
+            {
+                await SyncJournal.MarkTombstoneAsync(connection, sqliteTransaction,
+                    SyncObjectType.Category, objectId, lastHash, cancellationToken).ConfigureAwait(false);
+                foreach (var entryId in affectedEntryIds)
+                {
+                    await SyncJournal.MarkDirtyAsync(connection, sqliteTransaction,
+                        SyncObjectType.Entry,
+                        Guid.Parse(entryId).ToString("D").ToLowerInvariant(),
+                        "entry-category-cleared", cancellationToken: cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
 
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);

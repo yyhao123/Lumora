@@ -51,6 +51,7 @@ public partial class MainView : UserControl
             _viewModel.TemplateManagerRequested -= OnTemplateManagerRequested;
             _viewModel.SaveAsTemplateRequested -= OnSaveAsTemplateRequested;
             _viewModel.SettingsRequested -= OnSettingsRequested;
+            _viewModel.SyncRequested -= OnSyncRequested;
             _viewModel.EntryReadingRequested -= OnEntryReadingRequested;
             _viewModel.ServersRequested -= OnServersRequested;
             _viewModel.ReaderRequested -= OnReaderRequested;
@@ -74,6 +75,7 @@ public partial class MainView : UserControl
         _viewModel.TemplateManagerRequested += OnTemplateManagerRequested;
         _viewModel.SaveAsTemplateRequested += OnSaveAsTemplateRequested;
         _viewModel.SettingsRequested += OnSettingsRequested;
+        _viewModel.SyncRequested += OnSyncRequested;
         _viewModel.EntryReadingRequested += OnEntryReadingRequested;
         _viewModel.ServersRequested += OnServersRequested;
         _viewModel.ReaderRequested += OnReaderRequested;
@@ -294,6 +296,24 @@ public partial class MainView : UserControl
             settingsViewModel.BookManagementRequested -= OnSettingsBookManagementRequested;
             settingsViewModel.Dispose();
         }
+    }
+
+    private async void OnSyncRequested(object? sender, SyncSettingsViewModel syncViewModel)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Sync.Title"),
+            Content = new SyncSettingsView { DataContext = syncViewModel },
+            Width = 860,
+            Height = 820,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        await window.ShowDialog(owner);
     }
 
     private bool _bookLoginDialogOpen;

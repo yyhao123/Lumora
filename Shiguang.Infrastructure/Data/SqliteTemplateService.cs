@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
+using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -88,6 +89,9 @@ public sealed class SqliteTemplateService : ITemplateService
         }
 
         await InsertAsync(connection, template, cancellationToken).ConfigureAwait(false);
+        await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Template,
+            template.Id.ToString("D").ToLowerInvariant(), "template-create",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
         return template;
     }
 
@@ -115,6 +119,9 @@ public sealed class SqliteTemplateService : ITemplateService
         command.Parameters.AddWithValue("$updatedAt", DateTimeOffset.Now.ToString("O"));
         command.Parameters.AddWithValue("$id", template.Id.ToString());
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Template,
+            template.Id.ToString("D").ToLowerInvariant(), "template-update",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -131,10 +138,35 @@ public sealed class SqliteTemplateService : ITemplateService
             throw new InvalidOperationException("Built-in templates cannot be deleted.");
         }
 
-        await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM DiaryTemplates WHERE Id = $id;";
-        command.Parameters.AddWithValue("$id", id.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var objectId = id.ToString("D").ToLowerInvariant();
+        var lastHash = await SyncJournal.ScalarAsync(connection, null,
+            "SELECT COALESCE(SemanticHash, LastSyncedHash) FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
+            cancellationToken, ("$t", SyncObjectType.Template), ("$id", objectId)).ConfigureAwait(false) as string;
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var sqliteTransaction = (SqliteTransaction)transaction;
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = sqliteTransaction;
+            command.CommandText = "DELETE FROM DiaryTemplates WHERE Id = $id;";
+            command.Parameters.AddWithValue("$id", id.ToString());
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // Sync (M9): template tombstone in the delete
+        // transaction; deleting the default also clears the
+        // default-template pointer as its own setting version.
+        await SyncJournal.MarkTombstoneAsync(connection, sqliteTransaction,
+            SyncObjectType.Template, objectId, lastHash, cancellationToken).ConfigureAwait(false);
+        if (existing.IsDefault)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, sqliteTransaction,
+                SyncObjectType.Setting, SyncSettingWhitelist.DefaultTemplateObjectId,
+                "default-template-cleared", cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetDefaultAsync(Guid? id, CancellationToken cancellationToken = default)

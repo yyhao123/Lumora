@@ -1212,7 +1212,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>WebDAV 同步</value>
   </data>
   <data name="Mobile.Profile.WebDavStatus" xml:space="preserve">
-    <value>尚未配置 · 将在后续版本提供</value>
+    <value>尚未配置 · 同步到自己的 WebDAV</value>
   </data>
   <data name="Mobile.Profile.LearnMore" xml:space="preserve">
     <value>去了解</value>
@@ -1344,7 +1344,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>去导出备份</value>
   </data>
   <data name="Mobile.Sync.Body" xml:space="preserve">
-    <value>同步功能将在后续版本提供。届时你可以把日记同步到自己的 WebDAV 云盘，数据始终由你自己保管。</value>
+    <value>把日记同步到自己的 WebDAV 服务器：正文密文，标题与附件原文件明文，开启前逐项披露。</value>
   </data>
   <data name="Mobile.Sync.Now" xml:space="preserve">
     <value>现在的数据完整保存在本机。想提前留一份备份，可以先导出全部日记，手动存到云盘。</value>
@@ -1831,7 +1831,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>换手机了，数据怎么迁移？</value>
   </data>
   <data name="About.Faq.Migration.Answer" xml:space="preserve">
-    <value>当前版本可以用「我」页的备份导出，把全部日记导成一个 Markdown 文件，在新设备上留存查阅。需要如实说明：WebDAV 同步尚未上线，应用内还没有一键迁入新设备的功能——同步功能上线后，这条说明会随版本更新。</value>
+    <value>在「我」页开启 WebDAV 同步后，新设备用同一服务器账号加入即可同步日记（加入时需输入建库设备的日记口令）。也可以用备份导出，把全部日记导成一个 Markdown 文件留存查阅。开启同步前请逐项阅读披露清单：正文是密文，标题、附件原文件等为明文。</value>
   </data>
   <data name="About.Faq.Restore.Question" xml:space="preserve">
     <value>删除的日记能恢复吗？</value>
@@ -1864,7 +1864,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>SSH 凭据。服务器的密码与私钥只保存在保险库的密文中，连接时才在内存中临时解密、使用后抹除；服务器的主机指纹保存在本机，仅用于连接时的身份比对。</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>同步现状。当前版本尚未提供云同步（WebDAV 在规划中）。「我」页的备份导出由你手动完成、手动保管，导出文件不经过我们。</value>
+    <value>同步。WebDAV 同步为可选功能，同步到你自己的服务器：日记与模板正文以密文同步，标题、日期、心情、分类/标签名、附件原文件等为明文，开启前有逐项披露清单。保险库、小说与 SSH 凭据不同步。备份导出由你手动完成、手动保管。</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>尚未创建保险库 · 凭据加密保存</value>
@@ -2739,5 +2739,635 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Book.Remembered.SetupFailed" xml:space="preserve">
     <value>口令已设置，但记住解锁未能开启（{0}），冷启动仍须输口令。可稍后在日记本管理中开启。</value>
+  </data>
+  <data name="Sync.Title" xml:space="preserve">
+    <value>WebDAV 同步</value>
+  </data>
+  <data name="Sync.Unsupported.Title" xml:space="preserve">
+    <value>此平台暂不支持同步</value>
+  </data>
+  <data name="Sync.Unsupported.Body" xml:space="preserve">
+    <value>同步凭据需要平台安全存储（Android Keystore / Windows DPAPI）保管，本平台没有可用的安全存储，因此不提供同步——时光不会把服务器密码明文存放在本机。</value>
+  </data>
+  <data name="Sync.Locked.Body" xml:space="preserve">
+    <value>日记本已上锁。同步只在解锁后进行；解锁后会自动补一轮。</value>
+  </data>
+  <data name="Sync.Status.NotConfigured" xml:space="preserve">
+    <value>尚未配置</value>
+  </data>
+  <data name="Sync.Status.Disabled" xml:space="preserve">
+    <value>已关闭</value>
+  </data>
+  <data name="Sync.Status.Synced" xml:space="preserve">
+    <value>已同步</value>
+  </data>
+  <data name="Sync.Status.Waiting" xml:space="preserve">
+    <value>等待继续</value>
+  </data>
+  <data name="Sync.Status.Syncing" xml:space="preserve">
+    <value>正在同步…</value>
+  </data>
+  <data name="Sync.Status.Pending" xml:space="preserve">
+    <value>待同步 {0} 项</value>
+  </data>
+  <data name="Sync.Status.Conflicts" xml:space="preserve">
+    <value>冲突 {0} 条</value>
+  </data>
+  <data name="Sync.Status.LastSync" xml:space="preserve">
+    <value>上次同步 {0}</value>
+  </data>
+  <data name="Sync.Status.NeverSynced" xml:space="preserve">
+    <value>尚未同步</value>
+  </data>
+  <data name="Sync.Status.UploadedThisMonth" xml:space="preserve">
+    <value>本月已上传约 {0}（本地估算）</value>
+  </data>
+  <data name="Sync.Status.UploadedFootnote" xml:space="preserve">
+    <value>坚果云免费版等服务商有请求/流量上限，估算仅供参考。</value>
+  </data>
+  <data name="Sync.Status.TriggerLine" xml:space="preserve">
+    <value>打开/关闭 App、编辑后防抖、手动 · 仅解锁后 · 不轮询</value>
+  </data>
+  <data name="Sync.Status.SyncNow" xml:space="preserve">
+    <value>立即同步</value>
+  </data>
+  <data name="Sync.Status.Configure" xml:space="preserve">
+    <value>配置同步服务器</value>
+  </data>
+  <data name="Sync.Status.Reconfigure" xml:space="preserve">
+    <value>更换服务器</value>
+  </data>
+  <data name="Sync.Status.Enable" xml:space="preserve">
+    <value>开启同步</value>
+  </data>
+  <data name="Sync.Status.Disable" xml:space="preserve">
+    <value>关闭同步</value>
+  </data>
+  <data name="Sync.Status.DisableConfirm" xml:space="preserve">
+    <value>关闭后不再自动同步，本机与服务端数据都保留。确认关闭？</value>
+  </data>
+  <data name="Sync.Status.DisableYes" xml:space="preserve">
+    <value>确认关闭</value>
+  </data>
+  <data name="Sync.Status.Forget" xml:space="preserve">
+    <value>忘记此服务器（清除凭据）</value>
+  </data>
+  <data name="Sync.Status.ForgetConfirm" xml:space="preserve">
+    <value>将清除本机保存的服务器凭据并关闭同步，服务端数据保留。确认？</value>
+  </data>
+  <data name="Sync.Status.Server" xml:space="preserve">
+    <value>服务器</value>
+  </data>
+  <data name="Sync.Status.Account" xml:space="preserve">
+    <value>账号</value>
+  </data>
+  <data name="Sync.Status.Guarantee" xml:space="preserve">
+    <value>保证等级</value>
+  </data>
+  <data name="Sync.Guarantee.Central" xml:space="preserve">
+    <value>中央档</value>
+  </data>
+  <data name="Sync.Guarantee.Sharded" xml:space="preserve">
+    <value>降级档</value>
+  </data>
+  <data name="Sync.Guarantee.CentralLine" xml:space="preserve">
+    <value>条件写串行化 · 冲突即时可见</value>
+  </data>
+  <data name="Sync.Guarantee.ShardedLine" xml:space="preserve">
+    <value>该服务器不执行条件写，时光改用分设备分片同步：并发写入不会丢数据，但冲突可能晚一轮同步才出现。</value>
+  </data>
+  <data name="Sync.Capability.IfMatch" xml:space="preserve">
+    <value>条件写 If-Match</value>
+  </data>
+  <data name="Sync.Capability.StrongETags" xml:space="preserve">
+    <value>强 ETag</value>
+  </data>
+  <data name="Sync.Capability.IfNoneMatch" xml:space="preserve">
+    <value>If-None-Match 建新</value>
+  </data>
+  <data name="Sync.Capability.Supported" xml:space="preserve">
+    <value>支持</value>
+  </data>
+  <data name="Sync.Capability.Unsupported" xml:space="preserve">
+    <value>不支持</value>
+  </data>
+  <data name="Sync.Capability.NotProvided" xml:space="preserve">
+    <value>未提供</value>
+  </data>
+  <data name="Sync.Capability.Unknown" xml:space="preserve">
+    <value>未检测</value>
+  </data>
+  <data name="Sync.Capability.StrongETagsFootnote" xml:space="preserve">
+    <value>已记录为能力位，不影响分片档安全。</value>
+  </data>
+  <data name="Sync.Capability.IfNoneMatchFootnote" xml:space="preserve">
+    <value>首写已回读校验，不静默信任。</value>
+  </data>
+  <data name="Sync.Capability.ClockSkew" xml:space="preserve">
+    <value>时钟偏差</value>
+  </data>
+  <data name="Sync.Capability.ClockSkewFast" xml:space="preserve">
+    <value>本机快约 {0} 分钟，建议校准系统时间，否则冲突胜负可能判反。</value>
+  </data>
+  <data name="Sync.Capability.ClockSkewSlow" xml:space="preserve">
+    <value>本机慢约 {0} 分钟，建议校准系统时间，否则冲突胜负可能判反。</value>
+  </data>
+  <data name="Sync.Capability.Dpapi" xml:space="preserve">
+    <value>凭据由 Windows DPAPI 保护（弱于 Android Keystore）。</value>
+  </data>
+  <data name="Sync.Backoff.Banner" xml:space="preserve">
+    <value>被服务端限流，约 {0} 分钟后自动继续。写作不受影响，待同步内容不会丢。</value>
+  </data>
+  <data name="Sync.Backoff.RetryDisabled" xml:space="preserve">
+    <value>退避中，暂不能手动重试</value>
+  </data>
+  <data name="Sync.Budget.Waiting" xml:space="preserve">
+    <value>已达本机请求预算，等待窗口恢复后继续。</value>
+  </data>
+  <data name="Sync.NoRevoke.Note" xml:space="preserve">
+    <value>改口令只是换一把锁的包装，不会让已加入设备的旧口令失效。</value>
+  </data>
+  <data name="Sync.NoRevoke.Full" xml:space="preserve">
+    <value>改口令只是换一把锁的包装，不会让已加入设备的旧口令失效；真吊销需要轮换密钥并全库重加密，不在本批。</value>
+  </data>
+  <data name="Sync.PasswordChanged.Banner" xml:space="preserve">
+    <value>日记口令已在另一台设备修改。输入新口令即可对齐，本机仍可正常写作与同步。</value>
+  </data>
+  <data name="Sync.PasswordChanged.Action" xml:space="preserve">
+    <value>输入新口令对齐</value>
+  </data>
+  <data name="Sync.KeyConflict.Banner" xml:space="preserve">
+    <value>两台设备都改了口令。请输入最终胜出的那台设备所设的口令重新确认，时光不会自动裁决口令。</value>
+  </data>
+  <data name="Sync.Unauthorized.Banner" xml:space="preserve">
+    <value>服务器拒绝了凭据（401）。请确认使用的是应用密码而非登录密码，并重新配置。</value>
+  </data>
+  <data name="Sync.Certificate.Banner" xml:space="preserve">
+    <value>证书验证失败：自签证书服务器暂不支持（本应用不信任用户自签 CA）。请改用受信任证书，或在局域网内使用 http 并确认风险。</value>
+  </data>
+  <data name="Sync.Expired.Banner" xml:space="preserve">
+    <value>本机离线过久，有 {0} 项疑似已被其他设备彻底删除，需要确认后继续同步。</value>
+  </data>
+  <data name="Sync.Expired.Action" xml:space="preserve">
+    <value>逐项确认</value>
+  </data>
+  <data name="Sync.MissingAttachments" xml:space="preserve">
+    <value>{0} 个附件文件在本机缺失，已在同步中标注，不会静默跳过。</value>
+  </data>
+  <data name="Sync.Configure.Title" xml:space="preserve">
+    <value>配置同步服务器</value>
+  </data>
+  <data name="Sync.Configure.Step" xml:space="preserve">
+    <value>1/3</value>
+  </data>
+  <data name="Sync.Configure.Hint" xml:space="preserve">
+    <value>用应用密码，不要用登录密码。凭据只保存在本机安全存储，永不同步。</value>
+  </data>
+  <data name="Sync.Configure.JianguoyunHint" xml:space="preserve">
+    <value>坚果云根目录只读：请先在坚果云网盘里新建一个同步文件夹（如 shiguang），服务器地址填到该文件夹，如 https://dav.jianguoyun.com/dav/shiguang/。</value>
+  </data>
+  <data name="Sync.Configure.Provider.Jianguoyun" xml:space="preserve">
+    <value>坚果云</value>
+  </data>
+  <data name="Sync.Configure.Provider.Nextcloud" xml:space="preserve">
+    <value>Nextcloud</value>
+  </data>
+  <data name="Sync.Configure.Provider.Synology" xml:space="preserve">
+    <value>群晖</value>
+  </data>
+  <data name="Sync.Configure.Provider.Custom" xml:space="preserve">
+    <value>自定义</value>
+  </data>
+  <data name="Sync.Configure.Url" xml:space="preserve">
+    <value>服务器地址</value>
+  </data>
+  <data name="Sync.Configure.UrlFootnote" xml:space="preserve">
+    <value>默认仅 https；局域网 http 将另行明示风险。自签证书服务器暂不支持。</value>
+  </data>
+  <data name="Sync.Configure.Username" xml:space="preserve">
+    <value>账号</value>
+  </data>
+  <data name="Sync.Configure.AppPassword" xml:space="preserve">
+    <value>应用密码</value>
+  </data>
+  <data name="Sync.Configure.HttpAck" xml:space="preserve">
+    <value>我理解局域网 http 不加密，账号与同步内容在局域网内可被窃听，仍要继续。</value>
+  </data>
+  <data name="Sync.Configure.Probe" xml:space="preserve">
+    <value>检测并继续</value>
+  </data>
+  <data name="Sync.Configure.Probing" xml:space="preserve">
+    <value>正在检测服务器能力…</value>
+  </data>
+  <data name="Sync.Configure.ProbingBody" xml:space="preserve">
+    <value>将做条件写双断言检测，决定中央档/降级档；探针文件用后即清。</value>
+  </data>
+  <data name="Sync.Configure.Error.Unauthorized" xml:space="preserve">
+    <value>凭据被拒绝（401）。请改用应用密码（在服务商安全设置中生成），不要用登录密码；不会反复重试。</value>
+  </data>
+  <data name="Sync.Configure.Error.Certificate" xml:space="preserve">
+    <value>证书验证失败：自签证书服务器暂不支持。请改用受信任证书，或在局域网内使用 http 并确认风险。</value>
+  </data>
+  <data name="Sync.Configure.Error.Insecure" xml:space="preserve">
+    <value>http 仅允许局域网地址且须确认风险；公网地址必须用 https。</value>
+  </data>
+  <data name="Sync.Configure.Error.InvalidUrl" xml:space="preserve">
+    <value>服务器地址不合法：须为 https（或局域网 http）完整地址，且不含账号密码。</value>
+  </data>
+  <data name="Sync.Configure.Error.Generic" xml:space="preserve">
+    <value>连接失败（{0}）。请检查地址、账号与网络后重试。</value>
+  </data>
+  <data name="Sync.Configure.Error.NeitherTier" xml:space="preserve">
+    <value>该服务器既不执行条件写、也不支持目录枚举，两种同步档位都无法安全工作，已停止配置。</value>
+  </data>
+  <data name="Sync.Configure.Error.SetupFailed" xml:space="preserve">
+    <value>检测在准备阶段失败（{0}），尚未测到服务器同步能力。请检查服务器地址指向的文件夹是否存在且可写、账号与应用密码是否正确，再重试。</value>
+  </data>
+  <data name="Sync.Configure.Error.ReadOnlyRoot" xml:space="preserve">
+    <value>无法在该地址下创建同步目录（服务器根目录只读或文件夹不存在）。请先在网盘里新建同步文件夹（如 shiguang），把服务器地址改到该文件夹，如 https://dav.jianguoyun.com/dav/shiguang/，再重试。（{0}）</value>
+  </data>
+  <data name="Sync.Configure.Error.Custody" xml:space="preserve">
+    <value>凭据未能写入本机安全存储，已停止配置（不会明文保存）。</value>
+  </data>
+  <data name="Sync.Disclosure.Title" xml:space="preserve">
+    <value>开启前请逐项确认</value>
+  </data>
+  <data name="Sync.Disclosure.Step" xml:space="preserve">
+    <value>披露</value>
+  </data>
+  <data name="Sync.Disclosure.CiphertextTitle" xml:space="preserve">
+    <value>服务端看不到</value>
+  </data>
+  <data name="Sync.Disclosure.PlaintextTitle" xml:space="preserve">
+    <value>服务端明文可见</value>
+  </data>
+  <data name="Sync.Disclosure.RisksTitle" xml:space="preserve">
+    <value>还需知道</value>
+  </data>
+  <data name="Sync.Disclosure.BodyCiphertext" xml:space="preserve">
+    <value>日记正文（密文）</value>
+  </data>
+  <data name="Sync.Disclosure.TemplateBodyCiphertext" xml:space="preserve">
+    <value>模板正文（密文）</value>
+  </data>
+  <data name="Sync.Disclosure.PasswordItself" xml:space="preserve">
+    <value>日记口令本身</value>
+  </data>
+  <data name="Sync.Disclosure.EntryMetadata" xml:space="preserve">
+    <value>标题、日期、心情、天气、编辑模式、置顶/收藏标记、删除时间</value>
+  </data>
+  <data name="Sync.Disclosure.Names" xml:space="preserve">
+    <value>分类名、标签名、书名、模板名</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentsPlaintext" xml:space="preserve">
+    <value>附件原文件，及其文件名、大小、类型（附件默认同步，无单独开关）</value>
+  </data>
+  <data name="Sync.Disclosure.CountsAndTimes" xml:space="preserve">
+    <value>字数、条目数量、创建与修改时间、排序</value>
+  </data>
+  <data name="Sync.Disclosure.SettingsWhitelist" xml:space="preserve">
+    <value>同步的设置值：编辑器字体/字号、自动保存开关与间隔、主题、默认编辑模式、默认模板指针（昵称、提醒文案与提醒时间不同步）</value>
+  </data>
+  <data name="Sync.Disclosure.IdsAndRhythm" xml:space="preserve">
+    <value>条目/模板/分类的标识与归属、增删节奏、设备标识与编辑顺序、冲突另一版本的标题</value>
+  </data>
+  <data name="Sync.Disclosure.OfflineGuessing" xml:space="preserve">
+    <value>可离线猜口令：包装后的密钥材料与加密参数在服务端，拿到副本的人可无限次离线猜测日记口令——口令强度即保护强度，请用长口令。</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentHash" xml:space="preserve">
+    <value>附件可被确认存在：附件以内容哈希寻址，服务端可确认你是否存有某个已知文件。</value>
+  </data>
+  <data name="Sync.Disclosure.ServerResidue" xml:space="preserve">
+    <value>删除的残留：彻底删除会清除服务端当前副本，但服务端历史版本、回收站与备份中的残留不受时光控制。</value>
+  </data>
+  <data name="Sync.Disclosure.VaultExcluded" xml:space="preserve">
+    <value>保险库不同步：密码保险库、小说书架与 SSH 凭据不在同步范围。</value>
+  </data>
+  <data name="Sync.Disclosure.Acknowledge" xml:space="preserve">
+    <value>我已逐项阅读，理解上述明文范围与风险</value>
+  </data>
+  <data name="Sync.Disclosure.Confirm" xml:space="preserve">
+    <value>理解并开启同步</value>
+  </data>
+  <data name="Sync.Disclosure.NotNow" xml:space="preserve">
+    <value>暂不开</value>
+  </data>
+  <data name="Sync.Join.Step" xml:space="preserve">
+    <value>加入</value>
+  </data>
+  <data name="Sync.Join.Initialize.Title" xml:space="preserve">
+    <value>这是第一台设备</value>
+  </data>
+  <data name="Sync.Join.Initialize.Body" xml:space="preserve">
+    <value>服务端同步目录还是空的。将以本机日记初始化同步库并上传；其他设备之后加入同一目录即可。</value>
+  </data>
+  <data name="Sync.Join.Initialize.LocalCount" xml:space="preserve">
+    <value>本机日记 {0} 篇 · 已加密</value>
+  </data>
+  <data name="Sync.Join.Initialize.FirstUpload" xml:space="preserve">
+    <value>首次上传分批进行；被限流时会跨窗口自动续传，不重传已确认内容。</value>
+  </data>
+  <data name="Sync.Join.Initialize.Action" xml:space="preserve">
+    <value>初始化并上传</value>
+  </data>
+  <data name="Sync.Join.Empty.Title" xml:space="preserve">
+    <value>输入该库的日记口令</value>
+  </data>
+  <data name="Sync.Join.Empty.Body" xml:space="preserve">
+    <value>服务端已有同步库。请输入当初建库那台设备的日记口令——同口令不等于同一把钥匙，本机刚设的口令不一定相同。</value>
+  </data>
+  <data name="Sync.Join.Empty.Password" xml:space="preserve">
+    <value>该库的日记口令</value>
+  </data>
+  <data name="Sync.Join.Empty.PasswordFootnote" xml:space="preserve">
+    <value>口令只在本机解包密钥，永不上服务端。口令不对只报错，不改动两边数据。</value>
+  </data>
+  <data name="Sync.Join.Empty.Retained" xml:space="preserve">
+    <value>本机已有的模板/分类/设置会保留，加入后上行合并，不会静默丢弃。</value>
+  </data>
+  <data name="Sync.Join.Empty.Action" xml:space="preserve">
+    <value>加入并同步</value>
+  </data>
+  <data name="Sync.Join.Empty.WrongPassword" xml:space="preserve">
+    <value>该库口令不正确，两边数据均未改动。</value>
+  </data>
+  <data name="Sync.Join.Merge.Title" xml:space="preserve">
+    <value>是同一本日记</value>
+  </data>
+  <data name="Sync.Join.Merge.Body" xml:space="preserve">
+    <value>本机与服务端是同一把钥匙。将双向合并：各自独有的内容都保留，双边都改过的进入冲突列表，不静默选边。</value>
+  </data>
+  <data name="Sync.Join.Merge.Counts" xml:space="preserve">
+    <value>本机 {0} 篇 · 服务端约 {1} 篇</value>
+  </data>
+  <data name="Sync.Join.Merge.DeviceConflict" xml:space="preserve">
+    <value>检测到整库拷贝：将生成新的设备标识，避免与原设备冲突。</value>
+  </data>
+  <data name="Sync.Join.Merge.Action" xml:space="preserve">
+    <value>合并并开启同步</value>
+  </data>
+  <data name="Sync.Join.Different.Title" xml:space="preserve">
+    <value>两边是不同的日记本</value>
+  </data>
+  <data name="Sync.Join.Different.Body" xml:space="preserve">
+    <value>本机与服务端的钥匙不同，不会自动合并、不会静默选边。请选择其一：</value>
+  </data>
+  <data name="Sync.Join.Different.ChangeDirectory" xml:space="preserve">
+    <value>换一个同步目录</value>
+  </data>
+  <data name="Sync.Join.Different.ChangeDirectoryBody" xml:space="preserve">
+    <value>最安全：改用空目录或另一账号，本机与服务端都不动。</value>
+  </data>
+  <data name="Sync.Join.Different.ExportClear" xml:space="preserve">
+    <value>导出本地后清空本地加入</value>
+  </data>
+  <data name="Sync.Join.Different.ExportClearBody" xml:space="preserve">
+    <value>先把本机 {0} 篇导出为备份文件，再清空本机并以该库口令加入。</value>
+  </data>
+  <data name="Sync.Join.Different.WipeServer" xml:space="preserve">
+    <value>清空服务端以本地为准</value>
+  </data>
+  <data name="Sync.Join.Different.WipeServerBody" xml:space="preserve">
+    <value>删除服务端同步库全部副本并以本机重新初始化；其他设备将无法再同步旧库。</value>
+  </data>
+  <data name="Sync.Join.Different.Action" xml:space="preserve">
+    <value>按所选继续</value>
+  </data>
+  <data name="Sync.Join.Different.Cancel" xml:space="preserve">
+    <value>取消，暂不开同步</value>
+  </data>
+  <data name="Sync.Join.Export.Done" xml:space="preserve">
+    <value>已导出备份：{0}</value>
+  </data>
+  <data name="Sync.Join.Export.Failed" xml:space="preserve">
+    <value>导出失败，已停止，未清空任何数据。</value>
+  </data>
+  <data name="Sync.Join.Export.PasswordTitle" xml:space="preserve">
+    <value>导出完成，输入该库口令加入</value>
+  </data>
+  <data name="Sync.Wipe.Title" xml:space="preserve">
+    <value>清空服务端</value>
+  </data>
+  <data name="Sync.Wipe.Hero" xml:space="preserve">
+    <value>此操作不可撤销</value>
+  </data>
+  <data name="Sync.Wipe.Body" xml:space="preserve">
+    <value>将删除服务端同步库的全部副本：约 {0} 篇日记的版本文件、附件副本与全部历史指针。其他设备将失去同步来源。</value>
+  </data>
+  <data name="Sync.Wipe.Keeps" xml:space="preserve">
+    <value>不会删除：本机日记、其他设备上的本地日记。但服务端副本删除后不可恢复。</value>
+  </data>
+  <data name="Sync.Wipe.TypePhrase" xml:space="preserve">
+    <value>输入「清空服务端」以确认</value>
+  </data>
+  <data name="Sync.Wipe.Phrase" xml:space="preserve">
+    <value>清空服务端</value>
+  </data>
+  <data name="Sync.Wipe.Confirm" xml:space="preserve">
+    <value>确认清空并以本地初始化</value>
+  </data>
+  <data name="Sync.Wipe.Back" xml:space="preserve">
+    <value>返回，不清空</value>
+  </data>
+  <data name="Sync.Conflicts.Title" xml:space="preserve">
+    <value>冲突列表</value>
+  </data>
+  <data name="Sync.Conflicts.Intro" xml:space="preserve">
+    <value>胜出版本已在日记中，另一版本完整保留；裁决前内容零丢失。</value>
+  </data>
+  <data name="Sync.Conflicts.Empty" xml:space="preserve">
+    <value>没有待裁决的冲突。</value>
+  </data>
+  <data name="Sync.Conflicts.Winner" xml:space="preserve">
+    <value>胜出方</value>
+  </data>
+  <data name="Sync.Conflicts.Loser" xml:space="preserve">
+    <value>另一方</value>
+  </data>
+  <data name="Sync.Conflicts.LatestVersionTime" xml:space="preserve">
+    <value>最新版本 {0}</value>
+  </data>
+  <data name="Sync.Conflicts.ThisDevice" xml:space="preserve">
+    <value>本机</value>
+  </data>
+  <data name="Sync.Conflicts.OtherDevice" xml:space="preserve">
+    <value>其他设备</value>
+  </data>
+  <data name="Sync.Conflicts.Adjudicate" xml:space="preserve">
+    <value>裁决 ›</value>
+  </data>
+  <data name="Sync.Conflicts.TombstoneChip" xml:space="preserve">
+    <value>删除终局</value>
+  </data>
+  <data name="Sync.Conflicts.TombstoneLine" xml:space="preserve">
+    <value>他端已彻底删除 / 本机离线编辑</value>
+  </data>
+  <data name="Sync.Conflicts.ClockNote" xml:space="preserve">
+    <value>时钟偏差可能让实际更晚的编辑落败；落败版本永远保留，可在裁决中找回。</value>
+  </data>
+  <data name="Sync.Conflict.Title" xml:space="preserve">
+    <value>冲突裁决</value>
+  </data>
+  <data name="Sync.Conflict.SummaryNote" xml:space="preserve">
+    <value>两版本段落摘要（正文点开本地解密）</value>
+  </data>
+  <data name="Sync.Conflict.CurrentWinner" xml:space="preserve">
+    <value>当前胜出</value>
+  </data>
+  <data name="Sync.Conflict.OtherVersion" xml:space="preserve">
+    <value>另一版本</value>
+  </data>
+  <data name="Sync.Conflict.ViewFull" xml:space="preserve">
+    <value>查看全文 ›</value>
+  </data>
+  <data name="Sync.Conflict.HowTo" xml:space="preserve">
+    <value>如何处理</value>
+  </data>
+  <data name="Sync.Conflict.KeepLocal" xml:space="preserve">
+    <value>保留本机</value>
+  </data>
+  <data name="Sync.Conflict.KeepLocalBody" xml:space="preserve">
+    <value>维持当前胜出方；对方版本移入已裁决记录，90 天内可找回。</value>
+  </data>
+  <data name="Sync.Conflict.KeepOther" xml:space="preserve">
+    <value>保留对方</value>
+  </data>
+  <data name="Sync.Conflict.KeepOtherBody" xml:space="preserve">
+    <value>以对方版本生成新版本推送；本机版本同样留已裁决记录。</value>
+  </data>
+  <data name="Sync.Conflict.KeepCopy" xml:space="preserve">
+    <value>两份都留 · 副本</value>
+  </data>
+  <data name="Sync.Conflict.KeepCopyBody" xml:space="preserve">
+    <value>另一版本另存为新篇（新标识、解密后重新加密），两篇并存。</value>
+  </data>
+  <data name="Sync.Conflict.Confirm" xml:space="preserve">
+    <value>确认裁决</value>
+  </data>
+  <data name="Sync.Conflict.SaveAsNew" xml:space="preserve">
+    <value>另存为新篇</value>
+  </data>
+  <data name="Sync.Conflict.Discard" xml:space="preserve">
+    <value>放弃此版本</value>
+  </data>
+  <data name="Sync.Conflict.TombstoneBody" xml:space="preserve">
+    <value>此篇已被其他设备彻底删除，本机离线编辑的版本保留在此。只能另存为新篇或放弃，不能恢复原篇。</value>
+  </data>
+  <data name="Sync.Conflict.FullText" xml:space="preserve">
+    <value>全文（本地解密）</value>
+  </data>
+  <data name="Sync.Conflict.Untitled" xml:space="preserve">
+    <value>（无标题）</value>
+  </data>
+  <data name="Sync.Conflict.Done" xml:space="preserve">
+    <value>已裁决，同步后生效。</value>
+  </data>
+  <data name="Sync.Expired.Title" xml:space="preserve">
+    <value>基线重建确认</value>
+  </data>
+  <data name="Sync.Expired.Hero" xml:space="preserve">
+    <value>需要确认 {0} 项</value>
+  </data>
+  <data name="Sync.Expired.Body" xml:space="preserve">
+    <value>本机离线超过删除记录保留期，以下内容疑似已被其他设备彻底删除。默认移入回收站，不会静默重新上传；取消勾选的将重新上传。</value>
+  </data>
+  <data name="Sync.Expired.ToRecycle" xml:space="preserve">
+    <value>移入回收站</value>
+  </data>
+  <data name="Sync.Expired.Reupload" xml:space="preserve">
+    <value>重新上传</value>
+  </data>
+  <data name="Sync.Expired.Footnote" xml:space="preserve">
+    <value>勾选 = 移入回收站（可恢复）；取消勾选 = 重新上传到服务端。离线新建、从未同步的内容不在此列，将正常上行。</value>
+  </data>
+  <data name="Sync.Expired.Confirm" xml:space="preserve">
+    <value>按以上确认并继续同步</value>
+  </data>
+  <data name="Sync.Expired.BatchRecycle" xml:space="preserve">
+    <value>整批移入回收站</value>
+  </data>
+  <data name="Sync.Align.Title" xml:space="preserve">
+    <value>输入新口令以对齐</value>
+  </data>
+  <data name="Sync.Align.ConflictTitle" xml:space="preserve">
+    <value>两台设备都改了口令</value>
+  </data>
+  <data name="Sync.Align.Body" xml:space="preserve">
+    <value>日记口令已在另一台设备修改。本机仍可写作与同步，旧材料不会回推；验证新口令后本机口令随之对齐。</value>
+  </data>
+  <data name="Sync.Align.ConflictBody" xml:space="preserve">
+    <value>两台设备并发改了口令，服务端保留的是胜出那份材料。请输入胜出口令重新确认，时光不会自动裁决口令。</value>
+  </data>
+  <data name="Sync.Align.NewPassword" xml:space="preserve">
+    <value>新口令</value>
+  </data>
+  <data name="Sync.Align.Action" xml:space="preserve">
+    <value>验证并对齐</value>
+  </data>
+  <data name="Sync.Align.Later" xml:space="preserve">
+    <value>稍后再说</value>
+  </data>
+  <data name="Sync.Align.Wrong" xml:space="preserve">
+    <value>新口令不正确，本机口令未改动。</value>
+  </data>
+  <data name="Sync.Align.Done" xml:space="preserve">
+    <value>已对齐，本机口令已更新。</value>
+  </data>
+  <data name="Sync.Outcome.Completed" xml:space="preserve">
+    <value>同步完成。</value>
+  </data>
+  <data name="Sync.Outcome.NoChange" xml:space="preserve">
+    <value>已是最新，无需同步。</value>
+  </data>
+  <data name="Sync.Outcome.Locked" xml:space="preserve">
+    <value>日记本已上锁，同步暂停；待同步 {0} 项。</value>
+  </data>
+  <data name="Sync.Outcome.Deferred" xml:space="preserve">
+    <value>编辑防抖中，稍后自动同步。</value>
+  </data>
+  <data name="Sync.Outcome.Backoff" xml:space="preserve">
+    <value>退避中，约 {0} 分钟后自动继续。</value>
+  </data>
+  <data name="Sync.Outcome.RateLimited" xml:space="preserve">
+    <value>被服务端限流，约 {0} 分钟后自动继续。</value>
+  </data>
+  <data name="Sync.Outcome.Unauthorized" xml:space="preserve">
+    <value>凭据被拒绝（401），请改用应用密码重新配置。</value>
+  </data>
+  <data name="Sync.Outcome.Certificate" xml:space="preserve">
+    <value>证书验证失败：自签证书服务器暂不支持。</value>
+  </data>
+  <data name="Sync.Outcome.EncryptionGate" xml:space="preserve">
+    <value>尚未设置日记口令或仍有未加密内容，不能开启同步。</value>
+  </data>
+  <data name="Sync.Outcome.Integrity" xml:space="preserve">
+    <value>服务端数据完整性校验失败，已停同步，本地数据无损。</value>
+  </data>
+  <data name="Sync.Outcome.Upgrade" xml:space="preserve">
+    <value>服务端同步格式高于本版本，请升级应用后再同步。</value>
+  </data>
+  <data name="Sync.Outcome.Failed" xml:space="preserve">
+    <value>同步失败：{0}</value>
+  </data>
+  <data name="Sync.Common.Back" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="Sync.Common.Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus.On" xml:space="preserve">
+    <value>已开启 · 待同步 {0} 项 · 冲突 {1} 条</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus.Off" xml:space="preserve">
+    <value>已配置 · 已关闭</value>
+  </data>
+  <data name="Mobile.Profile.WebDavStatus.NotConfigured" xml:space="preserve">
+    <value>尚未配置 · 同步到自己的 WebDAV</value>
+  </data>
+  <data name="Shell.WebDav.On" xml:space="preserve">
+    <value>WebDAV 已开启</value>
+  </data>
+  <data name="Shell.WebDav.Pending" xml:space="preserve">
+    <value>WebDAV 待同步 {0}</value>
   </data>
 </root>

@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Entities;
+using System.Security.Cryptography;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -19,7 +21,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash
             FROM DiaryAttachments
             WHERE DiaryEntryId = $entryId
             ORDER BY CreatedAt DESC;
@@ -41,7 +43,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash
             FROM DiaryAttachments
             WHERE Id = $id;
             """;
@@ -64,23 +66,54 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
             ContentType = reader.GetString(4),
             Kind = reader.GetString(5),
             SizeBytes = reader.IsDBNull(6) ? null : reader.GetInt64(6),
-            CreatedAt = DateTimeOffset.Parse(reader.GetString(7))
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(7)),
+            ContentHash = reader.IsDBNull(8) ? null : reader.GetString(8)
         };
     }
 
     public async Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        // Content hash for sync dedup/addressing (v14): computed
+        // from the file when present; a missing file leaves it
+        // null for the lazy baseline to annotate as missing.
+        var contentHash = attachment.ContentHash;
+        if (contentHash is null)
+        {
+            try
+            {
+                if (File.Exists(attachment.LocalPath))
+                {
+                    await using var stream = File.OpenRead(attachment.LocalPath);
+                    contentHash = Convert.ToHexString(
+                        await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false))
+                        .ToLowerInvariant();
+                    attachment.ContentHash = contentHash;
+                    attachment.SizeBytes ??= stream.Length;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Hashing must not fail the attachment save.
+            }
+        }
+
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt)
-            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt)
+            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash)
+            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash)
             ON CONFLICT(Id) DO UPDATE SET
                 FileName = excluded.FileName,
                 LocalPath = excluded.LocalPath,
                 ContentType = excluded.ContentType,
                 Kind = excluded.Kind,
-                SizeBytes = excluded.SizeBytes;
+                SizeBytes = excluded.SizeBytes,
+                ContentHash = COALESCE(excluded.ContentHash, DiaryAttachments.ContentHash);
             """;
         command.Parameters.AddWithValue("$id", attachment.Id.ToString());
         command.Parameters.AddWithValue("$entryId", attachment.DiaryEntryId.ToString());
@@ -90,22 +123,41 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         command.Parameters.AddWithValue("$kind", attachment.Kind);
         command.Parameters.AddWithValue("$sizeBytes", attachment.SizeBytes is { } size ? size : DBNull.Value);
         command.Parameters.AddWithValue("$createdAt", attachment.CreatedAt.ToString("O"));
+        command.Parameters.AddWithValue("$contentHash", (object?)contentHash ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // Sync journal: attachment add / rename / replace rides
+        // inside the entry payload.
+        await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+            attachment.DiaryEntryId.ToString("D").ToLowerInvariant(), "entry-attachments",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var entryId = await SyncJournal.ScalarAsync(connection, null,
+            "SELECT DiaryEntryId FROM DiaryAttachments WHERE Id = $id;",
+            cancellationToken, ("$id", id.ToString())).ConfigureAwait(false) as string;
+
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM DiaryAttachments WHERE Id = $id;";
         command.Parameters.AddWithValue("$id", id.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var deleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        if (deleted > 0 && entryId is not null)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+                Guid.Parse(entryId).ToString("D").ToLowerInvariant(), "entry-attachments",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _options.DatabasePath }.ToString());
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken).ConfigureAwait(false);
         return connection;
     }
 }

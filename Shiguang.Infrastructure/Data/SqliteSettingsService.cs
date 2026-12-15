@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Services;
+using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -50,6 +51,15 @@ public sealed class SqliteSettingsService : ISettingsService
         command.Parameters.AddWithValue("$key", key);
         command.Parameters.AddWithValue("$value", raw);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // Sync journal: whitelisted settings sync one object per
+        // key; anything else (PIN hash, nickname, reminders)
+        // never leaves the device.
+        if (SyncSettingWhitelist.IsWhitelisted(key))
+        {
+            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Setting,
+                key, "setting", cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
 
         SettingsChanged?.Invoke(this, key);
     }

@@ -14,6 +14,8 @@ using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
 using Shiguang.Infrastructure.Reader;
 using Shiguang.Infrastructure.Platform;
+using Shiguang.Infrastructure.Sync;
+using Shiguang.Core.Sync;
 
 namespace Shiguang.App.Bootstrap;
 
@@ -78,6 +80,49 @@ public static class AppBootstrapper
         {
             services.AddSingleton<IDiaryKeyCustodyService, UnsupportedDiaryKeyCustodyService>();
         }
+
+        // WebDAV sync B1 (plan M13): credential custody singleton,
+        // same platform split as remembered unlock but a fully
+        // independent alias/state file. The request gate is a
+        // singleton so the budget spans probe + sync rounds.
+        if (PlatformServiceOverrides.WebDavCredentialCustodyService is { } webDavCustodyService)
+        {
+            services.AddSingleton<IWebDavCredentialCustodyService>(webDavCustodyService);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            services.AddSingleton<IWebDavCredentialCustodyService>(
+                new WindowsWebDavCredentialCustodyService(
+                    Path.Combine(dataDirectory, WindowsWebDavCredentialCustodyService.StateFileName)));
+        }
+        else
+        {
+            services.AddSingleton<IWebDavCredentialCustodyService,
+                UnsupportedWebDavCredentialCustodyService>();
+        }
+
+        services.AddSingleton<IWebDavRequestGate>(_ => new WebDavRequestGate());
+        // WebDAV sync B2: local raw store for the engine. The
+        // engine itself is constructed by the B3 wizard once
+        // credentials exist (client + gate + session + store);
+        // trigger wiring (open/close/debounce/unlock-resume)
+        // lands with the settings page.
+        services.AddSingleton<ISyncLocalStore, SqliteSyncStore>();
+        // WebDAV sync B3: the coordinator owns the engine
+        // lifecycle + triggers; the settings/wizard view-model
+        // is a singleton shared by both shells (never coexisting
+        // in one process), like the book-management page.
+        services.AddSingleton<Services.SyncCoordinator>(provider =>
+            new Services.SyncCoordinator(
+                provider.GetRequiredService<ISyncLocalStore>(),
+                provider.GetRequiredService<IDiaryEncryptionSession>(),
+                provider.GetRequiredService<IWebDavCredentialCustodyService>(),
+                provider.GetRequiredService<IWebDavRequestGate>(),
+                Path.Combine(dataDirectory, "no-backup"),
+                (credentials, allowInsecureHttp) => new WebDavClientAdapter(
+                    credentials, allowInsecureHttp,
+                    provider.GetRequiredService<IWebDavRequestGate>())));
+        services.AddSingleton<SyncSettingsViewModel>();
 
         services.AddSingleton<IDiaryEncryptionSession>(provider => new DiaryEncryptionSession(
             provider.GetRequiredService<IDiaryEncryptionMetaStore>(),

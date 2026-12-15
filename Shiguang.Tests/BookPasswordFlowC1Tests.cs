@@ -782,6 +782,25 @@ internal sealed class StubDiaryEncryptionSession : IDiaryEncryptionSession
 
     public string DecryptContent(Guid entryId, string envelopeBase64) => envelopeBase64;
 
+    public string ComputeSyncSemanticHash(string label, ReadOnlySpan<byte> canonicalPayload) =>
+        throw new NotSupportedException("Sync is not exercised by the stub session.");
+
+    public string ComputeSyncManifestHmac(ReadOnlySpan<byte> canonicalManifestBytes) =>
+        throw new NotSupportedException("Sync is not exercised by the stub session.");
+
+    public string SyncKeyFingerprint =>
+        throw new NotSupportedException("Sync is not exercised by the stub session.");
+
+    public Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record, string password,
+        string expectedKeyFingerprint, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Sync is not exercised by the stub session.");
+
+    public Task<DiaryKeyAdoptionResult> AlignKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record, string password,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Sync is not exercised by the stub session.");
+
     // ---- Remembered unlock stub surface (F1) ----
 
     public bool RememberedSupported { get; set; }

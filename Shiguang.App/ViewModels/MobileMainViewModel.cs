@@ -47,6 +47,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private readonly BookGateCoordinator _bookGate;
 
+    private readonly Services.SyncCoordinator? _syncCoordinator;
+
     // Remembered unlock (F1): the cold-start attempt is deferred
     // while the PIN overlay is up and runs the moment the PIN
     // passes, so the login page never flashes between PIN and
@@ -138,7 +140,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IExportFileService? exportFileService = null,
         BookSetupWizardViewModel? bookSetupWizard = null,
         IDiaryLockCoordinator? lockCoordinator = null,
-        BookLoginViewModel? bookLogin = null)
+        BookLoginViewModel? bookLogin = null,
+        SyncSettingsViewModel? syncSettings = null,
+        Services.SyncCoordinator? syncCoordinator = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -166,6 +170,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         _screenProtectionService = screenProtectionService;
         Reminders = reminders;
         DiaryEncryption = diaryEncryption;
+        SyncSettings = syncSettings;
+        _syncCoordinator = syncCoordinator;
         _encryptionSession = encryptionSession;
         _exportFileService = exportFileService;
         BookSetupWizard = bookSetupWizard;
@@ -373,6 +379,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// shell's other view-models （设置 / 应用锁 / 分类）.
     /// </summary>
     public MobileProfileViewModel Profile { get; }
+
+    /// <summary>WebDAV sync settings/wizard (B3), hosted in the profile tab.</summary>
+    public SyncSettingsViewModel? SyncSettings { get; }
 
     /// <summary>
     /// The diary-book management page (C1, replacing the Phase 3 B4
@@ -1010,6 +1019,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         _bookGate.Cancel();
         BookLogin?.CancelRound();
+        // App-close sync trigger (best effort before the
+        // background lock clock runs out).
+        if (_syncCoordinator is not null)
+        {
+            _ = _syncCoordinator.NotifyAppCloseAsync();
+        }
     }
 
     private void OnEncryptionStateChanged(object? sender, EventArgs e)
@@ -1429,6 +1444,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             if (!_coldAttemptDeferredForPin)
             {
                 await CompleteColdAttemptPresentationAsync();
+            }
+
+            // WebDAV sync (B3): load enabled/credentials and run
+            // the app-open round when enabled + unlocked.
+            if (_syncCoordinator is not null)
+            {
+                _ = _syncCoordinator.InitializeAsync();
             }
 
             EditorStatus.Update(DiaryEditor.GetStatus());

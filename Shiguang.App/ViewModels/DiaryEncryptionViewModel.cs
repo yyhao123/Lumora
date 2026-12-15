@@ -345,6 +345,13 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     public string RememberedChangePasswordNoteText =>
         Localizer.GetString("Book.Remembered.ChangePasswordNote");
 
+    /// <summary>
+    /// Freeze 3 明示 (sync page carries the same line): changing
+    /// the password re-wraps the same Diary Key and does not
+    /// revoke already-joined devices.
+    /// </summary>
+    public string SyncNoRevokeNoteText => Localizer.GetString("Sync.NoRevoke.Note");
+
     public bool HasRememberedEnableError => RememberedEnableError.Length > 0;
 
     /// <summary>Page-visibility helpers for the view (one page at a time).</summary>

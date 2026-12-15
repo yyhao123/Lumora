@@ -117,7 +117,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         IExportFileService? exportFileService = null,
         BookSetupWizardViewModel? bookSetupWizard = null,
         IDiaryLockCoordinator? lockCoordinator = null,
-        BookLoginViewModel? bookLogin = null)
+        BookLoginViewModel? bookLogin = null,
+        SyncSettingsViewModel? syncSettings = null,
+        Services.SyncCoordinator? syncCoordinator = null)
         : base(localizer)
     {
         _documentService = documentService;
@@ -126,6 +128,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _encryptionSession = encryptionSession;
         _rebuildJob = rebuildJob;
         _exportFileService = exportFileService;
+        SyncSettings = syncSettings;
+        _syncCoordinator = syncCoordinator;
+        if (_syncCoordinator is not null)
+        {
+            _syncCoordinator.StateChanged += (_, _) =>
+                OnPropertyChanged(nameof(SyncCapsuleText));
+        }
+
         DiaryEncryption = diaryEncryption;
         BookSetupWizard = bookSetupWizard;
         if (_rebuildJob is not null)
@@ -349,6 +359,23 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the Settings dialog with the supplied view-model.</summary>
     public event EventHandler<SettingsViewModel>? SettingsRequested;
+
+    /// <summary>View should open the WebDAV sync dialog (B3).</summary>
+    public event EventHandler<SyncSettingsViewModel>? SyncRequested;
+
+    /// <summary>The sync settings/wizard view-model (singleton, shared with mobile shell).</summary>
+    public SyncSettingsViewModel? SyncSettings { get; }
+
+    private readonly Services.SyncCoordinator? _syncCoordinator;
+
+    /// <summary>Title-bar WebDAV capsule line: live coordinator state.</summary>
+    public string SyncCapsuleText => _syncCoordinator switch
+    {
+        null or { IsConfigured: false } =>
+            Localizer.GetString("Shell.WebDav.NotConfigured"),
+        { IsEnabled: false } => Localizer.GetString("Sync.Status.Disabled"),
+        _ => Localizer.GetString("Shell.WebDav.On"),
+    };
 
     /// <summary>View should open the reading window (Phase 2 package F) with the supplied view-model.</summary>
     public event EventHandler<ReadingViewModel>? EntryReadingRequested;
@@ -667,6 +694,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             }
 
             EditorStatus.Update(DiaryEditor.GetStatus());
+            // WebDAV sync (B3): app-open trigger when enabled.
+            if (_syncCoordinator is not null)
+            {
+                _ = _syncCoordinator.InitializeAsync();
+            }
+
             // C1 first-use wizard: fail-safe check — existing users are
             // never intercepted; a genuine new user gets the dialog.
             if (BookSetupWizard is not null && await BookSetupWizard.TryOpenAsync())
@@ -1437,16 +1470,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer, _themeService));
     }
 
-    /// <summary>
-    /// The title bar's WebDAV capsule (redesign): sync configuration
-    /// does not exist yet (Phase 5), so the capsule honestly reports
-    /// that, the same placeholder contract the pre-redesign Sync rail
-    /// item had.
-    /// </summary>
+    /// <summary>The title bar's WebDAV capsule opens the sync settings dialog (B3).</summary>
     [RelayCommand]
     private void OpenSync()
     {
-        SetStatus("Shell.Status.NotImplemented", Localizer.GetString("Nav.Sync"));
+        if (SyncSettings is not null)
+        {
+            SyncRequested?.Invoke(this, SyncSettings);
+        }
     }
 
     /// <summary>Entry groups show only in list mode while no search is running.</summary>
