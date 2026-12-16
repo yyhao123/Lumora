@@ -380,7 +380,6 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     public string ReuseExplanationCopy => DiaryEncryptionCopy.ReuseIsNotSameKey;
     public string ScopeDisclosureCopy => DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted;
     public string PlaintextExportWarningCopy => DiaryEncryptionCopy.PlaintextExportWarning;
-    public string SyncPlaceholderCopy => DiaryEncryptionCopy.SyncSettingsPlaceholder;
     public string PinLockCopy => DiaryEncryptionCopy.PinAndDiaryPasswordAreDifferentLocks;
 
     /// <summary>Raised when a plaintext backup is ready for the shell to save (filename, content).</summary>

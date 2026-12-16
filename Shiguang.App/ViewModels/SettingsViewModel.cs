@@ -125,13 +125,8 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 18, 20];
 
-    /// <summary>
-    /// Phase 3 B3 (§四.2/§四.3 item 3): the sync-settings placeholder.
-    /// Sync itself ships in a later batch, but the page already states
-    /// the rule — sync requires a diary password first, plaintext sync
-    /// is opt-in only — and repeats the forget = unrecoverable wording.
-    /// </summary>
-    public string DiaryEncryptionSyncNotice => DiaryEncryptionCopy.SyncSettingsPlaceholder;
+    /// <summary>Sync scope disclosure (bodies ciphertext; metadata/attachments plaintext; vault excluded).</summary>
+    public string DiaryEncryptionSyncNotice => DiaryEncryptionCopy.SyncScopeNotice;
 
     /// <summary>The forget = unrecoverable wording, repeated on the sync-settings page (§四.3 item 3).</summary>
     public string DiaryEncryptionForgetNotice => DiaryEncryptionCopy.ForgetIsUnrecoverable;

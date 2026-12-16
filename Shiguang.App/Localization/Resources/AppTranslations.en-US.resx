@@ -2552,7 +2552,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>The diary is locked. Unlock it first.</value>
   </data>
   <data name="Settings.Sync.Title" xml:space="preserve">
-    <value>Sync (coming soon)</value>
+    <value>Sync</value>
   </data>
   <data name="Book.Management.Title" xml:space="preserve">
     <value>Diary book management</value>
