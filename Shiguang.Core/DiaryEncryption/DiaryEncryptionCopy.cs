@@ -53,10 +53,12 @@ public static class DiaryEncryptionCopy
     public const string LockDeferredForUnsavedContent = "有未保存内容，锁定已推迟";
 
     /// <summary>
-    /// Sync-settings placeholder (§四.2/§四.3 item 3): sync itself is a
-    /// later batch, but the page already states the rule — sync requires
-    /// a diary password first, and plaintext sync is opt-in only.
+    /// Sync scope disclosure on the settings page, same wording as the
+    /// in-app privacy disclosure: bodies sync as ciphertext, titles /
+    /// metadata / attachment bytes stay plaintext on the server, and
+    /// the password vault never syncs. (Book passwords are mandatory,
+    /// so there is no plaintext-sync option to describe.)
     /// </summary>
-    public const string SyncSettingsPlaceholder =
-        "同步须先设置日记口令；未设口令时不同步上传。明文同步默认关闭，开启须二次确认：明文将上传至你自己的 WebDAV 服务端，服务端可读。";
+    public const string SyncScopeNotice =
+        "WebDAV 同步到你自己的服务器：日记正文以密文同步；标题、日期等元数据与附件文件本身为明文，服务器可读。密码保险库不参与同步。";
 }

@@ -2552,7 +2552,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>日记已锁定，请先解锁后再操作。</value>
   </data>
   <data name="Settings.Sync.Title" xml:space="preserve">
-    <value>同步（即将上线）</value>
+    <value>同步</value>
   </data>
   <data name="Book.Management.Title" xml:space="preserve">
     <value>日记本管理</value>

@@ -129,11 +129,12 @@ public sealed class DiaryEncryptionB3Tests
     }
 
     [Fact]
-    public void ForgetCopy_ThreeWordingsArePresentAndDistinct()
+    public void FrozenCopy_WordingsArePresentAndDistinct()
     {
         Assert.Contains("没有任何找回方式", DiaryEncryptionCopy.ForgetIsUnrecoverable);
         Assert.Contains("永久丢失", DiaryEncryptionCopy.ForgetConfirmationCheckbox);
-        Assert.Contains("明文将上传", DiaryEncryptionCopy.SyncSettingsPlaceholder);
+        Assert.Contains("日记正文以密文同步", DiaryEncryptionCopy.SyncScopeNotice);
+        Assert.Contains("密码保险库不参与同步", DiaryEncryptionCopy.SyncScopeNotice);
         Assert.Contains("口令相同不等于密钥相同", DiaryEncryptionCopy.ReuseIsNotSameKey);
         Assert.Contains("附件名", DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted);
     }

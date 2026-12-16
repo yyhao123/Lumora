@@ -70,11 +70,9 @@
                    FontSize="12" />
       </StackPanel>
 
-      <!-- Phase 3 B3 (§四.2/§四.3): sync is a later batch, but the
-           settings page already states the rules — sync needs a diary
-           password first, plaintext sync is opt-in only, and the
-           forget = unrecoverable wording is repeated here (third
-           place, alongside the setup page and the confirmation box). -->
+      <!-- Sync scope disclosure, plus the forget = unrecoverable
+           wording repeated here (third place, alongside the setup
+           page and the confirmation box). -->
       <StackPanel Spacing="4">
         <TextBlock Text="{localize:Loc Settings.Sync.Title}"
                    FontWeight="SemiBold" />
