@@ -156,7 +156,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         _tagRepository = tagRepository;
         _exportFileService = exportFileService;
         _coordinator.StateChanged += (_, _) => _ = RefreshStatusAsync();
-        _session.StateChanged += (_, _) => OnPropertyChanged(nameof(IsLocked));
+        _session.StateChanged += (_, _) => OnPropertyChanged(string.Empty);
     }
 
     public event Action<string>? ToastRequested;
@@ -165,7 +165,17 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     public ObservableCollection<SyncExpiredItemViewModel> ExpiredItems { get; } = [];
 
-    public bool IsLocked => !_session.IsUnlocked;
+    /// <summary>Book exists but is locked. No-book first run is NOT locked — see HasNoBook.</summary>
+    public bool IsLocked => _session.HasEncryption && !_session.IsUnlocked;
+
+    /// <summary>First run: no diary book / no password set yet — join needs a book first.</summary>
+    public bool HasNoBook => !_session.HasEncryption;
+
+    /// <summary>Configured and bound to a sync library (join completed).</summary>
+    public bool IsJoined => _status?.LibraryId is not null;
+
+    /// <summary>Configured but join never completed (e.g. wizard interrupted by no-book).</summary>
+    public bool ShowResumeJoin => IsConfigured && !IsJoined && !IsLocked;
 
     public bool IsUnsupported => !_coordinator.IsCustodySupported;
 
@@ -191,8 +201,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool IsConfigured => _coordinator.IsConfigured;
     public bool IsEnabled => _coordinator.IsEnabled;
 
-    /// <summary>「启用」only while configured-but-disabled (B4 tightening).</summary>
-    public bool ShowEnableButton => IsConfigured && !IsEnabled;
+    /// <summary>
+    /// 「启用」only while joined-but-disabled: enabling an
+    /// unjoined configuration stranded first-run users on a
+    /// dead 「已同步/已上锁」 status page.
+    /// </summary>
+    public bool ShowEnableButton => IsConfigured && IsJoined && !IsEnabled;
     public bool IsSyncing => _coordinator.IsSyncing;
     public string? ServerUrlText => _coordinator.ServerUrl;
     public string? UsernameText => _coordinator.Username;
@@ -204,6 +218,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             if (!IsConfigured)
             {
                 return Localizer.GetString("Sync.Status.NotConfigured");
+            }
+
+            if (!IsJoined)
+            {
+                return Localizer.GetString("Sync.Status.NotJoined");
             }
 
             if (!IsEnabled)
@@ -248,7 +267,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     public bool WaitingForBudget => _status?.WaitingForBudget == true;
 
-    public bool CanSyncNow => IsConfigured && IsEnabled && !IsSyncing && !InBackoff && !IsLocked;
+    public bool CanSyncNow =>
+        IsConfigured && IsJoined && IsEnabled && !IsSyncing && !InBackoff && !IsLocked;
 
     public string ModeText => _status?.Mode switch
     {
@@ -314,7 +334,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public string MissingAttachmentsText => Localizer.GetFormatString(
         "Sync.MissingAttachments", _status?.MissingAttachments.Count ?? 0);
 
-    public string NoRevokeText => Localizer.GetString("Sync.NoRevoke.Note");
     public string NoRevokeFullText => Localizer.GetString("Sync.NoRevoke.Full");
 
     // ---- disclosure lines (one catalogue with the DTO对账) ----
@@ -600,7 +619,30 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             return;
         }
 
-        _assessment ??= await _coordinator.AssessJoinAsync().ConfigureAwait(true);
+        _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
+        RouteJoinAssessment();
+    }
+
+    /// <summary>
+    /// Resume an interrupted join from the status page (server
+    /// already configured, credentials in custody): re-assess
+    /// and route into the four-way pages without re-entering
+    /// the app password. Disclosure was already acknowledged
+    /// in the original wizard run; if it was not, the join
+    /// pages still show the guarantee line before any write.
+    /// </summary>
+    [RelayCommand]
+    private async Task ResumeJoinAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
+            RouteJoinAssessment();
+        }).ConfigureAwait(true);
+    }
+
+    private void RouteJoinAssessment()
+    {
         Page = _assessment?.Case switch
         {
             SyncJoinCase.Initialize => SyncPage.JoinInitialize,
@@ -608,6 +650,16 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             SyncJoinCase.SameKeyMerge => SyncPage.JoinMerge,
             SyncJoinCase.DifferentKeyRefused => SyncPage.JoinDifferent,
             _ => SyncPage.Status,
+        };
+        ErrorMessage = _assessment?.Case switch
+        {
+            SyncJoinCase.NoLocalBook =>
+                Localizer.GetString("Sync.NoBook.EmptyServer"),
+            SyncJoinCase.Locked =>
+                Localizer.GetString("Sync.Locked.Body"),
+            SyncJoinCase.EncryptionGateBlocked =>
+                _assessment.Detail ?? Localizer.GetString("Sync.Outcome.EncryptionGate"),
+            _ => string.Empty,
         };
         OnPropertyChanged(string.Empty);
     }
