@@ -334,7 +334,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public string MissingAttachmentsText => Localizer.GetFormatString(
         "Sync.MissingAttachments", _status?.MissingAttachments.Count ?? 0);
 
-    public string NoRevokeText => Localizer.GetString("Sync.NoRevoke.Note");
     public string NoRevokeFullText => Localizer.GetString("Sync.NoRevoke.Full");
 
     // ---- disclosure lines (one catalogue with the DTO对账) ----

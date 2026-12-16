@@ -2885,10 +2885,10 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>已达本机请求预算，等待窗口恢复后继续。</value>
   </data>
   <data name="Sync.NoRevoke.Note" xml:space="preserve">
-    <value>改口令只是换一把锁的包装，不会让已加入设备的旧口令失效。</value>
+    <value>请注意：修改口令后，已经加入同步的设备仍可用旧口令打开这本日记。若旧口令已经泄露，只改口令不能收回对方的访问权限。</value>
   </data>
   <data name="Sync.NoRevoke.Full" xml:space="preserve">
-    <value>改口令只是换一把锁的包装，不会让已加入设备的旧口令失效；真吊销需要轮换密钥并全库重加密，不在本批。</value>
+    <value>请注意：修改口令后，已经加入同步的设备仍可用旧口令打开这本日记。若旧口令已经泄露，只改口令不能收回对方的访问权限。要彻底切断旧口令，需要更换整本日记的加密密钥并重新加密全部内容，当前版本尚不支持。</value>
   </data>
   <data name="Sync.PasswordChanged.Banner" xml:space="preserve">
     <value>日记口令已在另一台设备修改。输入新口令即可对齐，本机仍可正常写作与同步。</value>

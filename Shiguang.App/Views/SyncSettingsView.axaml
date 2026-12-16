@@ -324,9 +324,6 @@
             </StackPanel>
           </WrapPanel>
 
-          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}">
-            <TextBlock Classes="sync-body" Text="{Binding NoRevokeText}" />
-          </Border>
         </StackPanel>
 
         <!-- ============ 04 Configure + probe ============ -->
