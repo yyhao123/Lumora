@@ -438,7 +438,7 @@ public sealed class SyncEngineB2Tests
     // ---- conflicts / convergence ----
 
     [Fact]
-    public async Task Conflict_BothEdit_LoserRetainedAsConflictAndVersionFile()
+    public async Task Conflict_BothEdit_LastSyncWins_LoserCollected()
     {
         var server = new FakeWebDavServer();
         var (a, b) = await CreatePairAsync(server);
@@ -456,21 +456,24 @@ public sealed class SyncEngineB2Tests
         bEntry.Content = "<p>B 版</p>";
         await b.Diary.SaveAsync(bEntry);
 
+        // A publishes first, B syncs later and wins by
+        // publish order; no conflict record anywhere and the
+        // losing version file is collected (central orphan GC).
         await a.SyncAsync();
-        var bResult = await b.SyncAsync();
-        Assert.Equal(1, bResult.Conflicts);
+        var aHash = ReadManifest(server).Descriptors
+            .Single(d => d.ObjectId == entry.Id.ToString("D")).SemanticHash;
+        await b.SyncAsync();
         await a.SyncAsync();
 
-        var aFinal = (await a.Diary.ListAsync())[0].Content;
-        var bFinal = (await b.Diary.ListAsync())[0].Content;
-        Assert.Equal(aFinal, bFinal); // converged
+        Assert.Equal("<p>B 版</p>", (await a.Diary.ListAsync())[0].Content);
+        Assert.Equal("<p>B 版</p>", (await b.Diary.ListAsync())[0].Content);
         var manifest = ReadManifest(server);
-        var conflict = Assert.Single(manifest.Conflicts);
-        // Loser version file retained on the server.
-        Assert.True(server.Exists(
-            SyncLayout.EntryVersionPath(entry.Id, conflict.LoserHash)));
-        Assert.Equal(1, (await a.Store.LoadConflictsAsync()).Count
-            + (await b.Store.LoadConflictsAsync()).Count >= 1 ? 1 : 0);
+        Assert.Empty(manifest.Conflicts);
+        Assert.Empty(await a.Store.LoadConflictsAsync());
+        Assert.Empty(await b.Store.LoadConflictsAsync());
+        Assert.False(server.Exists(
+            SyncLayout.EntryVersionPath(entry.Id, aHash)),
+            "loser version file collected");
     }
 
     [Fact]
@@ -493,8 +496,7 @@ public sealed class SyncEngineB2Tests
         }
 
         await a.SyncAsync();
-        var result = await b.SyncAsync();
-        Assert.Equal(0, result.Conflicts);
+        await b.SyncAsync();
         Assert.Empty(ReadManifest(server).Conflicts);
         Assert.Equal("<p>改成一样</p>", (await b.Diary.ListAsync())[0].Content);
     }
@@ -530,7 +532,7 @@ public sealed class SyncEngineB2Tests
     }
 
     [Fact]
-    public async Task ClockSkew_PlusOneDay_ConvergesLoserRecoverable()
+    public async Task ClockSkew_PlusOneDay_PublishOrderStillConverges()
     {
         var server = new FakeWebDavServer();
         var (a, b) = await CreatePairAsync(server);
@@ -551,14 +553,16 @@ public sealed class SyncEngineB2Tests
         aEntry.Content = "<p>A 现在版</p>";
         await a.Diary.SaveAsync(aEntry);
 
+        // Publish order ignores the skewed edit clock: B
+        // syncs later, so B wins on both devices and no
+        // conflict is recorded.
         await a.SyncAsync();
         await b.SyncAsync();
         await a.SyncAsync();
-        Assert.Equal((await a.Diary.ListAsync())[0].Content,
-            (await b.Diary.ListAsync())[0].Content);
-        var conflict = Assert.Single(ReadManifest(server).Conflicts);
-        Assert.True(server.Exists(
-            SyncLayout.EntryVersionPath(entry.Id, conflict.LoserHash)));
+        Assert.Equal("<p>B 未来版</p>", (await a.Diary.ListAsync())[0].Content);
+        Assert.Equal("<p>B 未来版</p>", (await b.Diary.ListAsync())[0].Content);
+        Assert.Empty(ReadManifest(server).Conflicts);
+        _ = entry;
     }
 
     [Fact]

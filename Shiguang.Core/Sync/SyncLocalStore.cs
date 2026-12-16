@@ -32,6 +32,26 @@ public static class SyncMetaKeys
     public const string RateLimitWindow = "rateLimitWindowTimestamps";
     public const string GcBlobCandidates = "gcBlobCandidates";
 
+    /// <summary>
+    /// Publish-seq stamps: JSON map "type|id" -&gt; "hash:seq"
+    /// for versions stamped locally but not yet (or already)
+    /// published. Persisted before upload so a retry reuses
+    /// the same seq instead of re-stamping a larger one.
+    /// </summary>
+    public const string PublishSeqStamps = "publishSeqStamps";
+
+    /// <summary>
+    /// Pending loser-file GC: JSON map "type|id" -&gt;
+    /// comma-joined losing version hashes known at round
+    /// start. Persisted until each file is deleted or proven
+    /// referenced again, so a failed GC round retries instead
+    /// of orphaning the file forever. GC deletes ONLY these
+    /// known hashes — never a directory sweep over live
+    /// objects, which could delete a concurrent device's
+    /// uploaded-but-uncommitted version file.
+    /// </summary>
+    public const string PendingGcHashes = "pendingGcHashes";
+
     // B3 wizard/settings state (non-secret; credentials live in
     // custody, never here — M13).
     public const string Enabled = "syncEnabled";
@@ -74,6 +94,9 @@ public sealed record LocalSyncObject
     public string? LastSyncedHash { get; init; }
     public string? ParentHash { get; init; }
     public long EditHlc { get; init; }
+
+    /// <summary>Publish-order stamp assigned by the engine before first publish; 0 = unstamped.</summary>
+    public long PublishSeq { get; init; }
     public string DeviceId { get; init; } = "";
     public bool Dirty { get; init; }
     public bool Deleted { get; init; }
@@ -98,6 +121,7 @@ public sealed record LocalSyncObject
         ParentHash = ParentHash,
         DeviceId = DeviceId,
         EditHlc = EditHlc,
+        PublishSeq = PublishSeq,
         Deleted = Deleted,
         DisplayUpdatedAt = DisplayUpdatedAt,
         Payload = InlinePayload,

@@ -30,6 +30,7 @@ namespace Shiguang.Core.Sync;
 [JsonSerializable(typeof(SyncEncryptionInfo))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(List<SyncAttachmentRef>))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

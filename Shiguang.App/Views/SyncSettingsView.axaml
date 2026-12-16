@@ -5,11 +5,13 @@
              xmlns:views="using:Shiguang.App.Views"
              x:Class="Shiguang.App.Views.SyncSettingsView"
              x:DataType="vm:SyncSettingsViewModel">
-  <!-- WebDAV sync B3 (visual spec 01-13 by 沈清和): status page,
+  <!-- WebDAV sync B3 (visual spec by 沈清和): status page,
        configure+probe, three-section disclosure gate, join
-       four-way wizard, conflict adjudication, expired-device
-       confirmation, password alignment. Mobile single column;
-       the status groups wrap into two columns on desktop. -->
+       four-way wizard, expired-device confirmation, password
+       alignment. Simultaneous edits resolve by publish order
+       (later sync wins), disclosed on the status page — no
+       conflict adjudication UI. Mobile single column; the
+       status groups wrap into two columns on desktop. -->
   <UserControl.Resources>
     <views:SyncChoiceConverter x:Key="SyncChoiceConverter" />
   </UserControl.Resources>
@@ -185,12 +187,8 @@
                 </Border>
               </Grid>
               <TextBlock Classes="sync-note" Text="{Binding LastSyncText}" />
-              <StackPanel Orientation="Horizontal" Spacing="14">
-                <TextBlock FontSize="13" Foreground="{DynamicResource SgAccentBright}"
-                           Text="{Binding PendingText}" />
-                <TextBlock FontSize="13" Foreground="{DynamicResource SgAccentBright}"
-                           Text="{Binding ConflictCountText}" />
-              </StackPanel>
+              <TextBlock FontSize="13" Foreground="{DynamicResource SgAccentBright}"
+                         Text="{Binding PendingText}" />
               <TextBlock Classes="sync-note" Text="{Binding StatusMessage}"
                          IsVisible="{Binding HasStatusMessage}" />
               <TextBlock Classes="sync-note" Foreground="{DynamicResource SgDanger}"
@@ -198,6 +196,9 @@
                          IsVisible="{Binding HasError}" />
             </StackPanel>
           </Border>
+
+          <TextBlock Classes="sync-note"
+                     Text="{localize:Loc Sync.PublishOrder.Note}" />
 
           <WrapPanel>
             <StackPanel Width="340" Margin="0,0,16,0" Spacing="8">
@@ -222,10 +223,6 @@
                       Content="{localize:Loc Sync.Status.Enable}"
                       Command="{Binding EnableCommand}"
                       IsVisible="{Binding ShowEnableButton}" />
-              <Button Classes="sync-secondary"
-                      Content="{Binding ConflictCountText}"
-                      Command="{Binding OpenConflictsCommand}"
-                      IsVisible="{Binding HasConflicts}" />
               <Border Classes="sync-card">
                 <StackPanel Spacing="5">
                   <TextBlock Classes="sync-body" Text="{Binding UploadedText}" />
@@ -610,137 +607,6 @@
                   IsEnabled="{Binding CanConfirmWipe}" />
           <Button Classes="sync-secondary" Content="{localize:Loc Sync.Wipe.Back}"
                   Command="{Binding BackToStatusCommand}" />
-        </StackPanel>
-
-        <!-- ============ 10 Conflict list ============ -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsConflictsPage}" MaxWidth="560">
-          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Conflicts.Title}" />
-          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Conflicts.Intro}" />
-          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Conflicts.Empty}"
-                     IsVisible="{Binding !HasConflicts}" />
-          <ItemsControl ItemsSource="{Binding Conflicts}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:SyncConflictItemViewModel">
-                <Border Classes="sync-card" Margin="0,0,0,10">
-                  <StackPanel Spacing="5">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock FontSize="16" FontWeight="SemiBold"
-                                 TextWrapping="Wrap" Text="{Binding Title}" />
-                      <Border Grid.Column="1" CornerRadius="8" Padding="7,2"
-                              Background="{DynamicResource SgDangerSurface}"
-                              IsVisible="{Binding Detail.IsTombstoneTerminal}">
-                        <TextBlock FontSize="11" Foreground="{DynamicResource SgDanger}"
-                                   Text="{localize:Loc Sync.Conflicts.TombstoneChip}" />
-                      </Border>
-                    </Grid>
-                    <TextBlock Classes="sync-note" Text="{Binding WinnerLine}" />
-                    <TextBlock Classes="sync-note" Text="{Binding LoserLine}" />
-                    <TextBlock Classes="sync-note" Text="{Binding TimeLine}" />
-                    <Button Classes="sync-ghost" HorizontalAlignment="Right"
-                            Content="{localize:Loc Sync.Conflicts.Adjudicate}"
-                            Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).OpenConflictCommand}"
-                            CommandParameter="{Binding}" />
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}">
-            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Conflicts.ClockNote}" />
-          </Border>
-          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
-                  Command="{Binding BackToStatusCommand}" />
-        </StackPanel>
-
-        <!-- ============ 11 Conflict detail ============ -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsConflictDetailPage}" MaxWidth="560">
-          <TextBlock Classes="sync-hero" Text="{Binding ConflictTitleText}" />
-          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Conflict.SummaryNote}" />
-          <Border Classes="sync-card" Background="{DynamicResource SgAccentWash}"
-                  BorderBrush="{DynamicResource SgChipBorder}" BorderThickness="1">
-            <StackPanel Spacing="5">
-              <TextBlock FontWeight="SemiBold"
-                         Text="{localize:Loc Sync.Conflict.CurrentWinner}" />
-              <TextBlock Classes="sync-body" Text="{Binding WinnerSummaryText}" />
-              <Button Classes="sync-ghost" HorizontalAlignment="Right"
-                      Content="{localize:Loc Sync.Conflict.ViewFull}"
-                      Command="{Binding ViewWinnerFullTextCommand}" />
-            </StackPanel>
-          </Border>
-          <Border Classes="sync-card">
-            <StackPanel Spacing="5">
-              <TextBlock FontWeight="SemiBold"
-                         Text="{localize:Loc Sync.Conflict.OtherVersion}" />
-              <TextBlock Classes="sync-body" Text="{Binding LoserSummaryText}" />
-              <Button Classes="sync-ghost" HorizontalAlignment="Right"
-                      Content="{localize:Loc Sync.Conflict.ViewFull}"
-                      Command="{Binding ViewLoserFullTextCommand}" />
-            </StackPanel>
-          </Border>
-
-          <StackPanel Spacing="8" IsVisible="{Binding !ConflictIsTombstone}">
-            <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Conflict.HowTo}" />
-            <Border Classes="sync-card">
-              <RadioButton Classes="sync-option" GroupName="conflict-choice"
-                           IsChecked="{Binding ConflictChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=0, Mode=TwoWay}">
-                <StackPanel Spacing="3">
-                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                             Text="{localize:Loc Sync.Conflict.KeepLocal}" />
-                  <TextBlock Classes="sync-note" Text="{Binding KeepLocalBodyText}" />
-                </StackPanel>
-              </RadioButton>
-            </Border>
-            <Border Classes="sync-card" IsVisible="{Binding ConflictCanRestore}">
-              <RadioButton Classes="sync-option" GroupName="conflict-choice"
-                           IsChecked="{Binding ConflictChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=1, Mode=TwoWay}">
-                <StackPanel Spacing="3">
-                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                             Text="{localize:Loc Sync.Conflict.KeepOther}" />
-                  <TextBlock Classes="sync-note" Text="{Binding KeepOtherBodyText}" />
-                </StackPanel>
-              </RadioButton>
-            </Border>
-            <Border Classes="sync-card" IsVisible="{Binding ConflictCanCopy}">
-              <RadioButton Classes="sync-option" GroupName="conflict-choice"
-                           IsChecked="{Binding ConflictChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=2, Mode=TwoWay}">
-                <StackPanel Spacing="3">
-                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                             Text="{localize:Loc Sync.Conflict.KeepCopy}" />
-                  <TextBlock Classes="sync-note"
-                             Text="{localize:Loc Sync.Conflict.KeepCopyBody}" />
-                </StackPanel>
-              </RadioButton>
-            </Border>
-            <Button Classes="sync-primary" Content="{localize:Loc Sync.Conflict.Confirm}"
-                    Command="{Binding ConfirmConflictResolutionCommand}"
-                    IsEnabled="{Binding !IsBusy}" />
-          </StackPanel>
-
-          <StackPanel Spacing="8" IsVisible="{Binding ConflictIsTombstone}">
-            <TextBlock Classes="sync-body"
-                       Text="{localize:Loc Sync.Conflict.TombstoneBody}" />
-            <Button Classes="sync-primary" Content="{localize:Loc Sync.Conflict.SaveAsNew}"
-                    Command="{Binding SaveConflictAsNewCommand}"
-                    IsEnabled="{Binding !IsBusy}" />
-            <Button Classes="sync-ghost" Content="{localize:Loc Sync.Conflict.Discard}"
-                    Command="{Binding DiscardConflictCommand}"
-                    IsEnabled="{Binding !IsBusy}" />
-          </StackPanel>
-          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
-                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
-          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
-                  Command="{Binding OpenConflictsCommand}" />
-        </StackPanel>
-
-        <!-- Full text (local decrypt) -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsFullTextPage}" MaxWidth="560">
-          <TextBlock Classes="sync-hero" Text="{Binding FullTextTitle}" />
-          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Conflict.FullText}" />
-          <Border Classes="sync-card">
-            <TextBlock Classes="sync-body" Text="{Binding FullText}" />
-          </Border>
-          <Button Classes="sync-ghost" Content="{localize:Loc Sync.Common.Back}"
-                  Command="{Binding BackToConflictDetailCommand}" />
         </StackPanel>
 
         <!-- ============ 12 Expired device ============ -->

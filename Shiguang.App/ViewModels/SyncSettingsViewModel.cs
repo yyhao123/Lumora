@@ -24,11 +24,8 @@ public enum SyncPage
     JoinMerge,
     JoinDifferent,
     WipeConfirm,
-    Conflicts,
-    ConflictDetail,
     Expired,
     AlignPassword,
-    FullText,
 }
 
 /// <summary>One disclosure line rendered from <see cref="SyncDisclosure"/>.</summary>
@@ -47,20 +44,15 @@ public sealed partial class SyncExpiredItemViewModel : ObservableObject
     private bool _toRecycleBin = true;
 }
 
-/// <summary>One conflict row (visual spec 10).</summary>
-public sealed record SyncConflictItemViewModel(
-    SyncConflictDetail Detail,
-    string Title,
-    string WinnerLine,
-    string LoserLine,
-    string TimeLine);
-
 /// <summary>
 /// Backing view-model for the WebDAV sync settings page and
 /// join wizard (plan §五 B3, visual spec by 沈清和）: configure
 /// + probe → disclosure gate → join four-way → status, plus
-/// conflict adjudication, expired-device confirmation and
-/// password alignment. All copy is localized; the disclosure
+/// expired-device confirmation and password alignment.
+/// Simultaneous edits resolve by publish order (the device
+/// that syncs later wins, the other version is overwritten),
+/// disclosed on the status page — there is no adjudication
+/// UI. All copy is localized; the disclosure
 /// lines render from <see cref="SyncDisclosure"/> so the page
 /// and the DTO field对账 share one catalogue.
 /// </summary>
@@ -73,7 +65,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     private readonly IExportFileService _exportFileService;
     private SyncJoinAssessment? _assessment;
     private SyncStatus? _status;
-    private SyncConflictDetail? _selectedConflict;
     private bool _exportedForClearJoin;
 
     [ObservableProperty]
@@ -131,16 +122,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _confirmingForget;
 
-    // Conflict detail
-    [ObservableProperty]
-    private int _conflictChoice;
-
-    [ObservableProperty]
-    private string _fullText = string.Empty;
-
-    [ObservableProperty]
-    private string _fullTextTitle = string.Empty;
-
     public SyncSettingsViewModel(
         SyncCoordinator coordinator,
         IDiaryEncryptionSession session,
@@ -160,8 +141,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     }
 
     public event Action<string>? ToastRequested;
-
-    public ObservableCollection<SyncConflictItemViewModel> Conflicts { get; } = [];
 
     public ObservableCollection<SyncExpiredItemViewModel> ExpiredItems { get; } = [];
 
@@ -187,11 +166,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool IsJoinMergePage => Page == SyncPage.JoinMerge;
     public bool IsJoinDifferentPage => Page == SyncPage.JoinDifferent;
     public bool IsWipeConfirmPage => Page == SyncPage.WipeConfirm;
-    public bool IsConflictsPage => Page == SyncPage.Conflicts;
-    public bool IsConflictDetailPage => Page == SyncPage.ConflictDetail;
     public bool IsExpiredPage => Page == SyncPage.Expired;
     public bool IsAlignPasswordPage => Page == SyncPage.AlignPassword;
-    public bool IsFullTextPage => Page == SyncPage.FullText;
 
     public bool HasError => ErrorMessage.Length > 0;
     public bool HasStatusMessage => StatusMessage.Length > 0;
@@ -243,11 +219,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     public string PendingText => Localizer.GetFormatString(
         "Sync.Status.Pending", _status?.PendingCount ?? 0);
-
-    public string ConflictCountText => Localizer.GetFormatString(
-        "Sync.Status.Conflicts", _status?.ConflictCount ?? 0);
-
-    public bool HasConflicts => (_status?.ConflictCount ?? 0) > 0;
 
     public string LastSyncText => _status?.LastSyncAt is { } last
         ? Localizer.GetFormatString(
@@ -387,22 +358,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool IsHttpUrl => ServerUrl.Trim().StartsWith(
         "http://", StringComparison.OrdinalIgnoreCase);
 
-    // ---- conflict detail projection ----
-
-    public string ConflictTitleText =>
-        _selectedConflict?.LoserTitle ?? Localizer.GetString("Sync.Conflict.Untitled");
-
-    public string WinnerSummaryText => _selectedConflict?.WinnerSummary ?? string.Empty;
-    public string LoserSummaryText => _selectedConflict?.LoserSummary ?? string.Empty;
-    public bool ConflictIsTombstone => _selectedConflict?.IsTombstoneTerminal == true;
-    public bool ConflictCanRestore => _selectedConflict?.CanRestoreLoser == true;
-    public bool ConflictCanCopy => _selectedConflict?.Conflict.ObjectType
-        is SyncObjectType.Entry or SyncObjectType.Template or SyncObjectType.Category;
-
-    /// <summary>本机/对方 labels follow who authored the loser (visual spec 11).</summary>
-    public string KeepLocalBodyText => Localizer.GetString("Sync.Conflict.KeepLocalBody");
-    public string KeepOtherBodyText => Localizer.GetString("Sync.Conflict.KeepOtherBody");
-
     public string ExpiredHeroText => Localizer.GetFormatString(
         "Sync.Expired.Hero", ExpiredItems.Count);
 
@@ -415,9 +370,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                      nameof(IsDisclosurePage), nameof(IsJoinInitializePage),
                      nameof(IsJoinEmptyPage), nameof(IsJoinMergePage),
                      nameof(IsJoinDifferentPage), nameof(IsWipeConfirmPage),
-                     nameof(IsConflictsPage), nameof(IsConflictDetailPage),
                      nameof(IsExpiredPage), nameof(IsAlignPasswordPage),
-                     nameof(IsFullTextPage),
                  })
         {
             OnPropertyChanged(name);
@@ -752,141 +705,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 .ConfigureAwait(true);
             WipePhrase = string.Empty;
             await HandleJoinResultAsync(result).ConfigureAwait(true);
-        }).ConfigureAwait(true);
-    }
-
-    // ---- commands: conflicts ----
-
-    [RelayCommand]
-    private async Task OpenConflictsAsync()
-    {
-        await RunBusyAsync(async () =>
-        {
-            await LoadConflictsAsync().ConfigureAwait(true);
-            Page = SyncPage.Conflicts;
-        }).ConfigureAwait(true);
-    }
-
-    private async Task LoadConflictsAsync()
-    {
-        var details = await _coordinator.GetConflictDetailsAsync()
-            .ConfigureAwait(true);
-        Conflicts.Clear();
-        foreach (var detail in details)
-        {
-            var loserDevice = detail.LoserIsThisDevice
-                ? Localizer.GetString("Sync.Conflicts.ThisDevice")
-                : Localizer.GetString("Sync.Conflicts.OtherDevice");
-            var winnerDevice = detail.LoserIsThisDevice
-                ? Localizer.GetString("Sync.Conflicts.OtherDevice")
-                : Localizer.GetString("Sync.Conflicts.ThisDevice");
-            Conflicts.Add(new SyncConflictItemViewModel(
-                detail,
-                detail.LoserTitle ?? Localizer.GetString("Sync.Conflict.Untitled"),
-                detail.IsTombstoneTerminal
-                    ? Localizer.GetString("Sync.Conflicts.TombstoneLine")
-                    : $"{Localizer.GetString("Sync.Conflicts.Winner")} · {winnerDevice}",
-                $"{Localizer.GetString("Sync.Conflicts.Loser")} · {loserDevice}",
-                // DetectedHlc = max(winner, loser) edit HLC; its
-                // high bits are the wall-clock millis of the
-                // latest version (S3), display-only.
-                Localizer.GetFormatString(
-                    "Sync.Conflicts.LatestVersionTime",
-                    DateTimeOffset.FromUnixTimeMilliseconds(
-                            detail.Conflict.DetectedHlc >> 16)
-                        .LocalDateTime.ToString("yyyy-MM-dd HH:mm"))));
-        }
-    }
-
-    [RelayCommand]
-    private void OpenConflict(SyncConflictItemViewModel item)
-    {
-        _selectedConflict = item.Detail;
-        ConflictChoice = 0; // default 保留本机/当前胜出 (zero-action keeps status quo)
-        Page = SyncPage.ConflictDetail;
-        OnPropertyChanged(string.Empty);
-    }
-
-    [RelayCommand]
-    private async Task ViewWinnerFullTextAsync() =>
-        await ViewFullTextAsync(loser: false).ConfigureAwait(true);
-
-    [RelayCommand]
-    private async Task ViewLoserFullTextAsync() =>
-        await ViewFullTextAsync(loser: true).ConfigureAwait(true);
-
-    private async Task ViewFullTextAsync(bool loser)
-    {
-        if (_selectedConflict is null)
-        {
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            var body = await _coordinator.GetConflictBodyAsync(
-                _selectedConflict.Conflict, loser).ConfigureAwait(true);
-            FullText = body ?? string.Empty;
-            FullTextTitle = ConflictTitleText;
-            Page = SyncPage.FullText;
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private void BackToConflictDetail() => Page = SyncPage.ConflictDetail;
-
-    [RelayCommand]
-    private async Task ConfirmConflictResolutionAsync()
-    {
-        if (_selectedConflict is null)
-        {
-            return;
-        }
-
-        var resolution = ConflictChoice switch
-        {
-            1 => SyncConflictResolution.KeepLoser,
-            2 => SyncConflictResolution.SaveLoserAsCopy,
-            _ => SyncConflictResolution.KeepCurrent,
-        };
-        await ResolveSelectedAsync(resolution).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task SaveConflictAsNewAsync() =>
-        await ResolveSelectedAsync(SyncConflictResolution.SaveLoserAsCopy)
-            .ConfigureAwait(true);
-
-    [RelayCommand]
-    private async Task DiscardConflictAsync() =>
-        await ResolveSelectedAsync(SyncConflictResolution.KeepCurrent)
-            .ConfigureAwait(true);
-
-    private async Task ResolveSelectedAsync(SyncConflictResolution resolution)
-    {
-        if (_selectedConflict is null)
-        {
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            var result = await _coordinator.ResolveConflictAsync(
-                _selectedConflict.Conflict, resolution).ConfigureAwait(true);
-            if (result?.Outcome == SyncOutcome.Completed)
-            {
-                StatusMessage = Localizer.GetString("Sync.Conflict.Done");
-                ToastRequested?.Invoke(StatusMessage);
-                _selectedConflict = null;
-                await LoadConflictsAsync().ConfigureAwait(true);
-                Page = SyncPage.Conflicts;
-            }
-            else
-            {
-                ErrorMessage = result?.Detail ?? string.Empty;
-            }
-
-            await RefreshStatusAsync().ConfigureAwait(true);
         }).ConfigureAwait(true);
     }
 

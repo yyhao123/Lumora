@@ -118,6 +118,12 @@ public static class SyncDisclosure
         new("vault-excluded", SyncDisclosureSection.Risks,
             "Sync.Disclosure.VaultExcluded",
             []),
+        // Publish-order policy (schema 2): last-sync wins,
+        // the other version is overwritten and unrecoverable.
+        // Same sentence the status page shows permanently.
+        new("publish-order-overwrite", SyncDisclosureSection.Risks,
+            "Sync.PublishOrder.Note",
+            []),
     ];
 
     /// <summary>Every DTO field accounted for, for the 对账 test.</summary>

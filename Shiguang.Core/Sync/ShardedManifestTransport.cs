@@ -7,14 +7,19 @@ namespace Shiguang.Core.Sync;
 /// against. <see cref="Merged"/> is a synthetic manifest — it is
 /// never written anywhere; each device writes only its own
 /// shard. <see cref="LoserCandidates"/> carries the non-winner
-/// authored candidates (S4) so the engine can surface conflicts
-/// a third device would otherwise never see.
+/// authored candidates (S4) so the engine can garbage-collect
+/// their version files once unreferenced.
 /// </summary>
 public sealed record ShardSet(
     IReadOnlyList<RemoteManifest> Shards,
     RemoteManifest? OwnShard,
     SyncManifest? Merged,
-    IReadOnlyList<SyncObjectDescriptor> LoserCandidates);
+    IReadOnlyList<SyncObjectDescriptor> LoserCandidates,
+    // Largest publishSeq among ALL authored descriptors,
+    // ancestor-eliminated candidates included: a new stamp
+    // must outrank every seq ever published, or an absent
+    // device's high-seq ancestor could resurrect later.
+    long MaxPublishSeq = 0);
 
 /// <summary>
 /// Sharded-tier manifest transport (plan §四, sign-off S4).
@@ -121,7 +126,13 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
         }
 
         var (merged, losers) = Merge(shards, own);
-        return new ShardSet(shards, own, merged, losers);
+        var maxSeq = shards
+            .SelectMany(shard => shard.Manifest.Descriptors
+                .Where(d => string.Equals(
+                    d.DeviceId, shard.Manifest.ShardDeviceId, StringComparison.Ordinal))
+                .Select(d => d.PublishSeq))
+            .DefaultIfEmpty(0).Max();
+        return new ShardSet(shards, own, merged, losers, maxSeq);
     }
 
     /// <summary>
@@ -165,12 +176,9 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                 }
 
                 // Same hash authored twice (converged edit
-                // republished) is one candidate, not a conflict.
-                if (list.All(c => !string.Equals(
-                        c.SemanticHash, descriptor.SemanticHash, StringComparison.Ordinal)))
-                {
-                    list.Add(descriptor);
-                }
+                // republished) collapses inside ReduceCandidates
+                // to the largest publishSeq it was stamped with.
+                list.Add(descriptor);
             }
         }
 

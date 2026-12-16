@@ -134,7 +134,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
                     .ConfigureAwait(true);
                 _syncStatusText = Localizer.GetFormatString(
                     "Mobile.Profile.WebDavStatus.On",
-                    status?.PendingCount ?? 0, status?.ConflictCount ?? 0);
+                    status?.PendingCount ?? 0);
             }
         }
         catch (Exception ex)

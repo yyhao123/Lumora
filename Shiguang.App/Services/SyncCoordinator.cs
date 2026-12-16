@@ -62,7 +62,7 @@ public sealed class SyncCoordinator : IDisposable
     public event EventHandler? StateChanged;
 
     /// <summary>
-    /// Raised after a sync round / join / adjudication applied
+    /// Raised after a sync round / join applied
     /// changes to the local store (pulled entries, tombstones,
     /// categories, templates, settings). Shells subscribe to
     /// reload diary surfaces — list, statistics, category/tag
@@ -329,13 +329,11 @@ public sealed class SyncCoordinator : IDisposable
             return await engine.GetStatusAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        // Not configured: pending/conflict counts still show
-        // (M14 locked display uses the same numbers).
+        // Not configured: the pending count still shows
+        // (M14 locked display uses the same number).
         return new SyncStatus(
             PendingCount: await _store.PendingCountAsync(cancellationToken)
                 .ConfigureAwait(false),
-            ConflictCount: (await _store.LoadConflictsAsync(cancellationToken)
-                .ConfigureAwait(false)).Count,
             LastSyncAt: null, BackoffUntil: null, WaitingForBudget: false,
             RequestsInWindow: 0, UploadedBytesThisMonth: 0,
             MissingAttachments: [],
@@ -344,7 +342,7 @@ public sealed class SyncCoordinator : IDisposable
             DeviceId: null, LibraryId: null, Mode: null);
     }
 
-    // ---- engine delegations for the wizard/adjudication UI ----
+    // ---- engine delegations for the wizard UI ----
 
     public async Task<SyncJoinAssessment?> AssessJoinAsync(
         CancellationToken cancellationToken = default)
@@ -447,60 +445,6 @@ public sealed class SyncCoordinator : IDisposable
             .ConfigureAwait(false);
         LastResult = result;
         Notify();
-        return result;
-    }
-
-    public async Task<IReadOnlyList<SyncConflictDetail>> GetConflictDetailsAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        return engine is null
-            ? []
-            : await engine.GetConflictDetailsAsync(cancellationToken)
-                .ConfigureAwait(false);
-    }
-
-    public async Task<string?> GetConflictBodyAsync(
-        SyncConflictRecord conflict, bool loser,
-        CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
-        {
-            return null;
-        }
-
-        return loser
-            ? await engine.GetConflictLoserBodyAsync(conflict, cancellationToken)
-                .ConfigureAwait(false)
-            : await engine.GetConflictWinnerBodyAsync(conflict, cancellationToken)
-                .ConfigureAwait(false);
-    }
-
-    public async Task<SyncResult?> ResolveConflictAsync(
-        SyncConflictRecord conflict, SyncConflictResolution resolution,
-        CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
-        {
-            return null;
-        }
-
-        var result = await engine.ResolveConflictAsync(
-            conflict, resolution, cancellationToken).ConfigureAwait(false);
-        Notify();
-        if (result.Outcome == SyncOutcome.Completed)
-        {
-            LocalDataChanged?.Invoke(this, EventArgs.Empty);
-        }
-        if (result.Outcome == SyncOutcome.Completed && IsEnabled)
-        {
-            // Push the adjudication (new version / copy) right away.
-            await SyncNowAsync(SyncTrigger.Manual, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
         return result;
     }
 
