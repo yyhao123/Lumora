@@ -533,16 +533,16 @@ public sealed class SyncB3Tests
             await b.Session.UnlockAsync("brand new password"));
     }
 
-    // ---- conflicts ----
+    // ---- publish-order overwrite (no conflict UI) ----
 
-    private async Task<(Device A, Device B, DiaryEntry Entry)> CreateConflictAsync(
-        FakeWebDavServer server)
+    [Fact]
+    public async Task BothEdit_LaterSyncWins_NoConflictAnywhere()
     {
-        var a = await CreateInitializedAsync(server);
-        var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
         await b.ConfigureWizardAsync();
         await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
-        var entry = (await a.Diary.ListAsync())[0];
 
         var aEntry = (await a.Diary.ListAsync())[0];
         aEntry.Content = "<p>A 版本</p>";
@@ -552,73 +552,21 @@ public sealed class SyncB3Tests
         var bEntry = (await b.Diary.ListAsync())[0];
         bEntry.Content = "<p>B 版本</p>";
         await b.Diary.SaveAsync(bEntry);
-        var result = await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
-        Assert.Equal(1, result!.Conflicts);
-        return (a, b, entry);
-    }
-
-    [Fact]
-    public async Task Conflict_KeepLoser_PushesNewVersionToOtherDevice()
-    {
-        var server = new FakeWebDavServer();
-        var (a, b, _) = await CreateConflictAsync(server);
-        using var _a = a;
-        using var _b = b;
-
-        await b.ViewModel.OpenConflictsCommand.ExecuteAsync(null);
-        var item = Assert.Single(b.ViewModel.Conflicts);
-        Assert.Equal("第一篇", item.Title); // loser title plaintext first
-        b.ViewModel.OpenConflictCommand.Execute(item);
-        Assert.Equal(SyncPage.ConflictDetail, b.ViewModel.Page);
-        Assert.Contains("版本", b.ViewModel.LoserSummaryText);
-        Assert.Contains("版本", b.ViewModel.WinnerSummaryText);
-
-        var loserBody = item.Detail.LoserIsThisDevice ? "B 版本" : "A 版本";
-        b.ViewModel.ConflictChoice = 1; // 保留对方/输家
-        await b.ViewModel.ConfirmConflictResolutionCommand.ExecuteAsync(null);
-        Assert.Equal(SyncPage.Conflicts, b.ViewModel.Page);
-        Assert.Empty(b.ViewModel.Conflicts);
-
+        // B syncs later: B wins silently, nothing to adjudicate.
+        await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
         await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
-        var aEntry = Assert.Single(await a.Diary.ListAsync());
-        Assert.Contains(loserBody, aEntry.Content);
-        var bEntry = Assert.Single(await b.Diary.ListAsync());
-        Assert.Contains(loserBody, bEntry.Content);
-    }
 
-    [Fact]
-    public async Task Conflict_SaveCopy_NewIdReEncrypted()
-    {
-        var server = new FakeWebDavServer();
-        var (a, b, entry) = await CreateConflictAsync(server);
-        using var _a = a;
-        using var _b = b;
-
-        await b.ViewModel.OpenConflictsCommand.ExecuteAsync(null);
-        var item = Assert.Single(b.ViewModel.Conflicts);
-        b.ViewModel.OpenConflictCommand.Execute(item);
-        b.ViewModel.ConflictChoice = 2; // 两份都留 · 副本
-        await b.ViewModel.ConfirmConflictResolutionCommand.ExecuteAsync(null);
-        Assert.True(b.ViewModel.ErrorMessage.Length == 0, b.ViewModel.ErrorMessage);
-
-        var entries = await b.Diary.ListAsync();
-        var inventory = await b.Store.GetLocalInventoryAsync();
-        Assert.True(entries.Count == 2,
-            $"entries={entries.Count} inventory={inventory} page={b.ViewModel.Page} status={b.ViewModel.StatusMessage}");
-        Assert.Contains(entries, e => e.Id == entry.Id);
-        var copy = entries.Single(e => e.Id != entry.Id);
-        Assert.Contains("版本", copy.Content);
-
-        // The copy syncs as its own object to A.
-        var aSync = await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Contains("B 版本", Assert.Single(await a.Diary.ListAsync()).Content);
+        Assert.Contains("B 版本", Assert.Single(await b.Diary.ListAsync()).Content);
+        Assert.Empty(await a.Store.LoadConflictsAsync());
+        Assert.Empty(await b.Store.LoadConflictsAsync());
         var manifest = SyncManifestCodec.Deserialize(
             server.ReadRaw(SyncLayout.ManifestPath)!);
-        Assert.True((await a.Diary.ListAsync()).Count == 2,
-            $"aSync={aSync?.Outcome} {aSync?.Detail} manifestEntries={manifest.Descriptors.Count(d => d.ObjectType == SyncObjectType.Entry)} bLast={b.Coordinator.LastResult?.Outcome} {b.Coordinator.LastResult?.Detail}");
+        Assert.Empty(manifest.Conflicts);
     }
 
     [Fact]
-    public async Task Conflict_TombstoneTerminal_SaveAsNewOnly()
+    public async Task Tombstone_BeatsLaterPublishedEdit_NeverResurrects()
     {
         var server = new FakeWebDavServer();
         using var a = await CreateInitializedAsync(server);
@@ -631,22 +579,19 @@ public sealed class SyncB3Tests
         await a.Diary.DeletePermanentlyAsync(entry.Id);
         await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
 
+        // B edits offline and syncs after the deletion: the
+        // tombstone is terminal, the edit is overwritten.
         var bEntry = (await b.Diary.ListAsync())[0];
-        bEntry.Content = "<p>离线编辑保留</p>";
+        bEntry.Content = "<p>离线编辑</p>";
         await b.Diary.SaveAsync(bEntry);
         await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
-        Assert.Empty(await b.Diary.ListAsync()); // tombstone applied
+        Assert.Empty(await b.Diary.ListAsync());
+        Assert.Empty(await b.Store.LoadConflictsAsync());
 
-        await b.ViewModel.OpenConflictsCommand.ExecuteAsync(null);
-        var item = Assert.Single(b.ViewModel.Conflicts);
-        Assert.True(item.Detail.IsTombstoneTerminal);
-        b.ViewModel.OpenConflictCommand.Execute(item);
-        Assert.True(b.ViewModel.ConflictIsTombstone);
-
-        await b.ViewModel.SaveConflictAsNewCommand.ExecuteAsync(null);
-        var saved = Assert.Single(await b.Diary.ListAsync());
-        Assert.NotEqual(entry.Id, saved.Id);
-        Assert.Contains("离线编辑保留", saved.Content);
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Empty(await a.Diary.ListAsync());
+        Assert.Empty(await b.Diary.ListAsync());
     }
 
     // ---- expired device UI ----

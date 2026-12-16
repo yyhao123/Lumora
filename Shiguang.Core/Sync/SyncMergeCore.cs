@@ -92,21 +92,27 @@ public static class SyncMergeCore
     }
 
     /// <summary>
-    /// Conflict total order (freeze 4/S3): compare
-    /// (editHlc numeric, deviceId ordinal, semanticHash ordinal);
-    /// the larger wins. A pure function of the two descriptors —
-    /// arrival order cannot change the outcome, any device
-    /// computes the same winner, and a third device joining later
-    /// still converges.
+    /// Publish-order adjudication (schema 2, user ruling:
+    /// last-sync wins, loser overwritten, no manual conflict
+    /// handling): compare (publishSeq numeric, deviceId
+    /// ordinal, semanticHash ordinal); the larger wins.
+    /// publishSeq is stamped at first publish, so the version
+    /// that entered sync later outranks the earlier one
+    /// regardless of edit time. A pure function of the two
+    /// descriptors — arrival order cannot change the outcome,
+    /// any device computes the same winner, and a third
+    /// device joining later still converges. Concurrent
+    /// first publishes may share a seq; deviceId breaks the
+    /// tie deterministically.
     /// </summary>
     public static int CompareVersions(SyncObjectDescriptor left, SyncObjectDescriptor right)
     {
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
-        var byHlc = left.EditHlc.CompareTo(right.EditHlc);
-        if (byHlc != 0)
+        var bySeq = left.PublishSeq.CompareTo(right.PublishSeq);
+        if (bySeq != 0)
         {
-            return byHlc;
+            return bySeq;
         }
 
         var byDevice = string.CompareOrdinal(left.DeviceId, right.DeviceId);
@@ -115,15 +121,16 @@ public static class SyncMergeCore
             : string.CompareOrdinal(left.SemanticHash, right.SemanticHash);
     }
 
-    /// <summary>The total-order winner of two conflicting versions; the loser is retained as a conflict record.</summary>
+    /// <summary>The publish-order winner of two versions; the loser is overwritten and garbage-collected, never retained.</summary>
     public static SyncObjectDescriptor Winner(SyncObjectDescriptor left, SyncObjectDescriptor right) =>
         CompareVersions(left, right) >= 0 ? left : right;
 
     /// <summary>
     /// Terminal-tombstone check (S3/M9): when a tombstone exists
-    /// for the object's id, no descriptor version — however new
-    /// its hlc — resurrects it. Concurrent edits survive only as
-    /// conflict records the user can save-as-new under a fresh id.
+    /// for the object's id, no descriptor version — however
+    /// large its publishSeq — resurrects it. A concurrent edit
+    /// published later is overwritten by the deletion, like
+    /// any other losing version.
     /// </summary>
     public static bool IsTerminallyDeleted(
         string objectType, string objectId, IEnumerable<SyncTombstoneRecord> tombstones)
@@ -190,14 +197,20 @@ public static class SyncMergeCore
     }
 
     /// <summary>
-    /// Sharded-mode candidate reduction (S4): descriptors for one
-    /// object are collected from every shard's authored set; the
-    /// remote R entering the three-way compare is the total-order
-    /// maximum, and every other candidate that is neither the
-    /// baseline nor an ancestor of R (parentHash chain plus the
-    /// declared ancestor chain) is a conflict loser. Central
-    /// mode produces a single candidate and this reduces to the
-    /// identity.
+    /// Sharded-mode candidate reduction (S4 + publish order):
+    /// descriptors for one object are collected from every
+    /// shard's authored set. Same-hash copies collapse to the
+    /// largest publishSeq. Ancestors are eliminated first — a
+    /// candidate whose hash sits in another candidate's
+    /// ancestor chain (parentHash walk plus declared chain)
+    /// can never win, however large its seq, so a late
+    /// republication of an old ancestor cannot roll back its
+    /// descendant. Among the survivors the publish-order
+    /// maximum is the remote R; the rest are losers (baseline
+    /// excluded — it is an ancestor in effect). Losers are
+    /// overwritten and GC'd, never surfaced to the user.
+    /// Central mode produces a single candidate and this
+    /// reduces to the identity.
     /// </summary>
     public static ShardCandidateReduction ReduceCandidates(
         IReadOnlyList<SyncObjectDescriptor> candidates, string? baselineHash)
@@ -208,40 +221,130 @@ public static class SyncMergeCore
             return new ShardCandidateReduction(null, []);
         }
 
-        var remote = candidates.Aggregate(Winner);
-        var ancestors = new HashSet<string>(StringComparer.Ordinal);
-        var byHash = candidates
+        // Same hash published by several devices: one version,
+        // the largest seq it was ever stamped with, and the
+        // union of every copy's ancestor knowledge (folding
+        // must not lose chain information).
+        var distinct = candidates
             .GroupBy(c => c.SemanticHash, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        // Declared ancestor chain of the winner, plus the
-        // parentHash walk through whatever candidates remain.
-        foreach (var ancestor in AncestorHashes(remote))
-        {
-            ancestors.Add(ancestor);
-        }
-
-        var cursor = remote;
-        while (cursor.ParentHash is { } parent && ancestors.Add(parent))
-        {
-            if (!byHash.TryGetValue(parent, out var parentDescriptor))
+            .Select(g =>
             {
-                break;
-            }
+                var copies = g.ToList();
+                var best = copies.Aggregate(Winner);
+                if (copies.Count == 1)
+                {
+                    return best;
+                }
 
-            foreach (var ancestor in AncestorHashes(parentDescriptor))
+                var chain = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var copy in copies)
+                {
+                    if (copy.ParentHash is not null
+                        && !string.Equals(copy.ParentHash, best.ParentHash,
+                            StringComparison.Ordinal))
+                    {
+                        chain.Add(copy.ParentHash);
+                    }
+
+                    foreach (var ancestor in AncestorHashes(copy))
+                    {
+                        chain.Add(ancestor);
+                    }
+                }
+
+                chain.Remove(best.SemanticHash);
+                if (chain.Count == 0)
+                {
+                    return best;
+                }
+
+                var extension = best.ExtensionData is null
+                    ? new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                    : new Dictionary<string, JsonElement>(
+                        best.ExtensionData, StringComparer.Ordinal);
+                extension[AncestorChainExtensionKey] =
+                    JsonSerializer.SerializeToElement(
+                        chain.OrderBy(h => h, StringComparer.Ordinal).ToList(),
+                        SyncJsonContext.Default.ListString);
+                return best with { ExtensionData = extension };
+            })
+            .ToList();
+        var byHash = distinct.ToDictionary(
+            c => c.SemanticHash, StringComparer.Ordinal);
+
+        HashSet<string> AncestorSet(SyncObjectDescriptor descriptor)
+        {
+            var ancestors = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var ancestor in AncestorHashes(descriptor))
             {
                 ancestors.Add(ancestor);
             }
 
-            cursor = parentDescriptor;
+            var cursor = descriptor;
+            while (cursor.ParentHash is { } parent && ancestors.Add(parent))
+            {
+                if (!byHash.TryGetValue(parent, out var parentDescriptor))
+                {
+                    break;
+                }
+
+                foreach (var ancestor in AncestorHashes(parentDescriptor))
+                {
+                    ancestors.Add(ancestor);
+                }
+
+                cursor = parentDescriptor;
+            }
+
+            ancestors.Remove(descriptor.SemanticHash);
+            return ancestors;
         }
 
-        var losers = candidates
+        var ancestorSets = distinct.ToDictionary(
+            c => c.SemanticHash, AncestorSet, StringComparer.Ordinal);
+        // Strict ancestor elimination: c is eliminated only
+        // when some other candidate descends from c without c
+        // also claiming descent from it. A deliberate revert
+        // (its chain contains the version it reverted) and
+        // that version eliminate each other under the naive
+        // rule, letting an earlier-published third branch win
+        // over the last-sync revert; cycle members must stay
+        // in the publish-order comparison.
+        var survivors = distinct
+            .Where(c => !distinct.Any(other =>
+                !string.Equals(other.SemanticHash, c.SemanticHash, StringComparison.Ordinal)
+                && ancestorSets[other.SemanticHash].Contains(c.SemanticHash)
+                && !ancestorSets[c.SemanticHash].Contains(other.SemanticHash)))
+            .ToList();
+        if (survivors.Count == 0)
+        {
+            // Ancestor cycle (corrupt chains): fall back to the
+            // plain publish-order maximum over all candidates.
+            survivors = distinct;
+        }
+
+        var remote = survivors.Aggregate(Winner);
+        var losers = survivors
             .Where(c => !string.Equals(c.SemanticHash, remote.SemanticHash, StringComparison.Ordinal)
-                && !string.Equals(c.SemanticHash, baselineHash, StringComparison.Ordinal)
-                && !ancestors.Contains(c.SemanticHash))
+                && !string.Equals(c.SemanticHash, baselineHash, StringComparison.Ordinal))
             .ToList();
         return new ShardCandidateReduction(remote, losers);
+    }
+
+    /// <summary>
+    /// True when <paramref name="hash"/> is a declared ancestor
+    /// of <paramref name="descriptor"/> (parent hash or the
+    /// stamped ancestor chain). The engine uses this before
+    /// stamping a local version: an ancestor republished late
+    /// must pull its descendant, not outrank it by seq.
+    /// </summary>
+    public static bool IsAncestorOf(string? hash, SyncObjectDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        return hash is not null
+            && !string.Equals(hash, descriptor.SemanticHash, StringComparison.Ordinal)
+            && (string.Equals(hash, descriptor.ParentHash, StringComparison.Ordinal)
+                || AncestorHashes(descriptor).Contains(hash, StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -285,7 +388,7 @@ public static class SyncMergeCore
     }
 }
 
-/// <summary>Result of <see cref="SyncMergeCore.ReduceCandidates"/>: the remote winner plus conflict losers.</summary>
+/// <summary>Result of <see cref="SyncMergeCore.ReduceCandidates"/>: the remote winner plus overwritten losers.</summary>
 public sealed record ShardCandidateReduction(
     SyncObjectDescriptor? Remote,
     IReadOnlyList<SyncObjectDescriptor> Losers);

@@ -2770,9 +2770,6 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Sync.Status.Pending" xml:space="preserve">
     <value>{0} pending</value>
   </data>
-  <data name="Sync.Status.Conflicts" xml:space="preserve">
-    <value>{0} conflicts</value>
-  </data>
   <data name="Sync.Status.LastSync" xml:space="preserve">
     <value>Last synced {0}</value>
   </data>
@@ -2787,6 +2784,9 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Sync.Status.TriggerLine" xml:space="preserve">
     <value>On app open/close, debounced after edits, manual · unlocked only · no polling</value>
+  </data>
+  <data name="Sync.PublishOrder.Note" xml:space="preserve">
+    <value>If two devices edit the same entry, the one that syncs later wins; the other version is overwritten and cannot be recovered.</value>
   </data>
   <data name="Sync.Status.SyncNow" xml:space="preserve">
     <value>Sync now</value>
@@ -3169,98 +3169,8 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Sync.Wipe.Back" xml:space="preserve">
     <value>Back, don't clear</value>
   </data>
-  <data name="Sync.Conflicts.Title" xml:space="preserve">
-    <value>Conflicts</value>
-  </data>
-  <data name="Sync.Conflicts.Intro" xml:space="preserve">
-    <value>The winning version is in your diary and the other is fully retained; nothing is lost before you adjudicate.</value>
-  </data>
-  <data name="Sync.Conflicts.Empty" xml:space="preserve">
-    <value>No conflicts awaiting adjudication.</value>
-  </data>
-  <data name="Sync.Conflicts.Winner" xml:space="preserve">
-    <value>Winner</value>
-  </data>
-  <data name="Sync.Conflicts.Loser" xml:space="preserve">
-    <value>Other version</value>
-  </data>
-  <data name="Sync.Conflicts.LatestVersionTime" xml:space="preserve">
-    <value>Latest version {0}</value>
-  </data>
-  <data name="Sync.Conflicts.ThisDevice" xml:space="preserve">
-    <value>This device</value>
-  </data>
-  <data name="Sync.Conflicts.OtherDevice" xml:space="preserve">
-    <value>Another device</value>
-  </data>
-  <data name="Sync.Conflicts.Adjudicate" xml:space="preserve">
-    <value>Adjudicate ›</value>
-  </data>
-  <data name="Sync.Conflicts.TombstoneChip" xml:space="preserve">
-    <value>Permanently deleted</value>
-  </data>
-  <data name="Sync.Conflicts.TombstoneLine" xml:space="preserve">
-    <value>Permanently deleted elsewhere / edited offline here</value>
-  </data>
-  <data name="Sync.Conflicts.ClockNote" xml:space="preserve">
-    <value>Clock skew can make the actually-later edit lose; the losing version is always retained and recoverable here.</value>
-  </data>
-  <data name="Sync.Conflict.Title" xml:space="preserve">
-    <value>Adjudicate conflict</value>
-  </data>
-  <data name="Sync.Conflict.SummaryNote" xml:space="preserve">
-    <value>Paragraph summaries of both versions (tap to decrypt the full text locally)</value>
-  </data>
-  <data name="Sync.Conflict.CurrentWinner" xml:space="preserve">
-    <value>Current winner</value>
-  </data>
-  <data name="Sync.Conflict.OtherVersion" xml:space="preserve">
-    <value>Other version</value>
-  </data>
-  <data name="Sync.Conflict.ViewFull" xml:space="preserve">
-    <value>View full text ›</value>
-  </data>
-  <data name="Sync.Conflict.HowTo" xml:space="preserve">
-    <value>How to resolve</value>
-  </data>
-  <data name="Sync.Conflict.KeepLocal" xml:space="preserve">
-    <value>Keep this device's</value>
-  </data>
-  <data name="Sync.Conflict.KeepLocalBody" xml:space="preserve">
-    <value>Keep the current winner; the other version moves to the resolved record, recoverable for 90 days.</value>
-  </data>
-  <data name="Sync.Conflict.KeepOther" xml:space="preserve">
-    <value>Keep the other</value>
-  </data>
-  <data name="Sync.Conflict.KeepOtherBody" xml:space="preserve">
-    <value>Push the other version as a new version; this device's version is likewise kept in the resolved record.</value>
-  </data>
-  <data name="Sync.Conflict.KeepCopy" xml:space="preserve">
-    <value>Keep both · copy</value>
-  </data>
-  <data name="Sync.Conflict.KeepCopyBody" xml:space="preserve">
-    <value>Save the other version as a new entry (fresh id, decrypted and re-encrypted); both coexist.</value>
-  </data>
-  <data name="Sync.Conflict.Confirm" xml:space="preserve">
-    <value>Confirm resolution</value>
-  </data>
-  <data name="Sync.Conflict.SaveAsNew" xml:space="preserve">
-    <value>Save as new entry</value>
-  </data>
-  <data name="Sync.Conflict.Discard" xml:space="preserve">
-    <value>Discard this version</value>
-  </data>
-  <data name="Sync.Conflict.TombstoneBody" xml:space="preserve">
-    <value>This entry was permanently deleted on another device; your offline-edited version is retained here. It can only be saved as a new entry or discarded, never restored as the original.</value>
-  </data>
-  <data name="Sync.Conflict.FullText" xml:space="preserve">
-    <value>Full text (decrypted locally)</value>
-  </data>
   <data name="Sync.Conflict.Untitled" xml:space="preserve">
     <value>(untitled)</value>
-  </data>
-  <data name="Sync.Conflict.Done" xml:space="preserve">
-    <value>Resolved; takes effect after sync.</value>
   </data>
   <data name="Sync.Expired.Title" xml:space="preserve">
     <value>Baseline rebuild confirmation</value>
@@ -3356,7 +3266,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Cancel</value>
   </data>
   <data name="Mobile.Profile.WebDavStatus.On" xml:space="preserve">
-    <value>On · {0} pending · {1} conflicts</value>
+    <value>On · {0} pending</value>
   </data>
   <data name="Mobile.Profile.WebDavStatus.Off" xml:space="preserve">
     <value>Configured · off</value>

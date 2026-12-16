@@ -2770,9 +2770,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Status.Pending" xml:space="preserve">
     <value>待同步 {0} 项</value>
   </data>
-  <data name="Sync.Status.Conflicts" xml:space="preserve">
-    <value>冲突 {0} 条</value>
-  </data>
   <data name="Sync.Status.LastSync" xml:space="preserve">
     <value>上次同步 {0}</value>
   </data>
@@ -2787,6 +2784,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Sync.Status.TriggerLine" xml:space="preserve">
     <value>打开/关闭 App、编辑后防抖、手动 · 仅解锁后 · 不轮询</value>
+  </data>
+  <data name="Sync.PublishOrder.Note" xml:space="preserve">
+    <value>两台设备同时改同一篇时，以后同步的那台为准，另一版会被覆盖且无法恢复。</value>
   </data>
   <data name="Sync.Status.SyncNow" xml:space="preserve">
     <value>立即同步</value>
@@ -3169,98 +3169,8 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Wipe.Back" xml:space="preserve">
     <value>返回，不清空</value>
   </data>
-  <data name="Sync.Conflicts.Title" xml:space="preserve">
-    <value>冲突列表</value>
-  </data>
-  <data name="Sync.Conflicts.Intro" xml:space="preserve">
-    <value>胜出版本已在日记中，另一版本完整保留；裁决前内容零丢失。</value>
-  </data>
-  <data name="Sync.Conflicts.Empty" xml:space="preserve">
-    <value>没有待裁决的冲突。</value>
-  </data>
-  <data name="Sync.Conflicts.Winner" xml:space="preserve">
-    <value>胜出方</value>
-  </data>
-  <data name="Sync.Conflicts.Loser" xml:space="preserve">
-    <value>另一方</value>
-  </data>
-  <data name="Sync.Conflicts.LatestVersionTime" xml:space="preserve">
-    <value>最新版本 {0}</value>
-  </data>
-  <data name="Sync.Conflicts.ThisDevice" xml:space="preserve">
-    <value>本机</value>
-  </data>
-  <data name="Sync.Conflicts.OtherDevice" xml:space="preserve">
-    <value>其他设备</value>
-  </data>
-  <data name="Sync.Conflicts.Adjudicate" xml:space="preserve">
-    <value>裁决 ›</value>
-  </data>
-  <data name="Sync.Conflicts.TombstoneChip" xml:space="preserve">
-    <value>删除终局</value>
-  </data>
-  <data name="Sync.Conflicts.TombstoneLine" xml:space="preserve">
-    <value>他端已彻底删除 / 本机离线编辑</value>
-  </data>
-  <data name="Sync.Conflicts.ClockNote" xml:space="preserve">
-    <value>时钟偏差可能让实际更晚的编辑落败；落败版本永远保留，可在裁决中找回。</value>
-  </data>
-  <data name="Sync.Conflict.Title" xml:space="preserve">
-    <value>冲突裁决</value>
-  </data>
-  <data name="Sync.Conflict.SummaryNote" xml:space="preserve">
-    <value>两版本段落摘要（正文点开本地解密）</value>
-  </data>
-  <data name="Sync.Conflict.CurrentWinner" xml:space="preserve">
-    <value>当前胜出</value>
-  </data>
-  <data name="Sync.Conflict.OtherVersion" xml:space="preserve">
-    <value>另一版本</value>
-  </data>
-  <data name="Sync.Conflict.ViewFull" xml:space="preserve">
-    <value>查看全文 ›</value>
-  </data>
-  <data name="Sync.Conflict.HowTo" xml:space="preserve">
-    <value>如何处理</value>
-  </data>
-  <data name="Sync.Conflict.KeepLocal" xml:space="preserve">
-    <value>保留本机</value>
-  </data>
-  <data name="Sync.Conflict.KeepLocalBody" xml:space="preserve">
-    <value>维持当前胜出方；对方版本移入已裁决记录，90 天内可找回。</value>
-  </data>
-  <data name="Sync.Conflict.KeepOther" xml:space="preserve">
-    <value>保留对方</value>
-  </data>
-  <data name="Sync.Conflict.KeepOtherBody" xml:space="preserve">
-    <value>以对方版本生成新版本推送；本机版本同样留已裁决记录。</value>
-  </data>
-  <data name="Sync.Conflict.KeepCopy" xml:space="preserve">
-    <value>两份都留 · 副本</value>
-  </data>
-  <data name="Sync.Conflict.KeepCopyBody" xml:space="preserve">
-    <value>另一版本另存为新篇（新标识、解密后重新加密），两篇并存。</value>
-  </data>
-  <data name="Sync.Conflict.Confirm" xml:space="preserve">
-    <value>确认裁决</value>
-  </data>
-  <data name="Sync.Conflict.SaveAsNew" xml:space="preserve">
-    <value>另存为新篇</value>
-  </data>
-  <data name="Sync.Conflict.Discard" xml:space="preserve">
-    <value>放弃此版本</value>
-  </data>
-  <data name="Sync.Conflict.TombstoneBody" xml:space="preserve">
-    <value>此篇已被其他设备彻底删除，本机离线编辑的版本保留在此。只能另存为新篇或放弃，不能恢复原篇。</value>
-  </data>
-  <data name="Sync.Conflict.FullText" xml:space="preserve">
-    <value>全文（本地解密）</value>
-  </data>
   <data name="Sync.Conflict.Untitled" xml:space="preserve">
     <value>（无标题）</value>
-  </data>
-  <data name="Sync.Conflict.Done" xml:space="preserve">
-    <value>已裁决，同步后生效。</value>
   </data>
   <data name="Sync.Expired.Title" xml:space="preserve">
     <value>基线重建确认</value>
@@ -3356,7 +3266,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>取消</value>
   </data>
   <data name="Mobile.Profile.WebDavStatus.On" xml:space="preserve">
-    <value>已开启 · 待同步 {0} 项 · 冲突 {1} 条</value>
+    <value>已开启 · 待同步 {0} 项</value>
   </data>
   <data name="Mobile.Profile.WebDavStatus.Off" xml:space="preserve">
     <value>已配置 · 已关闭</value>

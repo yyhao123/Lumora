@@ -175,7 +175,7 @@ public sealed class SyncShardedTests
     }
 
     [Fact]
-    public async Task ConcurrentEdits_ConvergeWithConflict_LoserRetained_ResolutionPropagates()
+    public async Task ConcurrentEdits_LastSyncWins_LoserOverwrittenAndCollected()
     {
         var server = NutstoreLikeServer();
         var (a, b) = await CreateShardedPairAsync(server);
@@ -194,48 +194,38 @@ public sealed class SyncShardedTests
         bEntry.Content = "<p>B 版</p>";
         await b.Diary.SaveAsync(bEntry);
 
-        // Both write their own shard; neither overwrites the other.
+        // A syncs first, B syncs later: publish order makes
+        // B's version win on both devices, no conflict is
+        // recorded anywhere, and A's losing version file is
+        // garbage-collected once A rewrites its shard.
         await a.SyncAsync();
-        var bResult = await b.SyncAsync();
+        var aId = await a.DeviceIdAsync();
+        var aHash = ReadShard(server, aId).Descriptors
+            .Single(d => d.ObjectId == entry.Id.ToString("D")).SemanticHash;
+        Assert.True(server.Exists(SyncLayout.EntryVersionPath(entry.Id, aHash)));
+
+        await b.SyncAsync();
+        Assert.Equal("<p>B 版</p>", (await b.Diary.ListAsync())[0].Content);
         await a.SyncAsync();
         await b.SyncAsync();
 
-        var aFinal = (await a.Diary.ListAsync())[0].Content;
-        var bFinal = (await b.Diary.ListAsync())[0].Content;
-        Assert.Equal(aFinal, bFinal);
-        Assert.True(aFinal is "<p>A 版</p>" or "<p>B 版</p>");
-
-        var aConflicts = await a.Store.LoadConflictsAsync();
-        var bConflicts = await b.Store.LoadConflictsAsync();
-        Assert.Single(aConflicts);
-        Assert.Single(bConflicts);
-        var conflict = aConflicts[0];
-        Assert.True(server.Exists(
-            SyncLayout.EntryVersionPath(entry.Id, conflict.LoserHash)),
-            "loser version file retained");
+        Assert.Equal("<p>B 版</p>", (await a.Diary.ListAsync())[0].Content);
+        Assert.Equal("<p>B 版</p>", (await b.Diary.ListAsync())[0].Content);
+        Assert.Empty(await a.Store.LoadConflictsAsync());
+        Assert.Empty(await b.Store.LoadConflictsAsync());
+        Assert.False(server.Exists(SyncLayout.EntryVersionPath(entry.Id, aHash)),
+            "loser version file collected");
 
         // Each shard still carries only its author's descriptors.
-        var aId = await a.DeviceIdAsync();
         var bId = await b.DeviceIdAsync();
         Assert.All(ReadShard(server, aId).Descriptors,
             d => Assert.Equal(aId, d.DeviceId));
         Assert.All(ReadShard(server, bId).Descriptors,
             d => Assert.Equal(bId, d.DeviceId));
-
-        // Resolution on A propagates; B stops re-reporting.
-        var resolved = await a.Engine.ResolveConflictAsync(
-            conflict, SyncConflictResolution.KeepCurrent);
-        Assert.Equal(SyncOutcome.Completed, resolved.Outcome);
-        await a.SyncAsync();
-        await b.SyncAsync();
-        Assert.Empty(await a.Store.LoadConflictsAsync());
-        Assert.Empty(await b.Store.LoadConflictsAsync());
-        Assert.Equal(aFinal, (await b.Diary.ListAsync())[0].Content);
-        _ = bResult;
     }
 
     [Fact]
-    public async Task Tombstone_Propagates_NeverResurrects_GcKeepsConflictLoser()
+    public async Task Tombstone_Propagates_NeverResurrects_GcCollectsVersionFile()
     {
         var server = NutstoreLikeServer();
         var (a, b) = await CreateShardedPairAsync(server);
@@ -311,8 +301,7 @@ public sealed class SyncShardedTests
             var entry = (await b.Diary.ListAsync())[0];
             entry.Content = $"<p>v{version}</p>";
             await b.Diary.SaveAsync(entry);
-            var result = await b.SyncAsync();
-            Assert.Equal(0, result.Conflicts);
+            await b.SyncAsync();
         }
 
         Assert.Empty(await b.Store.LoadConflictsAsync());

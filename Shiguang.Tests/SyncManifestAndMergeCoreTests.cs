@@ -16,13 +16,15 @@ public sealed class SyncManifestAndMergeCoreTests
     private static byte[] SyncKey() => SyncKeyDerivation.DeriveSyncKey(DiaryKey());
 
     private static SyncObjectDescriptor Descriptor(
-        string type, string id, string hash, long hlc = 100, string device = "dev-a") => new()
+        string type, string id, string hash, long hlc = 100, string device = "dev-a",
+        long seq = 0) => new()
     {
         ObjectType = type,
         ObjectId = id,
         SemanticHash = hash,
         DeviceId = device,
         EditHlc = hlc,
+        PublishSeq = seq,
         DisplayUpdatedAt = "2026-12-14T00:00:00.0000000Z",
     };
 
@@ -358,19 +360,27 @@ public sealed class SyncManifestAndMergeCoreTests
         Assert.Equal(expected, SyncMergeCore.Classify(local, baseline, remote));
 
     [Fact]
-    public void MergeCore_TotalOrderIsArrivalIndependent()
+    public void MergeCore_PublishOrderIsArrivalIndependent()
     {
-        var older = Descriptor(SyncObjectType.Entry, "id", "hash-a", hlc: 100, device: "dev-b");
-        var newer = Descriptor(SyncObjectType.Entry, "id", "hash-b", hlc: 101, device: "dev-a");
-        Assert.Same(newer, SyncMergeCore.Winner(older, newer));
-        Assert.Same(newer, SyncMergeCore.Winner(newer, older));
+        // Later publish wins even when it was edited earlier:
+        // edit HLC no longer adjudicates.
+        var editedLaterPublishedFirst = Descriptor(
+            SyncObjectType.Entry, "id", "hash-a", hlc: 999, device: "dev-b", seq: 5);
+        var editedEarlierPublishedLater = Descriptor(
+            SyncObjectType.Entry, "id", "hash-b", hlc: 100, device: "dev-a", seq: 6);
+        Assert.Same(editedEarlierPublishedLater,
+            SyncMergeCore.Winner(editedLaterPublishedFirst, editedEarlierPublishedLater));
+        Assert.Same(editedEarlierPublishedLater,
+            SyncMergeCore.Winner(editedEarlierPublishedLater, editedLaterPublishedFirst));
 
-        // Tie on hlc: deviceId ordinal, then hash ordinal (S3).
-        var devA = Descriptor(SyncObjectType.Entry, "id", "hash-z", hlc: 100, device: "dev-a");
-        var devB = Descriptor(SyncObjectType.Entry, "id", "hash-a", hlc: 100, device: "dev-b");
+        // Concurrent first publishes share a seq: deviceId
+        // ordinal, then hash ordinal, deterministically.
+        var devA = Descriptor(SyncObjectType.Entry, "id", "hash-z", device: "dev-a", seq: 7);
+        var devB = Descriptor(SyncObjectType.Entry, "id", "hash-a", device: "dev-b", seq: 7);
         Assert.Same(devB, SyncMergeCore.Winner(devA, devB));
-        var hashA = Descriptor(SyncObjectType.Entry, "id", "hash-a", hlc: 100, device: "dev-a");
-        var hashB = Descriptor(SyncObjectType.Entry, "id", "hash-b", hlc: 100, device: "dev-a");
+        Assert.Same(devB, SyncMergeCore.Winner(devB, devA));
+        var hashA = Descriptor(SyncObjectType.Entry, "id", "hash-a", device: "dev-a", seq: 7);
+        var hashB = Descriptor(SyncObjectType.Entry, "id", "hash-b", device: "dev-a", seq: 7);
         Assert.Same(hashB, SyncMergeCore.Winner(hashA, hashB));
     }
 
@@ -427,12 +437,12 @@ public sealed class SyncManifestAndMergeCoreTests
     [Fact]
     public void MergeCore_ShardReductionPicksRemoteAndLosers()
     {
-        var baseline = Descriptor(SyncObjectType.Entry, "id", "hash-base", hlc: 10);
-        var ancestor = Descriptor(SyncObjectType.Entry, "id", "hash-anc", hlc: 20)
+        var baseline = Descriptor(SyncObjectType.Entry, "id", "hash-base", seq: 1);
+        var ancestor = Descriptor(SyncObjectType.Entry, "id", "hash-anc", seq: 2)
             with { ParentHash = "hash-base" };
-        var winner = Descriptor(SyncObjectType.Entry, "id", "hash-win", hlc: 30, device: "dev-b")
+        var winner = Descriptor(SyncObjectType.Entry, "id", "hash-win", device: "dev-b", seq: 4)
             with { ParentHash = "hash-anc" };
-        var loser = Descriptor(SyncObjectType.Entry, "id", "hash-lose", hlc: 25, device: "dev-c")
+        var loser = Descriptor(SyncObjectType.Entry, "id", "hash-lose", device: "dev-c", seq: 3)
             with { ParentHash = "hash-base" };
 
         var reduction = SyncMergeCore.ReduceCandidates(
@@ -440,8 +450,99 @@ public sealed class SyncManifestAndMergeCoreTests
 
         Assert.Same(winner, reduction.Remote);
         // Baseline and ancestor are not losers; the divergent
-        // candidate is (S4).
+        // candidate is.
         Assert.Equal([loser], reduction.Losers);
+    }
+
+    [Fact]
+    public void MergeCore_AncestorLatePublishNeverRollsBackDescendant()
+    {
+        // Ancestor republished with a huge seq (stale shard
+        // rewrite): ancestor elimination runs before publish
+        // order, so the descendant still wins.
+        var ancestor = Descriptor(SyncObjectType.Entry, "id", "hash-anc", seq: 999);
+        var descendant = Descriptor(
+                SyncObjectType.Entry, "id", "hash-desc", device: "dev-b", seq: 3)
+            with { ParentHash = "hash-anc" };
+
+        var reduction = SyncMergeCore.ReduceCandidates(
+            [ancestor, descendant], baselineHash: null);
+
+        Assert.Same(descendant, reduction.Remote);
+        Assert.Empty(reduction.Losers);
+        Assert.True(SyncMergeCore.IsAncestorOf("hash-anc", descendant));
+    }
+
+    [Fact]
+    public void MergeCore_SameHashCopiesTakeMaxPublishSeq()
+    {
+        var low = Descriptor(SyncObjectType.Entry, "id", "hash-x", device: "dev-a", seq: 2);
+        var high = Descriptor(SyncObjectType.Entry, "id", "hash-x", device: "dev-b", seq: 9);
+        var rival = Descriptor(SyncObjectType.Entry, "id", "hash-y", device: "dev-c", seq: 5);
+
+        var reduction = SyncMergeCore.ReduceCandidates(
+            [low, rival, high], baselineHash: null);
+
+        Assert.Same(high, reduction.Remote);
+        Assert.Equal([rival], reduction.Losers);
+    }
+
+    [Fact]
+    public void Manifest_SeqRidesExtensionBag_OldCodecCanonicalStable()
+    {
+        // MF1: seq must serialize inside the extension bag so
+        // a schema-1 client (seq = unknown field, preserved
+        // verbatim) recomputes identical canonical bytes,
+        // HMAC verifies, and the schema gate — not an
+        // integrity error — stops it with an upgrade prompt.
+        var syncKey = SyncKey();
+        var manifest = SampleManifest() with
+        {
+            Descriptors =
+            [
+                Descriptor(SyncObjectType.Entry, "bbbb", "hash-b", seq: 42),
+            ],
+        };
+        var sealedManifest = SyncManifestCodec.Seal(manifest, syncKey);
+        var bytes = SyncManifestCodec.Serialize(sealedManifest);
+        var text = Encoding.UTF8.GetString(bytes);
+        Assert.DoesNotContain("\"hlc\":100,\"seq\"", text);
+
+        var parsed = SyncManifestCodec.Deserialize(bytes);
+        Assert.Equal(42, parsed.Descriptors[0].PublishSeq);
+        Assert.True(SyncManifestCodec.VerifyHmac(parsed, syncKey));
+        Assert.Equal(bytes, SyncManifestCodec.Serialize(parsed));
+    }
+
+    [Fact]
+    public void MergeCore_DeliberateRevertBeatsEarlierBranch()
+    {
+        // MF3: revert version's chain contains the version it
+        // reverted; mutual ancestor claims must not eliminate
+        // both and hand the win to an earlier-published branch.
+        var original = Descriptor(SyncObjectType.Entry, "id", "hash-v2", seq: 5)
+            with { ParentHash = "hash-v1" };
+        var revert = Descriptor(
+                SyncObjectType.Entry, "id", "hash-v1", device: "dev-b", seq: 9)
+            with
+            {
+                ParentHash = "hash-v2",
+                ExtensionData = new Dictionary<string, JsonElement>
+                {
+                    ["anc"] = JsonSerializer.SerializeToElement(
+                        new List<string> { "hash-v2" },
+                        SyncJsonContext.Default.ListString),
+                },
+                PublishSeq = 9,
+            };
+        var branch = Descriptor(
+                SyncObjectType.Entry, "id", "hash-branch", device: "dev-c", seq: 3)
+            with { ParentHash = "hash-v0" };
+
+        var reduction = SyncMergeCore.ReduceCandidates(
+            [original, branch, revert], baselineHash: null);
+
+        Assert.Same(revert, reduction.Remote);
     }
 
     [Fact]

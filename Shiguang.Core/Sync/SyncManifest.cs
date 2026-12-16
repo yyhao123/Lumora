@@ -53,6 +53,44 @@ public sealed record SyncObjectDescriptor
     [JsonPropertyName("p")] public string? ParentHash { get; init; }
     [JsonPropertyName("d")] public string DeviceId { get; init; } = "";
     [JsonPropertyName("hlc")] public long EditHlc { get; init; }
+
+    /// <summary>
+    /// First-publish logical sequence (publish-order policy,
+    /// schema 2): stamped by the authoring device the first
+    /// time this version enters sync (observed maximum + 1),
+    /// immutable afterwards, persisted locally before upload
+    /// so a retry never re-stamps. Adjudication order is
+    /// (seq, deviceId, semanticHash) — the version published
+    /// later wins. Legacy schema-1 descriptors carry 0.
+    ///
+    /// Wire form is the extension bag key <c>seq</c>, NOT a
+    /// known field: a schema-1 client parses it as an unknown
+    /// field, preserves it verbatim, and its canonical
+    /// re-serialization is byte-identical, so HMAC verifies
+    /// and the schema gate (not an integrity error) stops the
+    /// old client with an upgrade prompt.
+    /// </summary>
+    [JsonIgnore]
+    public long PublishSeq
+    {
+        get => ExtensionData is not null
+               && ExtensionData.TryGetValue("seq", out var element)
+               && element.ValueKind == JsonValueKind.Number
+               && element.TryGetInt64(out var seq)
+            ? seq
+            : 0;
+        init
+        {
+            if (value != 0)
+            {
+                ExtensionData ??= new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+                ExtensionData["seq"] = JsonDocument.Parse(
+                    value.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .RootElement.Clone();
+            }
+        }
+    }
+
     [JsonPropertyName("del")] public bool Deleted { get; init; }
     [JsonPropertyName("disp")] public string? DisplayUpdatedAt { get; init; }
     [JsonPropertyName("pl")] public JsonElement? Payload { get; init; }
@@ -197,7 +235,12 @@ public sealed record SyncKeyMaterial
 public sealed record SyncManifest
 {
     /// <summary>Highest manifest schema this build may write.</summary>
-    public const int MaxSupportedSchemaVersion = 1;
+    // Schema 2 = publish-order adjudication (seq on
+    // descriptors, no conflict records). A schema-1 client
+    // reading a schema-2 manifest stops with UpgradeRequired
+    // instead of adjudicating by the old edit-HLC order and
+    // picking a different winner.
+    public const int MaxSupportedSchemaVersion = 2;
 
     public int SchemaVersion { get; init; } = MaxSupportedSchemaVersion;
     public string LibraryId { get; init; } = "";

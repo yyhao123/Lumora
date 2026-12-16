@@ -41,7 +41,6 @@ public sealed record SyncResult(
     SyncOutcome Outcome,
     int Pushed = 0,
     int Pulled = 0,
-    int Conflicts = 0,
     int TombstonesApplied = 0,
     int GcDeleted = 0,
     int PendingCount = 0,
@@ -57,7 +56,6 @@ public sealed record SyncCapabilityInfo(
 /// <summary>Status-page data surface (B3 renders; B2 prepares).</summary>
 public sealed record SyncStatus(
     int PendingCount,
-    int ConflictCount,
     DateTimeOffset? LastSyncAt,
     DateTimeOffset? BackoffUntil,
     bool WaitingForBudget,
@@ -446,8 +444,6 @@ public sealed partial class SyncEngine
             SyncMetaKeys.UploadedBytesMonth(month), cancellationToken).ConfigureAwait(false);
         return new SyncStatus(
             PendingCount: await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false),
-            ConflictCount: (await _store.LoadConflictsAsync(cancellationToken)
-                .ConfigureAwait(false)).Count,
             LastSyncAt: ParseMetaTime(await _store.GetMetaAsync(
                 SyncMetaKeys.LastSyncAtUtc, cancellationToken).ConfigureAwait(false)),
             BackoffUntil: ParseMetaTime(await _store.GetMetaAsync(
@@ -717,6 +713,12 @@ public sealed partial class SyncEngine
                 Detail: "同步目录属于另一把日记钥匙，拒绝合并。");
         }
 
+        if (marker.SchemaVersion > SyncManifest.MaxSupportedSchemaVersion)
+        {
+            return new SyncResult(SyncOutcome.UpgradeRequired,
+                Detail: "同步库 schema 高于本端支持版本，请升级应用。");
+        }
+
         if (boundLibraryId is null)
         {
             return new SyncResult(SyncOutcome.NotJoined,
@@ -739,6 +741,7 @@ public sealed partial class SyncEngine
         RemoteManifest? remote;
         SyncManifest? manifest;
         IReadOnlyList<SyncObjectDescriptor> shardLosers = [];
+        var shardMaxSeq = 0L;
         HashSet<string> roundShardIds = new(StringComparer.Ordinal);
         var binding = new SyncServerBinding(
             await _store.GetMetaAsync(SyncMetaKeys.ServerBindingFingerprint, cancellationToken)
@@ -801,6 +804,7 @@ public sealed partial class SyncEngine
             remote = shardSet.OwnShard;
             manifest = shardSet.Merged;
             shardLosers = shardSet.LoserCandidates;
+            shardMaxSeq = shardSet.MaxPublishSeq;
         }
         else
         {
@@ -865,6 +869,28 @@ public sealed partial class SyncEngine
                             && !remoteDescriptors.ContainsKey((o.ObjectType, o.ObjectId))
                             && !allTombstones.ContainsKey((o.ObjectType, o.ObjectId)))
                 .Select(o => (o.ObjectType, o.ObjectId)).ToList();
+            // Publish-order extension: a dirty version edited
+            // before the horizon advanced, where the remote
+            // version has since moved, must not be stamped
+            // with a fresh large seq and silently overwrite
+            // the current version — ancestor lineage or not,
+            // both tiers alike. It joins the expired-device
+            // confirmation instead; keeping it re-uploads it
+            // explicitly.
+            suspected.AddRange(localObjects.Values
+                .Where(o => o.Dirty
+                            && o.LastSyncedHash is not null
+                            && o.EditHlc <= remoteHorizon
+                            && !allTombstones.ContainsKey((o.ObjectType, o.ObjectId))
+                            && remoteDescriptors.TryGetValue(
+                                (o.ObjectType, o.ObjectId), out var remoteWinner)
+                            && !string.Equals(
+                                remoteWinner.SemanticHash, o.LastSyncedHash,
+                                StringComparison.Ordinal)
+                            && !string.Equals(
+                                remoteWinner.SemanticHash, o.SemanticHash,
+                                StringComparison.Ordinal))
+                .Select(o => (o.ObjectType, o.ObjectId)));
             if (suspected.Count > 0)
             {
                 await _store.SetMetaAsync("pendingExpiredHorizon",
@@ -884,13 +910,77 @@ public sealed partial class SyncEngine
         var pushes = new List<LocalSyncObject>();
         var pulls = new List<SyncObjectDescriptor>();
         var alignBaselines = new List<SyncObjectDescriptor>();
-        var newConflicts = new List<SyncConflictRecord>();
         var tombstonesToApply = new List<SyncTombstoneRecord>();
-        var resolvedKeys = (manifest?.ResolvedConflicts ?? [])
-            .Select(k => (k.ObjectType, k.ObjectId, k.WinnerHash, k.LoserHash)).ToHashSet();
-        var existingConflicts = (manifest?.Conflicts ?? [])
-            .Where(c => !resolvedKeys.Contains(
-                (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash))).ToList();
+        // Publish-order policy: no conflict records are ever
+        // generated. Legacy records found in the manifest are
+        // converted to resolvedConflicts suppression keys and
+        // carried forward until every shard/manifest is clean
+        // of them, so an old copy can never resurrect one.
+        var existingConflicts = (manifest?.Conflicts ?? []).ToList();
+        var resolvedConflicts = (manifest?.ResolvedConflicts ?? [])
+            .Concat(existingConflicts.Select(c => c.Key))
+            .Distinct()
+            .ToList();
+        // Losing version hashes GC may collect once the
+        // commit lands and references are rechecked. Only
+        // hashes known this round — never a directory sweep.
+        var gcLoserHashes = new Dictionary<(string, string), HashSet<string>>();
+        void QueueGcHash(string type, string id, string hash)
+        {
+            if (!gcLoserHashes.TryGetValue((type, id), out var hashes))
+            {
+                gcLoserHashes[(type, id)] = hashes = new HashSet<string>(StringComparer.Ordinal);
+            }
+
+            hashes.Add(hash);
+        }
+
+        foreach (var conflict in existingConflicts)
+        {
+            QueueGcHash(conflict.ObjectType, conflict.ObjectId, conflict.LoserHash);
+        }
+
+        foreach (var loser in shardLosers)
+        {
+            QueueGcHash(loser.ObjectType, loser.ObjectId, loser.SemanticHash);
+        }
+
+        // Publish-seq stamping state: observed maximum across
+        // every candidate this round can see, plus locally
+        // persisted stamps (retry reuses, never re-stamps).
+        var publishStamps = await LoadPublishStampsAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var observedMaxSeq = Math.Max(shardMaxSeq,
+            remoteDescriptors.Values.Select(d => d.PublishSeq).DefaultIfEmpty(0).Max());
+        observedMaxSeq = Math.Max(observedMaxSeq,
+            publishStamps.Values.Select(v => v.Seq).DefaultIfEmpty(0).Max());
+
+        async Task<LocalSyncObject> StampAsync(LocalSyncObject local)
+        {
+            var stampKey = local.ObjectType + "|" + local.ObjectId;
+            if (publishStamps.TryGetValue(stampKey, out var stamp)
+                && string.Equals(stamp.Hash, local.SemanticHash, StringComparison.Ordinal))
+            {
+                return local with { PublishSeq = stamp.Seq };
+            }
+
+            // Already published by this device under this hash
+            // (own shard / central manifest): reuse its seq.
+            if (remoteDescriptors.TryGetValue(
+                    (local.ObjectType, local.ObjectId), out var published)
+                && string.Equals(published.SemanticHash, local.SemanticHash,
+                    StringComparison.Ordinal)
+                && string.Equals(published.DeviceId, deviceId, StringComparison.Ordinal))
+            {
+                return local with { PublishSeq = published.PublishSeq };
+            }
+
+            var seq = ++observedMaxSeq;
+            publishStamps[stampKey] = (local.SemanticHash, seq);
+            await SavePublishStampsAsync(publishStamps, cancellationToken)
+                .ConfigureAwait(false);
+            return local with { PublishSeq = seq };
+        }
 
         // Reconciliation for deletions around the journal: a
         // synced object whose local row is gone (and no
@@ -931,38 +1021,14 @@ public sealed partial class SyncEngine
 
             if (allTombstones.TryGetValue(key, out var tombstone))
             {
-                // Terminal (S3/M9): outranks total order. A
-                // concurrent local edit survives only as a
-                // conflict record (its version file is uploaded
-                // below before the local row goes).
+                // Terminal (S3/M9): outranks publish order. A
+                // concurrent local edit is overwritten by the
+                // deletion — no conflict record, no retained
+                // loser file (publish-order policy).
                 finalDescriptors.Remove(key);
                 if (local is not null)
                 {
-                    if (local.Dirty
-                        && !string.Equals(local.SemanticHash, tombstone.LastHash,
-                            StringComparison.Ordinal)
-                        && local.LastSyncedHash is not null)
-                    {
-                        newConflicts.Add(new SyncConflictRecord
-                        {
-                            ObjectType = key.Item1,
-                            ObjectId = key.Item2,
-                            WinnerHash = tombstone.LastHash ?? "",
-                            LoserHash = local.SemanticHash,
-                            LoserDeviceId = deviceId,
-                            LoserTitle = local.Title,
-                            DetectedHlc = Math.Max(local.EditHlc, tombstone.DeletedHlc),
-                            LoserPayload = local.InlinePayload,
-                        });
-                        pushes.Add(local); // retain loser version file
-                    }
-
                     tombstonesToApply.Add(tombstone);
-                }
-                else if (!remoteTombstones.ContainsKey(key))
-                {
-                    // Local tombstone, object already absent
-                    // locally: nothing to apply.
                 }
 
                 continue;
@@ -1022,33 +1088,32 @@ public sealed partial class SyncEngine
                     break;
                 case MergeClassification.Conflict:
                 {
-                    var localDescriptor = local.ToDescriptor();
+                    if (SyncMergeCore.IsAncestorOf(local.SemanticHash, remoteDescriptor))
+                    {
+                        // Local version is an ancestor of the
+                        // remote winner: a late republication
+                        // must not roll back its descendant.
+                        pulls.Add(remoteDescriptor);
+                        break;
+                    }
+
+                    // Last-sync wins: stamping the local
+                    // version now (first publish) gives it the
+                    // largest seq, so it overwrites the remote
+                    // version. A previously stamped/published
+                    // local version reuses its seq and may lose
+                    // to a later-published remote version.
+                    var stamped = await StampAsync(local).ConfigureAwait(false);
+                    localObjects[key] = stamped;
+                    var localDescriptor = stamped.ToDescriptor();
                     var winner = SyncMergeCore.Winner(localDescriptor, remoteDescriptor);
-                    var localWins = ReferenceEquals(winner, localDescriptor);
-                    var loser = localWins ? remoteDescriptor : localDescriptor;
-                    newConflicts.Add(new SyncConflictRecord
+                    if (ReferenceEquals(winner, localDescriptor))
                     {
-                        ObjectType = key.Item1,
-                        ObjectId = key.Item2,
-                        WinnerHash = winner.SemanticHash,
-                        LoserHash = loser.SemanticHash,
-                        LoserDeviceId = loser.DeviceId,
-                        LoserTitle = localWins ? null : local.Title,
-                        DetectedHlc = Math.Max(local.EditHlc, remoteDescriptor.EditHlc),
-                        // B3: small-object losers have no version
-                        // file; retain the inline payload so the
-                        // adjudication UI can restore them.
-                        LoserPayload = loser.Payload,
-                    });
-                    if (localWins)
-                    {
-                        pushes.Add(local);
+                        pushes.Add(stamped);
+                        QueueGcHash(key.Item1, key.Item2, remoteDescriptor.SemanticHash);
                     }
                     else
                     {
-                        // Retain the local loser version file
-                        // before applying the winner.
-                        pushes.Add(local);
                         pulls.Add(remoteDescriptor);
                         finalDescriptors[key] = remoteDescriptor;
                     }
@@ -1057,94 +1122,6 @@ public sealed partial class SyncEngine
                 }
             }
         }
-
-        // Sharded tier (S4): non-winner authored candidates are
-        // conflict losers even when this device never edited
-        // the object — without this, a third device would see
-        // the winner and silently lose the other version.
-        // Baseline/local-identical candidates are ancestors in
-        // effect, not conflicts; tombstoned objects stay
-        // terminal-handled above.
-        foreach (var loser in shardLosers)
-        {
-            var key = (loser.ObjectType, loser.ObjectId);
-            if (allTombstones.ContainsKey(key)
-                || !remoteDescriptors.TryGetValue(key, out var winner))
-            {
-                continue;
-            }
-
-            localObjects.TryGetValue(key, out var localObject);
-            if (string.Equals(loser.SemanticHash, localObject?.LastSyncedHash,
-                    StringComparison.Ordinal)
-                || string.Equals(loser.SemanticHash, localObject?.SemanticHash,
-                    StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            newConflicts.Add(new SyncConflictRecord
-            {
-                ObjectType = loser.ObjectType,
-                ObjectId = loser.ObjectId,
-                WinnerHash = winner.SemanticHash,
-                LoserHash = loser.SemanticHash,
-                LoserDeviceId = loser.DeviceId,
-                DetectedHlc = Math.Max(winner.EditHlc, loser.EditHlc),
-                LoserPayload = loser.Payload,
-            });
-        }
-
-        // Dedupe conflicts against existing/resolved (S2).
-        var conflictKeys = existingConflicts
-            .Select(c => (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash)).ToHashSet();
-        newConflicts = newConflicts
-            .Where(c => !conflictKeys.Contains(
-                            (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash))
-                        && !resolvedKeys.Contains(
-                            (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash)))
-            .GroupBy(c => (c.ObjectType, c.ObjectId, c.WinnerHash, c.LoserHash))
-            .Select(g => g.First()).ToList();
-        // Loser titles render in the conflict list without
-        // decrypting (B3); fetch the remote loser's title when
-        // the local winner path left it unknown.
-        for (var i = 0; i < newConflicts.Count; i++)
-        {
-            var conflict = newConflicts[i];
-            if (conflict.LoserTitle is null
-                && conflict.LoserPayload is { ValueKind: JsonValueKind.Object } inline
-                && inline.TryGetProperty("name", out var nameElement)
-                && nameElement.ValueKind == JsonValueKind.String)
-            {
-                newConflicts[i] = conflict = conflict with
-                {
-                    LoserTitle = nameElement.GetString(),
-                };
-            }
-            if (conflict.ObjectType == SyncObjectType.Entry
-                && conflict.LoserTitle is null
-                && Guid.TryParse(conflict.ObjectId, out var conflictEntryId))
-            {
-                try
-                {
-                    var loserBytes = await _client.GetAsync(
-                        SyncLayout.EntryVersionPath(conflictEntryId, conflict.LoserHash),
-                        cancellationToken).ConfigureAwait(false);
-                    var loserPayload = JsonSerializer.Deserialize(
-                        loserBytes.Content, SyncJsonContext.Default.SyncEntryPayload);
-                    if (loserPayload is not null)
-                    {
-                        newConflicts[i] = conflict with { LoserTitle = loserPayload.Title };
-                    }
-                }
-                catch (WebDavSyncException)
-                {
-                    // Title is display sugar; the record stands.
-                }
-            }
-        }
-
-        var allConflicts = existingConflicts.Concat(newConflicts).ToList();
 
         // Tombstone expiry → horizon (M10, only moves forward).
         var horizon = Math.Max(localHorizon, remoteHorizon);
@@ -1174,22 +1151,53 @@ public sealed partial class SyncEngine
         }
 
         var tombstonesApplied = 0;
-        // Tombstone applies wait until after the push phase:
-        // a concurrent local edit's loser version file must be
-        // safely on the server before its local row goes.
+        // Tombstone applies wait until after the push phase so
+        // the manifest commit lands first.
 
         // ---- pushes, checkpointed ----
         var remoteBlobHashes = await RemoteReferencedBlobHashesAsync(
             remoteDescriptors.Values, cancellationToken).ConfigureAwait(false);
-        var pushDescriptors = pushes
-            .Select(p => (Object: p, Descriptor: p.ToDescriptor())).ToList();
-        // Conflict/tombstone losers upload files but do not
-        // become the manifest descriptor.
-        var loserKeys = newConflicts
-            .Select(c => (c.ObjectType, c.ObjectId, c.LoserHash)).ToHashSet();
+        // Stamp every publishing version before upload; the
+        // stamp is persisted first, so a crashed/retried round
+        // reuses the same seq (never re-stamps larger).
+        var pushDescriptors = new List<(LocalSyncObject Object, SyncObjectDescriptor Descriptor)>();
+        foreach (var push in pushes)
+        {
+            var stamped = await StampAsync(push).ConfigureAwait(false);
+            localObjects[(stamped.ObjectType, stamped.ObjectId)] = stamped;
+            pushDescriptors.Add((stamped, stamped.ToDescriptor()));
+        }
+
+        // Suppression keys only need to live while some
+        // manifest/shard still carries a legacy conflict copy;
+        // the merged view unions every shard, so an empty
+        // existing set proves no copy remains anywhere.
+        var resolvedToWrite = existingConflicts.Count == 0
+            ? new List<SyncResolvedConflictKey>()
+            : resolvedConflicts;
+        var predecessorResolved = (remote?.Manifest.ResolvedConflicts ?? [])
+            .ToHashSet();
+        // Own shard still pointing at a superseded/losing
+        // version: force a rewrite so the loser descriptor
+        // leaves the candidate set (and its file becomes
+        // GC-eligible) even when this round pushes nothing.
+        var ownShardStale = sharded && remote is not null
+            && remote.Manifest.Descriptors.Any(d =>
+                !finalDescriptors.TryGetValue((d.ObjectType, d.ObjectId), out var final)
+                || !string.Equals(final.SemanticHash, d.SemanticHash,
+                    StringComparison.Ordinal));
 
         var manifestChanged = keyMaterialChanged
-            || newConflicts.Count > 0
+            // Only rewrite when OUR predecessor still carries
+            // legacy conflicts; a copy stranded in an absent
+            // device's shard must not churn every device's
+            // shard every round (suppression-key differences
+            // below still propagate the conversion once).
+            || (remote?.Manifest.Conflicts.Count ?? 0) > 0
+            || !predecessorResolved.SetEquals(resolvedToWrite)
+            || ownShardStale
+            || (remote is not null
+                && remote.Manifest.SchemaVersion < SyncManifest.MaxSupportedSchemaVersion)
             || horizon != remoteHorizon
             || expiredTombstones.Count > 0
             || finalDescriptors.Count != remoteDescriptors.Count
@@ -1234,24 +1242,17 @@ public sealed partial class SyncEngine
 
             foreach (var (obj, descriptor) in chunk)
             {
-                var isLoser = loserKeys.Contains(
-                    (obj.ObjectType, obj.ObjectId, obj.SemanticHash));
-                if (!isLoser)
-                {
-                    finalDescriptors[(obj.ObjectType, obj.ObjectId)] = descriptor;
-                    pushedDescriptors.Add(descriptor);
-                }
-
+                finalDescriptors[(obj.ObjectType, obj.ObjectId)] = descriptor;
+                pushedDescriptors.Add(descriptor);
                 pushedCount++;
             }
 
-            if (manifestChanged || chunk.Any(c => !loserKeys.Contains(
-                    (c.Object.ObjectType, c.Object.ObjectId, c.Object.SemanticHash))))
+            if (manifestChanged || chunk.Count > 0)
             {
                 predecessor = await WriteManifestAsync(
                     marker, predecessor, deviceId, finalDescriptors.Values.ToList(),
-                    allTombstones.Values.ToList(), allConflicts,
-                    manifest?.ResolvedConflicts ?? [], manifest?.Extension ?? new(),
+                    allTombstones.Values.ToList(), [],
+                    resolvedToWrite, manifest?.Extension ?? new(),
                     horizon, keyMaterial, cancellationToken,
                     ancestorSources: remoteDescriptors.Values.Concat(shardLosers).ToList(),
                     baselines: localObjects.ToDictionary(
@@ -1281,8 +1282,8 @@ public sealed partial class SyncEngine
         {
             predecessor = await WriteManifestAsync(
                 marker, predecessor, deviceId, finalDescriptors.Values.ToList(),
-                allTombstones.Values.ToList(), allConflicts,
-                manifest?.ResolvedConflicts ?? [], manifest?.Extension ?? new(),
+                allTombstones.Values.ToList(), [],
+                resolvedToWrite, manifest?.Extension ?? new(),
                 horizon, keyMaterial, cancellationToken,
                 ancestorSources: remoteDescriptors.Values.Concat(shardLosers).ToList(),
                 baselines: localObjects.ToDictionary(
@@ -1307,15 +1308,20 @@ public sealed partial class SyncEngine
             tombstonesApplied++;
         }
 
-        // Mirror remote tombstones/conflicts locally; prune expired.
+        // Mirror remote tombstones locally; prune expired.
+        // Legacy local conflict rows are cleared wholesale —
+        // publish order never surfaces them again.
         await _store.RecordTombstonesAsync(
             allTombstones.Values.ToList(), cancellationToken).ConfigureAwait(false);
         await _store.PruneTombstonesAsync(expiredTombstones, cancellationToken)
             .ConfigureAwait(false);
-        await _store.RecordConflictsAsync(allConflicts, cancellationToken)
-            .ConfigureAwait(false);
-        await _store.RemoveConflictsAsync(
-            manifest?.ResolvedConflicts ?? [], cancellationToken).ConfigureAwait(false);
+        var localConflictKeys = (await _store.LoadConflictsAsync(cancellationToken)
+            .ConfigureAwait(false)).Select(c => c.Key).ToList();
+        if (localConflictKeys.Count > 0)
+        {
+            await _store.RemoveConflictsAsync(localConflictKeys, cancellationToken)
+                .ConfigureAwait(false);
+        }
         if (alignBaselines.Count > 0)
         {
             await _store.MarkSyncedAsync(alignBaselines, cancellationToken)
@@ -1334,26 +1340,48 @@ public sealed partial class SyncEngine
         }
 
         // ---- server GC (grace: tombstone already in the
-        // pulled manifest at round start) ----
+        // pulled manifest at round start; loser files only
+        // after the winning commit landed and references are
+        // rechecked over the complete shard set) ----
         var gcDeleted = 0;
-        var gcEligible = remoteTombstones.Values
+        var gcTombstoneObjects = remoteTombstones.Values
             .Where(t => allTombstones.ContainsKey((t.ObjectType, t.ObjectId))
                         || expiredTombstones.Any(e =>
-                            e.ObjectType == t.ObjectType && e.ObjectId == t.ObjectId))
-            .ToList();
-        if (gcEligible.Count > 0 && predecessor is not null)
+                            e.ObjectType == t.ObjectType
+                            && e.ObjectId == t.ObjectId))
+            .Select(t => (t.ObjectType, t.ObjectId)).ToList();
+        var pendingGc = await LoadPendingGcAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var (key, hashes) in gcLoserHashes)
         {
-            gcDeleted = await GarbageCollectAsync(
-                gcEligible, predecessor, marker, deviceId, roundShardIds, cancellationToken).ConfigureAwait(false);
+            if (!pendingGc.TryGetValue(key, out var pendingHashes))
+            {
+                pendingGc[key] = pendingHashes =
+                    new HashSet<string>(StringComparer.Ordinal);
+            }
+
+            pendingHashes.UnionWith(hashes);
+        }
+
+        if ((gcTombstoneObjects.Count > 0 || pendingGc.Count > 0)
+            && predecessor is not null)
+        {
+            await SavePendingGcAsync(pendingGc, cancellationToken)
+                .ConfigureAwait(false);
+            (gcDeleted, pendingGc) = await GarbageCollectAsync(
+                gcTombstoneObjects, pendingGc, predecessor, marker, deviceId,
+                roundShardIds, cancellationToken).ConfigureAwait(false);
+            await SavePendingGcAsync(pendingGc, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var pending = await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false);
         var outcome = pushedCount == 0 && pulled == 0 && tombstonesApplied == 0
-                      && newConflicts.Count == 0 && predecessor == remote
+                      && predecessor == remote
             ? SyncOutcome.NoChange
             : SyncOutcome.Completed;
         return new SyncResult(outcome,
-            Pushed: pushedCount, Pulled: pulled, Conflicts: newConflicts.Count,
+            Pushed: pushedCount, Pulled: pulled,
             TombstonesApplied: tombstonesApplied, GcDeleted: gcDeleted,
             PendingCount: pending);
     }
@@ -1430,14 +1458,18 @@ public sealed partial class SyncEngine
         IReadOnlyDictionary<(string, string), string?>? baselines = null)
     {
         var sharded = marker.Mode == SyncMode.Sharded;
-        if (sharded)
-        {
-            descriptors = descriptors
-                .Where(d => string.Equals(d.DeviceId, deviceId, StringComparison.Ordinal))
-                .Select(d => StampAncestorChain(
-                    d, predecessor, ancestorSources, baselines))
-                .ToList();
-        }
+        // Ancestor chain stamps in BOTH tiers (central winners
+        // otherwise carry only a one-hop parentHash and a
+        // two-hop ancestor could roll them back), but only on
+        // descriptors this device authored — carried-forward
+        // winners from other devices stay verbatim.
+        descriptors = descriptors
+            .Where(d => !sharded
+                        || string.Equals(d.DeviceId, deviceId, StringComparison.Ordinal))
+            .Select(d => string.Equals(d.DeviceId, deviceId, StringComparison.Ordinal)
+                ? StampAncestorChain(d, predecessor, ancestorSources, baselines)
+                : d)
+            .ToList();
         var next = new SyncManifest
         {
             SchemaVersion = SyncManifest.MaxSupportedSchemaVersion,
@@ -1504,8 +1536,7 @@ public sealed partial class SyncEngine
     /// those versions declared. Without it, an ancestor whose
     /// intermediate versions have left the candidate set reads
     /// as a concurrent conflict loser to other devices.
-    /// Bounded to the 128 most recent ancestors; central mode
-    /// never stamps (single descriptor, no candidate set).
+    /// Bounded to the 128 most recent ancestors.
     /// </summary>
     private static SyncObjectDescriptor StampAncestorChain(
         SyncObjectDescriptor descriptor,
@@ -2045,23 +2076,25 @@ public sealed partial class SyncEngine
 
     // ---- GC ----
 
-    private async Task<int> GarbageCollectAsync(
-        List<SyncTombstoneRecord> eligible, RemoteManifest committed,
+    private async Task<(int Deleted, Dictionary<(string, string), HashSet<string>> Remaining)>
+        GarbageCollectAsync(
+        List<(string ObjectType, string ObjectId)> tombstoneObjects,
+        Dictionary<(string, string), HashSet<string>> pendingLoserHashes,
+        RemoteManifest committed,
         SyncLibraryMarker marker, string deviceId,
         HashSet<string> roundShardIds,
         CancellationToken cancellationToken)
     {
         // Re-read and re-verify the manifest before deleting
         // anything (M9: 清理前重读复核）, then reference-count:
-        // version files referenced by a descriptor or an
-        // unresolved conflict are retained — an unresolved
-        // conflict is a live reference, and deleting its loser
-        // file would break 另存为新篇 recovery (acceptance 6).
-        // Sharded: re-read every shard and count loser
-        // candidates as references too — a version file some
-        // shard still points at is live however the merge
-        // adjudicated it, and GC must never delete under a
-        // shard it has not seen.
+        // a version file is live only while a descriptor in
+        // the (complete) shard set / central manifest points
+        // at it. Legacy conflict records are NOT references
+        // under publish order — their loser files are exactly
+        // what this GC collects. Sharded: re-read every shard;
+        // a version file some shard still points at is live
+        // however the merge adjudicated it, and GC must never
+        // delete under a shard it has not seen.
         var deleted = 0;
         try
         {
@@ -2073,7 +2106,7 @@ public sealed partial class SyncEngine
                     deviceId, cancellationToken).ConfigureAwait(false);
                 if (shardSet.Merged is null)
                 {
-                    return 0;
+                    return (0, pendingLoserHashes);
                 }
 
                 // GC reference counting is only sound over the
@@ -2086,7 +2119,7 @@ public sealed partial class SyncEngine
                     .ToHashSet(StringComparer.Ordinal);
                 if (!roundShardIds.IsSubsetOf(rereadIds))
                 {
-                    return 0;
+                    return (0, pendingLoserHashes);
                 }
 
                 foreach (var shard in shardSet.Shards)
@@ -2097,7 +2130,7 @@ public sealed partial class SyncEngine
                     if (ValidateManifest(shard.Manifest, shard.FileBytes, shardWatermark)
                         is not ManifestAcceptance.Accepted)
                     {
-                        return 0;
+                        return (0, pendingLoserHashes);
                     }
 
                     foreach (var descriptor in shard.Manifest.Descriptors)
@@ -2114,7 +2147,7 @@ public sealed partial class SyncEngine
                     .ConfigureAwait(false);
                 if (reread is null)
                 {
-                    return 0;
+                    return (0, pendingLoserHashes);
                 }
 
                 var watermark = await LoadWatermarkAsync(cancellationToken)
@@ -2122,7 +2155,7 @@ public sealed partial class SyncEngine
                 if (ValidateManifest(reread.Manifest, reread.FileBytes, watermark)
                     is not ManifestAcceptance.Accepted)
                 {
-                    return 0;
+                    return (0, pendingLoserHashes);
                 }
 
                 manifest = reread.Manifest;
@@ -2132,21 +2165,19 @@ public sealed partial class SyncEngine
                 }
             }
 
-            foreach (var conflict in manifest.Conflicts)
+            _ = manifest;
+            // Tombstoned objects: terminal, directory sweep is
+            // safe (a concurrent upload for a dead id is a
+            // loser by definition).
+            foreach (var (objectType, objectId) in tombstoneObjects)
             {
-                referencedHashes.Add(conflict.WinnerHash);
-                referencedHashes.Add(conflict.LoserHash);
-            }
-
-            foreach (var tombstone in eligible)
-            {
-                if (tombstone.ObjectType is not (SyncObjectType.Entry or SyncObjectType.Template)
-                    || !Guid.TryParse(tombstone.ObjectId, out var id))
+                if (objectType is not (SyncObjectType.Entry or SyncObjectType.Template)
+                    || !Guid.TryParse(objectId, out var id))
                 {
                     continue;
                 }
 
-                var directory = tombstone.ObjectType == SyncObjectType.Entry
+                var directory = objectType == SyncObjectType.Entry
                     ? $"{SyncLayout.EntriesDirectory}/{id:D}"
                     : $"{SyncLayout.TemplatesDirectory}/{id:D}";
                 IReadOnlyList<WebDavResourceEntry> children;
@@ -2176,9 +2207,55 @@ public sealed partial class SyncEngine
                 }
             }
 
+            // Live objects: delete ONLY loser hashes known at
+            // round start (persisted pending set), rechecked
+            // against the reread reference set. A concurrent
+            // device's uploaded-but-uncommitted version file
+            // is never in this set and cannot be swept.
+            foreach (var (key, hashes) in pendingLoserHashes.ToList())
+            {
+                if (key.Item1 is not (SyncObjectType.Entry or SyncObjectType.Template)
+                    || !Guid.TryParse(key.Item2, out var loserId))
+                {
+                    pendingLoserHashes.Remove(key);
+                    continue;
+                }
+
+                foreach (var hash in hashes.ToList())
+                {
+                    if (referencedHashes.Contains(hash))
+                    {
+                        continue; // still referenced; retry later
+                    }
+
+                    var path = key.Item1 == SyncObjectType.Entry
+                        ? SyncLayout.EntryVersionPath(loserId, hash)
+                        : SyncLayout.TemplateVersionPath(loserId, hash);
+                    try
+                    {
+                        await _client.DeleteAsync(path, cancellationToken)
+                            .ConfigureAwait(false);
+                        deleted++;
+                    }
+                    catch (WebDavSyncException ex) when (
+                        ex.Kind == WebDavErrorKind.NotFound)
+                    {
+                        // Already gone.
+                    }
+
+                    hashes.Remove(hash);
+                }
+
+                if (hashes.Count == 0)
+                {
+                    pendingLoserHashes.Remove(key);
+                }
+            }
+
             // Attachment blobs: candidates queued at delete
-            // time, minus anything still referenced locally or
-            // by an unresolved conflict loser's payload.
+            // time, minus anything still referenced locally.
+            // Loser payloads no longer retain blobs (publish
+            // order overwrites, nothing to recover).
             var candidates = await _store.GetGcBlobCandidatesAsync(cancellationToken)
                 .ConfigureAwait(false);
             if (candidates.Count > 0)
@@ -2186,32 +2263,6 @@ public sealed partial class SyncEngine
                 var referenced = new HashSet<string>(
                     await _store.GetReferencedAttachmentHashesAsync(cancellationToken)
                         .ConfigureAwait(false), StringComparer.Ordinal);
-                foreach (var conflict in manifest.Conflicts
-                             .Where(c => c.ObjectType == SyncObjectType.Entry))
-                {
-                    try
-                    {
-                        var loser = await _client.GetAsync(
-                            SyncLayout.EntryVersionPath(
-                                Guid.Parse(conflict.ObjectId), conflict.LoserHash),
-                            cancellationToken).ConfigureAwait(false);
-                        var payload = JsonSerializer.Deserialize(
-                            loser.Content, SyncJsonContext.Default.SyncEntryPayload);
-                        foreach (var attachment in payload?.Attachments ?? [])
-                        {
-                            if (attachment.ContentHash is not null)
-                            {
-                                referenced.Add(attachment.ContentHash);
-                            }
-                        }
-                    }
-                    catch (WebDavSyncException)
-                    {
-                        // Unreadable loser: keep all candidates.
-                        return deleted;
-                    }
-                }
-
                 var processed = new List<string>();
                 foreach (var candidate in candidates)
                 {
@@ -2246,7 +2297,123 @@ public sealed partial class SyncEngine
         }
 
         _ = committed;
-        return deleted;
+        return (deleted, pendingLoserHashes);
+    }
+
+    // ---- pending loser GC ----
+
+    private async Task<Dictionary<(string, string), HashSet<string>>> LoadPendingGcAsync(
+        CancellationToken cancellationToken)
+    {
+        var pending = new Dictionary<(string, string), HashSet<string>>();
+        var raw = await _store.GetMetaAsync(
+            SyncMetaKeys.PendingGcHashes, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(raw))
+        {
+            return pending;
+        }
+
+        try
+        {
+            var map = JsonSerializer.Deserialize(
+                raw, SyncJsonContext.Default.DictionaryStringString);
+            foreach (var (key, value) in map ?? [])
+            {
+                var split = key.IndexOf('|');
+                if (split <= 0)
+                {
+                    continue;
+                }
+
+                pending[(key[..split], key[(split + 1)..])] = value
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .ToHashSet(StringComparer.Ordinal);
+            }
+        }
+        catch (JsonException)
+        {
+            // Corrupt GC bookkeeping only orphans files; it
+            // must never stop sync or delete anything.
+        }
+
+        return pending;
+    }
+
+    private async Task SavePendingGcAsync(
+        Dictionary<(string, string), HashSet<string>> pending,
+        CancellationToken cancellationToken)
+    {
+        if (pending.Count == 0)
+        {
+            await _store.SetMetaAsync(
+                SyncMetaKeys.PendingGcHashes, null, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var map = pending.ToDictionary(
+            pair => pair.Key.Item1 + "|" + pair.Key.Item2,
+            pair => string.Join(",", pair.Value.OrderBy(h => h, StringComparer.Ordinal)),
+            StringComparer.Ordinal);
+        await _store.SetMetaAsync(
+            SyncMetaKeys.PendingGcHashes,
+            JsonSerializer.Serialize(map, SyncJsonContext.Default.DictionaryStringString),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    // ---- publish-seq stamps ----
+
+    private async Task<Dictionary<string, (string Hash, long Seq)>> LoadPublishStampsAsync(
+        CancellationToken cancellationToken)
+    {
+        var stamps = new Dictionary<string, (string, long)>(StringComparer.Ordinal);
+        var raw = await _store.GetMetaAsync(
+            SyncMetaKeys.PublishSeqStamps, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(raw))
+        {
+            return stamps;
+        }
+
+        try
+        {
+            var map = JsonSerializer.Deserialize(
+                raw, SyncJsonContext.Default.DictionaryStringString);
+            foreach (var (key, value) in map ?? [])
+            {
+                var split = value.LastIndexOf(':');
+                if (split > 0 && long.TryParse(
+                        value[(split + 1)..], NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out var seq))
+                {
+                    stamps[key] = (value[..split], seq);
+                }
+            }
+        }
+        catch (JsonException ex)
+        {
+            // Corrupt stamp bookkeeping: silently re-stamping
+            // a published loser with a fresh large seq would
+            // flip adjudication. Stop instead.
+            throw new SyncIntegrityException(
+                $"Publish-seq stamp bookkeeping is corrupt: {ex.Message}");
+        }
+
+        return stamps;
+    }
+
+    private async Task SavePublishStampsAsync(
+        Dictionary<string, (string Hash, long Seq)> stamps,
+        CancellationToken cancellationToken)
+    {
+        var map = stamps.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Hash + ":" +
+                    pair.Value.Seq.ToString(CultureInfo.InvariantCulture),
+            StringComparer.Ordinal);
+        await _store.SetMetaAsync(
+            SyncMetaKeys.PublishSeqStamps,
+            JsonSerializer.Serialize(map, SyncJsonContext.Default.DictionaryStringString),
+            cancellationToken).ConfigureAwait(false);
     }
 
     // ---- meta helpers ----
