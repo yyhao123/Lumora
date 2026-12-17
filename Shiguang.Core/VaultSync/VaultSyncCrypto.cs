@@ -199,7 +199,11 @@ public static class VaultSyncCrypto
     // anything weaker than a sane floor as well — a downgraded
     // KDF in server meta is a tamper signal, not a convenience.
     public const int MinKdfMemoryKiB = 16 * 1024;
-    public const int MaxKdfMemoryKiB = 1024 * 1024;
+
+    // 256 MiB ceiling (P1 review should-fix): shipped default is
+    // 64 MiB; 4x headroom for future cost raises without letting a
+    // hostile server meta force a 1 GiB Argon2 allocation on join.
+    public const int MaxKdfMemoryKiB = 256 * 1024;
     public const int MinKdfIterations = 2;
     public const int MaxKdfIterations = 10;
     public const int MinKdfParallelism = 1;

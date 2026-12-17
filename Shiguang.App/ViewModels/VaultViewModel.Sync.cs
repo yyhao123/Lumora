@@ -11,8 +11,9 @@ namespace Shiguang.App.ViewModels;
 public sealed record VaultSyncConflictItem(
     string ConflictId, string Title, string Description, bool IsDeleteVsEdit);
 
-/// <summary>One ambiguous meta candidate for join adjudication.</summary>
-public sealed record VaultSyncMetaCandidateItem(string MetaHash, string Label);
+/// <summary>One meta candidate for join / destroy-join / conflict adjudication.</summary>
+public sealed record VaultSyncMetaCandidateItem(
+    string MetaHash, string Label, bool IsMine = false);
 
 /// <summary>
 /// Vault WebDAV sync presentation (P1): independent opt-in with
@@ -60,6 +61,12 @@ public sealed partial class VaultViewModel
     private bool _showDestroyJoinPassword;
 
     [ObservableProperty]
+    private string _destroyLocalPassword = string.Empty;
+
+    [ObservableProperty]
+    private bool _showDestroyLocalPassword;
+
+    [ObservableProperty]
     private bool _metaConflictVisible;
 
     [ObservableProperty]
@@ -78,9 +85,17 @@ public sealed partial class VaultViewModel
 
     public ObservableCollection<VaultSyncMetaCandidateItem> JoinMetaCandidates { get; } = [];
 
+    /// <summary>All adjudicable meta candidates during a conflict (mine first, M5).</summary>
+    public ObservableCollection<VaultSyncMetaCandidateItem> MetaConflictCandidates { get; } = [];
+
+    /// <summary>Ambiguous server meta candidates for destroy-and-join (M5).</summary>
+    public ObservableCollection<VaultSyncMetaCandidateItem> DestroyMetaCandidates { get; } = [];
+
     public bool HasSyncConflicts => SyncConflicts.Count > 0;
 
     public bool HasJoinMetaCandidates => JoinMetaCandidates.Count > 0;
+
+    public bool HasDestroyMetaCandidates => DestroyMetaCandidates.Count > 0;
 
     public IReadOnlyList<string> SyncDisclosureLines =>
         VaultSyncDisclosure.Items
@@ -111,6 +126,7 @@ public sealed partial class VaultViewModel
     {
         EnableSyncPassword = string.Empty;
         DestroyJoinPassword = string.Empty;
+        DestroyLocalPassword = string.Empty;
         JoinPassword = string.Empty;
         ShowEnableSyncPanel = false;
         ShowForeignVaultPanel = false;
@@ -119,8 +135,11 @@ public sealed partial class VaultViewModel
         DeviceCollisionVisible = false;
         SyncConflicts.Clear();
         JoinMetaCandidates.Clear();
+        MetaConflictCandidates.Clear();
+        DestroyMetaCandidates.Clear();
         OnPropertyChanged(nameof(HasSyncConflicts));
         OnPropertyChanged(nameof(HasJoinMetaCandidates));
+        OnPropertyChanged(nameof(HasDestroyMetaCandidates));
     }
 
     public async Task RefreshSyncStateAsync()
@@ -137,6 +156,29 @@ public sealed partial class VaultViewModel
             SyncEnabled = state.Enabled;
             MetaConflictVisible =
                 state.Get(VaultSyncKeys.PendingMetaJson) is not null;
+            MetaConflictCandidates.Clear();
+            var localMeta = MetaConflictVisible && _session.IsUnlocked
+                ? await _repository.GetMetaAsync()
+                : null;
+            if (localMeta is not null)
+            {
+                // Mine first, then every persisted remote candidate
+                // (M5 — three-way changes list all options).
+                MetaConflictCandidates.Add(new VaultSyncMetaCandidateItem(
+                    VaultSyncCrypto.ComputeMetaHash(
+                        VaultMetaDto.FromRecord(localMeta)),
+                    Localizer.GetString("VaultSync.MetaConflict.KeepMine"),
+                    IsMine: true));
+                foreach (var candidate in VaultSyncPendingMeta.Candidates(state))
+                {
+                    MetaConflictCandidates.Add(new VaultSyncMetaCandidateItem(
+                        VaultSyncCrypto.ComputeMetaHash(candidate),
+                        Localizer.GetFormatString(
+                            "VaultSync.Join.Candidate",
+                            candidate.UpdatedAt.ToLocalTime()
+                                .ToString("yyyy-MM-dd HH:mm"))));
+                }
+            }
             DeviceCollisionVisible =
                 _syncCoordinator.LastError?.Kind == VaultSyncErrorKind.DeviceIdCollision;
 
@@ -251,6 +293,7 @@ public sealed partial class VaultViewModel
         VaultSyncErrorKind.WrongPassword => "VaultSync.Error.WrongPassword",
         VaultSyncErrorKind.MetaConflict => "VaultSync.Error.MetaConflict",
         VaultSyncErrorKind.DeviceIdCollision => "VaultSync.Error.DeviceIdCollision",
+        VaultSyncErrorKind.LocalChanged => "VaultSync.Error.LocalChanged",
         _ => "VaultSync.Error.Transport",
     };
 
@@ -292,6 +335,13 @@ public sealed partial class VaultViewModel
             {
                 await LoadJoinMetaCandidatesAsync();
             }
+
+            if (ex.Kind == VaultSyncErrorKind.MetaConflict && ShowForeignVaultPanel)
+            {
+                // M5: destroy-and-join gets the same candidate
+                // choice entry as join — never a silent pick.
+                await LoadDestroyMetaCandidatesAsync();
+            }
         }
         finally
         {
@@ -321,6 +371,34 @@ public sealed partial class VaultViewModel
             }
 
             OnPropertyChanged(nameof(HasJoinMetaCandidates));
+        }
+        catch (Exception)
+        {
+            // The error text already explains the situation.
+        }
+    }
+
+    private async Task LoadDestroyMetaCandidatesAsync()
+    {
+        if (_syncCoordinator is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var assessment = await _syncCoordinator.AssessServerAsync();
+            DestroyMetaCandidates.Clear();
+            foreach (var candidate in assessment.MetaCandidates)
+            {
+                DestroyMetaCandidates.Add(new VaultSyncMetaCandidateItem(
+                    VaultSyncCrypto.ComputeMetaHash(candidate),
+                    Localizer.GetFormatString(
+                        "VaultSync.Join.Candidate",
+                        candidate.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))));
+            }
+
+            OnPropertyChanged(nameof(HasDestroyMetaCandidates));
         }
         catch (Exception)
         {
@@ -393,25 +471,48 @@ public sealed partial class VaultViewModel
         ShowForeignVaultPanel = false;
         ConfirmDestroyLocal = false;
         DestroyJoinPassword = string.Empty;
+        DestroyLocalPassword = string.Empty;
+        DestroyMetaCandidates.Clear();
+        OnPropertyChanged(nameof(HasDestroyMetaCandidates));
     }
 
     [RelayCommand]
-    private async Task DestroyLocalAndJoinAsync()
+    private async Task DestroyLocalAndJoinAsync() =>
+        await DestroyLocalAndJoinCoreAsync(chosenMetaHash: null);
+
+    [RelayCommand]
+    private async Task DestroyWithCandidateAsync(VaultSyncMetaCandidateItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        await DestroyLocalAndJoinCoreAsync(item.MetaHash);
+    }
+
+    private async Task DestroyLocalAndJoinCoreAsync(string? chosenMetaHash)
     {
         if (_syncCoordinator is null || !ConfirmDestroyLocal
-            || DestroyJoinPassword.Length == 0)
+            || DestroyJoinPassword.Length == 0
+            || DestroyLocalPassword.Length == 0)
         {
             return;
         }
 
         var password = DestroyJoinPassword;
+        var localPassword = DestroyLocalPassword;
         await RunSyncOperationAsync(
-            () => _syncCoordinator.DestroyLocalAndJoinAsync(password));
+            () => _syncCoordinator.DestroyLocalAndJoinAsync(
+                password, localPassword, chosenMetaHash));
         DestroyJoinPassword = string.Empty;
+        DestroyLocalPassword = string.Empty;
         ConfirmDestroyLocal = false;
-        if (_session.IsUnlocked)
+        if (_session.IsUnlocked && _syncCoordinator.LastError is null)
         {
             ShowForeignVaultPanel = false;
+            DestroyMetaCandidates.Clear();
+            OnPropertyChanged(nameof(HasDestroyMetaCandidates));
             Page = VaultPage.List;
             StartCountdown();
             RefreshEntryCard();
@@ -469,28 +570,19 @@ public sealed partial class VaultViewModel
     }
 
     [RelayCommand]
-    private async Task ResolveMetaKeepMineAsync()
+    private async Task ResolveMetaCandidateAsync(VaultSyncMetaCandidateItem? item)
     {
-        if (_syncCoordinator is null)
+        if (_syncCoordinator is null || item is null)
         {
             return;
         }
 
         await RunSyncOperationAsync(
-            () => _syncCoordinator.ResolveMetaConflictAsync(keepMine: true));
-    }
-
-    [RelayCommand]
-    private async Task ResolveMetaKeepTheirsAsync()
-    {
-        if (_syncCoordinator is null)
+            () => _syncCoordinator.ResolveMetaConflictAsync(item.MetaHash));
+        if (!item.IsMine)
         {
-            return;
+            ToastRequested?.Invoke(Localizer.GetString("VaultSync.MetaAdopted"));
         }
-
-        await RunSyncOperationAsync(
-            () => _syncCoordinator.ResolveMetaConflictAsync(keepMine: false));
-        ToastRequested?.Invoke(Localizer.GetString("VaultSync.MetaAdopted"));
     }
 
     [RelayCommand]

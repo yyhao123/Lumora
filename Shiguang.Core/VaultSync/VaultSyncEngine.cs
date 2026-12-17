@@ -188,17 +188,38 @@ public sealed class VaultSyncEngine
     /// this wipes the local vault and sync state, mints a fresh
     /// device id (the old identity may have published a shard of
     /// the destroyed vault), then joins the server vault.
+    /// Destruction requires re-entering the LOCAL master password
+    /// (should-fix: an unlocked-but-unattended session must not be
+    /// enough to wipe the vault), and the server payloads are
+    /// fully dry-run validated before anything is wiped (M4) —
+    /// a wrong password or a corrupt server copy must not cost
+    /// the local vault.
     /// </summary>
     public async Task<VaultSyncResult> DestroyLocalAndJoinAsync(
         string masterPassword,
+        string localMasterPassword,
         string? chosenMetaHash = null,
         CancellationToken cancellationToken = default)
     {
         await _roundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Validate the server side BEFORE destroying anything:
-            // a wrong password must not cost the local vault.
+            await _session.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            if (_session.HasVault)
+            {
+                var (localMeta, localKey) = await RequireUnlockedMetaAsync(
+                    cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    VerifyMasterPassword(localMeta, localMasterPassword, localKey);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(localKey);
+                }
+            }
+
+            // Validate the server side BEFORE destroying anything.
             var (metaDto, vaultKey, metaGeneration) = await UnwrapServerMetaAsync(
                 masterPassword, chosenMetaHash, cancellationToken).ConfigureAwait(false);
             try
@@ -311,7 +332,67 @@ public sealed class VaultSyncEngine
                 VaultSyncErrorKind.MetaConflict, "ambiguous-meta-candidates");
         }
 
-        return (successes[0].Meta, successes[0].Key, assessment.MaxMetaGeneration);
+        var (chosenMeta, chosenKey) = successes[0];
+        try
+        {
+            // M4 dry-run: download + authenticate + semantically
+            // validate EVERY shard payload before the caller wipes
+            // the local vault or creates a new one. A corrupt
+            // server copy must surface here, while local data is
+            // still intact — not after destruction.
+            await DryRunValidateServerPayloadsAsync(
+                chosenKey, assessment.Fingerprints[0], cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(chosenKey);
+            throw;
+        }
+
+        return (chosenMeta, chosenKey, assessment.MaxMetaGeneration);
+    }
+
+    private async Task DryRunValidateServerPayloadsAsync(
+        byte[] vaultKey, string fingerprint, CancellationToken cancellationToken)
+    {
+        var snapshotKey = VaultSyncCrypto.DeriveSnapshotKey(vaultKey);
+        var entryHashKey = VaultSyncCrypto.DeriveEntryHashKey(vaultKey);
+        try
+        {
+            var shards = await DownloadShardHeadersAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (shards.Count == 0)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.NoServerVault, "shards-vanished");
+            }
+
+            foreach (var (shard, _) in shards)
+            {
+                if (shard.VaultFingerprint != fingerprint)
+                {
+                    throw new VaultSyncException(
+                        VaultSyncErrorKind.ForeignVault,
+                        "shard-fingerprint-mismatch");
+                }
+
+                var boundsError = VaultSyncCrypto.ValidateServerMeta(shard.Meta);
+                if (boundsError is not null)
+                {
+                    throw new VaultSyncException(
+                        VaultSyncErrorKind.KdfOutOfBounds, boundsError);
+                }
+
+                var payload = DecryptPayload(shard, snapshotKey);
+                ValidatePayload(payload, entryHashKey, vaultKey);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(snapshotKey);
+            CryptographicOperations.ZeroMemory(entryHashKey);
+        }
     }
 
     private async Task<VaultSyncResult> AdoptAndSyncLockedAsync(
@@ -363,7 +444,36 @@ public sealed class VaultSyncEngine
         }
     }
 
+    // Bounded retries when local rows/meta change mid-round (M3):
+    // each attempt re-reconciles from fresh local state, so an
+    // edit made during download merges instead of being
+    // overwritten by Apply. Exhaustion aborts BEFORE apply —
+    // local edits are never lost to a sync round.
+    private const int MaxRoundAttempts = 3;
+
     private async Task<VaultSyncResult> SyncRoundLockedAsync(CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var result = await SyncRoundAttemptAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (result is not null)
+            {
+                return result;
+            }
+
+            if (attempt >= MaxRoundAttempts)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.LocalChanged,
+                    "local-changed-during-round");
+            }
+        }
+    }
+
+    /// <summary>One round attempt; null means local state moved mid-round — retry.</summary>
+    private async Task<VaultSyncResult?> SyncRoundAttemptAsync(
+        CancellationToken cancellationToken)
     {
         var (meta, vaultKey) = await RequireUnlockedMetaAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -380,6 +490,7 @@ public sealed class VaultSyncEngine
             //    edits made through any surface since last round).
             var rows = await _repository.ListAllEntriesAsync(cancellationToken)
                 .ConfigureAwait(false);
+            var localFingerprint = LocalStateFingerprint(rows, meta);
             var localVersions = ReconcileLocal(
                 rows, state.EntryStates, deviceId, entryHashKey, ref logicalClock);
 
@@ -410,6 +521,16 @@ public sealed class VaultSyncEngine
                         VaultSyncErrorKind.KdfOutOfBounds, boundsError);
                 }
 
+                // Authenticate first, then the rollback high-water:
+                // a tampered payload must classify as tamper, while
+                // a genuine old shard (valid GCM, lower generation)
+                // classifies as rollback. Both abort before merge.
+                // M1: the OWN shard is authenticated exactly the
+                // same way before its header meta is trusted — a
+                // tampered own header (meta swapped under the same
+                // device id) must fail AAD, never feed DecideMeta.
+                var payload = DecryptPayload(shard, snapshotKey);
+                ValidatePayload(payload, entryHashKey, vaultKey);
                 metaCandidates.Add((shard.MetaGeneration, shard.Meta));
 
                 if (shard.DeviceId == deviceId)
@@ -425,12 +546,6 @@ public sealed class VaultSyncEngine
                     continue; // own view is already local; don't re-merge it
                 }
 
-                // Authenticate first, then the rollback high-water:
-                // a tampered payload must classify as tamper, while
-                // a genuine old shard (valid GCM, lower generation)
-                // classifies as rollback. Both abort before merge.
-                var payload = DecryptPayload(shard, snapshotKey);
-                ValidatePayload(payload, entryHashKey);
                 CheckHighWater(state, shard, rawHash);
                 highWaterWrites[VaultSyncKeys.HighWater(shard.DeviceId)] =
                     $"{shard.Generation}:{rawHash}";
@@ -478,10 +593,13 @@ public sealed class VaultSyncEngine
                 kv[VaultSyncKeys.PendingMetaJson] = null;
                 kv[VaultSyncKeys.PendingMetaGeneration] = null;
             }
-            else if (metaDecision.Conflict && metaDecision.PendingRemoteMeta is { } pending)
+            else if (metaDecision.Conflict && metaDecision.PendingRemoteMetas.Count > 0)
             {
-                kv[VaultSyncKeys.PendingMetaJson] = JsonSerializer.Serialize(
-                    pending, VaultSyncJsonContext.Default.VaultMetaDto);
+                // M5: persist ALL candidates, not just the first —
+                // a three-way concurrent password change must keep
+                // every option adjudicable.
+                kv[VaultSyncKeys.PendingMetaJson] =
+                    VaultSyncPendingMeta.Serialize(metaDecision.PendingRemoteMetas);
                 kv[VaultSyncKeys.PendingMetaGeneration] =
                     metaDecision.PendingRemoteGeneration.ToString();
             }
@@ -489,6 +607,28 @@ public sealed class VaultSyncEngine
             {
                 kv[VaultSyncKeys.PendingMetaJson] = null;
                 kv[VaultSyncKeys.PendingMetaGeneration] = null;
+            }
+
+            // M3: re-read local rows/meta immediately before
+            // Apply. Anything edited while shards downloaded
+            // (blob / DeletedAt / EntryType / meta hash) aborts
+            // this attempt for a bounded retry that re-reconciles
+            // the edit — Apply must never silently overwrite it.
+            // A vault locked mid-round aborts outright.
+            if (!_session.IsUnlocked)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.Locked, "locked-during-round");
+            }
+
+            var freshRows = await _repository.ListAllEntriesAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var freshMeta = await _repository.GetMetaAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (freshMeta is null
+                || LocalStateFingerprint(freshRows, freshMeta) != localFingerprint)
+            {
+                return null;
             }
 
             var entryRows = BuildEntryRows(merged.Entries.Values, rows);
@@ -520,9 +660,26 @@ public sealed class VaultSyncEngine
             };
             var publishHash = ComputePublishHash(payloadDto, publishMeta, metaDecision.Generation);
             var published = false;
+            // M1: own shard rolled back below the locally reserved
+            // generation (server restored from backup) forces a
+            // republish even when content is unchanged — otherwise
+            // the stale shard would linger as this device's view.
+            var ownShardRolledBack =
+                ownServerGeneration < state.GetInt64(VaultSyncKeys.Generation);
             if (publishHash != state.Get(VaultSyncKeys.LastPublishedHash)
-                || ownServerGeneration == 0)
+                || ownServerGeneration == 0
+                || ownShardRolledBack)
             {
+                // M3: never publish from a session locked mid-round.
+                // The merged view is already applied locally; the
+                // next unlock round republishes (LastPublishedHash
+                // was not advanced).
+                if (!_session.IsUnlocked)
+                {
+                    throw new VaultSyncException(
+                        VaultSyncErrorKind.Locked, "locked-before-publish");
+                }
+
                 var generation = Math.Max(
                     state.GetInt64(VaultSyncKeys.Generation), ownServerGeneration) + 1;
                 // Reserve the generation BEFORE the PUT: a crash
@@ -689,31 +846,39 @@ public sealed class VaultSyncEngine
     }
 
     /// <summary>
-    /// Adjudicates a concurrent master-password change: the chosen
-    /// meta is republished at generation max+1 so every device
-    /// converges on the user's pick. Never called implicitly.
+    /// Adjudicates a concurrent master-password change by meta
+    /// hash (M5): the chosen candidate — mine or any of the
+    /// persisted remote candidates — is republished at generation
+    /// max+1 so every device converges on the user's pick.
+    /// Never called implicitly; an unknown hash is refused.
     /// </summary>
     public async Task<VaultSyncResult> ResolveMetaConflictAsync(
-        bool keepMine, CancellationToken cancellationToken = default)
+        string chosenMetaHash, CancellationToken cancellationToken = default)
     {
         await _roundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var state = await _store.LoadAsync(cancellationToken).ConfigureAwait(false);
-            var pendingJson = state.Get(VaultSyncKeys.PendingMetaJson)
-                ?? throw new VaultSyncException(
+            var pending = VaultSyncPendingMeta.Candidates(state);
+            if (pending.Count == 0)
+            {
+                throw new VaultSyncException(
                     VaultSyncErrorKind.MetaConflict, "no-pending-meta");
-            var pendingGeneration = state.GetInt64(VaultSyncKeys.PendingMetaGeneration);
-            var pending = JsonSerializer.Deserialize(
-                pendingJson, VaultSyncJsonContext.Default.VaultMetaDto)
-                ?? throw new VaultSyncException(
-                    VaultSyncErrorKind.Tampered, "pending-meta-unreadable");
+            }
 
+            var pendingGeneration = state.GetInt64(VaultSyncKeys.PendingMetaGeneration);
             var (meta, vaultKey) = await RequireUnlockedMetaAsync(cancellationToken)
                 .ConfigureAwait(false);
             try
             {
-                var chosen = keepMine ? VaultMetaDto.FromRecord(meta) : pending;
+                var mine = VaultMetaDto.FromRecord(meta);
+                var keepMine = VaultSyncCrypto.ComputeMetaHash(mine) == chosenMetaHash;
+                var chosen = keepMine
+                    ? mine
+                    : pending.FirstOrDefault(
+                        c => VaultSyncCrypto.ComputeMetaHash(c) == chosenMetaHash)
+                      ?? throw new VaultSyncException(
+                          VaultSyncErrorKind.MetaConflict, "unknown-meta-candidate");
                 if (!keepMine)
                 {
                     var boundsError = VaultSyncCrypto.ValidateServerMeta(chosen);
@@ -774,6 +939,11 @@ public sealed class VaultSyncEngine
     /// </summary>
     public async Task ResetDeviceIdentityAsync(CancellationToken cancellationToken = default)
     {
+        // Engine-layer unlock check (should-fix): identity reset
+        // is a sync-state mutation, not a locked-session action.
+        var (_, vaultKey) = await RequireUnlockedMetaAsync(cancellationToken)
+            .ConfigureAwait(false);
+        CryptographicOperations.ZeroMemory(vaultKey);
         await _store.SetKvAsync(
             new Dictionary<string, string?>(StringComparer.Ordinal)
             {
@@ -790,7 +960,7 @@ public sealed class VaultSyncEngine
         long Generation,
         PasswordVaultMetaRecord? AdoptedMeta,
         bool Conflict,
-        VaultMetaDto? PendingRemoteMeta,
+        IReadOnlyList<VaultMetaDto> PendingRemoteMetas,
         long PendingRemoteGeneration);
 
     private MetaDecision DecideMeta(
@@ -809,7 +979,7 @@ public sealed class VaultSyncEngine
         if (remoteCandidates.Count == 0)
         {
             return new MetaDecision(
-                Math.Max(effectiveLocalGeneration, 1), null, false, null, 0);
+                Math.Max(effectiveLocalGeneration, 1), null, false, [], 0);
         }
 
         var remoteGeneration = remoteCandidates.Max(c => c.Generation);
@@ -823,15 +993,16 @@ public sealed class VaultSyncEngine
         {
             if (remoteMetas.Count > 1)
             {
-                // Concurrent changes on other devices: prompt, keep mine for now.
+                // Concurrent changes on other devices: prompt with
+                // ALL candidates (M5), keep mine for now.
                 return new MetaDecision(
-                    effectiveLocalGeneration, null, true, remoteMetas[0], remoteGeneration);
+                    effectiveLocalGeneration, null, true, remoteMetas, remoteGeneration);
             }
 
             var candidate = remoteMetas[0];
             if (VaultSyncCrypto.ComputeMetaHash(candidate) == localHash)
             {
-                return new MetaDecision(remoteGeneration, null, false, null, 0);
+                return new MetaDecision(remoteGeneration, null, false, [], 0);
             }
 
             // Adopt only after proving the meta wraps THIS vault key.
@@ -842,20 +1013,23 @@ public sealed class VaultSyncEngine
             }
 
             return new MetaDecision(
-                remoteGeneration, candidate.ToRecord(), false, null, 0);
+                remoteGeneration, candidate.ToRecord(), false, [], 0);
         }
 
         if (remoteGeneration == effectiveLocalGeneration
             && remoteMetas.Any(m => VaultSyncCrypto.ComputeMetaHash(m) != localHash))
         {
-            var pending = remoteMetas.First(
-                m => VaultSyncCrypto.ComputeMetaHash(m) != localHash);
+            // Every distinct remote candidate that is not already
+            // mine stays adjudicable (M5 three-way changes).
+            var pending = remoteMetas
+                .Where(m => VaultSyncCrypto.ComputeMetaHash(m) != localHash)
+                .ToList();
             return new MetaDecision(
                 effectiveLocalGeneration, null, true, pending, remoteGeneration);
         }
 
         return new MetaDecision(
-            Math.Max(effectiveLocalGeneration, 1), null, false, null, 0);
+            Math.Max(effectiveLocalGeneration, 1), null, false, [], 0);
     }
 
     private List<VaultEntryVersionDto> ReconcileLocal(
@@ -1183,22 +1357,49 @@ public sealed class VaultSyncEngine
     }
 
     private static void ValidatePayload(
-        VaultSnapshotPayloadDto payload, byte[] entryHashKey)
+        VaultSnapshotPayloadDto payload, byte[] entryHashKey, byte[] vaultKey)
     {
         if (payload.Entries.Count > MaxEntriesPerSnapshot
-            || payload.Conflicts.Count > MaxEntriesPerSnapshot)
+            || payload.Conflicts.Count > MaxEntriesPerSnapshot
+            || payload.LogicalClock < 0)
         {
             throw new VaultSyncException(VaultSyncErrorKind.Tampered, "payload-too-large");
         }
 
-        foreach (var version in payload.Entries)
+        foreach (var (deviceId, generation) in payload.Ack)
         {
-            ValidateVersion(version, entryHashKey);
+            if (string.IsNullOrWhiteSpace(deviceId) || generation < 0)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.Tampered, "ack-vector-invalid");
+            }
         }
 
+        var seenEntries = new HashSet<Guid>();
+        foreach (var version in payload.Entries)
+        {
+            if (!seenEntries.Add(version.EntryId))
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.Tampered, "duplicate-entry-version");
+            }
+
+            ValidateVersion(version, entryHashKey, vaultKey);
+        }
+
+        var seenConflicts = new HashSet<string>(StringComparer.Ordinal);
         foreach (var conflict in payload.Conflicts)
         {
-            ValidateVersion(conflict.Loser, entryHashKey);
+            if (!seenConflicts.Add(conflict.ConflictId)
+                || conflict.EntryId != conflict.Loser.EntryId
+                || conflict.DetectedLogicalClock < 0
+                || conflict.ResolvedLogicalClock < 0)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.Tampered, "conflict-record-invalid");
+            }
+
+            ValidateVersion(conflict.Loser, entryHashKey, vaultKey);
             var expected = VaultSyncCrypto.ComputeConflictId(
                 entryHashKey, conflict.EntryId, conflict.WinnerVersionId,
                 conflict.Loser.VersionId, conflict.Kind);
@@ -1210,15 +1411,22 @@ public sealed class VaultSyncEngine
         }
     }
 
-    private static void ValidateVersion(VaultEntryVersionDto version, byte[] entryHashKey)
+    private static void ValidateVersion(
+        VaultEntryVersionDto version, byte[] entryHashKey, byte[] vaultKey)
     {
-        if (!VaultEntryTypes.IsKnown(version.EntryType)
+        if (version.EntryId == Guid.Empty
+            || !VaultEntryTypes.IsKnown(version.EntryType)
             || version.CipherBlob.Length > MaxBlobBytes
             || version.Ancestors.Count > MaxAncestors
+            || version.Ancestors.Distinct(StringComparer.Ordinal).Count()
+               != version.Ancestors.Count
             || version.LogicalClock < 0
             || string.IsNullOrWhiteSpace(version.DeviceId)
             || (version.Deleted && version.CipherBlob.Length != 0)
-            || (!version.Deleted && version.CipherBlob.Length == 0))
+            || (!version.Deleted && version.CipherBlob.Length == 0)
+            || (version.ParentVersionId is null && version.Ancestors.Count != 0)
+            || (version.ParentVersionId is not null
+                && !version.Ancestors.Contains(version.ParentVersionId)))
         {
             throw new VaultSyncException(
                 VaultSyncErrorKind.Tampered, "entry-version-invalid");
@@ -1230,6 +1438,72 @@ public sealed class VaultSyncEngine
             throw new VaultSyncException(
                 VaultSyncErrorKind.Tampered, "entry-version-hash-mismatch");
         }
+
+        if (!version.Deleted)
+        {
+            // Semantic check (should-fix): the inner blob must
+            // decrypt under the vault key and parse as its entry
+            // type — a payload that is outer-valid but inner-
+            // garbage must fail closed here, not at first open.
+            byte[] plaintext;
+            try
+            {
+                plaintext = VaultCrypto.Decrypt(vaultKey, version.CipherBlob);
+            }
+            catch (CryptographicException ex)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.Tampered, "entry-blob-undecryptable", ex);
+            }
+
+            try
+            {
+                if (version.EntryType == VaultEntryTypes.Login)
+                {
+                    _ = PasswordEntryPayload.Deserialize(plaintext);
+                }
+                else if (version.EntryType == VaultEntryTypes.SshHost)
+                {
+                    _ = SshHostEntryPayload.Deserialize(plaintext);
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException
+                                       or FormatException)
+            {
+                throw new VaultSyncException(
+                    VaultSyncErrorKind.Tampered, "entry-blob-unparseable", ex);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fingerprint of everything Apply could overwrite: per-row
+    /// blob / DeletedAt / EntryType plus the meta hash (M3).
+    /// </summary>
+    private static string LocalStateFingerprint(
+        IReadOnlyList<PasswordEntryRecord> rows, PasswordVaultMetaRecord meta)
+    {
+        var writer = new CanonicalPayloadWriter()
+            .StringField("metaHash",
+                VaultSyncCrypto.ComputeMetaHash(VaultMetaDto.FromRecord(meta)));
+        foreach (var row in rows.OrderBy(r => r.Id))
+        {
+            writer
+                .GuidField("entryId", row.Id)
+                .StringField("entryType", row.EntryType)
+                .Field("cipherBlob", row.CipherBlob)
+                .BoolField("deleted", row.DeletedAt is not null);
+            if (row.DeletedAt is { } deletedAt)
+            {
+                writer.TimestampField("deletedAt", deletedAt);
+            }
+        }
+
+        return SyncKeyDerivation.Sha256Hex(writer.ToArray());
     }
 
     private async Task EnsureCollectionsAsync(CancellationToken cancellationToken)
@@ -1338,8 +1612,19 @@ public sealed class VaultSyncEngine
     private static string ComputePublishHash(
         VaultSnapshotPayloadDto payload, VaultMetaDto meta, long metaGeneration)
     {
+        // The ack vector is excluded (should-fix): another device
+        // publishing a new generation must not by itself force a
+        // republish churn round on every device. Ack propagation
+        // rides along with the next content change.
+        var hashPayload = new VaultSnapshotPayloadDto
+        {
+            Entries = payload.Entries,
+            Conflicts = payload.Conflicts,
+            Ack = [],
+            LogicalClock = payload.LogicalClock,
+        };
         var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(
-            payload, VaultSyncJsonContext.Default.VaultSnapshotPayloadDto);
+            hashPayload, VaultSyncJsonContext.Default.VaultSnapshotPayloadDto);
         var writer = new CanonicalPayloadWriter()
             .Field("payload", payloadBytes)
             .StringField("metaHash", VaultSyncCrypto.ComputeMetaHash(meta))

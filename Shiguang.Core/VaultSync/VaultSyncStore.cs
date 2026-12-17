@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Shiguang.Core.Entities;
 
 namespace Shiguang.Core.VaultSync;
@@ -23,7 +24,13 @@ public static class VaultSyncKeys
     public const string LogicalClock = "logicalClock";
     public const string LastSyncAtUtc = "lastSyncAtUtc";
 
-    /// <summary>Pending remote meta candidate JSON during a meta conflict.</summary>
+    /// <summary>
+    /// Pending remote meta candidates JSON during a meta conflict:
+    /// a JSON list of ALL distinct remote candidates (P1 review
+    /// M5 — three-way concurrent password changes must not drop
+    /// candidates). Older builds wrote a single object; the parser
+    /// tolerates both.
+    /// </summary>
     public const string PendingMetaJson = "pendingMetaJson";
     public const string PendingMetaGeneration = "pendingMetaGeneration";
 
@@ -92,4 +99,43 @@ public interface IVaultSyncLocalStore
     Task SetKvAsync(
         IReadOnlyDictionary<string, string?> values,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Parses the pending meta-conflict candidates out of local
+/// state for adjudication surfaces (engine + UI share one
+/// parser so the candidate list can never drift between them).
+/// </summary>
+public static class VaultSyncPendingMeta
+{
+    public static IReadOnlyList<VaultMetaDto> Candidates(VaultSyncLocalState state)
+    {
+        var json = state.Get(VaultSyncKeys.PendingMetaJson);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            if (json.TrimStart().StartsWith('['))
+            {
+                return JsonSerializer.Deserialize(
+                           json, VaultSyncJsonContext.Default.ListVaultMetaDto)
+                       ?? [];
+            }
+
+            var single = JsonSerializer.Deserialize(
+                json, VaultSyncJsonContext.Default.VaultMetaDto);
+            return single is null ? [] : [single];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    public static string Serialize(IReadOnlyList<VaultMetaDto> candidates) =>
+        JsonSerializer.Serialize(
+            candidates.ToList(), VaultSyncJsonContext.Default.ListVaultMetaDto);
 }

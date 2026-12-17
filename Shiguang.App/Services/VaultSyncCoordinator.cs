@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -28,8 +30,17 @@ public sealed class VaultSyncCoordinator : IDisposable
     private readonly ISyncLocalStore _diarySyncStore;
     private readonly Func<WebDavCredentials, bool, IWebDavClient> _clientFactory;
     private readonly SemaphoreSlim _engineLock = new(1, 1);
+
+    // Serializes coordinator operations so an engine rebuild
+    // (M2 credential/insecure-flag change) can never dispose a
+    // client while a round is using it.
+    private readonly SemaphoreSlim _operationLock = new(1, 1);
     private VaultSyncEngine? _engine;
     private IWebDavClient? _engineClient;
+
+    // Hash of the credentials + insecure-http flag the cached
+    // engine was built from; rechecked every operation (M2).
+    private string? _engineFingerprint;
     private Timer? _debounceTimer;
     private bool _disposed;
 
@@ -85,8 +96,16 @@ public sealed class VaultSyncCoordinator : IDisposable
     public async Task<VaultSyncServerAssessment> AssessServerAsync(
         CancellationToken cancellationToken = default)
     {
-        var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
-        return await engine.AssessServerAsync(cancellationToken).ConfigureAwait(false);
+        await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
+            return await engine.AssessServerAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationLock.Release();
+        }
     }
 
     public Task<VaultSyncResult> EnableAsync(
@@ -97,16 +116,24 @@ public sealed class VaultSyncCoordinator : IDisposable
 
     public async Task DisableAsync(CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is not null)
+        await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            await engine.DisableAsync(cancellationToken).ConfigureAwait(false);
+            var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+            if (engine is not null)
+            {
+                await engine.DisableAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _store.SetKvAsync(
+                    new Dictionary<string, string?> { [VaultSyncKeys.Enabled] = null },
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
-        else
+        finally
         {
-            await _store.SetKvAsync(
-                new Dictionary<string, string?> { [VaultSyncKeys.Enabled] = null },
-                cancellationToken).ConfigureAwait(false);
+            _operationLock.Release();
         }
 
         Notify();
@@ -120,11 +147,12 @@ public sealed class VaultSyncCoordinator : IDisposable
             cancellationToken);
 
     public Task<VaultSyncResult> DestroyLocalAndJoinAsync(
-        string masterPassword, string? chosenMetaHash = null,
+        string masterPassword, string localMasterPassword,
+        string? chosenMetaHash = null,
         CancellationToken cancellationToken = default) =>
         RunAsync(
             engine => engine.DestroyLocalAndJoinAsync(
-                masterPassword, chosenMetaHash, cancellationToken),
+                masterPassword, localMasterPassword, chosenMetaHash, cancellationToken),
             cancellationToken);
 
     public Task<VaultSyncResult> SyncNowAsync(CancellationToken cancellationToken = default) =>
@@ -133,24 +161,43 @@ public sealed class VaultSyncCoordinator : IDisposable
     public async Task ResolveConflictAsync(
         string conflictId, bool keepLoser, CancellationToken cancellationToken = default)
     {
-        var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
-        await engine.ResolveConflictAsync(conflictId, keepLoser, cancellationToken)
-            .ConfigureAwait(false);
-        Notify();
-        LocalDataChanged?.Invoke(this, EventArgs.Empty);
-        await SyncNowAsync(cancellationToken).ConfigureAwait(false);
+        await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
+            await engine.ResolveConflictAsync(conflictId, keepLoser, cancellationToken)
+                .ConfigureAwait(false);
+            Notify();
+            LocalDataChanged?.Invoke(this, EventArgs.Empty);
+            await RunLockedAsync(
+                e => e.SyncNowAsync(cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationLock.Release();
+        }
     }
 
     public Task<VaultSyncResult> ResolveMetaConflictAsync(
-        bool keepMine, CancellationToken cancellationToken = default) =>
+        string chosenMetaHash, CancellationToken cancellationToken = default) =>
         RunAsync(
-            engine => engine.ResolveMetaConflictAsync(keepMine, cancellationToken),
+            engine => engine.ResolveMetaConflictAsync(chosenMetaHash, cancellationToken),
             cancellationToken);
 
     public async Task ResetDeviceIdentityAsync(CancellationToken cancellationToken = default)
     {
-        var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
-        await engine.ResetDeviceIdentityAsync(cancellationToken).ConfigureAwait(false);
+        await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
+            await engine.ResetDeviceIdentityAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationLock.Release();
+        }
+
         Notify();
     }
 
@@ -206,9 +253,28 @@ public sealed class VaultSyncCoordinator : IDisposable
         _session.StateChanged -= OnSessionStateChanged;
         _debounceTimer?.Dispose();
         (_engineClient as IDisposable)?.Dispose();
+        _engineClient = null;
+        _engine = null;
+        _engineFingerprint = null;
     }
 
     private async Task<VaultSyncResult> RunAsync(
+        Func<VaultSyncEngine, Task<VaultSyncResult>> operation,
+        CancellationToken cancellationToken)
+    {
+        await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RunLockedAsync(operation, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationLock.Release();
+        }
+    }
+
+    private async Task<VaultSyncResult> RunLockedAsync(
         Func<VaultSyncEngine, Task<VaultSyncResult>> operation,
         CancellationToken cancellationToken)
     {
@@ -289,31 +355,47 @@ public sealed class VaultSyncCoordinator : IDisposable
                 VaultSyncErrorKind.NotConfigured, "no-webdav-credentials");
     }
 
+    /// <summary>
+    /// M2: the cached engine is revalidated against custody
+    /// credentials and the insecure-http acknowledgement on EVERY
+    /// operation. Diary-sync reconfiguration (new server, new
+    /// password, http acknowledgement flipped, credentials
+    /// cleared) must not leave vault sync talking to the old
+    /// endpoint with stale credentials — mismatch disposes the
+    /// old client and rebuilds. Callers hold the operation lock,
+    /// so disposal never races an in-flight round.
+    /// </summary>
     private async Task<VaultSyncEngine?> EnsureEngineAsync(CancellationToken cancellationToken)
     {
-        if (_engine is not null)
-        {
-            return _engine;
-        }
-
         await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_engine is not null)
+            var retrieved = await _custody.TryRetrieveAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var allowInsecureHttp = await _diarySyncStore.GetMetaAsync(
+                SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
+                .ConfigureAwait(false) == "1";
+            var fingerprint = retrieved.Credentials is { } current
+                ? EngineFingerprint(current, allowInsecureHttp)
+                : null;
+
+            if (_engine is not null && fingerprint == _engineFingerprint)
             {
                 return _engine;
             }
 
-            var retrieved = await _custody.TryRetrieveAsync(cancellationToken)
-                .ConfigureAwait(false);
+            // Stale or vanished configuration: drop the cached
+            // engine before rebuilding (or reporting unconfigured).
+            (_engineClient as IDisposable)?.Dispose();
+            _engineClient = null;
+            _engine = null;
+            _engineFingerprint = null;
+
             if (retrieved.Credentials is not { } credentials)
             {
                 return null;
             }
 
-            var allowInsecureHttp = await _diarySyncStore.GetMetaAsync(
-                SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
-                .ConfigureAwait(false) == "1";
             try
             {
                 _engineClient = _clientFactory(credentials, allowInsecureHttp);
@@ -325,12 +407,28 @@ public sealed class VaultSyncCoordinator : IDisposable
             }
 
             _engine = new VaultSyncEngine(_engineClient, _store, _repository, _session);
+            _engineFingerprint = fingerprint;
             return _engine;
         }
         finally
         {
             _engineLock.Release();
         }
+    }
+
+    private static string EngineFingerprint(
+        WebDavCredentials credentials, bool allowInsecureHttp)
+    {
+        // Hash only — the coordinator never retains a second
+        // plaintext copy of the password for comparison.
+        var material = string.Join(
+            "\0",
+            credentials.ServerUrl,
+            credentials.Username,
+            credentials.Password,
+            allowInsecureHttp ? "insecure-http-ack" : "https-only");
+        return Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(material)));
     }
 
     private void Notify() => StateChanged?.Invoke(this, EventArgs.Empty);

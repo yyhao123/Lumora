@@ -161,7 +161,8 @@ public sealed class VaultSyncEngineTests
         public required VaultSession Session { get; init; }
         public required VaultSyncEngine Engine { get; init; }
 
-        public static Device Create(FakeWebDavServer server)
+        public static Device Create(
+            FakeWebDavServer server, Shiguang.Core.Sync.IWebDavClient? client = null)
         {
             var repository = new InMemoryVaultRepository();
             var store = new InMemoryVaultSyncStore(repository);
@@ -171,7 +172,7 @@ public sealed class VaultSyncEngineTests
                 Repository = repository,
                 Store = store,
                 Session = session,
-                Engine = new VaultSyncEngine(server, store, repository, session),
+                Engine = new VaultSyncEngine(client ?? server, store, repository, session),
             };
         }
 
@@ -376,11 +377,20 @@ public sealed class VaultSyncEngineTests
 
         // Wrong server password must not destroy the local vault.
         var wrong = await Assert.ThrowsAsync<VaultSyncException>(
-            () => other.Engine.DestroyLocalAndJoinAsync("not the password at all"));
+            () => other.Engine.DestroyLocalAndJoinAsync(
+                "not the password at all", "a totally different master password!"));
         Assert.Equal(VaultSyncErrorKind.WrongPassword, wrong.Kind);
         Assert.Equal("keep-me", other.ReadPassword(localId));
 
-        var joined = await other.Engine.DestroyLocalAndJoinAsync(MasterPassword);
+        // Wrong LOCAL password re-entry also refuses destruction.
+        var wrongLocal = await Assert.ThrowsAsync<VaultSyncException>(
+            () => other.Engine.DestroyLocalAndJoinAsync(
+                MasterPassword, "not the local password"));
+        Assert.Equal(VaultSyncErrorKind.WrongPassword, wrongLocal.Kind);
+        Assert.Equal("keep-me", other.ReadPassword(localId));
+
+        var joined = await other.Engine.DestroyLocalAndJoinAsync(
+            MasterPassword, "a totally different master password!");
         Assert.Equal(1, joined.EntryCount);
         Assert.Null(other.ReadPassword(localId));
     }
@@ -520,8 +530,11 @@ public sealed class VaultSyncEngineTests
         var bResult = await b.Engine.SyncNowAsync();
         Assert.True(bResult.MetaConflict);
 
-        // b adjudicates: keep theirs (a's password).
-        var resolved = await b.Engine.ResolveMetaConflictAsync(keepMine: false);
+        // b adjudicates by hash: keep theirs (a's password).
+        var pending = VaultSyncPendingMeta.Candidates(await b.Store.LoadAsync());
+        var theirs = Assert.Single(pending);
+        var resolved = await b.Engine.ResolveMetaConflictAsync(
+            VaultSyncCrypto.ComputeMetaHash(theirs));
         Assert.False(resolved.MetaConflict);
         b.Session.Lock();
         Assert.Equal(
@@ -605,5 +618,339 @@ public sealed class VaultSyncEngineTests
         Assert.DoesNotContain("my-bank-title", rawText);
         Assert.DoesNotContain("login", rawText);
         Assert.DoesNotContain("user@example.com", rawText);
+    }
+
+    // ---- P1 review must-fix regression tests (M1/M3/M4/M5) ----
+
+    /// <summary>Runs a hook once, mid-download (first shard listing).</summary>
+    private sealed class HookClient(FakeWebDavServer inner, Action hook)
+        : Shiguang.Core.Sync.IWebDavClient
+    {
+        private bool _fired;
+
+        public Task<Shiguang.Core.Sync.WebDavGetResult> GetAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.GetAsync(path, cancellationToken);
+
+        public Task<Shiguang.Core.Sync.WebDavPutResult> PutAsync(
+            string path, ReadOnlyMemory<byte> content,
+            Shiguang.Core.Sync.WebDavWriteCondition condition,
+            string? contentType = null,
+            CancellationToken cancellationToken = default) =>
+            inner.PutAsync(path, content, condition, contentType, cancellationToken);
+
+        public Task DeleteAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.DeleteAsync(path, cancellationToken);
+
+        public Task CreateCollectionAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.CreateCollectionAsync(path, cancellationToken);
+
+        public Task<IReadOnlyList<Shiguang.Core.Sync.WebDavResourceEntry>> ListAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            if (!_fired && path.Contains("/vault/v1/shards", StringComparison.Ordinal))
+            {
+                _fired = true;
+                hook();
+            }
+
+            return inner.ListAsync(path, cancellationToken);
+        }
+
+        public Task<Shiguang.Core.Sync.WebDavHeadResult> HeadAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.HeadAsync(path, cancellationToken);
+    }
+
+    private static async Task<string> OwnShardPathAsync(Device device)
+    {
+        var state = await device.Store.LoadAsync();
+        return VaultSyncLayout.ShardPath(state.Get(VaultSyncKeys.DeviceId)!);
+    }
+
+    [Fact]
+    public async Task OwnShardHeaderMetaTamper_RefusedBeforeMetaTrust()
+    {
+        // M1: own shard header meta tampered on the server must
+        // fail AAD authentication, not feed DecideMeta.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        var id = a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+
+        var shardPath = await OwnShardPathAsync(a);
+        var shard = JsonSerializer.Deserialize(
+            server.ReadRaw(shardPath)!, VaultSyncJsonContext.Default.VaultShardDto)!;
+        shard.Meta.WrappedVaultKey[0] ^= 0xFF;
+        server.Corrupt(shardPath, JsonSerializer.SerializeToUtf8Bytes(
+            shard, VaultSyncJsonContext.Default.VaultShardDto));
+
+        var ex = await Assert.ThrowsAsync<VaultSyncException>(
+            () => a.Engine.SyncNowAsync());
+        Assert.Equal(VaultSyncErrorKind.Tampered, ex.Kind);
+        Assert.Equal("pw-1", a.ReadPassword(id));
+    }
+
+    [Fact]
+    public async Task OwnShardRollback_ForcesRepublish()
+    {
+        // M1: server restored to an older own shard (generation
+        // below the locally reserved one) forces republish even
+        // though local content is unchanged.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        var id = a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+        var shardPath = await OwnShardPathAsync(a);
+        var gen1Bytes = server.ReadRaw(shardPath)!;
+
+        a.EditEntry(id, "pw-2");
+        await a.Engine.SyncNowAsync();
+        var gen2 = JsonSerializer.Deserialize(
+            server.ReadRaw(shardPath)!, VaultSyncJsonContext.Default.VaultShardDto)!;
+        Assert.Equal(2, gen2.Generation);
+
+        server.Corrupt(shardPath, gen1Bytes);
+        var result = await a.Engine.SyncNowAsync();
+        Assert.True(result.Published);
+        var republished = JsonSerializer.Deserialize(
+            server.ReadRaw(shardPath)!, VaultSyncJsonContext.Default.VaultShardDto)!;
+        Assert.Equal(3, republished.Generation);
+        Assert.Equal("pw-2", a.ReadPassword(id));
+    }
+
+    /// <summary>Clones a joined device's local state onto a hooked-client device.</summary>
+    private static async Task<Device> CloneWithHookAsync(
+        FakeWebDavServer server, Device source, Action<Device> hookAction)
+    {
+        Device? hooked = null;
+        var hook = new HookClient(server, () => hookAction(hooked!));
+        hooked = Device.Create(server, hook);
+        hooked.Repository.Meta = source.Repository.Meta;
+        foreach (var (key, value) in source.Repository.Entries)
+        {
+            hooked.Repository.Entries[key] = value;
+        }
+
+        foreach (var (key, value) in source.Store.States)
+        {
+            hooked.Store.States[key] = value;
+        }
+
+        foreach (var (key, value) in source.Store.Kv)
+        {
+            hooked.Store.Kv[key] = value;
+        }
+
+        await hooked.Session.AdoptJoinedVaultAsync(
+            source.Repository.Meta!, ExtractVaultKey(source));
+        return hooked;
+    }
+
+    [Fact]
+    public async Task EditDuringDownload_RetriedNotOverwritten()
+    {
+        // M3: an edit landing while shards download must survive
+        // Apply (bounded retry re-reconciles it) and publish.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        var id = a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+        var b = Device.Create(server);
+        await b.Engine.JoinAsync(MasterPassword);
+
+        var hooked = await CloneWithHookAsync(
+            server, b, d => d.EditEntry(id, "pw-edited-mid-round"));
+        var result = await hooked.Engine.SyncNowAsync();
+        Assert.True(result.Published);
+        Assert.Equal("pw-edited-mid-round", hooked.ReadPassword(id));
+
+        await a.Engine.SyncNowAsync();
+        Assert.Equal("pw-edited-mid-round", a.ReadPassword(id));
+    }
+
+    private static byte[] ExtractVaultKey(Device device)
+    {
+        Assert.True(device.Session.TryCopyVaultKey(out var key));
+        return key;
+    }
+
+    [Fact]
+    public async Task LockDuringDownload_AbortsBeforeApply()
+    {
+        // M3: locking mid-round aborts before Apply; the remote
+        // edit is not merged into a locked vault.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        var id = a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+        var b = Device.Create(server);
+        await b.Engine.JoinAsync(MasterPassword);
+
+        a.EditEntry(id, "pw-2");
+        await a.Engine.SyncNowAsync();
+
+        var hooked = await CloneWithHookAsync(server, b, d => d.Session.Lock());
+        var ex = await Assert.ThrowsAsync<VaultSyncException>(
+            () => hooked.Engine.SyncNowAsync());
+        Assert.Equal(VaultSyncErrorKind.Locked, ex.Kind);
+
+        Assert.Equal(
+            VaultUnlockResult.Success, await hooked.Session.UnlockAsync(MasterPassword));
+        Assert.Equal("pw-1", hooked.ReadPassword(id));
+    }
+
+    [Fact]
+    public async Task JoinCorruptPayload_NoLocalVaultCreated()
+    {
+        // M4: payload dry-run happens before the local vault is
+        // created; a corrupt server copy leaves no half-joined
+        // local vault behind.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+
+        var shardPath = await OwnShardPathAsync(a);
+        var shard = JsonSerializer.Deserialize(
+            server.ReadRaw(shardPath)!, VaultSyncJsonContext.Default.VaultShardDto)!;
+        shard.Payload[^1] ^= 0xFF;
+        server.Corrupt(shardPath, JsonSerializer.SerializeToUtf8Bytes(
+            shard, VaultSyncJsonContext.Default.VaultShardDto));
+
+        var fresh = Device.Create(server);
+        var ex = await Assert.ThrowsAsync<VaultSyncException>(
+            () => fresh.Engine.JoinAsync(MasterPassword));
+        Assert.Equal(VaultSyncErrorKind.Tampered, ex.Kind);
+        Assert.False(fresh.Session.HasVault);
+        Assert.Null(fresh.Repository.Meta);
+        Assert.Empty(fresh.Repository.Entries);
+    }
+
+    [Fact]
+    public async Task DestroyJoinCorruptPayload_LocalVaultPreserved()
+    {
+        // M4: dry-run before wipe — corrupt server payload must
+        // not cost the local (foreign) vault.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+
+        var shardPath = await OwnShardPathAsync(a);
+        var shard = JsonSerializer.Deserialize(
+            server.ReadRaw(shardPath)!, VaultSyncJsonContext.Default.VaultShardDto)!;
+        shard.Payload[^1] ^= 0xFF;
+        server.Corrupt(shardPath, JsonSerializer.SerializeToUtf8Bytes(
+            shard, VaultSyncJsonContext.Default.VaultShardDto));
+
+        var other = Device.Create(server);
+        await other.CreateVaultAsync("a totally different master password!");
+        var localId = other.AddEntry("local-only", "keep-me");
+
+        var ex = await Assert.ThrowsAsync<VaultSyncException>(
+            () => other.Engine.DestroyLocalAndJoinAsync(
+                MasterPassword, "a totally different master password!"));
+        Assert.Equal(VaultSyncErrorKind.Tampered, ex.Kind);
+        Assert.Equal("keep-me", other.ReadPassword(localId));
+    }
+
+    [Fact]
+    public async Task ThreeDevicesConcurrentPasswordChange_AllCandidatesAdjudicable()
+    {
+        // M5: three-way concurrent master-password change keeps
+        // every candidate; adjudication by hash converges all.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+        var b = Device.Create(server);
+        await b.Engine.JoinAsync(MasterPassword);
+        var c = Device.Create(server);
+        await c.Engine.JoinAsync(MasterPassword);
+
+        const string passwordA = "password chosen on device a!!";
+        const string passwordB = "password chosen on device b!!";
+        const string passwordC = "password chosen on device c!!";
+        Assert.True(await a.Session.ChangeMasterPasswordAsync(MasterPassword, passwordA));
+        Assert.True(await b.Session.ChangeMasterPasswordAsync(MasterPassword, passwordB));
+        Assert.True(await c.Session.ChangeMasterPasswordAsync(MasterPassword, passwordC));
+        await a.Engine.SyncNowAsync();
+        var bResult = await b.Engine.SyncNowAsync();
+        Assert.True(bResult.MetaConflict);
+        var cResult = await c.Engine.SyncNowAsync();
+        Assert.True(cResult.MetaConflict);
+
+        // c sees BOTH remote candidates persisted, not just one.
+        var pending = VaultSyncPendingMeta.Candidates(await c.Store.LoadAsync());
+        Assert.Equal(2, pending.Count);
+
+        // c adjudicates in favour of b's password by hash.
+        var bMetaHash = VaultSyncCrypto.ComputeMetaHash(
+            VaultMetaDto.FromRecord(b.Repository.Meta!));
+        Assert.Contains(
+            pending, m => VaultSyncCrypto.ComputeMetaHash(m) == bMetaHash);
+        var resolved = await c.Engine.ResolveMetaConflictAsync(bMetaHash);
+        Assert.False(resolved.MetaConflict);
+
+        var aResult = await a.Engine.SyncNowAsync();
+        Assert.False(aResult.MetaConflict);
+        var bFinal = await b.Engine.SyncNowAsync();
+        Assert.False(bFinal.MetaConflict);
+
+        foreach (var device in new[] { a, b, c })
+        {
+            device.Session.Lock();
+            Assert.Equal(
+                VaultUnlockResult.Success,
+                await device.Session.UnlockAsync(passwordB));
+        }
+    }
+
+    [Fact]
+    public async Task DestroyJoinAmbiguousMeta_RequiresChosenHash()
+    {
+        // M5: destroy-and-join with ambiguous server meta (same
+        // new password chosen concurrently on two devices) must
+        // refuse a silent pick and accept an explicit hash.
+        var server = new FakeWebDavServer();
+        var a = Device.Create(server);
+        await a.CreateVaultAsync();
+        a.AddEntry("mail", "pw-1");
+        await a.Engine.EnableAsync(MasterPassword);
+        var b = Device.Create(server);
+        await b.Engine.JoinAsync(MasterPassword);
+
+        const string sharedNew = "the same new password everywhere!!";
+        Assert.True(await a.Session.ChangeMasterPasswordAsync(MasterPassword, sharedNew));
+        Assert.True(await b.Session.ChangeMasterPasswordAsync(MasterPassword, sharedNew));
+        await a.Engine.SyncNowAsync();
+        await b.Engine.SyncNowAsync();
+
+        var other = Device.Create(server);
+        await other.CreateVaultAsync("a totally different master password!");
+        var localId = other.AddEntry("local-only", "keep-me");
+
+        var ambiguous = await Assert.ThrowsAsync<VaultSyncException>(
+            () => other.Engine.DestroyLocalAndJoinAsync(
+                sharedNew, "a totally different master password!"));
+        Assert.Equal(VaultSyncErrorKind.MetaConflict, ambiguous.Kind);
+        Assert.Equal("keep-me", other.ReadPassword(localId));
+
+        var aMetaHash = VaultSyncCrypto.ComputeMetaHash(
+            VaultMetaDto.FromRecord(a.Repository.Meta!));
+        var joined = await other.Engine.DestroyLocalAndJoinAsync(
+            sharedNew, "a totally different master password!", aMetaHash);
+        Assert.Equal(1, joined.EntryCount);
+        Assert.Null(other.ReadPassword(localId));
     }
 }

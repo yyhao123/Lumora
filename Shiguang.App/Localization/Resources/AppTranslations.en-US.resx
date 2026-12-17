@@ -3401,7 +3401,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Another device is publishing under this device's identity (common after restoring a backup or cloning an install). Publishing stopped to avoid overwriting; reset this device's identity and retry.</value>
   </data>
   <data name="VaultSync.Error.Transport" xml:space="preserve">
-    <value>Communication with the WebDAV server failed; local data was not changed. Check the network and server configuration, then retry.</value>
+    <value>Communication with the WebDAV server failed. If the failure happened while publishing, changes already merged on this device are kept locally and will publish on the next sync. Check the network and server configuration, then retry.</value>
   </data>
   <data name="VaultSync.Conflict.Title" xml:space="preserve">
     <value>Sync conflict inbox</value>
@@ -3464,7 +3464,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Join an existing vault from the server</value>
   </data>
   <data name="VaultSync.Join.Hint" xml:space="preserve">
-    <value>A vault already exists on the server. Enter its master password to join on this device and pull all entries; a forgotten master password cannot be recovered — the server copy cannot be opened either.</value>
+    <value>A vault already exists on the server. Enter its master password to join on this device and pull all entries; a forgotten master password cannot be recovered — the server copy cannot be opened either. Note: a brand-new device has no local record to compare against, so if the server was rolled back to an old snapshot this device cannot detect it and will join that old state.</value>
   </data>
   <data name="VaultSync.Join.Button" xml:space="preserve">
     <value>Join server vault</value>
@@ -3474,5 +3474,14 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="VaultSync.Join.ChooseCandidate" xml:space="preserve">
     <value>Join with this version</value>
+  </data>
+  <data name="VaultSync.Disclosure.FreshDeviceRollback" xml:space="preserve">
+    <value>Rollback detection has a boundary: a device that has synced before can detect the server snapshot being rolled back to an older version, but a brand-new device joining for the first time has no local record to compare against. If the server was rolled back to an old snapshot (for example restored from an old backup), the new device cannot detect it and will join that old state. Complete new-device joins while the server state is trusted.</value>
+  </data>
+  <data name="VaultSync.Error.LocalChanged" xml:space="preserve">
+    <value>The local vault kept changing during sync, so this round was aborted to avoid overwriting your edits; local data is fully preserved. Sync again in a moment.</value>
+  </data>
+  <data name="VaultSync.Foreign.LocalPassword" xml:space="preserve">
+    <value>This device's vault master password (re-enter to confirm destruction)</value>
   </data>
 </root>

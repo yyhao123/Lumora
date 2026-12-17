@@ -3401,7 +3401,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>另一台设备正在使用本机的设备标识发布快照（常见于恢复备份或克隆安装）。已停止发布以免互相覆盖，可重置本机设备标识后重试。</value>
   </data>
   <data name="VaultSync.Error.Transport" xml:space="preserve">
-    <value>与 WebDAV 服务器通信失败，本机数据未做任何改动，请检查网络与服务器配置后重试。</value>
+    <value>与 WebDAV 服务器通信失败。若失败发生在发布阶段，本机已合并的更改已保留在本机，下次同步会继续发布；请检查网络与服务器配置后重试。</value>
   </data>
   <data name="VaultSync.Conflict.Title" xml:space="preserve">
     <value>同步冲突收件箱</value>
@@ -3464,7 +3464,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>从服务器加入已有保险库</value>
   </data>
   <data name="VaultSync.Join.Hint" xml:space="preserve">
-    <value>服务器上已有保险库。输入它的主密码即可在本机加入并拉取全部条目；忘记主密码则无法加入，服务器副本同样解不开。</value>
+    <value>服务器上已有保险库。输入它的主密码即可在本机加入并拉取全部条目；忘记主密码则无法加入，服务器副本同样解不开。注意：全新设备没有本地记录可比对，若服务器已被回滚到旧快照，本机无法检出，加入的将是旧状态。</value>
   </data>
   <data name="VaultSync.Join.Button" xml:space="preserve">
     <value>加入服务器保险库</value>
@@ -3474,5 +3474,14 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="VaultSync.Join.ChooseCandidate" xml:space="preserve">
     <value>使用这个版本加入</value>
+  </data>
+  <data name="VaultSync.Disclosure.FreshDeviceRollback" xml:space="preserve">
+    <value>回滚检出有边界：已同步过的设备能检出服务器快照被回滚到旧版本；但全新设备第一次加入时没有本地记录可比对，服务器若已被回滚到旧快照（例如恢复旧备份），新设备无法检出，加入的将是旧状态。请在可信的服务器状态下完成新设备加入。</value>
+  </data>
+  <data name="VaultSync.Error.LocalChanged" xml:space="preserve">
+    <value>同步期间本机保险库持续有修改，本轮已中止以免覆盖你的编辑，本机数据完整保留。稍后再次同步即可。</value>
+  </data>
+  <data name="VaultSync.Foreign.LocalPassword" xml:space="preserve">
+    <value>本机保险库的主密码（销毁前复输确认）</value>
   </data>
 </root>

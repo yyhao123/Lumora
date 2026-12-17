@@ -27,6 +27,12 @@ public static class VaultSyncDisclosure
         new("app-password", "VaultSync.Disclosure.AppPassword", false),
         new("unlock-only", "VaultSync.Disclosure.UnlockOnly", false),
         new("disable-keeps-copy", "VaultSync.Disclosure.DisableKeepsCopy", false),
+
+        // P1 review M6: rollback detection rests on per-device
+        // high-water marks stored locally; a brand-new device has
+        // none, so a server rolled back to an old snapshot is
+        // undetectable at join time. Say so before enabling.
+        new("fresh-device-rollback", "VaultSync.Disclosure.FreshDeviceRollback", true),
     ];
 }
 
@@ -68,6 +74,13 @@ public enum VaultSyncErrorKind
 
     /// <summary>Transport failure; see the inner WebDAV kind.</summary>
     Transport,
+
+    /// <summary>
+    /// Local rows/meta kept changing during the round; the round
+    /// aborted before apply (bounded retries exhausted) so no
+    /// in-flight edit was overwritten. Next trigger retries.
+    /// </summary>
+    LocalChanged,
 }
 
 public sealed class VaultSyncException : Exception

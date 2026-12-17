@@ -201,6 +201,7 @@ public sealed class VaultShardDto
 /// </summary>
 [JsonSerializable(typeof(VaultShardDto))]
 [JsonSerializable(typeof(VaultMetaDto))]
+[JsonSerializable(typeof(List<VaultMetaDto>))]
 [JsonSerializable(typeof(VaultSnapshotPayloadDto))]
 [JsonSerializable(typeof(VaultEntryVersionDto))]
 [JsonSerializable(typeof(VaultConflictDto))]

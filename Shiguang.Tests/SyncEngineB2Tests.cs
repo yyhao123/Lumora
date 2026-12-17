@@ -198,7 +198,7 @@ public sealed class SyncEngineB2Tests
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='IX_DiaryAttachments_ContentHash';";
             Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
             command.CommandText = "PRAGMA user_version;";
-            Assert.Equal(15, Convert.ToInt32(await command.ExecuteScalarAsync()));
+            Assert.Equal(16, Convert.ToInt32(await command.ExecuteScalarAsync()));
         }
         finally
         {
