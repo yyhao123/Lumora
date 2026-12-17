@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <!--If you are willing to use platform-specific APIs, use conditional compilation.
@@ -46,6 +46,9 @@
          target before this project builds. -->
     <Content Include="..\Shiguang.App\Assets\Fonts\LXGWWenKai-Regular.woff2"
              Link="Assets\Fonts\LXGWWenKai-Regular.woff2"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Shiguang.App\Assets\Fonts\NotoSansSC-Regular.woff2"
+             Link="Assets\Fonts\NotoSansSC-Regular.woff2"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Mermaid\mermaid.min.js;Assets\Mermaid\LICENSE-Mermaid.txt"
              Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\js\mermaid\%(Filename)%(Extension)"

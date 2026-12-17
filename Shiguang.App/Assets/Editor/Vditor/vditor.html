@@ -11,6 +11,11 @@
       font-weight: 400;
       src: url("../../Fonts/LXGWWenKai-Regular.woff2") format("woff2");
     }
+    @font-face {
+      font-family: "Noto Sans SC";
+      font-weight: 400;
+      src: url("../../Fonts/NotoSansSC-Regular.woff2") format("woff2");
+    }
 
     /* Dark defaults before the host sends the active editor palette. */
     :root {
@@ -22,7 +27,7 @@
       --sg-vd-hairline: #171A1C;
       --sg-vd-divider: #50565A;
       --sg-vd-inset: 18px;
-      --sg-vd-font: "LXGW WenKai", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      --sg-vd-font: "LXGW WenKai", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
       --sg-vd-font-size: 16px;
     }
 
@@ -196,6 +201,11 @@
        surface once needed is not carried over — IR's collapse was
        a property of its dual-layer block machinery, which wysiwyg
        does not have (see vditor-init.js). */
+    /* UI chrome (toolbar/panels/hints) uses the bundled Noto Sans SC;
+       the writing surface keeps WenKai via --sg-vd-font. */
+    .vditor-toolbar, .vditor-panel, .vditor-hint, .vditor-tooltipped::after {
+      font-family: "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    }
   </style>
 </head>
 <body>

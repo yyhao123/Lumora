@@ -50,6 +50,8 @@ public static class EditorShell
         // webfont path; swap in the data-URI @font-face. The Windows
         // file page keeps the relative URL to the copied woff2.
         html = ReplaceRequired(html, RelativeFontUrl, EditorFont.FontFaceDataUri());
+        html = ReplaceRequired(
+            html, "../Fonts/NotoSansSC-Regular.woff2", UiFont.FontFaceDataUri());
         var script = ReadResource("editor.js");
         _cachedShell = ReplaceRequired(
             html, ScriptTag, $"<script>\n{EscapeScriptPayload(script)}\n</script>");

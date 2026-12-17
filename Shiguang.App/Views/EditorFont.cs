@@ -8,7 +8,8 @@ namespace Shiguang.App.Views;
 /// （霞鹜文楷） subset bundled under Assets/Fonts, used by the diary
 /// title and body on every surface — rich-text WebView, Vditor
 /// WebView, native Markdown TextBox, preview and reading documents.
-/// UI chrome (menus, lists, buttons, meta row) stays sans-serif.
+/// UI chrome (menus, lists, buttons, meta row) uses the bundled
+/// Noto Sans SC subset (see <see cref="UiFont"/>).
 ///
 /// The persisted setting value "Default" now resolves to WenKai, so
 /// existing installs pick it up without a settings migration; picking
@@ -21,10 +22,9 @@ public static class EditorFont
     public const string WenKaiFamilyName = "LXGW WenKai";
 
     private const string WenKaiCssStack =
-        "\"LXGW WenKai\", \"Microsoft YaHei UI\", \"PingFang SC\", \"Noto Sans CJK SC\", sans-serif";
+        "\"LXGW WenKai\", \"Noto Sans SC\", \"Microsoft YaHei UI\", \"PingFang SC\", \"Noto Sans CJK SC\", sans-serif";
 
-    private const string SansCssStack =
-        "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", \"Noto Sans CJK SC\", sans-serif";
+    private const string SansCssStack = UiFont.CssStack;
 
     /// <summary>True when the setting value means the bundled WenKai.</summary>
     public static bool IsWenKai(string? selectedFontFamily)
