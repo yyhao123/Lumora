@@ -27,7 +27,7 @@ public static class DesktopWritingLayout
     /// <summary>
     /// Merged title-bar + menu row height (沈清和 design 2026-12-16):
     /// brand, sidebar toggle, the 9 menus, the sync capsule and the
-    /// system caption buttons share one 40px row on Windows, where
+    /// drawn caption buttons share one 40px row on Windows, where
     /// the client area extends into the decorations with this as
     /// the title-bar height hint.
     /// </summary>

@@ -9,8 +9,8 @@ namespace Shiguang.Tests;
 /// <summary>
 /// Merged desktop title bar + menu row (沈清和 design 2026-12-16):
 /// one 40px row — brand, sidebar toggle, 9 menus left-aligned,
-/// elastic drag area, sync capsule, system caption buttons
-/// reserved at the right end on Windows (route 1: extended client
+/// elastic drag area, sync capsule, drawn caption buttons
+/// reserved at the right end on Windows (extended client
 /// area + WindowDecorations.Full, native snap / double-click /
 /// system menu). The sandbox cannot run Windows, so the native
 /// behaviours are pinned structurally here and remain on the
@@ -53,6 +53,21 @@ public sealed class DesktopTitleBarTests
             "ExtendClientAreaTitleBarHeightHint = DesktopWritingLayout.TitleBarHeight",
             code);
         Assert.Contains("WindowDecorations = WindowDecorations.Full", code);
+
+        // Caption buttons are theme-drawn in extended-client-area
+        // mode (no DWM set underneath): exactly minimize /
+        // maximize / close. The default All adds a full-screen
+        // button that sat on the sync capsule; None removed every
+        // button (both device-proven 2026-12-17).
+        Assert.Contains(
+            "WindowDrawnDecorations.SetTitleBarDecorations(",
+            code);
+        Assert.Contains("TitleBarDecorations.MinimizeButton", code);
+        Assert.Contains("TitleBarDecorations.MaximizeButton", code);
+        Assert.Contains("TitleBarDecorations.CloseButton", code);
+        Assert.DoesNotContain("TitleBarDecorations.None", code);
+        Assert.DoesNotContain("TitleBarDecorations.All", code);
+        Assert.DoesNotContain("FullScreenButton", code);
     }
 
     [Fact]
@@ -70,12 +85,24 @@ public sealed class DesktopTitleBarTests
         // Native drag region marking + caption reserve + capsule.
         Assert.Contains(
             "chrome:WindowDecorationProperties.ElementRole=\"TitleBar\"", axaml);
+        // Interactive children inside the TitleBar row must be
+        // marked User, otherwise the Windows chrome hit-test
+        // treats the whole row as caption and swallows their
+        // clicks (device-proven 2026-12-17: all menus dead).
+        // Exactly three: sidebar toggle, menu, sync capsule.
+        Assert.Equal(
+            3, CountOccurrences(
+                axaml,
+                "chrome:WindowDecorationProperties.ElementRole=\"User\""));
         Assert.Contains("x:Name=\"CaptionSpacer\"", axaml);
         Assert.Contains("x:Name=\"SyncCapsule\"", axaml);
         Assert.Contains("Classes=\"title-menu\"", axaml);
 
-        // Brand tile shrunk to the 40px row's proportion.
+        // Brand mark is the real app icon image, no glyph stamped
+        // on an amber tile (user feedback 2026-12-17).
         Assert.Contains("Classes=\"brand-tile\"", axaml);
+        Assert.Contains("Source=\"/Assets/app-icon.png\"", axaml);
+        Assert.DoesNotContain("Text=\"时\"", axaml);
     }
 
     [Fact]
@@ -113,6 +140,21 @@ public sealed class DesktopTitleBarTests
                 .Single(button => button.Name == "SyncCapsule");
             var sidebar = view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
                 .Single(toggle => toggle.Name == "WorkspaceSidebar");
+
+            // Chrome hit-test roles: the row drags natively, the
+            // interactive children receive their own input.
+            Assert.Equal(
+                Avalonia.Input.WindowDecorationsElementRole.TitleBar,
+                Avalonia.Controls.Chrome.WindowDecorationProperties
+                    .GetElementRole(titleBar));
+            foreach (var interactive in new Avalonia.Visual[]
+                     { sidebar, menu, capsule })
+            {
+                Assert.Equal(
+                    Avalonia.Input.WindowDecorationsElementRole.User,
+                    Avalonia.Controls.Chrome.WindowDecorationProperties
+                        .GetElementRole(interactive));
+            }
 
             // Left → right in one row: sidebar toggle, menu, capsule.
             Assert.True(sidebar.Bounds.X < menu.Bounds.X);

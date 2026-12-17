@@ -119,7 +119,7 @@
     </Style>
     <!-- Merged title bar + menu row (沈清和 2026-12-16): one 40px
          row — brand, sidebar toggle, 9 menus left-aligned, elastic
-         drag area, sync capsule, system caption buttons reserved
+         drag area, sync capsule, drawn caption buttons reserved
          at the right end on Windows. Hover is a quiet wash, the
          open menu is the row's single amber moment, and the whole
          row dims when the window is inactive. -->
@@ -302,7 +302,7 @@
     </Style>
     <!-- Inactive window: the row dims as one (system-title-bar
          semantics the merged row must supply itself). -->
-    <Style Selector="Border.titlebar.inactive Border.brand-tile">
+    <Style Selector="Border.titlebar.inactive Image.brand-tile">
       <Setter Property="Opacity" Value="0.55" />
     </Style>
     <Style Selector="Border.titlebar.inactive TextBlock.brand-name">
@@ -323,8 +323,11 @@
          elastic drag area, WebDAV capsule, then the reserved
          system-caption space (138px on Windows, set in code).
          ElementRole=TitleBar gives native drag / double-click
-         maximize on the non-interactive parts while menus, the
-         toggle and the capsule keep their own input. This row is
+         maximize on the non-interactive parts; the menus, the
+         toggle and the capsule MUST carry ElementRole=User or
+         the chrome hit-test treats the whole row as caption and
+         swallows their clicks (device-proven 2026-12-17: every
+         menu item dead). This row is
          opaque and never overlaps the content row, so the editor
          WebView (native HWND, airspace) cannot paint over it.
          Status text lives only in the bottom bar now. -->
@@ -340,18 +343,14 @@
                     Margin="12,0,0,0"
                     Orientation="Horizontal"
                     VerticalAlignment="Center">
-          <Border Classes="brand-tile"
-                  Width="22"
-                  Height="22"
-                  CornerRadius="6"
-                  Background="{DynamicResource SgAccent}">
-            <TextBlock HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Text="时"
-                       FontSize="12"
-                       FontWeight="Bold"
-                       Foreground="{DynamicResource SgOnAccent}" />
-          </Border>
+          <!-- The real app icon (amber feather + moon), no glyph
+               overlaid: an amber tile with a 时 character read as
+               the old icon with text stamped on it (user feedback
+               2026-12-17). -->
+          <Image Classes="brand-tile"
+                 Width="22"
+                 Height="22"
+                 Source="/Assets/app-icon.png" />
           <TextBlock Classes="brand-name"
                      Margin="8,0,0,0"
                      VerticalAlignment="Center"
@@ -362,6 +361,7 @@
         <ToggleButton Grid.Column="1"
                       x:Name="WorkspaceSidebar"
                       Classes="sidebar-toggle"
+                      chrome:WindowDecorationProperties.ElementRole="User"
                       Margin="14,0,0,0"
                       IsChecked="True"
                       ToolTip.Tip="{localize:Loc Desktop.Workspace.Sidebar}">
@@ -374,6 +374,7 @@
         <Menu Grid.Column="2"
               x:Name="TitleMenu"
               Classes="title-menu"
+              chrome:WindowDecorationProperties.ElementRole="User"
               Margin="6,0,0,0"
               HorizontalAlignment="Left">
           <MenuItem Header="{localize:Loc Desktop.Menu.File}">
@@ -478,6 +479,7 @@
         <Button Grid.Column="4"
                 x:Name="SyncCapsule"
                 Classes="sync-capsule"
+                chrome:WindowDecorationProperties.ElementRole="User"
                 Margin="0,0,12,0"
                 Command="{Binding OpenSyncCommand}">
           <StackPanel Orientation="Horizontal" Spacing="7">
@@ -501,7 +503,7 @@
                        FontSize="12" />
           </StackPanel>
         </Button>
-        <!-- Reserved for the system caption buttons on Windows
+        <!-- Reserved for the drawn caption buttons on Windows
              (138px, set in code-behind); zero elsewhere. -->
         <Border Grid.Column="5"
                 x:Name="CaptionSpacer"
