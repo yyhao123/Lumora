@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -26,6 +26,9 @@
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Medium.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.woff2" />
     <AvaloniaResource Include="Assets\shiguang.ico" />
+    <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Regular.ttf" />
+    <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Medium.ttf" />
+    <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Regular.woff2" />
   </ItemGroup>
 
   <UsingTask TaskName="DecodeBase64File"
@@ -54,11 +57,14 @@
   <Target Name="DecodeWenKaiFonts"
           BeforeTargets="PrepareForBuild"
           Inputs="Assets\Fonts\*.b64.*.txt"
-          Outputs="Assets\Fonts\LXGWWenKai-Regular.ttf;Assets\Fonts\LXGWWenKai-Medium.ttf;Assets\Fonts\LXGWWenKai-Regular.woff2">
+          Outputs="Assets\Fonts\LXGWWenKai-Regular.ttf;Assets\Fonts\LXGWWenKai-Medium.ttf;Assets\Fonts\LXGWWenKai-Regular.woff2;Assets\Fonts\NotoSansSC-Regular.ttf;Assets\Fonts\NotoSansSC-Medium.ttf;Assets\Fonts\NotoSansSC-Regular.woff2">
     <ItemGroup>
       <_WenKaiRegularTtf Include="Assets\Fonts\LXGWWenKai-Regular.ttf.b64.*.txt" />
       <_WenKaiMediumTtf Include="Assets\Fonts\LXGWWenKai-Medium.ttf.b64.*.txt" />
       <_WenKaiRegularWoff2 Include="Assets\Fonts\LXGWWenKai-Regular.woff2.b64.*.txt" />
+      <_NotoSansRegularTtf Include="Assets\Fonts\NotoSansSC-Regular.ttf.b64.*.txt" />
+      <_NotoSansMediumTtf Include="Assets\Fonts\NotoSansSC-Medium.ttf.b64.*.txt" />
+      <_NotoSansRegularWoff2 Include="Assets\Fonts\NotoSansSC-Regular.woff2.b64.*.txt" />
     </ItemGroup>
     <DecodeBase64File Sources="@(_WenKaiRegularTtf)"
                       Destination="Assets\Fonts\LXGWWenKai-Regular.ttf" />
@@ -66,6 +72,12 @@
                       Destination="Assets\Fonts\LXGWWenKai-Medium.ttf" />
     <DecodeBase64File Sources="@(_WenKaiRegularWoff2)"
                       Destination="Assets\Fonts\LXGWWenKai-Regular.woff2" />
+    <DecodeBase64File Sources="@(_NotoSansRegularTtf)"
+                      Destination="Assets\Fonts\NotoSansSC-Regular.ttf" />
+    <DecodeBase64File Sources="@(_NotoSansMediumTtf)"
+                      Destination="Assets\Fonts\NotoSansSC-Medium.ttf" />
+    <DecodeBase64File Sources="@(_NotoSansRegularWoff2)"
+                      Destination="Assets\Fonts\NotoSansSC-Regular.woff2" />
   </Target>
 
   <Target Name="DecodeAppIcon"

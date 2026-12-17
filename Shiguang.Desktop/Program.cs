@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using Shiguang.App.Views;
 
 namespace Shiguang.Desktop;
 
@@ -16,7 +17,7 @@ internal static class Program
     {
         return AppBuilder.Configure<global::Shiguang.App.App>()
             .UsePlatformDetect()
-            .WithInterFont()
+            .WithShiguangUiFont()
             .LogToTrace();
     }
 }

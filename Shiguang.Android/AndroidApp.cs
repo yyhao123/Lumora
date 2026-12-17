@@ -4,6 +4,7 @@ using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
 using Shiguang.App.Diagnostics;
+using Shiguang.App.Views;
 
 namespace Shiguang.Android;
 
@@ -116,6 +117,6 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         return base.CustomizeAppBuilder(builder)
-            .WithInterFont();
+            .WithShiguangUiFont();
     }
 }

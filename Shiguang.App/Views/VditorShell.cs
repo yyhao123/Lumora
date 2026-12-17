@@ -36,6 +36,10 @@ public static class VditorShell
             "../../Fonts/LXGWWenKai-Regular.woff2",
             EditorFont.FontFaceDataUri(),
             StringComparison.Ordinal);
+        page = page.Replace(
+            "../../Fonts/NotoSansSC-Regular.woff2",
+            UiFont.FontFaceDataUri(),
+            StringComparison.Ordinal);
         page = ReplaceRequired(page, """<link rel="stylesheet" href="index.css" />""",
             $"<style>{ReadResource("index.css")}</style>");
         // Preserve the link and its href so Vditor skips loading another content theme.

@@ -35,9 +35,11 @@ public static class HtmlDocumentBuilder
         // file URI instead of inlining ~2.5 MB of base64: these
         // documents go through NavigateToString, which WebView2
         // caps at 2 MiB (2026-12-16 desktop crash).
-        var fontFace = EditorFont.IsWenKai(fontFamily)
-            ? EditorFont.FontFaceCss(useWindowsFileFont ?? OperatingSystem.IsWindows())
-            : string.Empty;
+        var windowsFileFont = useWindowsFileFont ?? OperatingSystem.IsWindows();
+        var fontFace = (EditorFont.IsWenKai(fontFamily)
+                ? EditorFont.FontFaceCss(windowsFileFont) + "\n                "
+                : string.Empty)
+            + UiFont.FontFaceCss(windowsFileFont);
         var layout = readingLayout
             ? "max-width: 720px; margin: 0 auto; padding: 30px 28px 80px; line-height: 1.95;"
             : "padding: 18px 20px 60px; line-height: 1.85;";
