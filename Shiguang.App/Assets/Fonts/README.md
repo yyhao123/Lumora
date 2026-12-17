@@ -34,3 +34,29 @@ pyftsubset LXGWWenKai-Regular.ttf --text-file=subset-chars.txt \
 `subset-chars.txt` = the 8105 standard characters plus the ranges
 U+0020–007E, U+00A0–00FF, U+2000–206F, U+2100–214F, U+2190–21FF,
 U+2460–27BF, U+3000–303F, U+FF00–FFEF.
+
+# Noto Sans SC (思源黑体) subset
+
+UI chrome font (menus, lists, buttons, meta rows, settings),
+chosen by the user 2026-12-17. The diary title/body keep WenKai.
+
+- Upstream: google/fonts `ofl/notosanssc/NotoSansSC[wght].ttf`
+  (variable font), SIL Open Font License 1.1 — see
+  `OFL-NotoSansSC.txt`. Reserved Font Name is 'Source' only, so
+  the subset keeps the "Noto Sans SC" family name. Instances
+  wght=400/500 were cut with fontTools varLib.instancer and the
+  name table rewritten to Regular/Medium (the variable default
+  instance is Thin).
+- Subset coverage: same character set as the WenKai subset
+  (8105 standard characters plus ASCII, Latin-1, punctuation,
+  fullwidth forms and common symbols; 8,941 glyphs). Characters
+  outside the subset fall back to the platform CJK sans.
+- Files: `NotoSansSC-Regular.ttf` (400), `NotoSansSC-Medium.ttf`
+  (500) for Avalonia surfaces, `NotoSansSC-Regular.woff2` for
+  WebView UI chrome (`@font-face`; on Windows referenced by file
+  path, never inlined — WebView2 NavigateToString caps at 2 MiB).
+- Storage form: same `*.b64.NN.txt` chunks, decoded by the
+  `DecodeWenKaiFonts` MSBuild target; decoded binaries git-ignored.
+- Wiring: both heads call `UiFont.WithShiguangUiFont()` (replaces
+  WithInterFont), pointing Avalonia's default family at
+  `avares://Shiguang.App/Assets/Fonts#Noto Sans SC`.
