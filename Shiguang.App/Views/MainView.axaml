@@ -119,7 +119,7 @@
     </Style>
     <!-- Merged title bar + menu row (沈清和 2026-12-16): one 40px
          row — brand, sidebar toggle, 9 menus left-aligned, elastic
-         drag area, sync capsule, system caption buttons reserved
+         drag area, sync capsule, drawn caption buttons reserved
          at the right end on Windows. Hover is a quiet wash, the
          open menu is the row's single amber moment, and the whole
          row dims when the window is inactive. -->
@@ -503,7 +503,7 @@
                        FontSize="12" />
           </StackPanel>
         </Button>
-        <!-- Reserved for the system caption buttons on Windows
+        <!-- Reserved for the drawn caption buttons on Windows
              (138px, set in code-behind); zero elsewhere. -->
         <Border Grid.Column="5"
                 x:Name="CaptionSpacer"

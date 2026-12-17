@@ -9,8 +9,8 @@ namespace Shiguang.Tests;
 /// <summary>
 /// Merged desktop title bar + menu row (沈清和 design 2026-12-16):
 /// one 40px row — brand, sidebar toggle, 9 menus left-aligned,
-/// elastic drag area, sync capsule, system caption buttons
-/// reserved at the right end on Windows (route 1: extended client
+/// elastic drag area, sync capsule, drawn caption buttons
+/// reserved at the right end on Windows (extended client
 /// area + WindowDecorations.Full, native snap / double-click /
 /// system menu). The sandbox cannot run Windows, so the native
 /// behaviours are pinned structurally here and remain on the
@@ -54,13 +54,20 @@ public sealed class DesktopTitleBarTests
             code);
         Assert.Contains("WindowDecorations = WindowDecorations.Full", code);
 
-        // Avalonia 12's theme-drawn decorations must not render a
-        // second caption set beside the system one (device-proven
-        // 2026-12-17: duplicate maximize button on the capsule).
+        // Caption buttons are theme-drawn in extended-client-area
+        // mode (no DWM set underneath): exactly minimize /
+        // maximize / close. The default All adds a full-screen
+        // button that sat on the sync capsule; None removed every
+        // button (both device-proven 2026-12-17).
         Assert.Contains(
             "WindowDrawnDecorations.SetTitleBarDecorations(",
             code);
-        Assert.Contains("TitleBarDecorations.None", code);
+        Assert.Contains("TitleBarDecorations.MinimizeButton", code);
+        Assert.Contains("TitleBarDecorations.MaximizeButton", code);
+        Assert.Contains("TitleBarDecorations.CloseButton", code);
+        Assert.DoesNotContain("TitleBarDecorations.None", code);
+        Assert.DoesNotContain("TitleBarDecorations.All", code);
+        Assert.DoesNotContain("FullScreenButton", code);
     }
 
     [Fact]
