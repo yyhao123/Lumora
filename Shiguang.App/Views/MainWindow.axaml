@@ -7,7 +7,7 @@
         Height="720"
         MinWidth="860"
         MinHeight="520"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/shiguang.ico"
         Title="{localize:Loc App.Title}">
   <views:MainView />
 </Window>

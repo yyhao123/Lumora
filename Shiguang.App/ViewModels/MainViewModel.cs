@@ -205,7 +205,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         if (_syncCoordinator is not null)
         {
             _syncCoordinator.StateChanged += (_, _) =>
+            {
                 OnPropertyChanged(nameof(SyncCapsuleText));
+                OnPropertyChanged(nameof(IsSyncCapsuleOn));
+                OnPropertyChanged(nameof(IsSyncCapsuleSyncing));
+            };
             _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
         }
 
@@ -449,6 +453,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         { IsEnabled: false } => Localizer.GetString("Sync.Status.Disabled"),
         _ => Localizer.GetString("Shell.WebDav.On"),
     };
+
+    /// <summary>Capsule status dot: green when sync is configured and enabled.</summary>
+    public bool IsSyncCapsuleOn =>
+        _syncCoordinator is { IsConfigured: true, IsEnabled: true, IsSyncing: false };
+
+    /// <summary>Capsule status dot: amber while a sync round is running.</summary>
+    public bool IsSyncCapsuleSyncing => _syncCoordinator is { IsSyncing: true };
 
     /// <summary>View should open the reading window (Phase 2 package F) with the supplied view-model.</summary>
     public event EventHandler<ReadingViewModel>? EntryReadingRequested;

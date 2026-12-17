@@ -13,12 +13,19 @@
          the DecodeWenKaiFonts target below; the .b64.txt sources must
          not ride into the assembly, and the decoded binaries are
          included explicitly so a clean clone (binaries absent at
-         evaluation time) still builds them in. -->
+         evaluation time) still builds them in. The desktop app icon
+         follows the same scheme: Assets/shiguang.ico (16/24/32/48/
+         64/128/256, generated from Assets/app-icon.png) is decoded
+         from shiguang.ico.b64.00.txt by DecodeAppIcon below, feeds
+         MainWindow's Icon and Shiguang.Desktop's ApplicationIcon,
+         and the template's avalonia-logo.ico is excluded so the
+         default blue-circle icon no longer ships. -->
     <AvaloniaResource Include="Assets\**"
-                      Exclude="Assets\Fonts\*.b64.*.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2" />
+                      Exclude="Assets\Fonts\*.b64.*.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2;Assets\*.b64.*.txt;Assets\shiguang.ico;Assets\avalonia-logo.ico" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Medium.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.woff2" />
+    <AvaloniaResource Include="Assets\shiguang.ico" />
   </ItemGroup>
 
   <UsingTask TaskName="DecodeBase64File"
@@ -59,6 +66,17 @@
                       Destination="Assets\Fonts\LXGWWenKai-Medium.ttf" />
     <DecodeBase64File Sources="@(_WenKaiRegularWoff2)"
                       Destination="Assets\Fonts\LXGWWenKai-Regular.woff2" />
+  </Target>
+
+  <Target Name="DecodeAppIcon"
+          BeforeTargets="PrepareForBuild"
+          Inputs="Assets\shiguang.ico.b64.*.txt"
+          Outputs="Assets\shiguang.ico">
+    <ItemGroup>
+      <_ShiguangIco Include="Assets\shiguang.ico.b64.*.txt" />
+    </ItemGroup>
+    <DecodeBase64File Sources="@(_ShiguangIco)"
+                      Destination="Assets\shiguang.ico" />
   </Target>
 
   <!-- The WebView editor shell (Phase 2 package A) is loaded through

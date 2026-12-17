@@ -23,4 +23,33 @@ public static class DesktopWritingLayout
 
     /// <summary>Entry title size on the paper (was 31, shouting over the body).</summary>
     public const double PaperTitleFontSize = 25;
+
+    /// <summary>
+    /// Merged title-bar + menu row height (沈清和 design 2026-12-16):
+    /// brand, sidebar toggle, the 9 menus, the sync capsule and the
+    /// system caption buttons share one 40px row on Windows, where
+    /// the client area extends into the decorations with this as
+    /// the title-bar height hint.
+    /// </summary>
+    public const double TitleBarHeight = 40;
+
+    /// <summary>
+    /// Width reserved at the title bar's right end for the system
+    /// caption buttons (3 × 46px Windows standard) on the
+    /// keep-system-chrome route; zero on other platforms, where
+    /// the system decorations stay separate.
+    /// </summary>
+    public const double CaptionButtonsReserveWidth = 138;
+
+    /// <summary>Below this window width the sync capsule collapses to dot + icon.</summary>
+    public const double CapsuleCompactBelowWidth = 1000;
+
+    /// <summary>Below this window width menu items tighten their padding 10 → 8.</summary>
+    public const double MenuCompactBelowWidth = 900;
+
+    public static bool IsCapsuleCompact(double windowWidth) =>
+        windowWidth < CapsuleCompactBelowWidth;
+
+    public static bool IsMenuCompact(double windowWidth) =>
+        windowWidth < MenuCompactBelowWidth;
 }

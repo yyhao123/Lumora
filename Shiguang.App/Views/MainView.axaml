@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
              xmlns:views="using:Shiguang.App.Views"
+             xmlns:chrome="using:Avalonia.Controls.Chrome"
              xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.MainView"
              x:Name="MainRoot"
@@ -116,52 +117,265 @@
       <Setter Property="Background" Value="{DynamicResource SgSurface}" />
       <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
     </Style>
+    <!-- Merged title bar + menu row (沈清和 2026-12-16): one 40px
+         row — brand, sidebar toggle, 9 menus left-aligned, elastic
+         drag area, sync capsule, system caption buttons reserved
+         at the right end on Windows. Hover is a quiet wash, the
+         open menu is the row's single amber moment, and the whole
+         row dims when the window is inactive. -->
+    <Style Selector="Menu.title-menu">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem">
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="Margin" Value="1,0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.09" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Menu.title-menu.compact > MenuItem">
+      <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:open">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgAccentBright}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <!-- Fluent paints state backgrounds on the template border,
+         so the same states must be restated on the part. -->
+    <Style Selector="Menu.title-menu > MenuItem:pointerover /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:open /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:open /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:focus-visible /template/ Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Menu.title-menu > MenuItem:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.09" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pointerover Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:checked">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:checked Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pressed">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWashStrong}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pointerover /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:checked /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:checked /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pressed /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWashStrong}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWashStrong}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:focus-visible /template/ Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.sync-capsule">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.09" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.sync-capsule:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgChipBorder}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:pressed">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:pointerover /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgChipBorder}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgChipBorder}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:pressed /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:focus-visible /template/ Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.sync-capsule:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="TextBlock.capsule-text">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Border.sync-dot">
+      <Setter Property="Background" Value="{DynamicResource SgTextWeak}" />
+    </Style>
+    <Style Selector="Border.sync-dot.on">
+      <Setter Property="Background" Value="{DynamicResource SgSuccess}" />
+    </Style>
+    <Style Selector="Border.sync-dot.syncing">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <!-- Inactive window: the row dims as one (system-title-bar
+         semantics the merged row must supply itself). -->
+    <Style Selector="Border.titlebar.inactive Border.brand-tile">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Border.titlebar.inactive TextBlock.brand-name">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextWeak}" />
+    </Style>
+    <Style Selector="Border.titlebar.inactive Menu.title-menu > MenuItem">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextWeak}" />
+    </Style>
+    <Style Selector="Border.titlebar.inactive TextBlock.capsule-text">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextWeak}" />
+    </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="52,*,34"
+  <Grid RowDefinitions="40,*,34"
         Background="{DynamicResource SgWindowBackground}">
-    <!-- Title bar: brand, menu commands, WebDAV capsule. Window
-         buttons stay with the native window chrome. -->
+    <!-- Merged title bar + menu row (沈清和 2026-12-16): brand at
+         the left end, sidebar toggle, the 9 menus left-aligned,
+         elastic drag area, WebDAV capsule, then the reserved
+         system-caption space (138px on Windows, set in code).
+         ElementRole=TitleBar gives native drag / double-click
+         maximize on the non-interactive parts while menus, the
+         toggle and the capsule keep their own input. This row is
+         opaque and never overlaps the content row, so the editor
+         WebView (native HWND, airspace) cannot paint over it.
+         Status text lives only in the bottom bar now. -->
     <Border Grid.Row="0"
+            x:Name="TitleBarBorder"
+            Classes="titlebar"
+            chrome:WindowDecorationProperties.ElementRole="TitleBar"
             Background="{DynamicResource SgChromeBackground}"
             BorderBrush="{DynamicResource SgHairline}"
             BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto,*,Auto"
-            Margin="14,0">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
         <StackPanel Grid.Column="0"
+                    Margin="12,0,0,0"
                     Orientation="Horizontal"
-                    Spacing="9"
                     VerticalAlignment="Center">
-          <ToggleButton x:Name="WorkspaceSidebar"
-                        IsChecked="True"
-                        Padding="8,4"
-                        Content="{localize:Loc Desktop.Workspace.Sidebar}"
-                        ToolTip.Tip="{localize:Loc Desktop.Workspace.Sidebar}" />
-          <Border Width="29"
-                  Height="29"
-                  CornerRadius="9"
+          <Border Classes="brand-tile"
+                  Width="22"
+                  Height="22"
+                  CornerRadius="6"
                   Background="{DynamicResource SgAccent}">
             <TextBlock HorizontalAlignment="Center"
                        VerticalAlignment="Center"
                        Text="时"
-                       FontSize="14"
+                       FontSize="12"
                        FontWeight="Bold"
                        Foreground="{DynamicResource SgOnAccent}" />
           </Border>
-          <TextBlock VerticalAlignment="Center"
+          <TextBlock Classes="brand-name"
+                     Margin="8,0,0,0"
+                     VerticalAlignment="Center"
                      Text="{localize:Loc App.Title}"
-                     FontSize="15"
+                     FontSize="14"
                      FontWeight="SemiBold" />
-          <TextBlock VerticalAlignment="Center"
-                     Margin="6,1,0,0"
-                     Text="{Binding StatusMessage}"
-                     FontSize="11.5"
-                     Foreground="{DynamicResource SgTextWeak}" />
         </StackPanel>
-        <Menu Grid.Column="1"
-              HorizontalAlignment="Center"
-              VerticalAlignment="Center"
-              Background="Transparent">
+        <ToggleButton Grid.Column="1"
+                      x:Name="WorkspaceSidebar"
+                      Classes="sidebar-toggle"
+                      Margin="14,0,0,0"
+                      IsChecked="True"
+                      ToolTip.Tip="{localize:Loc Desktop.Workspace.Sidebar}">
+          <Path Width="16"
+                Height="16"
+                Stretch="Uniform"
+                StrokeThickness="1.5"
+                Data="M3,4.5 A1.5,1.5 0 0 1 4.5,3 H19.5 A1.5,1.5 0 0 1 21,4.5 V19.5 A1.5,1.5 0 0 1 19.5,21 H4.5 A1.5,1.5 0 0 1 3,19.5 Z M9,3 V21" />
+        </ToggleButton>
+        <Menu Grid.Column="2"
+              x:Name="TitleMenu"
+              Classes="title-menu"
+              Margin="6,0,0,0"
+              HorizontalAlignment="Left">
           <MenuItem Header="{localize:Loc Desktop.Menu.File}">
             <MenuItem Header="{localize:Loc Desktop.Menu.NewDiary}"
                       Command="{Binding NewDiaryCommand}"
@@ -259,26 +473,39 @@
                       Command="{Binding AboutCommand}" />
           </MenuItem>
         </Menu>
-        <Button Grid.Column="2"
-                VerticalAlignment="Center"
-                Background="{DynamicResource SgSurface}"
-                BorderBrush="{DynamicResource SgHairline}"
-                BorderThickness="1"
-                CornerRadius="14"
-                Padding="11,4"
+        <!-- Elastic drag area (Grid column 3) is intentionally
+             empty: it is part of the TitleBar element role. -->
+        <Button Grid.Column="4"
+                x:Name="SyncCapsule"
+                Classes="sync-capsule"
+                Margin="0,0,12,0"
                 Command="{Binding OpenSyncCommand}">
           <StackPanel Orientation="Horizontal" Spacing="7">
-            <Border Width="7"
+            <Border Classes="sync-dot"
+                    Classes.on="{Binding IsSyncCapsuleOn}"
+                    Classes.syncing="{Binding IsSyncCapsuleSyncing}"
+                    Width="7"
                     Height="7"
                     VerticalAlignment="Center"
-                    CornerRadius="3.5"
-                    Background="{DynamicResource SgTextWeak}" />
-            <TextBlock VerticalAlignment="Center"
+                    CornerRadius="3.5" />
+            <TextBlock x:Name="SyncCapsuleIcon"
+                       Classes="capsule-text"
+                       IsVisible="False"
+                       VerticalAlignment="Center"
+                       Text="⇅"
+                       FontSize="12" />
+            <TextBlock x:Name="SyncCapsuleLabel"
+                       Classes="capsule-text"
+                       VerticalAlignment="Center"
                        Text="{Binding SyncCapsuleText}"
-                       FontSize="12"
-                       Foreground="{DynamicResource SgTextMuted}" />
+                       FontSize="12" />
           </StackPanel>
         </Button>
+        <!-- Reserved for the system caption buttons on Windows
+             (138px, set in code-behind); zero elsewhere. -->
+        <Border Grid.Column="5"
+                x:Name="CaptionSpacer"
+                Width="0" />
       </Grid>
     </Border>
 
