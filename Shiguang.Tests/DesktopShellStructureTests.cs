@@ -39,8 +39,8 @@ public sealed class DesktopShellStructureTests
                 .Single(pane => pane.Name == "EntryListPane");
             Assert.True(navigation.IsEffectivelyVisible);
             Assert.True(entries.IsEffectivelyVisible);
-            Assert.Equal(272, navigation.Bounds.Width);
-            Assert.Equal(356, entries.Bounds.Width);
+            Assert.Equal(DesktopWritingLayout.RailWidth, navigation.Bounds.Width);
+            Assert.Equal(DesktopWritingLayout.EntryListWidth, entries.Bounds.Width);
 
             // The write-today CTA carries the shell's write command.
             var cta = view.GetVisualDescendants().OfType<Button>()
@@ -52,15 +52,17 @@ public sealed class DesktopShellStructureTests
                 .FirstOrDefault(box => box.Name == "SearchTextBox");
             Assert.NotNull(search);
 
-            // The calendar collapses through its header button; the
-            // body starts expanded.
+            // Writing-first: the resident calendar is a week strip;
+            // the month toggle carries the flyout, closed at start.
             var calendarToggle = view.GetVisualDescendants().OfType<Button>()
                 .FirstOrDefault(button => button.Name == "CalendarToggle");
             Assert.NotNull(calendarToggle);
-            var calendarBody = view.GetVisualDescendants().OfType<StackPanel>()
-                .FirstOrDefault(panel => panel.Name == "CalendarBody");
-            Assert.NotNull(calendarBody);
-            Assert.True(calendarBody.IsVisible);
+            Assert.NotNull(calendarToggle.Flyout);
+            Assert.False(fixture.Shell.IsCalendarExpanded);
+            var weekStrip = view.GetVisualDescendants().OfType<ItemsControl>()
+                .FirstOrDefault(control => control.Name == "WeekStrip");
+            Assert.NotNull(weekStrip);
+            Assert.True(weekStrip.IsEffectivelyVisible);
 
             // The list-region mode switch offers all three modes.
             Assert.Contains(

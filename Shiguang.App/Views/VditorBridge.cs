@@ -46,6 +46,14 @@ public static class VditorScript
     public static string SetTheme(Theming.EditorPalette palette)
         => $"window.shiguangVditor.setTheme({JsonSerializer.Serialize(palette, EditorJsonContext.Default.EditorPalette)});";
 
+    /// <summary>
+    /// Host chrome axis: desktop paper raises the page's inset
+    /// floor to 24px (the shared left axis) and drops the toolbar
+    /// rule; mobile keeps its 18px inset and toolbar hairline.
+    /// </summary>
+    public static string SetDesktopChrome(bool desktop)
+        => $"window.shiguangVditor.setDesktopChrome({(desktop ? "true" : "false")});";
+
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";

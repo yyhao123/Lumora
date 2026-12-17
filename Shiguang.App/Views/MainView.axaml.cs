@@ -26,9 +26,17 @@ public partial class MainView : UserControl
         EditorView.UseVditorMarkdownSurface = MarkdownSurfaceSelection.PreferVditor;
         WorkspaceSidebar.IsCheckedChanged += (_, _) =>
         {
-            var showSidebar = WorkspaceSidebar.IsChecked == true;
-            NavigationPane.IsVisible = showSidebar;
-            EntryListPane.IsVisible = showSidebar;
+            // The toggle writes the persisted preference on the VM;
+            // the VM property drives the panes (one source of truth,
+            // restored at startup before the view subscribes).
+            if (_viewModel is not null)
+            {
+                _viewModel.IsSidebarVisible = WorkspaceSidebar.IsChecked == true;
+            }
+            else
+            {
+                ApplySidebarVisibility(WorkspaceSidebar.IsChecked == true);
+            }
         };
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
@@ -87,6 +95,7 @@ public partial class MainView : UserControl
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
         _viewModel.PropertyChanged += OnShellPropertyChanged;
         ApplyWorkspaceLayout();
+        ApplySidebarVisibility(_viewModel.IsSidebarVisible);
         BuildFormatMenus();
         // The wizard check runs during shell initialization; if it
         // opened before this view subscribed, present it now.
@@ -104,7 +113,14 @@ public partial class MainView : UserControl
 
     private void OnFocusSearchRequested(object? sender, EventArgs e)
     {
-        WorkspaceSidebar.IsChecked = true;
+        if (_viewModel is not null)
+        {
+            _viewModel.IsSidebarVisible = true;
+        }
+        else
+        {
+            WorkspaceSidebar.IsChecked = true;
+        }
         SearchTextBox.Focus();
         SearchTextBox.SelectAll();
     }
@@ -699,10 +715,6 @@ public partial class MainView : UserControl
 
     private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DiaryEditorViewModel.IsMarkdownMode))
-        {
-            ApplyWorkspaceLayout();
-        }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
         {
@@ -710,13 +722,18 @@ public partial class MainView : UserControl
         }
     }
 
+    /// <summary>
+    /// Writing-first columns are constant across editor modes:
+    /// Markdown no longer hides or narrows the sidebars (the old
+    /// document-workspace immersion is retired — the 62px rail and
+    /// 300px list already leave the paper its share, and rich text
+    /// and Markdown wear the same chrome). Sidebar visibility is
+    /// the user's toggle alone.
+    /// </summary>
     private void ApplyWorkspaceLayout()
     {
-        var documentWorkspace = EditorView.UseVditorMarkdownSurface
-            && _viewModel?.DiaryEditor.IsMarkdownMode == true;
-        NavigationPane.Width = documentWorkspace ? 208 : 272;
-        EntryListPane.Width = documentWorkspace ? 280 : 356;
-        WorkspaceSidebar.IsChecked = !documentWorkspace;
+        NavigationPane.Width = DesktopWritingLayout.RailWidth;
+        EntryListPane.Width = DesktopWritingLayout.EntryListWidth;
     }
 
     private void RefreshFormatMenuChecks()
@@ -739,23 +756,33 @@ public partial class MainView : UserControl
         }
     }
 
-    // ---- Redesign: calendar collapse, search Enter, category menus ----
-
-    private void CalendarToggle_Click(object? sender, RoutedEventArgs e)
-    {
-        CalendarBody.IsVisible = !CalendarBody.IsVisible;
-        if (_viewModel is not null)
-        {
-            _viewModel.IsCalendarExpanded = CalendarBody.IsVisible;
-        }
-    }
+    // ---- Search Enter, category menus ----
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // The Calendar nav destination expands the card from the VM side.
-        if (e.PropertyName == nameof(MainViewModel.IsCalendarExpanded) && _viewModel is not null)
+        // IsCalendarExpanded is the month flyout's IsOpen (bound in
+        // axaml). The Calendar nav destination raises it from the VM
+        // side; the flyout anchors on the week strip, so make sure
+        // the columns it hangs from are on screen first.
+        if (e.PropertyName == nameof(MainViewModel.IsCalendarExpanded)
+            && _viewModel is { IsCalendarExpanded: true })
         {
-            CalendarBody.IsVisible = _viewModel.IsCalendarExpanded;
+            _viewModel.IsSidebarVisible = true;
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.IsSidebarVisible) && _viewModel is not null)
+        {
+            ApplySidebarVisibility(_viewModel.IsSidebarVisible);
+        }
+    }
+
+    private void ApplySidebarVisibility(bool showSidebar)
+    {
+        NavigationPane.IsVisible = showSidebar;
+        EntryListPane.IsVisible = showSidebar;
+        if (WorkspaceSidebar.IsChecked != showSidebar)
+        {
+            WorkspaceSidebar.IsChecked = showSidebar;
         }
     }
 

@@ -83,8 +83,80 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _isTimelineMode;
 
+    /// <summary>
+    /// Writing-first: the resident calendar is a week strip; this
+    /// flag is the full-month flyout's open state (bound two-way in
+    /// the view). The Calendar nav destination raises it. It is a
+    /// transient presentation state, not a persisted preference —
+    /// a flyout reopening itself on launch would be a surprise.
+    /// </summary>
     [ObservableProperty]
-    private bool _isCalendarExpanded = true;
+    private bool _isCalendarExpanded;
+
+    /// <summary>
+    /// Writing-first layout preference: icon rail + entry column
+    /// shown or hidden (title-bar sidebar toggle). Persisted via
+    /// <see cref="SettingKeys.DesktopSidebarVisible"/>; the view
+    /// mirrors it onto the panes. The month flyout's open state is
+    /// deliberately NOT persisted (see IsCalendarExpanded).
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSidebarVisible = SettingKeys.DefaultDesktopSidebarVisible;
+
+    // Layout preferences load once during initialization; writes
+    // before that (defaults, mode commands racing init) must not
+    // overwrite the stored values they have not read yet.
+    private bool _layoutPreferencesLoaded;
+
+    partial void OnIsSidebarVisibleChanged(bool value) =>
+        PersistLayoutPreference(SettingKeys.DesktopSidebarVisible, value);
+
+    private void PersistLayoutPreference<T>(string key, T value)
+    {
+        if (!_layoutPreferencesLoaded)
+        {
+            return;
+        }
+
+        _ = PersistLayoutPreferenceAsync(key, value);
+    }
+
+    private async Task PersistLayoutPreferenceAsync<T>(string key, T value)
+    {
+        try
+        {
+            await _settingsService.SetAsync(key, value);
+        }
+        catch (Exception ex)
+        {
+            // A layout preference must never take the shell down.
+            CrashLog.WriteCrash($"MainViewModel.PersistLayoutPreference {key}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads the persisted desktop layout (sidebar visibility +
+    /// middle-column mode) and applies it. Runs at the head of
+    /// initialization: these are presentation preferences, not
+    /// diary metadata, so they apply before the book gate resolves.
+    /// Unknown mode names fall back to the entry list.
+    /// </summary>
+    private async Task LoadLayoutPreferencesAsync()
+    {
+        IsSidebarVisible = await _settingsService.GetAsync(
+            SettingKeys.DesktopSidebarVisible, SettingKeys.DefaultDesktopSidebarVisible);
+        var mode = await _settingsService.GetAsync(
+            SettingKeys.DesktopListMode, SettingKeys.DefaultDesktopListMode);
+        ApplyListMode(mode);
+        _layoutPreferencesLoaded = true;
+    }
+
+    private void ApplyListMode(string mode)
+    {
+        IsEntryListMode = mode is not ("Archive" or "Timeline");
+        IsArchiveMode = mode == "Archive";
+        IsTimelineMode = mode == "Timeline";
+    }
 
     public MainViewModel(
         DiaryListViewModel diaryList,
@@ -704,6 +776,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         try
         {
             SelectedSearchMood = SearchMoodOptions[0];
+            await LoadLayoutPreferencesAsync();
             // Fail-closed init (R3.3/R7): session state is known
             // before any diary surface loads; locked means the
             // login dialog over emptied surfaces, no title list.
@@ -936,27 +1009,18 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     // ---- Middle-column modes (entry list / archive / timeline) ----
 
     [RelayCommand]
-    private void ShowEntryListMode()
-    {
-        IsEntryListMode = true;
-        IsArchiveMode = false;
-        IsTimelineMode = false;
-    }
+    private void ShowEntryListMode() => SetListMode(SettingKeys.DefaultDesktopListMode);
 
     [RelayCommand]
-    private void ShowArchiveMode()
-    {
-        IsEntryListMode = false;
-        IsArchiveMode = true;
-        IsTimelineMode = false;
-    }
+    private void ShowArchiveMode() => SetListMode("Archive");
 
     [RelayCommand]
-    private void ShowTimelineMode()
+    private void ShowTimelineMode() => SetListMode("Timeline");
+
+    private void SetListMode(string mode)
     {
-        IsEntryListMode = false;
-        IsArchiveMode = false;
-        IsTimelineMode = true;
+        ApplyListMode(mode);
+        PersistLayoutPreference(SettingKeys.DesktopListMode, mode);
     }
 
     // ---- Entry list groups (desktop redesign) ----
@@ -1751,6 +1815,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async void OnPanelEntryOpenRequested(object? sender, Guid entryId)
     {
+        // Opening an on-this-day entry from the month flyout closes
+        // it (review must-fix 6); timeline opens are unaffected —
+        // the flyout is already closed then.
+        IsCalendarExpanded = false;
         await OpenEntryByIdAsync(entryId);
     }
 
@@ -1785,6 +1853,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async void OnCalendarDateSelected(object? sender, DateOnly date)
     {
+        // Picking a day in the month flyout closes it (review
+        // must-fix 6); week-strip picks find it already closed.
+        IsCalendarExpanded = false;
         if (!CanLoadBookSurfaces)
         {
             return;

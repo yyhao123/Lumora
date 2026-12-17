@@ -45,19 +45,36 @@
       <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
       <Setter Property="FontWeight" Value="Bold" />
     </Style>
-    <!-- Left navigation -->
-    <Style Selector="Button.nav-item">
+    <!-- Week-strip numbers are quieter than the month grid's. -->
+    <Style Selector="Button.cal-day.week-day TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.cal-day.week-day.today TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+    </Style>
+    <Style Selector="Button.cal-day.week-day.outside TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+    </Style>
+    <!-- Icon rail (writing-first A): glyph-only 40px buttons with
+         tooltips; amber wash + amber glyph is the selected state,
+         one of the three places amber survives. -->
+    <Style Selector="Button.rail-item">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="10,7" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
     </Style>
-    <Style Selector="Button.nav-item.sel">
+    <Style Selector="Button.rail-item.sel">
       <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
     </Style>
-    <Style Selector="Button.nav-item.sel TextBlock">
+    <Style Selector="Button.rail-item.sel TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
     </Style>
     <!-- Category rows -->
@@ -76,18 +93,15 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Padding" Value="9,6" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Button.entry-row.sel">
       <Setter Property="Background" Value="{DynamicResource SgSurface}" />
     </Style>
-    <Style Selector="Border.sel-bar">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Border.sel-bar.sel">
-      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+    <Style Selector="Button.entry-row.sel TextBlock.entry-title">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
     </Style>
     <!-- List-region mode tabs -->
     <Style Selector="Button.mode-tab">
@@ -270,233 +284,254 @@
 
     <Grid Grid.Row="1"
           ColumnDefinitions="Auto,Auto,*">
-      <!-- Left column: navigation & organization -->
+      <!-- Left column: 62px icon rail (writing-first A). The CTA
+           is an amber icon button; navigation is glyph + tooltip;
+           categories / tags / statistics live one click away in
+           flyouts (never in-window overlays). -->
       <Border x:Name="NavigationPane"
               Grid.Column="0"
-              Width="272"
+              Width="62"
               Background="{DynamicResource SgNavBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
         <Grid RowDefinitions="Auto,*,Auto">
           <Button Grid.Row="0"
-                  Margin="16,16,16,8"
-                  HorizontalAlignment="Stretch"
+                  x:Name="WriteTodayCta"
+                  Margin="11,14,11,8"
+                  Width="40"
+                  Height="40"
+                  HorizontalAlignment="Center"
                   Background="{DynamicResource SgAccent}"
                   BorderThickness="0"
-                  CornerRadius="11"
-                  Padding="13,10"
-                  Command="{Binding WriteTodaysDiaryCommand}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0"
-                          Orientation="Horizontal"
-                          Spacing="7">
-                <TextBlock Text="✎"
-                           FontWeight="Bold"
-                           Foreground="{DynamicResource SgOnAccent}" />
-                <TextBlock Text="{localize:Loc Panel.WriteToday}"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource SgOnAccent}" />
-              </StackPanel>
-              <TextBlock Grid.Column="1"
-                         VerticalAlignment="Center"
-                         Text="Ctrl N"
-                         FontSize="11"
-                         Opacity="0.65"
-                         Foreground="{DynamicResource SgOnAccent}" />
-            </Grid>
+                  CornerRadius="12"
+                  Padding="0"
+                  Command="{Binding WriteTodaysDiaryCommand}"
+                  ToolTip.Tip="{localize:Loc Panel.WriteToday}">
+            <TextBlock Text="✎"
+                       FontSize="17"
+                       FontWeight="Bold"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource SgOnAccent}" />
           </Button>
 
           <ScrollViewer Grid.Row="1"
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="16,4,16,16"
-                        Spacing="22">
+            <StackPanel Margin="11,4,11,8"
+                        Spacing="4">
               <ItemsControl ItemsSource="{Binding NavigationItems}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
-                    <Button Classes="nav-item"
+                    <Button Classes="rail-item"
                             Classes.sel="{Binding IsSelected}"
                             Margin="0,1"
+                            ToolTip.Tip="{Binding Title}"
                             Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
                             CommandParameter="{Binding}">
-                      <StackPanel Orientation="Horizontal" Spacing="11">
-                        <TextBlock Width="22"
-                                   TextAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding Glyph}"
-                                   FontSize="15" />
-                        <TextBlock VerticalAlignment="Center"
-                                   Text="{Binding Title}"
-                                   FontSize="13.5" />
-                      </StackPanel>
+                      <TextBlock HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Text="{Binding Glyph}"
+                                 FontSize="16" />
                     </Button>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
 
-              <StackPanel Spacing="6">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Grid.Column="0"
-                             VerticalAlignment="Center"
-                             Text="{localize:Loc Panel.Categories}"
-                             FontSize="12"
-                             FontWeight="SemiBold"
-                             Foreground="{DynamicResource SgTextWeak}" />
-                  <Button Grid.Column="1"
-                          x:Name="CategoryAddToggle"
-                          Background="Transparent"
-                          BorderThickness="0"
-                          Padding="6,0"
-                          FontSize="15"
-                          Content="+"
-                          Click="CategoryAddToggle_Click" />
-                </Grid>
-                <Border x:Name="CategoryEditor"
-                        IsVisible="False"
-                        Background="{DynamicResource SgSurface}"
-                        CornerRadius="10"
-                        Padding="9">
-                  <StackPanel Spacing="7">
-                    <TextBox x:Name="CategoryNameBox"
-                             PlaceholderText="{localize:Loc Panel.CategoryName}"
-                             Text="{Binding Categories.EditName, Mode=TwoWay}" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Button Content="{localize:Loc Common.Add}"
-                              Command="{Binding Categories.AddCommand}" />
-                      <Button Content="{localize:Loc Panel.Rename}"
-                              Command="{Binding Categories.RenameCommand}" />
-                    </StackPanel>
-                  </StackPanel>
-                </Border>
-                <ItemsControl ItemsSource="{Binding Categories.Items}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:CategoryItemViewModel">
-                      <Border Classes="cat-wrap"
-                              Classes.on="{Binding IsSelected}"
-                              Margin="0,1">
-                        <Grid ColumnDefinitions="*,Auto">
-                          <Button Grid.Column="0"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  HorizontalAlignment="Stretch"
-                                  HorizontalContentAlignment="Stretch"
-                                  Padding="8,5"
-                                  Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
-                                  CommandParameter="{Binding}">
-                            <Grid ColumnDefinitions="Auto,*,Auto">
-                              <Border Grid.Column="0"
-                                      Width="7"
-                                      Height="7"
-                                      Margin="0,0,9,0"
-                                      VerticalAlignment="Center"
-                                      CornerRadius="3.5"
-                                      Background="{DynamicResource SgMidGray}" />
-                              <TextBlock Grid.Column="1"
-                                         Classes="cat-name"
-                                         VerticalAlignment="Center"
-                                         Text="{Binding Name}"
-                                         FontSize="13"
-                                         TextTrimming="CharacterEllipsis" />
-                              <TextBlock Grid.Column="2"
-                                         VerticalAlignment="Center"
-                                         Text="{Binding EntryCount}"
-                                         FontSize="11.5"
-                                         Foreground="{DynamicResource SgTextWeak}" />
-                            </Grid>
-                          </Button>
-                          <Button Grid.Column="1"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  Padding="5,0"
-                                  FontSize="14"
-                                  Content="⋯"
-                                  Tag="{Binding}"
-                                  Click="CategoryMore_Click" />
-                        </Grid>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
+              <Border Height="1"
+                      Width="28"
+                      Margin="0,8"
+                      HorizontalAlignment="Center"
+                      Background="{DynamicResource SgHairline}" />
 
-              <StackPanel Spacing="8">
-                <TextBlock Text="{localize:Loc Panel.Tags}"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource SgTextWeak}" />
-                <ItemsControl ItemsSource="{Binding Tags.CloudTags}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <WrapPanel />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:TagItemViewModel">
-                      <Border Background="{DynamicResource SgSurface}"
-                              CornerRadius="11"
-                              Padding="9,3"
-                              Margin="0,0,6,6">
-                        <TextBlock FontSize="12"
-                                   Foreground="{DynamicResource SgTextMuted}"
-                                   Text="{Binding Name, StringFormat='#{0}'}" />
+              <Button x:Name="CategoriesRailButton"
+                      Classes="rail-item"
+                      ToolTip.Tip="{localize:Loc Panel.Categories}">
+                <TextBlock Text="▤" FontSize="16"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Button.Flyout>
+                  <Flyout Placement="Right">
+                    <StackPanel Width="264" Spacing="8">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   VerticalAlignment="Center"
+                                   Text="{localize:Loc Panel.Categories}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold" />
+                        <Button Grid.Column="1"
+                                x:Name="CategoryAddToggle"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="6,0"
+                                FontSize="15"
+                                Content="+"
+                                Click="CategoryAddToggle_Click" />
+                      </Grid>
+                      <Border x:Name="CategoryEditor"
+                              IsVisible="False"
+                              Background="{DynamicResource SgSurface}"
+                              CornerRadius="10"
+                              Padding="9">
+                        <StackPanel Spacing="7">
+                          <TextBox x:Name="CategoryNameBox"
+                                   PlaceholderText="{localize:Loc Panel.CategoryName}"
+                                   Text="{Binding Categories.EditName, Mode=TwoWay}" />
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button Content="{localize:Loc Common.Add}"
+                                    Command="{Binding Categories.AddCommand}" />
+                            <Button Content="{localize:Loc Panel.Rename}"
+                                    Command="{Binding Categories.RenameCommand}" />
+                          </StackPanel>
+                        </StackPanel>
                       </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
+                      <ItemsControl ItemsSource="{Binding Categories.Items}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:CategoryItemViewModel">
+                            <Border Classes="cat-wrap"
+                                    Classes.on="{Binding IsSelected}"
+                                    Margin="0,1">
+                              <Grid ColumnDefinitions="*,Auto">
+                                <Button Grid.Column="0"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Padding="8,5"
+                                        Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
+                                        CommandParameter="{Binding}">
+                                  <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <Border Grid.Column="0"
+                                            Width="7"
+                                            Height="7"
+                                            Margin="0,0,9,0"
+                                            VerticalAlignment="Center"
+                                            CornerRadius="3.5"
+                                            Background="{DynamicResource SgMidGray}" />
+                                    <TextBlock Grid.Column="1"
+                                               Classes="cat-name"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding Name}"
+                                               FontSize="13"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="2"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding EntryCount}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource SgTextWeak}" />
+                                  </Grid>
+                                </Button>
+                                <Button Grid.Column="1"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="5,0"
+                                        FontSize="14"
+                                        Content="⋯"
+                                        Tag="{Binding}"
+                                        Click="CategoryMore_Click" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+
+              <Button x:Name="TagsRailButton"
+                      Classes="rail-item"
+                      ToolTip.Tip="{localize:Loc Panel.Tags}">
+                <TextBlock Text="#" FontSize="16"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Button.Flyout>
+                  <Flyout Placement="Right">
+                    <StackPanel Width="240" Spacing="8">
+                      <TextBlock Text="{localize:Loc Panel.Tags}"
+                                 FontSize="13"
+                                 FontWeight="SemiBold" />
+                      <ItemsControl ItemsSource="{Binding Tags.CloudTags}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TagItemViewModel">
+                            <Border Background="{DynamicResource SgSurface}"
+                                    CornerRadius="11"
+                                    Padding="9,3"
+                                    Margin="0,0,6,6">
+                              <TextBlock FontSize="12"
+                                         Foreground="{DynamicResource SgTextMuted}"
+                                         Text="{Binding Name, StringFormat='#{0}'}" />
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
             </StackPanel>
           </ScrollViewer>
 
-          <!-- Statistics: quiet totals card pinned to the bottom;
-               the full statistics live on their own page, on-this-day
-               rides along under the calendar card. -->
-          <Border Grid.Row="2"
-                  Margin="16,0,16,16"
-                  Background="{DynamicResource SgSurface}"
-                  CornerRadius="12"
-                  Padding="14,12">
-            <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,*,*">
-                <StackPanel Grid.Column="0" Spacing="1">
-                  <TextBlock Text="{Binding Statistics.TotalEntries}"
-                             FontSize="17"
-                             FontWeight="Bold" />
-                  <TextBlock Text="{localize:Loc Stats.Label.Entries}"
-                             FontSize="11"
-                             Foreground="{DynamicResource SgTextWeak}" />
+          <Button Grid.Row="2"
+                  x:Name="StatisticsRailButton"
+                  Classes="rail-item"
+                  Margin="11,8,11,14"
+                  ToolTip.Tip="{localize:Loc Panel.Statistics}">
+            <TextBlock Text="◔" FontSize="16"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Button.Flyout>
+              <Flyout Placement="Right">
+                <StackPanel Width="252" Spacing="10">
+                  <TextBlock Text="{localize:Loc Panel.Statistics}"
+                             FontSize="13"
+                             FontWeight="SemiBold" />
+                  <Grid ColumnDefinitions="*,*,*">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock Text="{Binding Statistics.TotalEntries}"
+                                 FontSize="17"
+                                 FontWeight="Bold" />
+                      <TextBlock Text="{localize:Loc Stats.Label.Entries}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource SgTextWeak}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="1">
+                      <TextBlock Text="{Binding Statistics.CurrentStreak}"
+                                 FontSize="17"
+                                 FontWeight="Bold" />
+                      <TextBlock Text="{localize:Loc Stats.Label.Streak}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource SgTextWeak}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="1">
+                      <TextBlock Text="{Binding Statistics.TotalWords}"
+                                 FontSize="17"
+                                 FontWeight="Bold" />
+                      <TextBlock Text="{localize:Loc Stats.Label.Words}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource SgTextWeak}" />
+                    </StackPanel>
+                  </Grid>
+                  <ProgressBar Minimum="0"
+                               Maximum="{Binding Statistics.LongestStreak}"
+                               Value="{Binding Statistics.CurrentStreak}"
+                               Height="3"
+                               Foreground="{DynamicResource SgTextMuted}"
+                               Background="{DynamicResource SgControlBackground}" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="1">
-                  <TextBlock Text="{Binding Statistics.CurrentStreak}"
-                             FontSize="17"
-                             FontWeight="Bold" />
-                  <TextBlock Text="{localize:Loc Stats.Label.Streak}"
-                             FontSize="11"
-                             Foreground="{DynamicResource SgTextWeak}" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="1">
-                  <TextBlock Text="{Binding Statistics.TotalWords}"
-                             FontSize="17"
-                             FontWeight="Bold" />
-                  <TextBlock Text="{localize:Loc Stats.Label.Words}"
-                             FontSize="11"
-                             Foreground="{DynamicResource SgTextWeak}" />
-                </StackPanel>
-              </Grid>
-              <ProgressBar Minimum="0"
-                           Maximum="{Binding Statistics.LongestStreak}"
-                           Value="{Binding Statistics.CurrentStreak}"
-                           Height="3"
-                           Foreground="{DynamicResource SgAccent}"
-                           Background="{DynamicResource SgControlBackground}" />
-            </StackPanel>
-          </Border>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
         </Grid>
       </Border>
 
-      <!-- Middle column: find & entries -->
+      <!-- Middle column: find & entries (writing-first: ~300px so
+           the list shows 5–7 entries; DesktopWritingLayout). -->
       <Border x:Name="EntryListPane"
               Grid.Column="1"
-              Width="356"
+              Width="300"
               Background="{DynamicResource SgListBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
@@ -531,7 +566,7 @@
                        Text="{Binding SearchIndexRebuildingNotice}"
                        FontSize="12"
                        TextWrapping="Wrap"
-                       Foreground="{DynamicResource SgAccent}"
+                       Foreground="{DynamicResource SgDanger}"
                        IsVisible="{Binding IsSearchIndexRebuilding}" />
           </Grid>
 
@@ -619,7 +654,7 @@
               </Button.Flyout>
             </Button>
             <Border IsVisible="{Binding HasCategoryFilter}"
-                    Background="{DynamicResource SgAccentWashBrush}"
+                    Background="{DynamicResource SgSurface}"
                     CornerRadius="11"
                     Padding="10,3,4,3"
                     Margin="0,0,6,6"
@@ -628,17 +663,17 @@
                 <TextBlock VerticalAlignment="Center"
                            Text="{Binding CategoryFilterText}"
                            FontSize="12"
-                           Foreground="{DynamicResource SgAccent}" />
+                           Foreground="{DynamicResource SgTextPrimary}" />
                 <Button Background="Transparent"
                         BorderThickness="0"
                         Padding="4,0"
                         Content="×"
-                        Foreground="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgTextMuted}"
                         Command="{Binding ClearCategoryFilterCommand}" />
               </StackPanel>
             </Border>
             <Border IsVisible="{Binding HasTagFilter}"
-                    Background="{DynamicResource SgAccentWashBrush}"
+                    Background="{DynamicResource SgSurface}"
                     CornerRadius="11"
                     Padding="10,3,4,3"
                     Margin="0,0,6,6"
@@ -647,17 +682,17 @@
                 <TextBlock VerticalAlignment="Center"
                            Text="{Binding TagFilterText}"
                            FontSize="12"
-                           Foreground="{DynamicResource SgAccent}" />
+                           Foreground="{DynamicResource SgTextPrimary}" />
                 <Button Background="Transparent"
                         BorderThickness="0"
                         Padding="4,0"
                         Content="×"
-                        Foreground="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgTextMuted}"
                         Command="{Binding ClearTagFilterCommand}" />
               </StackPanel>
             </Border>
             <Border IsVisible="{Binding HasMoodFilter}"
-                    Background="{DynamicResource SgAccentWashBrush}"
+                    Background="{DynamicResource SgSurface}"
                     CornerRadius="11"
                     Padding="10,3,4,3"
                     Margin="0,0,6,6"
@@ -666,17 +701,17 @@
                 <TextBlock VerticalAlignment="Center"
                            Text="{Binding MoodFilterText}"
                            FontSize="12"
-                           Foreground="{DynamicResource SgAccent}" />
+                           Foreground="{DynamicResource SgTextPrimary}" />
                 <Button Background="Transparent"
                         BorderThickness="0"
                         Padding="4,0"
                         Content="×"
-                        Foreground="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgTextMuted}"
                         Command="{Binding ClearMoodFilterCommand}" />
               </StackPanel>
             </Border>
             <Border IsVisible="{Binding HasDateFilter}"
-                    Background="{DynamicResource SgAccentWashBrush}"
+                    Background="{DynamicResource SgSurface}"
                     CornerRadius="11"
                     Padding="10,3,4,3"
                     Margin="0,0,6,6"
@@ -685,12 +720,12 @@
                 <TextBlock VerticalAlignment="Center"
                            Text="{Binding DateFilterText}"
                            FontSize="12"
-                           Foreground="{DynamicResource SgAccent}" />
+                           Foreground="{DynamicResource SgTextPrimary}" />
                 <Button Background="Transparent"
                         BorderThickness="0"
                         Padding="4,0"
                         Content="×"
-                        Foreground="{DynamicResource SgAccent}"
+                        Foreground="{DynamicResource SgTextMuted}"
                         Command="{Binding ClearDateFilterCommand}" />
               </StackPanel>
             </Border>
@@ -706,128 +741,217 @@
                     Command="{Binding ClearAllFiltersCommand}" />
           </WrapPanel>
 
-          <!-- Calendar card: collapsible; today is the solid amber
-               disc, selected day the amber ring. -->
+          <!-- Week strip (writing-first A): the resident calendar
+               is one week around the selected date; the full month
+               (with on-this-day riding along) opens in a flyout from
+               the month title. ‹ › step the selection by a week.
+               IsCalendarExpanded now means "month flyout open". -->
           <Border Grid.Row="2"
-                  Margin="16,12,16,0"
-                  Padding="12,10"
-                  Background="{DynamicResource SgSurface}"
-                  CornerRadius="12">
-            <StackPanel Spacing="8">
+                  Margin="16,10,14,0">
+            <StackPanel Spacing="5">
               <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                 <Button Grid.Column="0"
                         x:Name="CalendarToggle"
                         Background="Transparent"
                         BorderThickness="0"
                         Padding="2,0"
-                        Click="CalendarToggle_Click">
-                  <StackPanel Orientation="Horizontal" Spacing="7">
-                    <TextBlock Text="{Binding Calendar.MonthTitle}"
-                               FontSize="13.5"
-                               FontWeight="SemiBold" />
+                        ToolTip.Tip="{localize:Loc Nav.Calendar}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding Calendar.StripMonthTitle}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource SgTextMuted}" />
+                    <!-- On-this-day lives in the flyout; this dot is
+                         its only resident trace. -->
+                    <Border Width="6"
+                            Height="6"
+                            VerticalAlignment="Center"
+                            CornerRadius="3"
+                            Background="{DynamicResource SgAccent}"
+                            IsVisible="{Binding Statistics.HasOnThisDay}" />
                     <TextBlock Text="⌄"
                                FontSize="13"
                                Foreground="{DynamicResource SgTextWeak}" />
                   </StackPanel>
+                  <Button.Flyout>
+                    <Flyout Placement="Bottom"
+                            IsOpen="{Binding IsCalendarExpanded, Mode=TwoWay}">
+                      <StackPanel Width="280" Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                          <TextBlock Grid.Column="0"
+                                     VerticalAlignment="Center"
+                                     Text="{Binding Calendar.MonthTitle}"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold" />
+                          <Button Grid.Column="2"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  Padding="7,0"
+                                  Content="‹"
+                                  FontSize="15"
+                                  Command="{Binding Calendar.PreviousMonthCommand}" />
+                          <Button Grid.Column="3"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  Padding="7,0"
+                                  Content="›"
+                                  FontSize="15"
+                                  Command="{Binding Calendar.NextMonthCommand}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Calendar.WeekdayHeaders}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <UniformGrid Columns="7" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                              <TextBlock HorizontalAlignment="Center"
+                                         Text="{Binding}"
+                                         FontSize="11"
+                                         Foreground="{DynamicResource SgTextWeak}" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl x:Name="CalendarBody"
+                                      ItemsSource="{Binding Calendar.Days}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <UniformGrid Columns="7" Rows="6" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CalendarDayViewModel">
+                              <Button Classes="cal-day"
+                                      Classes.selected="{Binding ShowSelectionRing}"
+                                      Classes.today="{Binding IsToday}"
+                                      Classes.outside="{Binding IsOutsideMonth}"
+                                      HorizontalAlignment="Center"
+                                      Command="{Binding $parent[UserControl].DataContext.Calendar.SelectDateCommand}"
+                                      CommandParameter="{Binding}">
+                                <Grid RowDefinitions="*,Auto">
+                                  <TextBlock Grid.Row="0"
+                                             Margin="0,5,0,0"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Top"
+                                             Text="{Binding Label}" />
+                                  <Border Grid.Row="1"
+                                          Width="4"
+                                          Height="4"
+                                          Margin="0,0,0,4"
+                                          CornerRadius="2"
+                                          HorizontalAlignment="Center"
+                                          Background="{DynamicResource SgTextMuted}"
+                                          Opacity="{Binding MarkerOpacity}" />
+                                </Grid>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <!-- On-this-day rides with the month flyout
+                             (A1 decision): the strip stays one quiet
+                             week and the list keeps its height. -->
+                        <StackPanel Spacing="5"
+                                    IsVisible="{Binding Statistics.HasOnThisDay}">
+                          <Border Height="1"
+                                  Background="{DynamicResource SgHairline}" />
+                          <TextBlock Text="{localize:Loc Panel.OnThisDay}"
+                                     FontSize="12"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource SgTextMuted}" />
+                          <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
+                                <Button Margin="0,1"
+                                        Padding="4,2"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Command="{Binding $parent[UserControl].DataContext.Statistics.OpenEntryCommand}"
+                                        CommandParameter="{Binding}">
+                                  <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="{Binding DateText}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource SgTextWeak}" />
+                                    <TextBlock Text="{Binding Title}"
+                                               TextTrimming="CharacterEllipsis" />
+                                  </StackPanel>
+                                </Button>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
                 </Button>
                 <Button Grid.Column="2"
                         Background="Transparent"
                         BorderThickness="0"
-                        Padding="7,0"
+                        Padding="6,0"
                         Content="‹"
                         FontSize="15"
-                        Command="{Binding Calendar.PreviousMonthCommand}" />
+                        Foreground="{DynamicResource SgTextMuted}"
+                        Command="{Binding Calendar.PreviousWeekCommand}" />
                 <Button Grid.Column="3"
                         Background="Transparent"
                         BorderThickness="0"
-                        Padding="7,0"
+                        Padding="6,0"
                         Content="›"
                         FontSize="15"
-                        Command="{Binding Calendar.NextMonthCommand}" />
+                        Foreground="{DynamicResource SgTextMuted}"
+                        Command="{Binding Calendar.NextWeekCommand}" />
               </Grid>
-              <StackPanel x:Name="CalendarBody"
-                          Spacing="8">
-                <ItemsControl ItemsSource="{Binding Calendar.WeekdayHeaders}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <UniformGrid Columns="7" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="x:String">
-                      <TextBlock HorizontalAlignment="Center"
-                                 Text="{Binding}"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource SgTextWeak}" />
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <ItemsControl ItemsSource="{Binding Calendar.Days}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <UniformGrid Columns="7" Rows="6" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:CalendarDayViewModel">
-                      <Button Classes="cal-day"
-                              Classes.selected="{Binding IsSelected}"
-                              Classes.today="{Binding IsToday}"
-                              Classes.outside="{Binding IsOutsideMonth}"
-                              HorizontalAlignment="Center"
-                              Command="{Binding $parent[UserControl].DataContext.Calendar.SelectDateCommand}"
-                              CommandParameter="{Binding}">
-                        <Grid RowDefinitions="*,Auto">
-                          <TextBlock Grid.Row="0"
-                                     Margin="0,5,0,0"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Top"
-                                     Text="{Binding Label}" />
-                          <Border Grid.Row="1"
-                                  Width="4"
-                                  Height="4"
-                                  Margin="0,0,0,4"
-                                  CornerRadius="2"
-                                  HorizontalAlignment="Center"
-                                  Background="{DynamicResource SgAccent}"
-                                  Opacity="{Binding MarkerOpacity}" />
-                        </Grid>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <StackPanel Spacing="5"
-                            IsVisible="{Binding Statistics.HasOnThisDay}">
-                  <Border Height="1"
-                          Background="{DynamicResource SgHairline}" />
-                  <TextBlock Text="{localize:Loc Panel.OnThisDay}"
-                             FontSize="12"
-                             FontWeight="SemiBold"
-                             Foreground="{DynamicResource SgTextMuted}" />
-                  <ItemsControl ItemsSource="{Binding Statistics.OnThisDayItems}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:OnThisDayItemViewModel">
-                        <Button Margin="0,1"
-                                Padding="4,2"
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Left"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Command="{Binding $parent[UserControl].DataContext.Statistics.OpenEntryCommand}"
-                                CommandParameter="{Binding}">
-                          <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="{Binding DateText}"
-                                       FontSize="11"
-                                       Foreground="{DynamicResource SgTextWeak}" />
-                            <TextBlock Text="{Binding Title}"
-                                       TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-                        </Button>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Calendar.WeekdayHeaders}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="7" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock HorizontalAlignment="Center"
+                               Text="{Binding}"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl x:Name="WeekStrip"
+                            ItemsSource="{Binding Calendar.WeekDays}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="7" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CalendarDayViewModel">
+                    <Button Classes="cal-day week-day"
+                            Classes.selected="{Binding ShowSelectionRing}"
+                            Classes.today="{Binding IsToday}"
+                            Classes.outside="{Binding IsOutsideMonth}"
+                            HorizontalAlignment="Center"
+                            Command="{Binding $parent[UserControl].DataContext.Calendar.SelectDateCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid RowDefinitions="*,Auto">
+                        <TextBlock Grid.Row="0"
+                                   Margin="0,5,0,0"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Top"
+                                   Text="{Binding Label}" />
+                        <Border Grid.Row="1"
+                                Width="4"
+                                Height="4"
+                                Margin="0,0,0,4"
+                                CornerRadius="2"
+                                HorizontalAlignment="Center"
+                                Background="{DynamicResource SgTextMuted}"
+                                Opacity="{Binding MarkerOpacity}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
 
@@ -881,43 +1005,39 @@
                                     Margin="0,1"
                                     Command="{Binding $parent[UserControl].DataContext.OpenEntryListItemCommand}"
                                     CommandParameter="{Binding}">
-                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
-                                <Border Grid.Column="0"
-                                        Classes="sel-bar"
-                                        Classes.sel="{Binding IsSelected}"
-                                        Width="2.5"
-                                        CornerRadius="1.5"
-                                        Margin="0,3" />
-                                <StackPanel Grid.Column="1" Spacing="2">
-                                  <StackPanel Orientation="Horizontal" Spacing="7">
-                                    <TextBlock Text="{Binding DateText}"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource SgTextWeak}" />
-                                    <Border IsVisible="{Binding IsPinned}"
-                                            Background="{DynamicResource SgAccentWashBrush}"
-                                            CornerRadius="4"
-                                            Padding="5,0">
-                                      <TextBlock Text="{Binding PinText}"
-                                                 FontSize="10"
-                                                 Foreground="{DynamicResource SgAccent}" />
-                                    </Border>
-                                  </StackPanel>
-                                  <TextBlock Text="{Binding Title}"
-                                             FontSize="14.5"
-                                             FontWeight="SemiBold"
-                                             TextTrimming="CharacterEllipsis" />
-                                  <TextBlock Text="{Binding Snippet}"
-                                             FontSize="12"
-                                             Foreground="{DynamicResource SgTextMuted}"
-                                             TextWrapping="Wrap"
-                                             MaxLines="2"
-                                             TextTrimming="CharacterEllipsis" />
-                                  <TextBlock Text="{Binding MetaText}"
+                              <StackPanel Spacing="2">
+                                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7">
+                                  <TextBlock Grid.Column="0"
+                                             Text="{Binding DateText}"
+                                             FontSize="11"
+                                             Foreground="{DynamicResource SgTextWeak}" />
+                                  <Border Grid.Column="1"
+                                          IsVisible="{Binding IsPinned}"
+                                          Background="{DynamicResource SgSurface}"
+                                          CornerRadius="4"
+                                          Padding="5,0">
+                                    <TextBlock Text="{Binding PinText}"
+                                               FontSize="10"
+                                               Foreground="{DynamicResource SgTextMuted}" />
+                                  </Border>
+                                  <TextBlock Grid.Column="2"
+                                             Text="{Binding MetaText}"
                                              FontSize="11"
                                              Foreground="{DynamicResource SgTextWeak}"
                                              TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                              </Grid>
+                                </Grid>
+                                <TextBlock Classes="entry-title"
+                                           Text="{Binding Title}"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Snippet}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource SgTextMuted}"
+                                           TextWrapping="Wrap"
+                                           MaxLines="1"
+                                           TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
                             </Button>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -991,8 +1111,7 @@
                   <DataTemplate x:DataType="vm:TimelineDayViewModel">
                     <StackPanel Margin="0,0,0,10" Spacing="2">
                       <TextBlock Text="{Binding DateText}"
-                                 FontWeight="SemiBold"
-                                 Foreground="{DynamicResource SgAccent}" />
+                                 FontWeight="SemiBold" />
                       <ItemsControl ItemsSource="{Binding Entries}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:TimelineEntryViewModel">
@@ -1014,7 +1133,7 @@
                                            TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{Binding MetaText}"
                                            FontSize="10.5"
-                                           Foreground="{DynamicResource SgAccent}"
+                                           Foreground="{DynamicResource SgTextWeak}"
                                            IsVisible="{Binding HasMeta}" />
                               </StackPanel>
                             </Button>

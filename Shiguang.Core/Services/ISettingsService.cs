@@ -66,6 +66,23 @@ public static class SettingKeys
     /// </summary>
     public const string BookSetupWizardCompleted = "BookSetupWizardCompleted";
 
+    /// <summary>
+    /// Desktop writing-first layout: whether the icon rail + entry
+    /// column are shown (bool). A shell presentation preference, not
+    /// diary metadata — safe to read before unlock.
+    /// </summary>
+    public const string DesktopSidebarVisible = "DesktopSidebarVisible";
+
+    /// <summary>
+    /// Desktop writing-first layout: middle-column mode name —
+    /// "EntryList" / "Archive" / "Timeline" (string).
+    /// </summary>
+    public const string DesktopListMode = "DesktopListMode";
+
+    public const bool DefaultDesktopSidebarVisible = true;
+
+    public const string DefaultDesktopListMode = "EntryList";
+
     public const string DefaultProfileNickname = "我的时光";
 
     /// <summary>The shipped default theme is the dark + amber定版.</summary>

@@ -24,6 +24,8 @@ internal sealed class DesktopShellFixture
 
     public required FakeSettingsService SettingsService { get; init; }
 
+    public required FakeCategoryRepository CategoryRepository { get; init; }
+
     public required AppThemeService ThemeService { get; init; }
 
     /// <summary>The stub diary session shared by shell + sub view-models, as production DI wires it (C2).</summary>
@@ -33,12 +35,16 @@ internal sealed class DesktopShellFixture
 
     public required DiaryEncryptionViewModel DiaryEncryption { get; init; }
 
-    public static DesktopShellFixture Create(Action<StubDiaryEncryptionSession>? configureSession = null)
+    public static DesktopShellFixture Create(
+        Action<StubDiaryEncryptionSession>? configureSession = null,
+        Action<FakeCategoryRepository>? configureCategories = null,
+        FakeSettingsService? settingsService = null)
     {
         var diaryRepository = new FakeDiaryRepository();
         var tagRepository = new FakeTagRepository();
         var categoryRepository = new FakeCategoryRepository();
-        var settingsService = new FakeSettingsService();
+        configureCategories?.Invoke(categoryRepository);
+        settingsService ??= new FakeSettingsService();
         var clipboardService = new RecordingClipboardService();
 
         var encryptionSession = new StubDiaryEncryptionSession();
@@ -109,6 +115,7 @@ internal sealed class DesktopShellFixture
             Shell = shell,
             DiaryRepository = diaryRepository,
             SettingsService = settingsService,
+            CategoryRepository = categoryRepository,
             ThemeService = themeService,
             EncryptionSession = encryptionSession,
             LockCoordinator = lockCoordinator,

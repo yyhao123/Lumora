@@ -15,6 +15,11 @@
       --sg-vd-panel: #26292B;
       --sg-vd-hairline: #171A1C;
       --sg-vd-divider: #50565A;
+      --sg-vd-inset: 18px;
+    }
+
+    :root.sg-desktop {
+      --sg-vd-inset: 24px;
     }
 
     html, body {
@@ -45,6 +50,12 @@
       background-color: var(--sg-vd-bg);
       border-bottom: 1px solid var(--sg-vd-hairline);
       padding-left: 6px;
+    }
+
+    /* Desktop paper: the toolbar sits on the same ground as the
+       document — no rule under it. */
+    :root.sg-desktop .vditor-toolbar {
+      border-bottom-color: transparent;
     }
 
     .vditor-toolbar__item .vditor-tooltipped {
@@ -80,7 +91,10 @@
       background-color: transparent;
       caret-color: var(--sg-vd-accent);
       padding: 14px 18px 28px;
-      padding-inline: max(18px, calc((100% - 1080px) / 2));
+      /* Writing-first 720 column, matching the rich-text paper;
+         the inset floor is the host axis: 18px on a phone, 24px
+         on the desktop paper (setDesktopChrome). */
+      padding-inline: max(var(--sg-vd-inset), calc((100% - 720px) / 2));
       line-height: 1.85;
     }
 

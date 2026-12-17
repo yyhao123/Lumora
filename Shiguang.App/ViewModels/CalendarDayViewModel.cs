@@ -28,10 +28,25 @@ public sealed partial class CalendarDayViewModel : ViewModelBase
 
     public string Label => Date.Day.ToString();
 
-    public double MarkerOpacity => HasEntry ? 1.0 : 0.0;
+    /// <summary>
+    /// Has-entry dot: hidden on today, whose solid disc already
+    /// carries the emphasis (review must-fix 8).
+    /// </summary>
+    public double MarkerOpacity => HasEntry && !IsToday ? 1.0 : 0.0;
+
+    /// <summary>
+    /// Selected-day ring: not drawn when the selected day is today
+    /// — the solid disc is the whole signal then.
+    /// </summary>
+    public bool ShowSelectionRing => IsSelected && !IsToday;
 
     partial void OnHasEntryChanged(bool value)
     {
         OnPropertyChanged(nameof(MarkerOpacity));
+    }
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSelectionRing));
     }
 }
