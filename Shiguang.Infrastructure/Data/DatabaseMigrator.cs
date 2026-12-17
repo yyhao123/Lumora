@@ -95,6 +95,10 @@ namespace Shiguang.Infrastructure.Data;
 ///   LoserPayload so the adjudication list renders the loser
 ///   title offline and small-object losers stay restorable.
 ///   Add-only nullable columns.
+/// - v16 (vault WebDAV sync P1): VaultSyncEntryState /
+///   VaultSyncConflicts / VaultSyncKv — version metadata and
+///   conflict copies for the snapshot-shard merge. Holds inner
+///   ciphertext only, same class as PasswordEntries; add-only.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -133,6 +137,7 @@ internal static class DatabaseMigrator
         new(13, MigrateToV13Async),
         new(14, MigrateToV14Async),
         new(15, MigrateToV15Async),
+        new(16, MigrateToV16Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -163,6 +168,7 @@ internal static class DatabaseMigrator
                 await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureDiaryEncryptionObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureVaultSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -610,6 +616,38 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV15Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v16 step (vault WebDAV sync P1): vault-sync bookkeeping
+    /// tables; DDL shared with the safety net via
+    /// <see cref="EnsureVaultSyncObjectsAsync"/>.
+    /// </summary>
+    private static async Task MigrateToV16Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureVaultSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureVaultSyncObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS VaultSyncEntryState (
+                EntryId TEXT NOT NULL PRIMARY KEY,
+                VersionJson TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS VaultSyncConflicts (
+                ConflictId TEXT NOT NULL PRIMARY KEY,
+                EntryId TEXT NOT NULL,
+                State INTEGER NOT NULL DEFAULT 0,
+                ConflictJson TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS VaultSyncKv (
+                Key TEXT NOT NULL PRIMARY KEY,
+                Value TEXT NOT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureSyncObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)

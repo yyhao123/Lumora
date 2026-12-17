@@ -131,6 +131,35 @@ public static class VaultCrypto
         return WrapVaultKey(newMasterPassword, VaultKdfParameters.CreateDefault(), vaultKey);
     }
 
+    /// <summary>
+    /// True when <paramref name="verificationBlob"/> was produced
+    /// under <paramref name="vaultKey"/> — i.e. the meta carrying
+    /// it belongs to the same vault as the key in hand. Vault sync
+    /// uses this to verify a server-supplied meta (adopted after a
+    /// remote master-password change) really wraps THIS vault's
+    /// key before replacing local meta.
+    /// </summary>
+    public static bool MatchesVaultKey(byte[] verificationBlob, byte[] vaultKey)
+    {
+        try
+        {
+            var verification = Decrypt(vaultKey, verificationBlob);
+            try
+            {
+                return CryptographicOperations.FixedTimeEquals(
+                    verification, VerificationPlaintext);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(verification);
+            }
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Encrypts one blob (an entry payload) under <paramref name="key"/>.</summary>
     public static byte[] Encrypt(byte[] key, ReadOnlySpan<byte> plaintext)
     {

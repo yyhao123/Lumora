@@ -1,3 +1,4 @@
+using Shiguang.Core.Entities;
 using Shiguang.Core.Vault;
 
 namespace Shiguang.Core.Services;
@@ -86,4 +87,42 @@ public interface IVaultSession
 
     /// <summary>Decrypts one entry blob under the vault key. Throws while locked.</summary>
     byte[] DecryptPayload(ReadOnlySpan<byte> blob);
+
+    /// <summary>
+    /// Vault-sync only: copies the in-memory vault key for snapshot
+    /// key derivation. The caller owns zeroing the copy. Returns
+    /// false while locked. Default: unsupported (test doubles).
+    /// </summary>
+    bool TryCopyVaultKey(out byte[] vaultKey)
+    {
+        vaultKey = [];
+        return false;
+    }
+
+    /// <summary>
+    /// Adopts a joined vault: installs <paramref name="meta"/> as
+    /// the session's key material and leaves the session unlocked
+    /// with <paramref name="vaultKey"/> (ownership transfers).
+    /// Used by vault-sync join after the meta was persisted.
+    /// </summary>
+    Task AdoptJoinedVaultAsync(
+        PasswordVaultMetaRecord meta, byte[] vaultKey,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Joined-vault adoption is not supported by this session.");
+
+    /// <summary>
+    /// Replaces the session's meta after a remote master-password
+    /// change was adopted (same vault key, new wrapping). The
+    /// caller persists the meta first; the next unlock then needs
+    /// the new password. No-op default for test doubles.
+    /// </summary>
+    void ReplaceMeta(PasswordVaultMetaRecord meta)
+    {
+    }
+
+    /// <summary>
+    /// Forgets the vault entirely after an explicit destroy-local
+    /// (key zeroed, meta dropped). Default: plain lock.
+    /// </summary>
+    void ResetAfterDestroy() => Lock();
 }

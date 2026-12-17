@@ -3292,4 +3292,187 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
     <value>服务器上还没有同步库，本机也没有日记本：先到「设置 → 日记本管理」创建日记本并设置口令，再回来初始化同步。</value>
   </data>
+  <data name="VaultSync.Title" xml:space="preserve">
+    <value>保险库同步（WebDAV）</value>
+  </data>
+  <data name="VaultSync.Enable" xml:space="preserve">
+    <value>开启保险库同步</value>
+  </data>
+  <data name="VaultSync.Disable" xml:space="preserve">
+    <value>关闭保险库同步</value>
+  </data>
+  <data name="VaultSync.SyncNow" xml:space="preserve">
+    <value>立即同步</value>
+  </data>
+  <data name="VaultSync.ConfirmEnable" xml:space="preserve">
+    <value>复输主密码并开启</value>
+  </data>
+  <data name="VaultSync.Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="VaultSync.EnableHint" xml:space="preserve">
+    <value>开启前请读完下面的说明。保险库同步是独立开关，默认关闭；日记同步的同意不覆盖保险库。</value>
+  </data>
+  <data name="VaultSync.WeakWarning" xml:space="preserve">
+    <value>警告：这个主密码偏弱。服务器上的副本只靠主密码强度保护，弱主密码意味着整库可能被离线猜出。强烈建议先改一个更强的主密码再开启同步。</value>
+  </data>
+  <data name="VaultSync.Done" xml:space="preserve">
+    <value>保险库同步完成</value>
+  </data>
+  <data name="VaultSync.DisabledDone" xml:space="preserve">
+    <value>保险库同步已关闭（服务器副本仍保留）</value>
+  </data>
+  <data name="VaultSync.MetaAdopted" xml:space="preserve">
+    <value>已采用其他设备的新主密码，下次解锁请用新主密码</value>
+  </data>
+  <data name="VaultSync.Status.NotConfigured" xml:space="preserve">
+    <value>尚未配置 WebDAV 服务器。保险库同步与日记同步共用同一服务器配置，请先在日记同步设置中完成配置。</value>
+  </data>
+  <data name="VaultSync.Status.Disabled" xml:space="preserve">
+    <value>保险库同步未开启。开启后，解锁保险库时会自动与服务器合并。</value>
+  </data>
+  <data name="VaultSync.Status.Enabled" xml:space="preserve">
+    <value>保险库同步已开启</value>
+  </data>
+  <data name="VaultSync.Status.Syncing" xml:space="preserve">
+    <value>正在同步保险库…</value>
+  </data>
+  <data name="VaultSync.Status.LastSync" xml:space="preserve">
+    <value>保险库同步已开启 · 上次同步 {0}</value>
+  </data>
+  <data name="VaultSync.Disclosure.OfflineGuessing" xml:space="preserve">
+    <value>服务器将保存一份只能靠主密码强度保护的保险库副本。拿到这份副本的人可以离线逐个猜测主密码，每猜一次的成本与本地数据库被盗时相同（Argon2id），但服务器被攻破、WebDAV 凭据泄漏、服务商版本历史里删不掉的旧副本，都会让这份副本长期暴露。没有第二道防线。</value>
+  </data>
+  <data name="VaultSync.Disclosure.WeakPassword" xml:space="preserve">
+    <value>主密码越弱，服务器副本越危险：弱主密码 = 整库可能被猜出。请使用足够长、只用于保险库的主密码。</value>
+  </data>
+  <data name="VaultSync.Disclosure.Forgotten" xml:space="preserve">
+    <value>忘记主密码将无法找回保险库，同步不会产生任何恢复通道——服务器上的副本同样解不开。开启时复输主密码，就是确认你还记得它。</value>
+  </data>
+  <data name="VaultSync.Disclosure.ServerVisible" xml:space="preserve">
+    <value>服务器能看到：快照总大小（约等于条目规模）、设备数量、各设备快照的修改时间（使用节律）、KDF 参数与稳定的保险库指纹；与日记同步在同一账号下可以被关联。</value>
+  </data>
+  <data name="VaultSync.Disclosure.EntriesEncrypted" xml:space="preserve">
+    <value>服务器看不到：条目数量、每条的大小与类型（登录/SSH 主机）、每条的修改时间，以及全部条目内容——这些都在加密载荷内。</value>
+  </data>
+  <data name="VaultSync.Disclosure.ChangeNotRevoke" xml:space="preserve">
+    <value>修改主密码不会吊销服务器上的旧副本，也不会让已加入的旧设备失效。旧副本仍可用旧主密码解开；主密码已泄漏时请更换主密码并轮换重要账号密码。</value>
+  </data>
+  <data name="VaultSync.Disclosure.AppPassword" xml:space="preserve">
+    <value>建议在坚果云等服务中使用应用密码而不是主账号密码，并为 WebDAV 账号开启可用的额外保护。</value>
+  </data>
+  <data name="VaultSync.Disclosure.UnlockOnly" xml:space="preserve">
+    <value>同步只在保险库解锁期间进行：解锁时拉取合并、修改后自动发布、也可手动同步。锁定时不会在后台合并。</value>
+  </data>
+  <data name="VaultSync.Disclosure.DisableKeepsCopy" xml:space="preserve">
+    <value>关闭同步只是停止本机同步，服务器上的副本不会被删除。</value>
+  </data>
+  <data name="VaultSync.Error.NotConfigured" xml:space="preserve">
+    <value>尚未配置 WebDAV 服务器，请先在日记同步设置中完成配置。</value>
+  </data>
+  <data name="VaultSync.Error.Locked" xml:space="preserve">
+    <value>保险库已锁定，解锁后才能同步。</value>
+  </data>
+  <data name="VaultSync.Error.Disabled" xml:space="preserve">
+    <value>保险库同步未开启。</value>
+  </data>
+  <data name="VaultSync.Error.ForeignVault" xml:space="preserve">
+    <value>服务器上已有另一个保险库，与本机保险库不是同一个。已拒绝自动合并——两个保险库的密钥不同，不能直接合并。</value>
+  </data>
+  <data name="VaultSync.Error.NoServerVault" xml:space="preserve">
+    <value>服务器上还没有保险库可加入。</value>
+  </data>
+  <data name="VaultSync.Error.Tampered" xml:space="preserve">
+    <value>服务器上的保险库快照校验失败（可能已损坏或被篡改）。已停止同步，本机数据未做任何改动。</value>
+  </data>
+  <data name="VaultSync.Error.Rollback" xml:space="preserve">
+    <value>服务器上的保险库快照出现了回滚或重放迹象。已停止同步，本机数据未做任何改动，请检查服务器是否被恢复到旧备份。</value>
+  </data>
+  <data name="VaultSync.Error.KdfOutOfBounds" xml:space="preserve">
+    <value>服务器保险库的加密参数超出可接受范围，已拒绝处理，本机数据未做任何改动。</value>
+  </data>
+  <data name="VaultSync.Error.WrongPassword" xml:space="preserve">
+    <value>主密码不正确。</value>
+  </data>
+  <data name="VaultSync.Error.MetaConflict" xml:space="preserve">
+    <value>多台设备同时修改了主密码，需要你选定保留哪一个。已暂停自动选边，不会让任何一台设备的新主密码静默失效。</value>
+  </data>
+  <data name="VaultSync.Error.DeviceIdCollision" xml:space="preserve">
+    <value>另一台设备正在使用本机的设备标识发布快照（常见于恢复备份或克隆安装）。已停止发布以免互相覆盖，可重置本机设备标识后重试。</value>
+  </data>
+  <data name="VaultSync.Error.Transport" xml:space="preserve">
+    <value>与 WebDAV 服务器通信失败，本机数据未做任何改动，请检查网络与服务器配置后重试。</value>
+  </data>
+  <data name="VaultSync.Conflict.Title" xml:space="preserve">
+    <value>同步冲突收件箱</value>
+  </data>
+  <data name="VaultSync.Conflict.ConcurrentEdit" xml:space="preserve">
+    <value>两台设备同时修改了这条记录。当前保留的是其中一份，另一份完整保留在这里，请选定保留哪一份。</value>
+  </data>
+  <data name="VaultSync.Conflict.DeleteVsEdit" xml:space="preserve">
+    <value>一台设备删除了这条记录，另一台同时修改了它。已保留修改后的版本（删错可再删，丢新密码不可恢复），请确认。</value>
+  </data>
+  <data name="VaultSync.Conflict.Untitled" xml:space="preserve">
+    <value>（无法显示标题的条目）</value>
+  </data>
+  <data name="VaultSync.Conflict.KeepCurrent" xml:space="preserve">
+    <value>保留当前版本</value>
+  </data>
+  <data name="VaultSync.Conflict.UseCopy" xml:space="preserve">
+    <value>改用冲突副本</value>
+  </data>
+  <data name="VaultSync.Conflict.Dismiss" xml:space="preserve">
+    <value>知道了，保留修改</value>
+  </data>
+  <data name="VaultSync.Foreign.Title" xml:space="preserve">
+    <value>服务器上是另一个保险库</value>
+  </data>
+  <data name="VaultSync.Foreign.Hint" xml:space="preserve">
+    <value>本机保险库与服务器上的保险库不是同一个（密钥不同），不能自动合并。你只能保留本机不开同步，或销毁本机保险库改用服务器上的那个。本版本不支持双库合并。</value>
+  </data>
+  <data name="VaultSync.Foreign.KeepLocal" xml:space="preserve">
+    <value>保留本机，不开同步</value>
+  </data>
+  <data name="VaultSync.Foreign.DestroyHint" xml:space="preserve">
+    <value>销毁本机保险库将永久删除本机全部条目，无法恢复。当前版本没有整库导出，请先自行记录或逐条确认重要条目已在别处留存。销毁后将用服务器保险库的主密码加入。</value>
+  </data>
+  <data name="VaultSync.Foreign.ConfirmDestroy" xml:space="preserve">
+    <value>我确认销毁本机保险库（不可恢复）</value>
+  </data>
+  <data name="VaultSync.Foreign.DestroyJoin" xml:space="preserve">
+    <value>销毁本机并加入服务器保险库</value>
+  </data>
+  <data name="VaultSync.Foreign.ServerPassword" xml:space="preserve">
+    <value>服务器保险库的主密码</value>
+  </data>
+  <data name="VaultSync.MetaConflict.Title" xml:space="preserve">
+    <value>主密码冲突</value>
+  </data>
+  <data name="VaultSync.MetaConflict.Hint" xml:space="preserve">
+    <value>多台设备同时修改了主密码。请选择保留哪一个；选定后其他设备下次解锁需使用选定的主密码。</value>
+  </data>
+  <data name="VaultSync.MetaConflict.KeepMine" xml:space="preserve">
+    <value>保留本机主密码</value>
+  </data>
+  <data name="VaultSync.MetaConflict.KeepTheirs" xml:space="preserve">
+    <value>采用其他设备的主密码</value>
+  </data>
+  <data name="VaultSync.DeviceCollision.Reset" xml:space="preserve">
+    <value>重置本机设备标识并重试</value>
+  </data>
+  <data name="VaultSync.Join.Title" xml:space="preserve">
+    <value>从服务器加入已有保险库</value>
+  </data>
+  <data name="VaultSync.Join.Hint" xml:space="preserve">
+    <value>服务器上已有保险库。输入它的主密码即可在本机加入并拉取全部条目；忘记主密码则无法加入，服务器副本同样解不开。</value>
+  </data>
+  <data name="VaultSync.Join.Button" xml:space="preserve">
+    <value>加入服务器保险库</value>
+  </data>
+  <data name="VaultSync.Join.Candidate" xml:space="preserve">
+    <value>主密码版本（更新于 {0}）</value>
+  </data>
+  <data name="VaultSync.Join.ChooseCandidate" xml:space="preserve">
+    <value>使用这个版本加入</value>
+  </data>
 </root>

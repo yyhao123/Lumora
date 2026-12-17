@@ -225,6 +225,42 @@ public sealed class VaultSession : IVaultSession
         return VaultCrypto.Decrypt(RequireKey(), blob);
     }
 
+    public bool TryCopyVaultKey(out byte[] vaultKey)
+    {
+        if (_vaultKey is null)
+        {
+            vaultKey = [];
+            return false;
+        }
+
+        vaultKey = _vaultKey.ToArray();
+        return true;
+    }
+
+    public Task AdoptJoinedVaultAsync(
+        PasswordVaultMetaRecord meta, byte[] vaultKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(meta);
+        ArgumentNullException.ThrowIfNull(vaultKey);
+        _meta = meta;
+        SetUnlockedKey(vaultKey);
+        return Task.CompletedTask;
+    }
+
+    public void ReplaceMeta(PasswordVaultMetaRecord meta)
+    {
+        ArgumentNullException.ThrowIfNull(meta);
+        _meta = meta;
+    }
+
+    public void ResetAfterDestroy()
+    {
+        Lock();
+        _meta = null;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private byte[] RequireKey()
     {
         return _vaultKey ?? throw new InvalidOperationException("The vault is locked.");

@@ -180,7 +180,7 @@ public sealed class SyncEngineB2Tests
             var path = Path.Combine(directory, "shiguang.db");
             await DatabaseMigrator.EnsureMigratedAsync(path);
             await DatabaseMigrator.EnsureMigratedAsync(path); // idempotent
-            Assert.Equal(15, DatabaseMigrator.CurrentVersion);
+            Assert.Equal(16, DatabaseMigrator.CurrentVersion);
 
             await using var connection = new SqliteConnection(
                 new SqliteConnectionStringBuilder { DataSource = path }.ToString());

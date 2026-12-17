@@ -16,6 +16,7 @@ using Shiguang.Infrastructure.Reader;
 using Shiguang.Infrastructure.Platform;
 using Shiguang.Infrastructure.Sync;
 using Shiguang.Core.Sync;
+using Shiguang.Core.VaultSync;
 
 namespace Shiguang.App.Bootstrap;
 
@@ -168,6 +169,21 @@ public static class AppBootstrapper
         // session is the single owner of the in-memory vault key.
         services.AddSingleton<IPasswordVaultRepository, SqlitePasswordVaultRepository>();
         services.AddSingleton<IVaultSession, VaultSession>();
+
+        // Vault WebDAV sync P1: snapshot-shard engine sharing the
+        // diary-sync credential custody + request gate; independent
+        // opt-in, unlocked-session-only triggers.
+        services.AddSingleton<IVaultSyncLocalStore, SqliteVaultSyncStore>();
+        services.AddSingleton<Services.VaultSyncCoordinator>(provider =>
+            new Services.VaultSyncCoordinator(
+                provider.GetRequiredService<IVaultSyncLocalStore>(),
+                provider.GetRequiredService<IPasswordVaultRepository>(),
+                provider.GetRequiredService<IVaultSession>(),
+                provider.GetRequiredService<IWebDavCredentialCustodyService>(),
+                provider.GetRequiredService<ISyncLocalStore>(),
+                (credentials, allowInsecureHttp) => new WebDavClientAdapter(
+                    credentials, allowInsecureHttp,
+                    provider.GetRequiredService<IWebDavRequestGate>())));
 
         // SSH host-key trust (TOFU): plaintext public key material, kept
         // independent of the vault so trust checks work while locked.
