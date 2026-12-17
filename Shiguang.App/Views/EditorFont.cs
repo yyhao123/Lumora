@@ -80,15 +80,38 @@ public static class EditorFont
     }
 
     /// <summary>
-    /// The @font-face rule carrying the subset WOFF2 as a data URI,
-    /// for pages loaded as inline strings (Android WebViews, preview
-    /// and reading documents). The Windows Vditor page loads from
-    /// disk and references the copied file instead. Empty when the
-    /// asset cannot be read — the stack then falls back to system
-    /// fonts instead of breaking the page.
+    /// The copied subset WOFF2 next to the executable on Windows
+    /// (Shiguang.Desktop copies it to Assets/Fonts). Windows pages
+    /// must reference this file instead of inlining a data URI:
+    /// WebView2 caps NavigateToString at 2 MiB and the base64 font
+    /// alone is ~2.5 MB (2026-12-16 desktop crash).
     /// </summary>
-    public static string FontFaceCss()
+    public static Uri WindowsFontFileUri { get; } = new(Path.Combine(
+        AppContext.BaseDirectory, "Assets", "Fonts", "LXGWWenKai-Regular.woff2"));
+
+    /// <summary>
+    /// The @font-face rule for generated documents (Markdown preview,
+    /// reading view). On Windows it references the copied WOFF2 by
+    /// file URI so the NavigateToString payload stays far below
+    /// WebView2's 2 MiB limit; elsewhere it carries the subset as a
+    /// data URI. Empty when the asset cannot be read — the stack
+    /// then falls back to system fonts instead of breaking the page.
+    /// The editor shells do not use this: their pages on disk
+    /// reference the font by relative path (see EditorShell /
+    /// VditorShell), and their inline forms swap in
+    /// <see cref="FontFaceDataUri"/> directly.
+    /// </summary>
+    public static string FontFaceCss() => FontFaceCss(OperatingSystem.IsWindows());
+
+    /// <summary>Platform-explicit form, so tests can pin both shapes on any OS.</summary>
+    public static string FontFaceCss(bool useWindowsFileFont)
     {
+        if (useWindowsFileFont)
+        {
+            return "@font-face { font-family: \"LXGW WenKai\"; font-weight: 400; " +
+                   $"src: url(\"{WindowsFontFileUri.AbsoluteUri}\") format(\"woff2\"); }}";
+        }
+
         if (_fontFaceCss is not null)
         {
             return _fontFaceCss;

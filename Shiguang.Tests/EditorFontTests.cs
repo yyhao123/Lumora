@@ -64,11 +64,64 @@ public sealed class EditorFontTests
     }
 
     [Fact]
-    public void EditorShell_FontFaceMarkerReplaced()
+    public void EditorShell_InlineFormSwapsRelativeFontUrl()
     {
         var html = EditorShell.LoadShellHtml();
-        Assert.DoesNotContain("__SHIGUANG_FONT_FACE__", html);
+        Assert.DoesNotContain("../Fonts/LXGWWenKai-Regular.woff2", html);
+        Assert.DoesNotContain("<script src=\"editor.js\"></script>", html);
         Assert.Contains("\"LXGW WenKai\"", html);
+    }
+
+    // Regression (2026-12-16 desktop crash): WebView2 caps
+    // NavigateToString at 2 MiB; the inlined WenKai data URI alone
+    // is ~2.5 MB of base64 and threw ArgumentException on Windows.
+    // Every Windows-bound payload must reference the font file
+    // instead of inlining it, and stay far below the cap.
+    private const int WebView2NavigateToStringLimitBytes = 2 * 1024 * 1024;
+
+    [Fact]
+    public void WindowsEditorShellFile_ReferencesFontFileAndStaysSmall()
+    {
+        var html = EditorShell.LoadShellFileHtml();
+        Assert.Contains("../Fonts/LXGWWenKai-Regular.woff2", html);
+        Assert.Contains("<script src=\"editor.js\"></script>", html);
+        Assert.DoesNotContain("data:font", html);
+        Assert.True(
+            System.Text.Encoding.UTF8.GetByteCount(html) < WebView2NavigateToStringLimitBytes);
+    }
+
+    [Fact]
+    public void WindowsVditorPageFile_ReferencesFontFile()
+    {
+        var html = VditorShell.LoadVendoredAssetText("vditor.html");
+        Assert.Contains("../../Fonts/LXGWWenKai-Regular.woff2", html);
+        Assert.DoesNotContain("data:font", html);
+    }
+
+    [Fact]
+    public void WindowsFontFaceCss_UsesFileUriNotDataUri()
+    {
+        var css = EditorFont.FontFaceCss(useWindowsFileFont: true);
+        Assert.Contains("LXGWWenKai-Regular.woff2", css);
+        Assert.Contains("file:", css);
+        Assert.DoesNotContain("base64", css);
+        Assert.True(css.Length < 1024);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WindowsDocuments_DoNotInlineFontAndStayUnderNavigateToStringLimit(bool reading)
+    {
+        var html = reading
+            ? HtmlDocumentBuilder.BuildReadingDocument(
+                "<p>漫长的等待</p>", EditorPalette.Dark, "Default", 16, useWindowsFileFont: true)
+            : HtmlDocumentBuilder.BuildPreviewDocument(
+                "<p>漫长的等待</p>", EditorPalette.Dark, "Default", 16, useWindowsFileFont: true);
+        Assert.Contains("\"LXGW WenKai\"", html);
+        Assert.DoesNotContain("data:font", html);
+        Assert.True(
+            System.Text.Encoding.UTF8.GetByteCount(html) < WebView2NavigateToStringLimitBytes);
     }
 
     [Fact]
