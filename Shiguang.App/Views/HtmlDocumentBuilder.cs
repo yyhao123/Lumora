@@ -16,17 +16,28 @@ namespace Shiguang.App.Views;
 /// </summary>
 public static class HtmlDocumentBuilder
 {
-    public static string BuildPreviewDocument(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize)
-        => Build(fragmentHtml, palette, fontFamily, fontSize, readingLayout: false);
+    public static string BuildPreviewDocument(
+        string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize,
+        bool? useWindowsFileFont = null)
+        => Build(fragmentHtml, palette, fontFamily, fontSize, readingLayout: false, useWindowsFileFont);
 
-    public static string BuildReadingDocument(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize)
-        => Build(fragmentHtml, palette, fontFamily, fontSize, readingLayout: true);
+    public static string BuildReadingDocument(
+        string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize,
+        bool? useWindowsFileFont = null)
+        => Build(fragmentHtml, palette, fontFamily, fontSize, readingLayout: true, useWindowsFileFont);
 
-    private static string Build(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize, bool readingLayout)
+    private static string Build(
+        string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize,
+        bool readingLayout, bool? useWindowsFileFont)
     {
-        var family = fontFamily is "Default" or "" or null
-            ? "\"Segoe UI\", \"Microsoft YaHei UI\", sans-serif"
-            : fontFamily;
+        var family = EditorFont.CssStack(fontFamily);
+        // On Windows the @font-face references the copied WOFF2 by
+        // file URI instead of inlining ~2.5 MB of base64: these
+        // documents go through NavigateToString, which WebView2
+        // caps at 2 MiB (2026-12-16 desktop crash).
+        var fontFace = EditorFont.IsWenKai(fontFamily)
+            ? EditorFont.FontFaceCss(useWindowsFileFont ?? OperatingSystem.IsWindows())
+            : string.Empty;
         var layout = readingLayout
             ? "max-width: 720px; margin: 0 auto; padding: 30px 28px 80px; line-height: 1.95;"
             : "padding: 18px 20px 60px; line-height: 1.85;";
@@ -39,6 +50,7 @@ public static class HtmlDocumentBuilder
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1" />
               <style>
+                {{fontFace}}
                 html, body { margin: 0; padding: 0; background: {{palette.Background}}; color: {{palette.Foreground}}; }
                 body { font-family: {{family}}; font-size: {{size}}px; {{layout}} word-break: break-word; }
                 p, h1, h2, h3, h4 { margin: 0 0 14px; }

@@ -32,6 +32,21 @@
     <Content Include="..\Shiguang.App\Assets\Editor\Vditor\dark.css"
              Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\css\content-theme\dark.css"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Rich-text editor page for Windows file navigation: WebView2
+         caps NavigateToString at 2 MiB, so the shell loads from disk
+         like the Vditor page; editor.html references editor.js and
+         ../Fonts/... by relative path. -->
+    <Content Include="..\Shiguang.App\Assets\Editor\editor.html;..\Shiguang.App\Assets\Editor\editor.js"
+             Link="Assets\Editor\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- WenKai webfont for the Windows editor pages (file navigation):
+         vditor.html @font-face references ../../Fonts/... relative to
+         Assets/Editor/Vditor/, editor.html ../Fonts/... relative to
+         Assets/Editor/. Decoded by Shiguang.App's DecodeWenKaiFonts
+         target before this project builds. -->
+    <Content Include="..\Shiguang.App\Assets\Fonts\LXGWWenKai-Regular.woff2"
+             Link="Assets\Fonts\LXGWWenKai-Regular.woff2"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Mermaid\mermaid.min.js;Assets\Mermaid\LICENSE-Mermaid.txt"
              Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\js\mermaid\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

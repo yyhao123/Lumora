@@ -29,6 +29,13 @@ public static class VditorShell
         }
 
         var page = ReadResource("vditor.html");
+        // Inline (non-Windows) pages cannot resolve the relative
+        // webfont path; swap in the data-URI @font-face. The Windows
+        // file page keeps the relative URL to the copied woff2.
+        page = page.Replace(
+            "../../Fonts/LXGWWenKai-Regular.woff2",
+            EditorFont.FontFaceDataUri(),
+            StringComparison.Ordinal);
         page = ReplaceRequired(page, """<link rel="stylesheet" href="index.css" />""",
             $"<style>{ReadResource("index.css")}</style>");
         // Preserve the link and its href so Vditor skips loading another content theme.

@@ -6,6 +6,12 @@
   <link rel="stylesheet" href="index.css" />
   <link id="vditorContentTheme" rel="stylesheet" href="shiguang-vditor-assets/dist/css/content-theme/dark.css" />
   <style>
+    @font-face {
+      font-family: "LXGW WenKai";
+      font-weight: 400;
+      src: url("../../Fonts/LXGWWenKai-Regular.woff2") format("woff2");
+    }
+
     /* Dark defaults before the host sends the active editor palette. */
     :root {
       --sg-vd-bg: #2F3335;
@@ -16,6 +22,8 @@
       --sg-vd-hairline: #171A1C;
       --sg-vd-divider: #50565A;
       --sg-vd-inset: 18px;
+      --sg-vd-font: "LXGW WenKai", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      --sg-vd-font-size: 16px;
     }
 
     :root.sg-desktop {
@@ -107,6 +115,8 @@
     }
 
     .vditor-reset {
+      font-family: var(--sg-vd-font);
+      font-size: var(--sg-vd-font-size);
       color: var(--sg-vd-fg);
       --blockquote-border-color: var(--sg-vd-divider);
       --blockquote-text-color: var(--sg-vd-muted);

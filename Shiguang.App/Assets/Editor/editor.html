@@ -4,6 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <style>
+    /* WenKai webfont: on Windows this page loads from disk
+       (Assets/Editor/editor.html) and the relative path resolves to
+       the copied subset. Inline (non-Windows) pages cannot resolve
+       it; EditorShell swaps the URL for a data URI there. Inlining
+       on Windows would push NavigateToString past WebView2's 2 MiB
+       limit (base64 of the 1.88 MB WOFF2 alone is ~2.5 MB). */
+    @font-face {
+      font-family: "LXGW WenKai";
+      font-weight: 400;
+      src: url("../Fonts/LXGWWenKai-Regular.woff2") format("woff2");
+    }
     /* Theme tokens (Phase 2 package F): defaults are the dark定版;
        the host pushes the active palette through setTheme(). */
     :root {
@@ -22,7 +33,7 @@
       height: 100%;
       background: var(--sg-bg);
       color: var(--sg-fg);
-      font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      font-family: "LXGW WenKai", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
       font-size: 15px;
     }
 
@@ -134,8 +145,6 @@
 </head>
 <body>
   <div id="editor" contenteditable="true" spellcheck="true"></div>
-  <script>
-// __SHIGUANG_EDITOR_JS__
-  </script>
+  <script src="editor.js"></script>
 </body>
 </html>

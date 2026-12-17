@@ -51,6 +51,10 @@ public static class VditorScript
     /// floor to 24px (the shared left axis) and drops the toolbar
     /// rule; mobile keeps its 18px inset and toolbar hairline.
     /// </summary>
+    /// <summary>Editor font stack + size for the writing surface.</summary>
+    public static string SetFontFamily(string cssStack, int fontSize)
+        => $"window.shiguangVditor.setFontFamily({Json(cssStack)}, {fontSize});";
+
     public static string SetDesktopChrome(bool desktop)
         => $"window.shiguangVditor.setDesktopChrome({(desktop ? "true" : "false")});";
 

@@ -347,6 +347,12 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
             case EditorWorkKind.Appearance:
                 await _webView.InvokeScript(VditorScript.SetTheme(_host.CurrentPalette));
+                if (_host.ViewModel is { } appearanceViewModel)
+                {
+                    await _webView.InvokeScript(VditorScript.SetFontFamily(
+                        EditorFont.CssStack(appearanceViewModel.SelectedFontFamily),
+                        appearanceViewModel.SelectedFontSize));
+                }
                 await _webView.InvokeScript(VditorScript.SetDesktopChrome(_host.UseDesktopPaperLayout));
                 break;
 

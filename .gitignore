@@ -453,3 +453,7 @@ $RECYCLE.BIN/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+
+# Decoded WenKai font binaries (source of truth: *.b64.txt, see Assets/Fonts/README.md)
+Shiguang.App/Assets/Fonts/*.ttf
+Shiguang.App/Assets/Fonts/*.woff2

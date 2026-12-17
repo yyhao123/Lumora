@@ -338,7 +338,7 @@
     },
     setAppearance(fontFamily, fontSize) {
       const family = fontFamily === 'Default'
-        ? '"Segoe UI", "Microsoft YaHei UI", sans-serif'
+        ? '"LXGW WenKai", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif'
         : fontFamily;
       editor.style.fontFamily = family;
       editor.style.fontSize = `${fontSize}px`;

@@ -179,7 +179,18 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
 
         // NativeWebView has no HtmlContent property; navigate to
         // the editor shell only once the platform adapter exists.
-        _webView.NavigateToString(EditorShell.LoadShellHtml());
+        // Windows loads the bundled page from disk: WebView2 caps
+        // NavigateToString at 2 MiB and the inlined WenKai data URI
+        // alone exceeds it (2026-12-16 crash). Same pattern as the
+        // Vditor surface.
+        if (OperatingSystem.IsWindows())
+        {
+            _webView.Navigate(EditorShell.WindowsPageUri);
+        }
+        else
+        {
+            _webView.NavigateToString(EditorShell.LoadShellHtml());
+        }
     }
 
     private void OnAdapterDestroyed(object? sender, WebViewAdapterEventArgs e)
@@ -469,7 +480,9 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
                 }
 
                 await _webView.InvokeScript(
-                    EditorScript.SetAppearance(_host.ViewModel.SelectedFontFamily, _host.ViewModel.SelectedFontSize));
+                    EditorScript.SetAppearance(
+                        EditorFont.CssStack(_host.ViewModel.SelectedFontFamily),
+                        _host.ViewModel.SelectedFontSize));
 
                 // Theme sync rides the appearance apply (package F):
                 // one coalesced slot carries font + palette, both
