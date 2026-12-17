@@ -13,14 +13,13 @@ public static class AboutLinks
 
     /// <summary>
     /// Official website URL. The user ruled （用户修订 2026-12-06) that the
-    /// row ships ahead of the site itself: while this is null the row is
-    /// an honest placeholder whose tap only says the site is coming, and
-    /// filling the address in here is the ONLY change needed to make it a
-    /// real link. (A property, not a const, so the placeholder check in
-    /// the view-model is real runtime logic — a null const would be
-    /// folded away by the compiler and warn as a never-matching pattern.)
+    /// row ships ahead of the site itself; the site was approved
+    /// 2026-12-14 and lives at the subdomain below first (independent
+    /// domain later — update this one line then). The site went live
+    /// 2026-12-16, so the row now points at a real address. (A property, not a const, so the placeholder
+    /// check in the view-model stays real runtime logic.)
     /// </summary>
-    public static string? OfficialWebsiteUrl => null;
+    public static string? OfficialWebsiteUrl => "https://shiguang.20250128.top";
 
     /// <summary>Official Weibo URL; same placeholder rule as <see cref="OfficialWebsiteUrl"/>.</summary>
     public static string? OfficialWeiboUrl => null;
