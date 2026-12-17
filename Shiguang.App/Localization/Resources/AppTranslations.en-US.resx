@@ -667,6 +667,9 @@
   <data name="Templates.SetDefault" xml:space="preserve">
     <value>Set as default</value>
   </data>
+  <data name="Desktop.Menu.Vault" xml:space="preserve">
+    <value>_Password manager…</value>
+  </data>
   <data name="Templates.Use" xml:space="preserve">
     <value>Use This Template</value>
   </data>
@@ -687,6 +690,9 @@
   </data>
   <data name="Window.Terminal" xml:space="preserve">
     <value>SSH · {0}</value>
+  </data>
+  <data name="Window.Vault" xml:space="preserve">
+    <value>Password manager</value>
   </data>
   <data name="Mobile.Card.Copied" xml:space="preserve">
     <value>Copied</value>

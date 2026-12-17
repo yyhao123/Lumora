@@ -35,6 +35,11 @@ internal sealed class DesktopShellFixture
 
     public required DiaryEncryptionViewModel DiaryEncryption { get; init; }
 
+    /// <summary>The desktop vault view-model (Tools menu entry), on the same stub session as Servers.</summary>
+    public required VaultViewModel Vault { get; init; }
+
+    public required RecordingClipboardService ClipboardService { get; init; }
+
     public static DesktopShellFixture Create(
         Action<StubDiaryEncryptionSession>? configureSession = null,
         Action<FakeCategoryRepository>? configureCategories = null,
@@ -80,6 +85,7 @@ internal sealed class DesktopShellFixture
         var shelf = new ReaderShelfViewModel(readerRepository, readerLibrary, new FakeFilePickerService());
 
         var vaultSession = new StubVaultSession();
+        var vault = new VaultViewModel(vaultSession, new StubVaultRepository(), clipboardService);
         var shell = new MainViewModel(
             diaryList,
             diaryEditor,
@@ -108,7 +114,8 @@ internal sealed class DesktopShellFixture
             encryptionSession: encryptionSession,
             diaryEncryption: diaryEncryption,
             lockCoordinator: lockCoordinator,
-            bookLogin: bookLogin);
+            bookLogin: bookLogin,
+            vault: vault);
 
         return new DesktopShellFixture
         {
@@ -119,7 +126,9 @@ internal sealed class DesktopShellFixture
             ThemeService = themeService,
             EncryptionSession = encryptionSession,
             LockCoordinator = lockCoordinator,
-            DiaryEncryption = diaryEncryption
+            DiaryEncryption = diaryEncryption,
+            Vault = vault,
+            ClipboardService = clipboardService
         };
     }
 
