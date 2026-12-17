@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
 
 namespace Shiguang.App.Views;
 
@@ -27,6 +28,17 @@ public partial class MainWindow : Window
             ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = DesktopWritingLayout.TitleBarHeight;
             WindowDecorations = WindowDecorations.Full;
+
+            // Avalonia 12's Fluent theme also supplies drawn
+            // decorations (WindowDrawnDecorations) whose title bar
+            // renders its own minimize/maximize/close buttons.
+            // With the system caption kept (Full), both sets show
+            // at once — device-proven 2026-12-17: a second
+            // maximize button sat on the sync capsule beside the
+            // system set at the right end. Suppress every drawn
+            // title-bar element; only the system caption remains.
+            WindowDrawnDecorations.SetTitleBarDecorations(
+                this, TitleBarDecorations.None);
         }
     }
 }

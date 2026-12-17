@@ -53,6 +53,14 @@ public sealed class DesktopTitleBarTests
             "ExtendClientAreaTitleBarHeightHint = DesktopWritingLayout.TitleBarHeight",
             code);
         Assert.Contains("WindowDecorations = WindowDecorations.Full", code);
+
+        // Avalonia 12's theme-drawn decorations must not render a
+        // second caption set beside the system one (device-proven
+        // 2026-12-17: duplicate maximize button on the capsule).
+        Assert.Contains(
+            "WindowDrawnDecorations.SetTitleBarDecorations(",
+            code);
+        Assert.Contains("TitleBarDecorations.None", code);
     }
 
     [Fact]
@@ -83,8 +91,11 @@ public sealed class DesktopTitleBarTests
         Assert.Contains("x:Name=\"SyncCapsule\"", axaml);
         Assert.Contains("Classes=\"title-menu\"", axaml);
 
-        // Brand tile shrunk to the 40px row's proportion.
+        // Brand mark is the real app icon image, no glyph stamped
+        // on an amber tile (user feedback 2026-12-17).
         Assert.Contains("Classes=\"brand-tile\"", axaml);
+        Assert.Contains("Source=\"/Assets/app-icon.png\"", axaml);
+        Assert.DoesNotContain("Text=\"时\"", axaml);
     }
 
     [Fact]

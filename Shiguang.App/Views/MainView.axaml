@@ -302,7 +302,7 @@
     </Style>
     <!-- Inactive window: the row dims as one (system-title-bar
          semantics the merged row must supply itself). -->
-    <Style Selector="Border.titlebar.inactive Border.brand-tile">
+    <Style Selector="Border.titlebar.inactive Image.brand-tile">
       <Setter Property="Opacity" Value="0.55" />
     </Style>
     <Style Selector="Border.titlebar.inactive TextBlock.brand-name">
@@ -343,18 +343,14 @@
                     Margin="12,0,0,0"
                     Orientation="Horizontal"
                     VerticalAlignment="Center">
-          <Border Classes="brand-tile"
-                  Width="22"
-                  Height="22"
-                  CornerRadius="6"
-                  Background="{DynamicResource SgAccent}">
-            <TextBlock HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Text="时"
-                       FontSize="12"
-                       FontWeight="Bold"
-                       Foreground="{DynamicResource SgOnAccent}" />
-          </Border>
+          <!-- The real app icon (amber feather + moon), no glyph
+               overlaid: an amber tile with a 时 character read as
+               the old icon with text stamped on it (user feedback
+               2026-12-17). -->
+          <Image Classes="brand-tile"
+                 Width="22"
+                 Height="22"
+                 Source="/Assets/app-icon.png" />
           <TextBlock Classes="brand-name"
                      Margin="8,0,0,0"
                      VerticalAlignment="Center"
