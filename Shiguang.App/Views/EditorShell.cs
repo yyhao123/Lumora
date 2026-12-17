@@ -37,6 +37,8 @@ public static class EditorShell
                 "The editor.html resource is missing the script inline marker; the shell cannot be assembled.");
         }
 
+        html = html.Replace(
+            "/*__SHIGUANG_FONT_FACE__*/", EditorFont.FontFaceCss(), StringComparison.Ordinal);
         _cachedShell = html.Replace(InlineMarker, script, StringComparison.Ordinal);
         return _cachedShell;
     }

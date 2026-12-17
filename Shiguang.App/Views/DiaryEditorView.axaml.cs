@@ -784,10 +784,30 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
 
     private Task ApplyEditorAppearanceAsync()
     {
+        ApplyNativeSurfaceFonts();
+
         // Both WebView pages take the appearance (the rich page its
-        // fonts + palette, the Vditor page its palette); each
+        // fonts + palette, the Vditor page its palette + font); each
         // adapter's flush also drains any document work owed.
         return Task.WhenAll(_richSurface.ApplyAppearanceAsync(), _vditorSurface.ApplyAppearanceAsync());
+    }
+
+    /// <summary>
+    /// Title and native-Markdown source follow the editor font
+    /// setting like the WebView surfaces (WenKai by default: Medium
+    /// title, Regular source). This also fixes the long-standing
+    /// "font family does nothing on the native surface" gap — the
+    /// source box was hard-coded Consolas.
+    /// </summary>
+    private void ApplyNativeSurfaceFonts()
+    {
+        var selected = _currentViewModel?.SelectedFontFamily;
+        var family = EditorFont.AvaloniaFamily(selected);
+        TitleBox.FontFamily = family;
+        TitleBox.FontWeight = EditorFont.IsWenKai(selected)
+            ? Avalonia.Media.FontWeight.Medium
+            : Avalonia.Media.FontWeight.SemiBold;
+        NativeMdTextBox.FontFamily = family;
     }
 
     private void RegisterToolbarButtons()

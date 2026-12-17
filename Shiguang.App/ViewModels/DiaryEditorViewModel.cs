@@ -248,7 +248,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _ = RefreshCategoriesAsync();
     }
 
-    public IReadOnlyList<string> FontFamilies { get; } = ["Default", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
+    public IReadOnlyList<string> FontFamilies { get; } = ["Default", "LXGW WenKai", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
 
     public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 18, 20];
 

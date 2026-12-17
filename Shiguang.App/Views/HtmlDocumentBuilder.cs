@@ -24,9 +24,8 @@ public static class HtmlDocumentBuilder
 
     private static string Build(string fragmentHtml, EditorPalette palette, string fontFamily, int fontSize, bool readingLayout)
     {
-        var family = fontFamily is "Default" or "" or null
-            ? "\"Segoe UI\", \"Microsoft YaHei UI\", sans-serif"
-            : fontFamily;
+        var family = EditorFont.CssStack(fontFamily);
+        var fontFace = EditorFont.IsWenKai(fontFamily) ? EditorFont.FontFaceCss() : string.Empty;
         var layout = readingLayout
             ? "max-width: 720px; margin: 0 auto; padding: 30px 28px 80px; line-height: 1.95;"
             : "padding: 18px 20px 60px; line-height: 1.85;";
@@ -39,6 +38,7 @@ public static class HtmlDocumentBuilder
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1" />
               <style>
+                {{fontFace}}
                 html, body { margin: 0; padding: 0; background: {{palette.Background}}; color: {{palette.Foreground}}; }
                 body { font-family: {{family}}; font-size: {{size}}px; {{layout}} word-break: break-word; }
                 p, h1, h2, h3, h4 { margin: 0 0 14px; }

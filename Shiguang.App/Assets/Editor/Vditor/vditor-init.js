@@ -356,6 +356,15 @@
       style.setProperty('--sg-vd-hairline', palette.codeBorder);
       style.setProperty('--sg-vd-divider', palette.divider);
     },
+    setFontFamily(cssStack, fontSize) {
+      const style = document.documentElement.style;
+      if (cssStack) {
+        style.setProperty('--sg-vd-font', cssStack);
+      }
+      if (fontSize) {
+        style.setProperty('--sg-vd-font-size', `${fontSize}px`);
+      }
+    },
     setDesktopChrome(desktop) {
       // Desktop paper: 24px left axis + borderless toolbar.
       // Mobile keeps the 18px inset and the toolbar hairline.

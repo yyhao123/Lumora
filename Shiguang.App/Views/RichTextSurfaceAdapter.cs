@@ -469,7 +469,9 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
                 }
 
                 await _webView.InvokeScript(
-                    EditorScript.SetAppearance(_host.ViewModel.SelectedFontFamily, _host.ViewModel.SelectedFontSize));
+                    EditorScript.SetAppearance(
+                        EditorFont.CssStack(_host.ViewModel.SelectedFontFamily),
+                        _host.ViewModel.SelectedFontSize));
 
                 // Theme sync rides the appearance apply (package F):
                 // one coalesced slot carries font + palette, both

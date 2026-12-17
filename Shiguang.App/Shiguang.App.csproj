@@ -8,8 +8,51 @@
   </PropertyGroup>
   
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <!-- WenKai font binaries are stored as base64 text (the repo is
+         pushed through a text-only snapshot channel) and decoded by
+         the DecodeWenKaiFonts target below; the .b64.txt sources must
+         not ride into the assembly, and the decoded binaries are
+         included explicitly so a clean clone (binaries absent at
+         evaluation time) still builds them in. -->
+    <AvaloniaResource Include="Assets\**"
+                      Exclude="Assets\Fonts\*.b64.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2" />
+    <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.ttf" />
+    <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Medium.ttf" />
+    <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.woff2" />
   </ItemGroup>
+
+  <UsingTask TaskName="DecodeBase64File"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+        var text = File.ReadAllText(Source);
+        var bytes = Convert.FromBase64String(text);
+        Directory.CreateDirectory(Path.GetDirectoryName(Destination));
+        File.WriteAllBytes(Destination, bytes);
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="DecodeWenKaiFonts"
+          BeforeTargets="PrepareForBuild"
+          Inputs="Assets\Fonts\LXGWWenKai-Regular.ttf.b64.txt;Assets\Fonts\LXGWWenKai-Medium.ttf.b64.txt;Assets\Fonts\LXGWWenKai-Regular.woff2.b64.txt"
+          Outputs="Assets\Fonts\LXGWWenKai-Regular.ttf;Assets\Fonts\LXGWWenKai-Medium.ttf;Assets\Fonts\LXGWWenKai-Regular.woff2">
+    <DecodeBase64File Source="Assets\Fonts\LXGWWenKai-Regular.ttf.b64.txt"
+                      Destination="Assets\Fonts\LXGWWenKai-Regular.ttf" />
+    <DecodeBase64File Source="Assets\Fonts\LXGWWenKai-Medium.ttf.b64.txt"
+                      Destination="Assets\Fonts\LXGWWenKai-Medium.ttf" />
+    <DecodeBase64File Source="Assets\Fonts\LXGWWenKai-Regular.woff2.b64.txt"
+                      Destination="Assets\Fonts\LXGWWenKai-Regular.woff2" />
+  </Target>
 
   <!-- The WebView editor shell (Phase 2 package A) is loaded through
        manifest resources by EditorShell so the protocol tests can read

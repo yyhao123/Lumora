@@ -353,6 +353,7 @@
                   Padding="24,28,24,2">
             <TextBox x:Name="TitleBox"
                      PlaceholderText="{localize:Loc Diary.Editor.Title}"
+                     FontFamily="avares://Shiguang.App/Assets/Fonts#LXGW WenKai"
                      FontSize="25"
                      FontWeight="Bold"
                      BorderThickness="0"
@@ -442,7 +443,7 @@
                        BorderThickness="0"
                        Background="{DynamicResource SgEditorBackground}"
                        Padding="12,10"
-                       FontFamily="Consolas, Courier New"
+                       FontFamily="avares://Shiguang.App/Assets/Fonts#LXGW WenKai"
                        FontSize="{Binding SelectedFontSize}"
                        PlaceholderText="{localize:Loc Diary.Editor.Markdown.Placeholder}"
                        Text="{Binding MarkdownSource, Mode=TwoWay}" />
