@@ -37,7 +37,7 @@ public sealed class DesktopMarkdownSurfaceTests
     private const string MdSource = "# 桌面 MD\n\n第一段。";
 
     [HostedFact]
-    public void DesktopMarkdownEntry_OpensInWideWorkspace_WithSidebarAndPropertiesOnDemand()
+    public void DesktopMarkdownEntry_KeepsWritingFirstChrome_AndSidebars()
     {
         RunSync(() =>
         {
@@ -53,53 +53,52 @@ public sealed class DesktopMarkdownSurfaceTests
 
             // The Vditor pane is the visible document surface; the
             // native pane and the WebView RichPane are not, and the
-            // WebView-driven format bar hides (the Vditor page
-            // carries its own toolbar).
+            // WebView-driven format segment hides (the Vditor page
+            // carries its own toolbar) while the meta segment stays —
+            // rich text and Markdown wear the same merged row.
             Assert.True(FindPane(editorView, "VditorPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "NativeMdPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "RichPane").IsEffectivelyVisible);
-            var formatBar = editorView.GetVisualDescendants().OfType<Border>()
-                .Single(border => border.Name == "FormatBar");
+            var formatBar = editorView.GetVisualDescendants().OfType<StackPanel>()
+                .Single(panel => panel.Name == "FormatBar");
             Assert.False(formatBar.IsEffectivelyVisible);
+            var metaBar = editorView.GetVisualDescendants().OfType<StackPanel>()
+                .Single(panel => panel.Name == "MetaBar");
+            Assert.True(metaBar.IsEffectivelyVisible);
 
+            // Writing-first: Markdown no longer hides or narrows the
+            // sidebars, and the paper is the same boxless 720 column
+            // as rich text, title above the surface.
             var navigation = FindPane(view, "NavigationPane");
             var entries = FindPane(view, "EntryListPane");
             var paper = FindPane(editorView, "PaperCard");
-            var title = editorView.GetVisualDescendants().OfType<TextBox>()
-                .Single(field => field.Name == "WorkspaceDocumentTitle");
-            var properties = editorView.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "WorkspaceProperties");
-            Assert.False(navigation.IsEffectivelyVisible);
-            Assert.False(entries.IsEffectivelyVisible);
-            Assert.False(FindPane(editorView, "TitleBorder").IsEffectivelyVisible);
-            Assert.False(FindPane(editorView, "MetaBar").IsEffectivelyVisible);
-            Assert.True(title.IsEffectivelyVisible);
-            Assert.Equal(editorView.Bounds.Width, paper.Bounds.Width);
+            Assert.True(navigation.IsEffectivelyVisible);
+            Assert.True(entries.IsEffectivelyVisible);
+            Assert.Equal(DesktopWritingLayout.EntryListWidth, entries.Bounds.Width);
+            Assert.True(FindPane(editorView, "TitleBorder").IsEffectivelyVisible);
+            Assert.Equal(DesktopWritingLayout.PaperMaxWidth, paper.MaxWidth);
+            Assert.Equal(default, paper.BoxShadow);
             var workspace = editorView.GetVisualDescendants().OfType<Grid>()
                 .Single(grid => grid.Name == "EditorLayoutRoot");
             var documentColor = Avalonia.Media.Color.Parse(fixture.Shell.DiaryEditor.CurrentPalette.Background);
             Assert.Equal(documentColor, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(workspace.Background).Color);
             var stageBackground = FindPane(editorView, "StageBorder").Background;
             Assert.Equal(documentColor, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(stageBackground).Color);
-            title.Text = "新标题";
-            Assert.Equal("新标题", fixture.Shell.DiaryEditor.Title);
 
-            Click(window, properties);
-            Assert.True(FindPane(editorView, "MetaBar").IsEffectivelyVisible);
-            Click(window, properties);
-            Assert.False(FindPane(editorView, "MetaBar").IsEffectivelyVisible);
-
+            // The sidebar toggle is the user's alone now: hiding and
+            // re-showing works the same in Markdown mode, and
+            // Ctrl+F (FocusSearch) brings the columns back.
+            var sidebar = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "WorkspaceSidebar");
+            Click(window, sidebar);
+            Assert.False(navigation.IsEffectivelyVisible);
+            Assert.False(entries.IsEffectivelyVisible);
             fixture.Shell.FocusSearchCommand.Execute(null);
             PumpDispatcher(100);
             Assert.True(navigation.IsEffectivelyVisible);
             Assert.True(entries.IsEffectivelyVisible);
             var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "SearchTextBox");
             Assert.True(search.IsFocused);
-            var sidebar = view.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "WorkspaceSidebar");
-            Click(window, sidebar);
-            Assert.False(navigation.IsEffectivelyVisible);
-            Assert.False(entries.IsEffectivelyVisible);
 
             window.Close();
         });
@@ -167,13 +166,13 @@ public sealed class DesktopMarkdownSurfaceTests
             Assert.False(FindPane(editorView, "VditorPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "NativeMdPane").IsEffectivelyVisible);
             Assert.True(FindPane(editorView, "RichPane").IsEffectivelyVisible);
-            var formatBar = editorView.GetVisualDescendants().OfType<Border>()
-                .Single(border => border.Name == "FormatBar");
+            var formatBar = editorView.GetVisualDescendants().OfType<StackPanel>()
+                .Single(panel => panel.Name == "FormatBar");
             Assert.True(formatBar.IsEffectivelyVisible);
             Assert.True(FindPane(view, "NavigationPane").IsEffectivelyVisible);
             Assert.True(FindPane(view, "EntryListPane").IsEffectivelyVisible);
             Assert.True(FindPane(editorView, "TitleBorder").IsEffectivelyVisible);
-            Assert.Equal(828, FindPane(editorView, "PaperCard").MaxWidth);
+            Assert.Equal(DesktopWritingLayout.PaperMaxWidth, FindPane(editorView, "PaperCard").MaxWidth);
 
             window.Close();
         });

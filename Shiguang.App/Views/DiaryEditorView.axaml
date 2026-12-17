@@ -9,24 +9,33 @@
     <Style Selector="Button.editor-tool">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="MinWidth" Value="30" />
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Padding" Value="6,2" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="MinWidth" Value="27" />
+      <Setter Property="MinHeight" Value="27" />
+      <Setter Property="Padding" Value="5,1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="12.5" />
     </Style>
+    <!-- Writing-first: amber stays on the CTA and selection only;
+         an active format tool is a quiet raised surface. -->
     <Style Selector="Button.editor-tool.active">
-      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
-      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
     </Style>
+    <!-- Mode switch, boxless (review must-fix 2): the active mode
+         is primary SemiBold text, the inactive one weak text. -->
     <Style Selector="Button.mode-seg">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="12,3" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextWeak}" />
     </Style>
     <Style Selector="Button.mode-seg.active">
-      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <!-- Pin / favorite header toggles: plain buttons with an "on"
          class bound to the view-model flag (a Fluent ToggleButton's
@@ -36,19 +45,25 @@
     <Style Selector="Button.head-toggle">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="MinWidth" Value="30" />
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Padding" Value="6,2" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="5,1" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
     </Style>
+    <!-- On = amber glyph only, no filled chip behind it. -->
     <Style Selector="Button.head-toggle.on">
       <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
-      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="ComboBox.quiet">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="MinHeight" Value="26" />
     </Style>
     <!-- Native MD surface paint (visual debt from the experience
          Spike memo, "fix regardless of route"): the Fluent theme's
@@ -61,7 +76,7 @@
          Background="Transparent" / BorderThickness="0" never stood
          a chance and the surface fell off the paper. These scoped
          styles re-assert the semantic brushes on the template part:
-         paper fill in every state, one-pixel amber frame on focus.
+         paper fill in every state, one-pixel weak frame on focus.
          Caret and selection keep the theme defaults, which stay
          readable on all three papers. -->
     <Style Selector="TextBox#NativeMdTextBox /template/ Border#PART_BorderElement">
@@ -69,29 +84,47 @@
     </Style>
     <Style Selector="TextBox#NativeMdTextBox:focus /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgTextWeak}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="TextBox#NativeMdTextBox:focus-within /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgTextWeak}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Grid#EditorLayoutRoot">
       <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
     </Style>
-    <Style Selector="Grid#EditorLayoutRoot.document-workspace">
+    <!-- Writing-first paper: the stage and the paper share one
+         colour — no card, no shadow, no box-in-box. The flat
+         (mobile) layout already painted the stage this way. -->
+    <Style Selector="Grid#EditorLayoutRoot.paper-editor">
       <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
     </Style>
     <Style Selector="Border#StageBorder">
-      <Setter Property="Background" Value="{DynamicResource SgEditorStageBackground}" />
-    </Style>
-    <Style Selector="Grid#EditorLayoutRoot.flat-editor Border#StageBorder">
       <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
+    </Style>
+    <!-- One 24px left axis on the desktop paper (review must-fix
+         3/4/5): title text, native-MD source and its toolbar all
+         start where the rich page (24px) and the Vditor page
+         (desktop inset floor 24) start. Scoped to .paper-editor so
+         the mobile flat layout keeps its own insets. -->
+    <Style Selector="Grid#EditorLayoutRoot.paper-editor TextBox#TitleBox">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="PlaceholderForeground" Value="{DynamicResource SgTextFaint}" />
+    </Style>
+    <Style Selector="Grid#EditorLayoutRoot.paper-editor TextBox#NativeMdTextBox">
+      <Setter Property="Padding" Value="24,10" />
+    </Style>
+    <Style Selector="Grid#EditorLayoutRoot.paper-editor Border#NativeMdToolbar">
+      <Setter Property="Padding" Value="18,4,6,4" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
     </Style>
   </UserControl.Styles>
   <Grid x:Name="EditorLayoutRoot"
-        RowDefinitions="Auto,Auto,Auto,*"
+        RowDefinitions="Auto,Auto,*"
         IsEnabled="{Binding HasSelection}">
     <!-- Entry header (redesign): save state dot + date + meta on the
          left; mode segment, pin / favorite toggles and the "⋯" menu
@@ -100,49 +133,34 @@
          shows here and in the shell status bar only. -->
     <Border x:Name="HeaderBar"
             Grid.Row="0"
-            Padding="16,10,16,4">
+            MaxWidth="720"
+            HorizontalAlignment="Stretch"
+            Padding="24,10,16,0">
       <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto">
         <Border Grid.Column="0"
-                Width="8"
-                Height="8"
-                Margin="0,0,9,0"
+                Width="6"
+                Height="6"
+                Margin="0,0,7,0"
                 VerticalAlignment="Center"
-                CornerRadius="4"
+                CornerRadius="3"
                 Background="{DynamicResource SgSuccess}" />
         <TextBlock x:Name="EditorHeaderDate"
                    Grid.Column="1"
                    VerticalAlignment="Center"
                    Text="{Binding HeaderDateText}"
-                   FontSize="14"
-                   FontWeight="SemiBold" />
+                   FontSize="12.5"
+                   Foreground="{DynamicResource SgTextMuted}" />
         <TextBlock x:Name="EditorHeaderMeta"
                    Grid.Column="2"
                    Margin="10,0,0,0"
                    VerticalAlignment="Center"
                    Text="{Binding HeaderMetaText}"
-                   FontSize="12"
-                   Foreground="{DynamicResource SgTextMuted}" />
-        <TextBox x:Name="WorkspaceDocumentTitle"
-                 Grid.Column="3"
-                 Margin="0,0,10,0"
-                 Padding="6,4"
-                 VerticalAlignment="Center"
-                 FontSize="16"
-                 FontWeight="SemiBold"
-                 Background="Transparent"
-                 BorderThickness="0"
-                 IsVisible="False"
-                 PlaceholderText="{localize:Loc Diary.Editor.Title}"
-                 Text="{Binding Title, Mode=TwoWay}"
-                 ToolTip.Tip="{Binding HeaderDateText}" />
-        <Border Grid.Column="4"
-                VerticalAlignment="Center"
-                Background="{DynamicResource SgSurface}"
-                BorderBrush="{DynamicResource SgHairline}"
-                BorderThickness="1"
-                CornerRadius="10"
-                Padding="2">
-          <StackPanel Orientation="Horizontal">
+                   FontSize="11.5"
+                   Foreground="{DynamicResource SgTextWeak}" />
+        <Border Grid.Column="3" />
+        <StackPanel Grid.Column="4"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center">
             <Button Classes="mode-seg"
                     Classes.active="{Binding !IsMarkdownMode}"
                     Content="{localize:Loc Diary.Editor.RichText}"
@@ -153,32 +171,22 @@
                     Content="{localize:Loc Diary.Editor.Mode.Markdown}"
                     Tag="md"
                     Click="ModeSwitchButton_Click" />
-          </StackPanel>
-        </Border>
+        </StackPanel>
         <Button Grid.Column="5"
                 Classes="head-toggle"
                 Classes.on="{Binding IsPinned}"
                 Margin="8,0,0,0"
                 Content="⚑"
-                FontSize="15"
+                FontSize="13"
                 Click="PinToggle_Click"
                 ToolTip.Tip="{localize:Loc Diary.Editor.Pin}" />
         <Button Grid.Column="6"
                 Classes="head-toggle"
                 Classes.on="{Binding IsFavorite}"
                 Content="★"
-                FontSize="15"
+                FontSize="13"
                 Click="FavoriteToggle_Click"
                 ToolTip.Tip="{localize:Loc Diary.Editor.Favorite}" />
-        <ToggleButton x:Name="WorkspaceProperties"
-                      Grid.Column="7"
-                      Margin="4,0"
-                      Padding="7,4"
-                      VerticalAlignment="Center"
-                      IsVisible="False"
-                      Content="{localize:Loc Desktop.Workspace.Properties}"
-                      ToolTip.Tip="{localize:Loc Desktop.Workspace.Properties}"
-                      Click="WorkspaceProperties_Click" />
         <Button Grid.Column="8"
                 Background="Transparent"
                 BorderThickness="0"
@@ -218,151 +226,134 @@
       </Grid>
     </Border>
 
-    <!-- Meta row (redesign): borderless chips instead of labelled
-         combo rows. Same bindings as before — the pickers write
-         through the existing save / auto-save path. -->
-    <Border x:Name="MetaBar"
+    <!-- Merged meta + format row (writing-first A): one weak,
+         boxless line above the paper — category / mood / weather
+         pickers and the format tools share it, wrapping only when
+         the window is narrow. The two segments keep their own
+         names and visibility switches (ShowMetaBar / ShowFormatBar)
+         so the mobile shell, which suppresses both and renders its
+         own chip row, is untouched; the container shows when either
+         segment does (see ApplyChromeVisibility). On Markdown
+         surfaces the format segment hides (each surface carries its
+         own toolbar) and the meta segment stays — rich text and
+         Markdown now wear the same chrome. -->
+    <Border x:Name="MetaFormatBar"
             Grid.Row="1"
-            Padding="16,4,16,8">
-      <DockPanel LastChildFill="False">
-        <StackPanel DockPanel.Dock="Left"
-                    Orientation="Horizontal"
-                    Spacing="8">
-          <Border Background="{DynamicResource SgSurface}"
-                  BorderBrush="{DynamicResource SgHairline}"
-                  BorderThickness="1"
-                  CornerRadius="10"
-                  Padding="10,2">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock VerticalAlignment="Center"
-                         Text="{localize:Loc Diary.Editor.Category}"
+            MaxWidth="720"
+            HorizontalAlignment="Stretch">
+      <Grid RowDefinitions="Auto,Auto">
+        <WrapPanel Grid.Row="0"
+                   Margin="24,2,16,6"
+                   Orientation="Horizontal">
+          <StackPanel x:Name="MetaBar"
+                      Orientation="Horizontal"
+                      Spacing="8"
+                      VerticalAlignment="Center"
+                      Margin="0,0,10,0">
+            <!-- No text labels (review must-fix 1): the pickers'
+                 values speak, tooltips carry the names; fixed widths
+                 keep the whole row on one line inside 720. -->
+            <ComboBox Classes="quiet"
+                      Width="72"
+                      ToolTip.Tip="{localize:Loc Diary.Editor.Category}"
+                      ItemsSource="{Binding CategoryChoices}"
+                      SelectedItem="{Binding SelectedCategoryChoice, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:CategoryChoice">
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Classes="quiet"
+                      Width="52"
+                      ToolTip.Tip="{localize:Loc Diary.Editor.Mood}"
+                      ItemsSource="{Binding MoodOptions}"
+                      SelectedItem="{Binding SelectedMoodOption, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:EntryMetaOption">
+                  <TextBlock Text="{Binding Display}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Classes="quiet"
+                      Width="52"
+                      ToolTip.Tip="{localize:Loc Diary.Editor.Weather}"
+                      ItemsSource="{Binding WeatherOptions}"
+                      SelectedItem="{Binding SelectedWeatherOption, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:EntryMetaOption">
+                  <TextBlock Text="{Binding Display}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel Orientation="Horizontal"
+                        Spacing="3"
+                        VerticalAlignment="Center"
+                        ToolTip.Tip="{Binding TagHintText}">
+              <TextBlock Text="#"
                          FontSize="11.5"
                          Foreground="{DynamicResource SgTextWeak}" />
-              <ComboBox Classes="quiet"
-                        MinWidth="96"
-                        ItemsSource="{Binding CategoryChoices}"
-                        SelectedItem="{Binding SelectedCategoryChoice, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CategoryChoice">
-                    <TextBlock Text="{Binding Name}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-            </StackPanel>
-          </Border>
-          <Border Background="{DynamicResource SgSurface}"
-                  BorderBrush="{DynamicResource SgHairline}"
-                  BorderThickness="1"
-                  CornerRadius="10"
-                  Padding="10,2">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock VerticalAlignment="Center"
-                         Text="{localize:Loc Diary.Editor.Mood}"
+              <TextBlock Text="{localize:Loc Panel.Tags}"
                          FontSize="11.5"
                          Foreground="{DynamicResource SgTextWeak}" />
-              <ComboBox Classes="quiet"
-                        MinWidth="72"
-                        ItemsSource="{Binding MoodOptions}"
-                        SelectedItem="{Binding SelectedMoodOption, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:EntryMetaOption">
-                    <TextBlock Text="{Binding Display}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
             </StackPanel>
-          </Border>
-          <Border Background="{DynamicResource SgSurface}"
-                  BorderBrush="{DynamicResource SgHairline}"
-                  BorderThickness="1"
-                  CornerRadius="10"
-                  Padding="10,2">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock VerticalAlignment="Center"
-                         Text="{localize:Loc Diary.Editor.Weather}"
-                         FontSize="11.5"
-                         Foreground="{DynamicResource SgTextWeak}" />
-              <ComboBox Classes="quiet"
-                        MinWidth="72"
-                        ItemsSource="{Binding WeatherOptions}"
-                        SelectedItem="{Binding SelectedWeatherOption, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:EntryMetaOption">
-                    <TextBlock Text="{Binding Display}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
+          </StackPanel>
+          <StackPanel x:Name="FormatBar"
+                      Orientation="Horizontal"
+                      Spacing="4"
+                      VerticalAlignment="Center">
+            <ComboBox Classes="quiet"
+                      Width="72"
+                      SelectedItem="{Binding SelectedFontFamily}"
+                      ItemsSource="{Binding FontFamilies}" />
+            <ComboBox Classes="quiet"
+                      Width="46"
+                      SelectedItem="{Binding SelectedFontSize}"
+                      ItemsSource="{Binding FontSizes}" />
+            <Border Width="1"
+                    Margin="3,4"
+                    Background="{DynamicResource SgHairline}" />
+            <StackPanel Orientation="Horizontal"
+                        Spacing="1"
+                        IsVisible="{Binding !IsMarkdownMode}">
+              <Button x:Name="HeadingButton" Classes="editor-tool" Content="H" Tag="heading" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Heading}" Click="ToolbarButton_Click" />
+              <Button x:Name="BoldButton" Classes="editor-tool" Content="B" FontWeight="Bold" Tag="bold" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bold}" Click="ToolbarButton_Click" />
+              <Button x:Name="ItalicButton" Classes="editor-tool" Content="I" FontStyle="Italic" Tag="italic" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Italic}" Click="ToolbarButton_Click" />
+              <Button x:Name="StrikeButton" Classes="editor-tool" Tag="strike" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Strike}" Click="ToolbarButton_Click">
+                <TextBlock Text="S" TextDecorations="Strikethrough" />
+              </Button>
+              <Border Width="1" Margin="3,4" Background="{DynamicResource SgHairline}" />
+              <Button x:Name="BulletButton" Classes="editor-tool" Content="☰" Tag="bullet" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bullet}" Click="ToolbarButton_Click" />
+              <Button x:Name="NumberedButton" Classes="editor-tool" Content="1." Tag="numbered" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Numbered}" Click="ToolbarButton_Click" />
+              <Button x:Name="QuoteButton" Classes="editor-tool" Content="&gt;" Tag="quote" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Quote}" Click="ToolbarButton_Click" />
+              <Border Width="1" Margin="3,4" Background="{DynamicResource SgHairline}" />
+              <Button x:Name="CodeButton" Classes="editor-tool" Content="{}" Tag="code" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Code}" Click="ToolbarButton_Click" />
+              <Button x:Name="DividerButton" Classes="editor-tool" Content="―" Tag="divider" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Divider}" Click="ToolbarButton_Click" />
             </StackPanel>
-          </Border>
-        </StackPanel>
-        <TextBlock DockPanel.Dock="Right"
-                   VerticalAlignment="Center"
-                   Text="{Binding TagHintText}"
-                   FontSize="11.5"
-                   Foreground="{DynamicResource SgTextFaint}" />
-      </DockPanel>
-    </Border>
-
-    <!-- Format bar (redesign): one quiet floating strip, grouped by
-         hairline separators, uniform 30px tool buttons. -->
-    <Border x:Name="FormatBar"
-            Grid.Row="2"
-            Margin="16,2,16,0"
-            Padding="10,5"
-            Background="{DynamicResource SgSurface}"
-            BorderBrush="{DynamicResource SgHairline}"
-            BorderThickness="1"
-            CornerRadius="12">
-      <StackPanel Orientation="Horizontal"
-                  Spacing="6">
-        <ComboBox Classes="quiet"
-                  MinWidth="104"
-                  SelectedItem="{Binding SelectedFontFamily}"
-                  ItemsSource="{Binding FontFamilies}" />
-        <ComboBox Classes="quiet"
-                  MinWidth="52"
-                  SelectedItem="{Binding SelectedFontSize}"
-                  ItemsSource="{Binding FontSizes}" />
-        <Border Width="1"
-                Margin="4,3"
+          </StackPanel>
+        </WrapPanel>
+        <Border Grid.Row="1"
+                Height="1"
                 Background="{DynamicResource SgHairline}" />
-        <StackPanel Orientation="Horizontal"
-                    Spacing="2"
-                    IsVisible="{Binding !IsMarkdownMode}">
-          <Button x:Name="HeadingButton" Classes="editor-tool" Content="H" Tag="heading" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Heading}" Click="ToolbarButton_Click" />
-          <Button x:Name="BoldButton" Classes="editor-tool" Content="B" FontWeight="Bold" Tag="bold" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bold}" Click="ToolbarButton_Click" />
-          <Button x:Name="ItalicButton" Classes="editor-tool" Content="I" FontStyle="Italic" Tag="italic" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Italic}" Click="ToolbarButton_Click" />
-          <Button x:Name="StrikeButton" Classes="editor-tool" Tag="strike" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Strike}" Click="ToolbarButton_Click">
-            <TextBlock Text="S" TextDecorations="Strikethrough" />
-          </Button>
-          <Border Width="1" Margin="4,3" Background="{DynamicResource SgHairline}" />
-          <Button x:Name="BulletButton" Classes="editor-tool" Content="☰" Tag="bullet" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bullet}" Click="ToolbarButton_Click" />
-          <Button x:Name="NumberedButton" Classes="editor-tool" Content="1." Tag="numbered" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Numbered}" Click="ToolbarButton_Click" />
-          <Button x:Name="QuoteButton" Classes="editor-tool" Content="&gt;" Tag="quote" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Quote}" Click="ToolbarButton_Click" />
-          <Border Width="1" Margin="4,3" Background="{DynamicResource SgHairline}" />
-          <Button x:Name="CodeButton" Classes="editor-tool" Content="{}" Tag="code" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Code}" Click="ToolbarButton_Click" />
-          <Button x:Name="DividerButton" Classes="editor-tool" Content="―" Tag="divider" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Divider}" Click="ToolbarButton_Click" />
-        </StackPanel>
-      </StackPanel>
+      </Grid>
     </Border>
 
-    <!-- Desktop rich text uses a centered paper card. Vditor fills the writing stage. -->
+    <!-- Writing-first paper: a boxless 720 column centred on a
+         stage of the same colour (DesktopWritingLayout.PaperMaxWidth;
+         the Vditor page insets to the same 720). No card, no shadow. -->
     <Border x:Name="StageBorder"
-            Grid.Row="3">
+            Grid.Row="2">
       <Border x:Name="PaperCard"
-              MaxWidth="828"
-              Margin="0,18"
-              HorizontalAlignment="Center"
-              CornerRadius="18"
-              Background="{DynamicResource SgEditorBackground}"
-              BoxShadow="0 12 36 0 #59000000">
+              MaxWidth="720"
+              HorizontalAlignment="Stretch"
+              Background="{DynamicResource SgEditorBackground}">
         <Grid RowDefinitions="Auto,*">
           <Border x:Name="TitleBorder"
                   Grid.Row="0"
-                  Padding="36,26,36,4">
+                  Padding="24,28,24,2">
             <TextBox x:Name="TitleBox"
                      PlaceholderText="{localize:Loc Diary.Editor.Title}"
-                     FontSize="31"
+                     FontSize="25"
                      FontWeight="Bold"
                      BorderThickness="0"
                      Background="Transparent"
@@ -371,7 +362,7 @@
 
           <Border x:Name="RichPane"
                   Grid.Row="1"
-                  Margin="28,2,28,26"
+                  Margin="0,2,0,18"
                   Background="Transparent">
             <web:NativeWebView x:Name="EditorWebView"
                                Background="{DynamicResource SgEditorBackground}" />
@@ -387,7 +378,7 @@
              occlusion, same rule as RichPane). -->
         <Border x:Name="VditorPane"
                 Grid.Row="1"
-                Margin="28,6,28,26"
+                Margin="0,4,0,18"
                 BorderThickness="0"
                 Background="Transparent"
                 IsVisible="False">
@@ -406,7 +397,7 @@
              display only, it holds no edits. -->
         <Border x:Name="NativeMdPane"
                 Grid.Row="1"
-                Margin="28,6,28,26"
+                Margin="0,4,0,18"
                 BorderThickness="0"
                 Background="Transparent"
                 IsVisible="False">
@@ -482,7 +473,7 @@
          prompt is open the code-behind also hides the RichPane
          (see ApplyModeSwitchPromptOverlayState). -->
     <Panel Grid.Row="0"
-           Grid.RowSpan="4"
+           Grid.RowSpan="3"
            Background="{DynamicResource SgScrim}"
            IsVisible="{Binding IsModeSwitchPromptOpen}"
            ZIndex="10">

@@ -356,6 +356,11 @@
       style.setProperty('--sg-vd-hairline', palette.codeBorder);
       style.setProperty('--sg-vd-divider', palette.divider);
     },
+    setDesktopChrome(desktop) {
+      // Desktop paper: 24px left axis + borderless toolbar.
+      // Mobile keeps the 18px inset and the toolbar hairline.
+      document.documentElement.classList.toggle('sg-desktop', !!desktop);
+    },
     setContentFromBase64(value) {
       const source = decodeBase64Utf8(value);
       if (editor && editor.vditor && editor.vditor.lute) {

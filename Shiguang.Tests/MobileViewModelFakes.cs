@@ -426,33 +426,38 @@ internal sealed class FakeSettingsService : ISettingsService
 
 internal sealed class FakeCategoryRepository : IDiaryCategoryRepository
 {
+    public List<DiaryCategory> Categories { get; } = [];
+
     public Task<IReadOnlyList<DiaryCategory>> ListAsync(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IReadOnlyList<DiaryCategory>>([]);
+        return Task.FromResult<IReadOnlyList<DiaryCategory>>([.. Categories]);
     }
 
     public Task<DiaryCategory> CreateAsync(string name, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(new DiaryCategory { Name = name });
+        var category = new DiaryCategory { Name = name };
+        Categories.Add(category);
+        return Task.FromResult(category);
     }
 
     public Task RenameAsync(Guid id, string name, CancellationToken cancellationToken = default)
     {
+        var category = Categories.FirstOrDefault(item => item.Id == id);
+        if (category is not null)
+        {
+            category.Name = name;
+        }
+
         return Task.CompletedTask;
     }
 
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        Categories.RemoveAll(item => item.Id == id);
         return Task.CompletedTask;
     }
 }
 
-/// <summary>
-/// Scriptable biometric channel for the app-lock tests: availability is
-/// set per scenario, authentication outcomes are dequeued in order
-/// (defaulting to Cancelled — the safe terminal state), and every
-/// invocation is counted so auto-prompt budgets can be asserted.
-/// </summary>
 internal sealed class FakeTemplateService : ITemplateService
 {
     public List<DiaryTemplate> Templates { get; } = [];

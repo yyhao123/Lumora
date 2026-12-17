@@ -141,6 +141,13 @@ public interface IDocumentSurfaceHost
 
     /// <summary>The active editor palette (the view-model's, or the dark default while unbound).</summary>
     Theming.EditorPalette CurrentPalette { get; }
+
+    /// <summary>
+    /// True on the desktop writing-first paper: surfaces align to
+    /// its 24px left axis (the Vditor page raises its inset floor
+    /// from the mobile 18px to 24px and drops its toolbar rule).
+    /// </summary>
+    bool UseDesktopPaperLayout => false;
 }
 
 /// <summary>Shared text forms used by more than one surface.</summary>

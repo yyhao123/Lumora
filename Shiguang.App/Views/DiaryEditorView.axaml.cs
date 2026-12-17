@@ -92,8 +92,9 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     }
 
     /// <summary>
-    /// Enables the desktop paper card for rich text and the document
-    /// workspace for Vditor. Mobile uses its own full-width layout.
+    /// Enables the desktop writing-first paper column (boxless 720,
+    /// merged meta+format row) for both rich text and Markdown.
+    /// Mobile uses its own full-width layout.
     /// </summary>
     public static readonly StyledProperty<bool> UsePaperLayoutProperty =
         AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(UsePaperLayout), defaultValue: true);
@@ -254,6 +255,8 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
 
     EditorPalette IDocumentSurfaceHost.CurrentPalette => CurrentPalette();
 
+    bool IDocumentSurfaceHost.UseDesktopPaperLayout => UsePaperLayout;
+
     /// <summary>The three surfaces, in selection order (Vditor, native, rich fallback).</summary>
     private IEnumerable<IDocumentSurface> AllSurfaces
     {
@@ -322,33 +325,36 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     /// </summary>
     private void ApplyPaperLayout()
     {
-        var workspace = IsDesktopMarkdownWorkspace;
-        var paperCard = UsePaperLayout && !workspace;
-        EditorLayoutRoot.Classes.Set("document-workspace", workspace);
-        EditorLayoutRoot.Classes.Set("flat-editor", !paperCard);
-        if (paperCard)
+        // Writing-first (A 方案): rich text and Markdown wear the
+        // same boxless 720 column on a same-colour stage — the old
+        // Markdown "document workspace" (full-bleed paper, header
+        // title swap, meta behind a Properties toggle, shell hiding
+        // its sidebars) is retired; the Vditor page insets its text
+        // to the same 720 (vditor.html), so both modes line up.
+        // Mobile (UsePaperLayout=false) keeps its flat full-width
+        // layout byte-for-byte.
+        var paper = UsePaperLayout;
+        EditorLayoutRoot.Classes.Set("paper-editor", paper);
+        if (paper)
         {
-            PaperCard.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+            PaperCard.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
             PaperCard.Background = ThemeBrush("SgEditorBackground");
-            PaperCard.CornerRadius = new CornerRadius(18);
-            PaperCard.MaxWidth = 828;
-            PaperCard.Margin = new Thickness(0, 18);
-            PaperCard.BoxShadow = new Avalonia.Media.BoxShadows(new Avalonia.Media.BoxShadow
-            {
-                OffsetX = 0, OffsetY = 12, Blur = 36, Spread = 0,
-                Color = Avalonia.Media.Color.Parse("#59000000")
-            });
+            PaperCard.CornerRadius = new CornerRadius(0);
+            PaperCard.MaxWidth = DesktopWritingLayout.PaperMaxWidth;
+            PaperCard.Margin = new Thickness(0);
+            PaperCard.BoxShadow = default;
+            MetaFormatBar.MaxWidth = DesktopWritingLayout.PaperMaxWidth;
             TitleBorder.Background = null;
-            TitleBorder.Padding = new Thickness(36, 26, 36, 4);
+            TitleBorder.Padding = new Thickness(24, 28, 24, 2);
             TitleBorder.BorderThickness = new Thickness(0);
-            TitleBox.FontSize = 31;
-            RichPane.Margin = new Thickness(28, 2, 28, 26);
+            TitleBox.FontSize = DesktopWritingLayout.PaperTitleFontSize;
+            RichPane.Margin = new Thickness(0, 2, 0, 18);
             RichPane.BorderThickness = new Thickness(0);
             RichPane.Background = null;
-            NativeMdPane.Margin = new Thickness(28, 6, 28, 26);
+            NativeMdPane.Margin = new Thickness(0, 4, 0, 18);
             NativeMdPane.BorderThickness = new Thickness(0);
             NativeMdPane.Background = null;
-            VditorPane.Margin = new Thickness(28, 6, 28, 26);
+            VditorPane.Margin = new Thickness(0, 4, 0, 18);
             VditorPane.BorderThickness = new Thickness(0);
             VditorPane.Background = null;
         }
@@ -360,6 +366,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
             PaperCard.MaxWidth = double.PositiveInfinity;
             PaperCard.Margin = new Thickness(0);
             PaperCard.BoxShadow = default;
+            MetaFormatBar.MaxWidth = double.PositiveInfinity;
             TitleBorder.Background = ThemeBrush("SgSurfaceAlt");
             TitleBorder.Padding = new Thickness(18, 14);
             TitleBorder.BorderBrush = ThemeBrush("SgBorder");
@@ -625,28 +632,32 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     private bool IsVditorMarkdownActive =>
         UseVditorMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
 
-    private bool IsDesktopMarkdownWorkspace => UsePaperLayout && IsVditorMarkdownActive;
-
-    private void ApplyMetaBarVisibility()
-    {
-        var workspace = IsDesktopMarkdownWorkspace;
-        WorkspaceProperties.IsVisible = workspace && ShowMetaBar;
-        MetaBar.IsVisible = ShowMetaBar && (!workspace || WorkspaceProperties.IsChecked == true);
-    }
-
-    private void WorkspaceProperties_Click(object? sender, RoutedEventArgs e) => ApplyMetaBarVisibility();
+    /// <summary>
+    /// The merged meta+format row's segment switches. Each segment
+    /// keeps its own host switch exactly as the two stacked bars
+    /// did — the mobile shell sets both false and renders its own
+    /// chip row, so merging the desktop chrome cannot leak onto
+    /// mobile; a host may still show either segment alone. The
+    /// container row shows when either segment does.
+    /// </summary>
+    private void ApplyMetaBarVisibility() => ApplyChromeVisibility();
 
     /// <summary>
-    /// The desktop format bar drives the WebView rich channel (font
+    /// The format segment drives the WebView rich channel (font
     /// pickers feed the page appearance, its buttons send exec()
     /// scripts); on either Markdown surface it has nothing to act
     /// on — each surface carries its own toolbar — so it hides
-    /// while a Markdown surface is active. Hosts that suppress the
-    /// bar entirely (mobile) are unaffected.
+    /// while a Markdown surface is active and the meta segment
+    /// carries the row alone. Hosts that suppress the segment
+    /// entirely (mobile) are unaffected.
     /// </summary>
-    private void ApplyFormatBarVisibility()
+    private void ApplyFormatBarVisibility() => ApplyChromeVisibility();
+
+    private void ApplyChromeVisibility()
     {
+        MetaBar.IsVisible = ShowMetaBar;
         FormatBar.IsVisible = ShowFormatBar && !IsNativeMarkdownActive && !IsVditorMarkdownActive;
+        MetaFormatBar.IsVisible = MetaBar.IsVisible || FormatBar.IsVisible;
     }
 
     /// <summary>
@@ -667,22 +678,16 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         var previewOn = _nativeSurface?.IsPreviewOn ?? false;
         var promptOpen = _currentViewModel is { IsModeSwitchPromptOpen: true };
         var wasNativeVisible = NativeMdPane.IsVisible;
-        var desktopWorkspace = IsDesktopMarkdownWorkspace;
-        EditorHeaderDate.IsVisible = !desktopWorkspace;
-        EditorHeaderMeta.IsVisible = !desktopWorkspace;
-        WorkspaceDocumentTitle.IsVisible = desktopWorkspace;
-        if (!desktopWorkspace)
-        {
-            WorkspaceProperties.IsChecked = false;
-        }
-
         ApplyPaperLayout();
-        ApplyMetaBarVisibility();
-        TitleBorder.IsVisible = !vditor;
+        ApplyChromeVisibility();
+        // Desktop shows the title above every surface (rich and
+        // Markdown alike); mobile keeps its own title box in the
+        // shell, so the in-view title stays hidden on its Vditor
+        // surface exactly as before.
+        TitleBorder.IsVisible = !vditor || UsePaperLayout;
         VditorPane.IsVisible = vditor && !promptOpen;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !vditor && !native && !promptOpen;
-        ApplyFormatBarVisibility();
         NativeMdPreviewWebView.IsVisible = native && previewOn && !promptOpen;
         NativeMdTextBox.IsVisible = !previewOn || !native;
         if (native && !wasNativeVisible)

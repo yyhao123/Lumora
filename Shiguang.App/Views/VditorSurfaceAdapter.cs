@@ -347,6 +347,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
             case EditorWorkKind.Appearance:
                 await _webView.InvokeScript(VditorScript.SetTheme(_host.CurrentPalette));
+                await _webView.InvokeScript(VditorScript.SetDesktopChrome(_host.UseDesktopPaperLayout));
                 break;
 
             case EditorWorkKind.Script:
