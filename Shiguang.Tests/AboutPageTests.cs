@@ -76,16 +76,14 @@ public sealed class AboutViewModelTests
     }
 
     [Fact]
-    public async Task OpenWebsite_WhilePlaceholder_ShowsComingSoonAndNeverOpensLink()
+    public async Task OpenWebsite_OpensOfficialSiteAndNeverShowsComingSoon()
     {
         var (viewModel, links, _) = Create();
 
         await viewModel.OpenWebsiteCommand.ExecuteAsync(null);
 
-        Assert.True(viewModel.IsMessageOpen);
-        Assert.Equal("软件官网", viewModel.MessageTitle);
-        Assert.Equal("官网即将上线，敬请期待", viewModel.MessageText);
-        Assert.Empty(links.OpenedUrls);
+        Assert.False(viewModel.IsMessageOpen);
+        Assert.Equal(["https://shiguang.20250128.top"], links.OpenedUrls);
     }
 
     [Fact]
@@ -261,7 +259,7 @@ public sealed class AboutContentTests
         Assert.Equal("2582182034@qq.com", AboutLinks.SupportEmail);
         Assert.Equal("时光 Shiguang 问题反馈", AboutLinks.FeedbackEmailSubject);
         Assert.Equal("© 2026 Shiguang", AboutLinks.CopyrightLine);
-        Assert.Null(AboutLinks.OfficialWebsiteUrl);
+        Assert.Equal("https://shiguang.20250128.top", AboutLinks.OfficialWebsiteUrl);
         Assert.Null(AboutLinks.OfficialWeiboUrl);
     }
 
