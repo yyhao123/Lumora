@@ -70,6 +70,15 @@ public sealed class DesktopTitleBarTests
         // Native drag region marking + caption reserve + capsule.
         Assert.Contains(
             "chrome:WindowDecorationProperties.ElementRole=\"TitleBar\"", axaml);
+        // Interactive children inside the TitleBar row must be
+        // marked User, otherwise the Windows chrome hit-test
+        // treats the whole row as caption and swallows their
+        // clicks (device-proven 2026-12-17: all menus dead).
+        // Exactly three: sidebar toggle, menu, sync capsule.
+        Assert.Equal(
+            3, CountOccurrences(
+                axaml,
+                "chrome:WindowDecorationProperties.ElementRole=\"User\""));
         Assert.Contains("x:Name=\"CaptionSpacer\"", axaml);
         Assert.Contains("x:Name=\"SyncCapsule\"", axaml);
         Assert.Contains("Classes=\"title-menu\"", axaml);
@@ -113,6 +122,21 @@ public sealed class DesktopTitleBarTests
                 .Single(button => button.Name == "SyncCapsule");
             var sidebar = view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
                 .Single(toggle => toggle.Name == "WorkspaceSidebar");
+
+            // Chrome hit-test roles: the row drags natively, the
+            // interactive children receive their own input.
+            Assert.Equal(
+                Avalonia.Input.WindowDecorationsElementRole.TitleBar,
+                Avalonia.Controls.Chrome.WindowDecorationProperties
+                    .GetElementRole(titleBar));
+            foreach (var interactive in new Avalonia.Visual[]
+                     { sidebar, menu, capsule })
+            {
+                Assert.Equal(
+                    Avalonia.Input.WindowDecorationsElementRole.User,
+                    Avalonia.Controls.Chrome.WindowDecorationProperties
+                        .GetElementRole(interactive));
+            }
 
             // Left → right in one row: sidebar toggle, menu, capsule.
             Assert.True(sidebar.Bounds.X < menu.Bounds.X);

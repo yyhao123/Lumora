@@ -323,8 +323,11 @@
          elastic drag area, WebDAV capsule, then the reserved
          system-caption space (138px on Windows, set in code).
          ElementRole=TitleBar gives native drag / double-click
-         maximize on the non-interactive parts while menus, the
-         toggle and the capsule keep their own input. This row is
+         maximize on the non-interactive parts; the menus, the
+         toggle and the capsule MUST carry ElementRole=User or
+         the chrome hit-test treats the whole row as caption and
+         swallows their clicks (device-proven 2026-12-17: every
+         menu item dead). This row is
          opaque and never overlaps the content row, so the editor
          WebView (native HWND, airspace) cannot paint over it.
          Status text lives only in the bottom bar now. -->
@@ -362,6 +365,7 @@
         <ToggleButton Grid.Column="1"
                       x:Name="WorkspaceSidebar"
                       Classes="sidebar-toggle"
+                      chrome:WindowDecorationProperties.ElementRole="User"
                       Margin="14,0,0,0"
                       IsChecked="True"
                       ToolTip.Tip="{localize:Loc Desktop.Workspace.Sidebar}">
@@ -374,6 +378,7 @@
         <Menu Grid.Column="2"
               x:Name="TitleMenu"
               Classes="title-menu"
+              chrome:WindowDecorationProperties.ElementRole="User"
               Margin="6,0,0,0"
               HorizontalAlignment="Left">
           <MenuItem Header="{localize:Loc Desktop.Menu.File}">
@@ -478,6 +483,7 @@
         <Button Grid.Column="4"
                 x:Name="SyncCapsule"
                 Classes="sync-capsule"
+                chrome:WindowDecorationProperties.ElementRole="User"
                 Margin="0,0,12,0"
                 Command="{Binding OpenSyncCommand}">
           <StackPanel Orientation="Horizontal" Spacing="7">
