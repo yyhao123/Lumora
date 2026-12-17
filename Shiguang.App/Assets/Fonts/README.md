@@ -15,7 +15,8 @@ sans-serif; only the writing surfaces use WenKai.
 - Files: `LXGWWenKai-Regular.ttf` (body, weight 400),
   `LXGWWenKai-Medium.ttf` (title, weight 500) for Avalonia surfaces,
   `LXGWWenKai-Regular.woff2` for the WebView `@font-face`.
-- Storage form: the binaries are stored as `*.b64.txt` base64 text
+- Storage form: the binaries are stored as `*.b64.NN.txt` base64 text chunks
+  (~1 MB each, the push channel rejects larger single files)
   because this repository is pushed through a text-only snapshot
   channel that rejects binary contents. The `DecodeWenKaiFonts` MSBuild
   target in `Shiguang.App.csproj` decodes them next to the sources

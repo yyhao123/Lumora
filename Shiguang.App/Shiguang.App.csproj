@@ -15,7 +15,7 @@
          included explicitly so a clean clone (binaries absent at
          evaluation time) still builds them in. -->
     <AvaloniaResource Include="Assets\**"
-                      Exclude="Assets\Fonts\*.b64.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2" />
+                      Exclude="Assets\Fonts\*.b64.*.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Medium.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.woff2" />
@@ -25,15 +25,17 @@
              TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
-      <Source ParameterType="System.String" Required="true" />
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
       <Destination ParameterType="System.String" Required="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
       <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
       <Code Type="Fragment" Language="cs">
         <![CDATA[
-        var text = File.ReadAllText(Source);
+        var text = string.Concat(System.Linq.Enumerable.Select(
+            Sources, s => File.ReadAllText(s.ItemSpec)));
         var bytes = Convert.FromBase64String(text);
         Directory.CreateDirectory(Path.GetDirectoryName(Destination));
         File.WriteAllBytes(Destination, bytes);
@@ -44,13 +46,18 @@
 
   <Target Name="DecodeWenKaiFonts"
           BeforeTargets="PrepareForBuild"
-          Inputs="Assets\Fonts\LXGWWenKai-Regular.ttf.b64.txt;Assets\Fonts\LXGWWenKai-Medium.ttf.b64.txt;Assets\Fonts\LXGWWenKai-Regular.woff2.b64.txt"
+          Inputs="Assets\Fonts\*.b64.*.txt"
           Outputs="Assets\Fonts\LXGWWenKai-Regular.ttf;Assets\Fonts\LXGWWenKai-Medium.ttf;Assets\Fonts\LXGWWenKai-Regular.woff2">
-    <DecodeBase64File Source="Assets\Fonts\LXGWWenKai-Regular.ttf.b64.txt"
+    <ItemGroup>
+      <_WenKaiRegularTtf Include="Assets\Fonts\LXGWWenKai-Regular.ttf.b64.*.txt" />
+      <_WenKaiMediumTtf Include="Assets\Fonts\LXGWWenKai-Medium.ttf.b64.*.txt" />
+      <_WenKaiRegularWoff2 Include="Assets\Fonts\LXGWWenKai-Regular.woff2.b64.*.txt" />
+    </ItemGroup>
+    <DecodeBase64File Sources="@(_WenKaiRegularTtf)"
                       Destination="Assets\Fonts\LXGWWenKai-Regular.ttf" />
-    <DecodeBase64File Source="Assets\Fonts\LXGWWenKai-Medium.ttf.b64.txt"
+    <DecodeBase64File Sources="@(_WenKaiMediumTtf)"
                       Destination="Assets\Fonts\LXGWWenKai-Medium.ttf" />
-    <DecodeBase64File Source="Assets\Fonts\LXGWWenKai-Regular.woff2.b64.txt"
+    <DecodeBase64File Sources="@(_WenKaiRegularWoff2)"
                       Destination="Assets\Fonts\LXGWWenKai-Regular.woff2" />
   </Target>
 
