@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
@@ -11,6 +13,7 @@ namespace Shiguang.App.Views;
 public partial class MainView : UserControl
 {
     private MainViewModel? _viewModel;
+    private Window? _hostWindow;
     private Window? _terminalWindow;
     private Window? _readingWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
@@ -40,6 +43,18 @@ public partial class MainView : UserControl
         };
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
+        DetachedFromVisualTree += OnDetachedFromVisualTree;
+
+        // Merged title bar (沈清和 2026-12-16): reserve the system
+        // caption buttons' 138px on Windows (route 1, see
+        // MainWindow); elsewhere the row ends at the capsule.
+        if (OperatingSystem.IsWindows())
+        {
+            CaptionSpacer.Width = DesktopWritingLayout.CaptionButtonsReserveWidth;
+        }
+
+        TitleBarBorder.PointerPressed += OnTitleBarPointerPressed;
+        SizeChanged += (_, e) => ApplyTitleBarWidth(e.NewSize.Width);
     }
 
     private void OnAttachedToVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
@@ -48,6 +63,94 @@ public partial class MainView : UserControl
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelFileOpenService.TopLevel = TopLevel.GetTopLevel(this);
+
+        // Inactive-window dimming for the merged title-bar row.
+        _hostWindow = TopLevel.GetTopLevel(this) as Window;
+        if (_hostWindow is not null)
+        {
+            _hostWindow.Activated += OnHostWindowActivationChanged;
+            _hostWindow.Deactivated += OnHostWindowActivationChanged;
+            ApplyTitleBarActivation();
+        }
+
+        ApplyTitleBarWidth(Bounds.Width);
+    }
+
+    private void OnDetachedFromVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        if (_hostWindow is not null)
+        {
+            _hostWindow.Activated -= OnHostWindowActivationChanged;
+            _hostWindow.Deactivated -= OnHostWindowActivationChanged;
+            _hostWindow = null;
+        }
+    }
+
+    private void OnHostWindowActivationChanged(object? sender, EventArgs e) =>
+        ApplyTitleBarActivation();
+
+    private void ApplyTitleBarActivation() =>
+        TitleBarBorder.Classes.Set("inactive", _hostWindow is { IsActive: false });
+
+    /// <summary>
+    /// Narrow-window degradation (design §四): below 1000px the
+    /// sync capsule collapses to status dot + icon with the full
+    /// status as its tooltip; below 900px menu padding tightens.
+    /// The menu itself never collapses.
+    /// </summary>
+    private void ApplyTitleBarWidth(double width)
+    {
+        if (width <= 0)
+        {
+            return;
+        }
+
+        var capsuleCompact = DesktopWritingLayout.IsCapsuleCompact(width);
+        SyncCapsuleLabel.IsVisible = !capsuleCompact;
+        SyncCapsuleIcon.IsVisible = capsuleCompact;
+        ToolTip.SetTip(
+            SyncCapsule,
+            capsuleCompact ? _viewModel?.SyncCapsuleText : null);
+        TitleMenu.Classes.Set("compact", DesktopWritingLayout.IsMenuCompact(width));
+    }
+
+    /// <summary>
+    /// Drag fallback for the merged title-bar row. On Windows the
+    /// ElementRole=TitleBar marking makes the non-interactive
+    /// parts native caption (drag, double-click maximize, snap,
+    /// system menu) and this handler never sees those presses;
+    /// where the press does reach the client area (other
+    /// platforms, or if the native hit-test lets it through),
+    /// route it through the system move loop via BeginMoveDrag —
+    /// never manual Position changes, which would lose snap.
+    /// Interactive children (menus, sidebar toggle, capsule)
+    /// keep their own input.
+    /// </summary>
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(TitleBarBorder).Properties.IsLeftButtonPressed ||
+            TopLevel.GetTopLevel(this) is not Window window)
+        {
+            return;
+        }
+
+        if (e.Source is Avalonia.Visual source &&
+            source.GetSelfAndVisualAncestors().Any(
+                ancestor => ancestor is Button or ToggleButton or MenuItem))
+        {
+            return;
+        }
+
+        if (e.ClickCount == 2)
+        {
+            window.WindowState = window.WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+            e.Handled = true;
+            return;
+        }
+
+        window.BeginMoveDrag(e);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -773,6 +876,12 @@ public partial class MainView : UserControl
         if (e.PropertyName == nameof(MainViewModel.IsSidebarVisible) && _viewModel is not null)
         {
             ApplySidebarVisibility(_viewModel.IsSidebarVisible);
+        }
+
+        // Keep the compact capsule's tooltip on the live status.
+        if (e.PropertyName == nameof(MainViewModel.SyncCapsuleText))
+        {
+            ApplyTitleBarWidth(Bounds.Width);
         }
     }
 

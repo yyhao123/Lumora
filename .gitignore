@@ -457,3 +457,6 @@ $RECYCLE.BIN/
 # Decoded WenKai font binaries (source of truth: *.b64.txt, see Assets/Fonts/README.md)
 Shiguang.App/Assets/Fonts/*.ttf
 Shiguang.App/Assets/Fonts/*.woff2
+
+# Decoded desktop app icon (source of truth: shiguang.ico.b64.00.txt)
+Shiguang.App/Assets/shiguang.ico

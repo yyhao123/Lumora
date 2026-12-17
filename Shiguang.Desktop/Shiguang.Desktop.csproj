@@ -9,6 +9,12 @@
 
   <PropertyGroup>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Explorer / taskbar exe icon. The .ico is decoded from
+         Shiguang.App/Assets/shiguang.ico.b64.00.txt by Shiguang.App's
+         DecodeAppIcon target; the project reference builds
+         Shiguang.App first, so the file exists before this project
+         compiles even on a clean clone. -->
+    <ApplicationIcon>..\Shiguang.App\Assets\shiguang.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
