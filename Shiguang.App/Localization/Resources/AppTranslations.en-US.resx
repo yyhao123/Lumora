@@ -3292,4 +3292,196 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
     <value>The server has no sync library yet and this device has no diary book: create a book and set a password in Settings → Diary book management first, then initialize sync.</value>
   </data>
+  <data name="VaultSync.Title" xml:space="preserve">
+    <value>Vault sync (WebDAV)</value>
+  </data>
+  <data name="VaultSync.Enable" xml:space="preserve">
+    <value>Turn on vault sync</value>
+  </data>
+  <data name="VaultSync.Disable" xml:space="preserve">
+    <value>Turn off vault sync</value>
+  </data>
+  <data name="VaultSync.SyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="VaultSync.ConfirmEnable" xml:space="preserve">
+    <value>Re-enter master password and turn on</value>
+  </data>
+  <data name="VaultSync.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="VaultSync.EnableHint" xml:space="preserve">
+    <value>Read the notes below before turning this on. Vault sync is a separate opt-in, off by default; consenting to diary sync does not cover the vault.</value>
+  </data>
+  <data name="VaultSync.WeakWarning" xml:space="preserve">
+    <value>Warning: this master password is weak. The server copy is protected only by master-password strength, so a weak password can mean the whole vault is guessed offline. Strongly consider a stronger master password first.</value>
+  </data>
+  <data name="VaultSync.Done" xml:space="preserve">
+    <value>Vault sync complete</value>
+  </data>
+  <data name="VaultSync.DisabledDone" xml:space="preserve">
+    <value>Vault sync turned off (server copy remains)</value>
+  </data>
+  <data name="VaultSync.MetaAdopted" xml:space="preserve">
+    <value>Adopted the new master password from another device; use it at next unlock</value>
+  </data>
+  <data name="VaultSync.Status.NotConfigured" xml:space="preserve">
+    <value>No WebDAV server configured yet. Vault sync shares the diary-sync server configuration; set it up in diary sync settings first.</value>
+  </data>
+  <data name="VaultSync.Status.Disabled" xml:space="preserve">
+    <value>Vault sync is off. When on, unlocking the vault merges with the server automatically.</value>
+  </data>
+  <data name="VaultSync.Status.Enabled" xml:space="preserve">
+    <value>Vault sync is on</value>
+  </data>
+  <data name="VaultSync.Status.Syncing" xml:space="preserve">
+    <value>Syncing vault…</value>
+  </data>
+  <data name="VaultSync.Status.LastSync" xml:space="preserve">
+    <value>Vault sync on · last synced {0}</value>
+  </data>
+  <data name="VaultSync.Disclosure.OfflineGuessing" xml:space="preserve">
+    <value>The server will hold a copy of your vault protected only by master-password strength. Anyone who obtains it can guess the master password offline; each guess costs the same as with a stolen local database (Argon2id), but a server breach, leaked WebDAV credentials, or undeletable old copies in provider version history keep that copy exposed long-term. There is no second line of defense.</value>
+  </data>
+  <data name="VaultSync.Disclosure.WeakPassword" xml:space="preserve">
+    <value>The weaker the master password, the more dangerous the server copy: a weak password can mean the whole vault is guessed. Use a long master password used only for this vault.</value>
+  </data>
+  <data name="VaultSync.Disclosure.Forgotten" xml:space="preserve">
+    <value>If you forget the master password the vault cannot be recovered, and sync creates no recovery channel — the server copy cannot be opened either. Re-entering it now proves you still remember it.</value>
+  </data>
+  <data name="VaultSync.Disclosure.ServerVisible" xml:space="preserve">
+    <value>The server can see: total snapshot size (roughly vault scale), number of devices, each device's snapshot modification times (usage rhythm), KDF parameters and a stable vault fingerprint; under the same account it can be correlated with diary sync.</value>
+  </data>
+  <data name="VaultSync.Disclosure.EntriesEncrypted" xml:space="preserve">
+    <value>The server cannot see: entry count, per-entry size or type (login / SSH host), per-entry modification times, or any entry content — all of that is inside the encrypted payload.</value>
+  </data>
+  <data name="VaultSync.Disclosure.ChangeNotRevoke" xml:space="preserve">
+    <value>Changing the master password does not revoke old server copies or devices that already joined. Old copies still open with the old password; if it leaked, change it and rotate important account passwords.</value>
+  </data>
+  <data name="VaultSync.Disclosure.AppPassword" xml:space="preserve">
+    <value>Use an app password rather than your main account password for services such as Nutstore, and enable any extra protection available for the WebDAV account.</value>
+  </data>
+  <data name="VaultSync.Disclosure.UnlockOnly" xml:space="preserve">
+    <value>Sync runs only while the vault is unlocked: pull-and-merge on unlock, publish after changes, or manual sync. Nothing merges in the background while locked.</value>
+  </data>
+  <data name="VaultSync.Disclosure.DisableKeepsCopy" xml:space="preserve">
+    <value>Turning sync off only stops this device; the server copy is not deleted.</value>
+  </data>
+  <data name="VaultSync.Error.NotConfigured" xml:space="preserve">
+    <value>No WebDAV server configured yet; set it up in diary sync settings first.</value>
+  </data>
+  <data name="VaultSync.Error.Locked" xml:space="preserve">
+    <value>The vault is locked; unlock it to sync.</value>
+  </data>
+  <data name="VaultSync.Error.Disabled" xml:space="preserve">
+    <value>Vault sync is off.</value>
+  </data>
+  <data name="VaultSync.Error.ForeignVault" xml:space="preserve">
+    <value>The server holds a different vault than this device. Automatic merging was refused — the two vaults have different keys and cannot be merged directly.</value>
+  </data>
+  <data name="VaultSync.Error.NoServerVault" xml:space="preserve">
+    <value>There is no vault on the server to join yet.</value>
+  </data>
+  <data name="VaultSync.Error.Tampered" xml:space="preserve">
+    <value>A vault snapshot on the server failed verification (corrupted or tampered). Sync stopped; local data was not changed.</value>
+  </data>
+  <data name="VaultSync.Error.Rollback" xml:space="preserve">
+    <value>A vault snapshot on the server shows rollback or replay signs. Sync stopped; local data was not changed. Check whether the server was restored from an old backup.</value>
+  </data>
+  <data name="VaultSync.Error.KdfOutOfBounds" xml:space="preserve">
+    <value>The server vault's encryption parameters are outside the accepted range; processing refused, local data unchanged.</value>
+  </data>
+  <data name="VaultSync.Error.WrongPassword" xml:space="preserve">
+    <value>Incorrect master password.</value>
+  </data>
+  <data name="VaultSync.Error.MetaConflict" xml:space="preserve">
+    <value>Multiple devices changed the master password at the same time; you must choose which one survives. Nothing was picked silently, so no device's new password stops working without your say.</value>
+  </data>
+  <data name="VaultSync.Error.DeviceIdCollision" xml:space="preserve">
+    <value>Another device is publishing under this device's identity (common after restoring a backup or cloning an install). Publishing stopped to avoid overwriting; reset this device's identity and retry.</value>
+  </data>
+  <data name="VaultSync.Error.Transport" xml:space="preserve">
+    <value>Communication with the WebDAV server failed. If the failure happened while publishing, changes already merged on this device are kept locally and will publish on the next sync. Check the network and server configuration, then retry.</value>
+  </data>
+  <data name="VaultSync.Conflict.Title" xml:space="preserve">
+    <value>Sync conflict inbox</value>
+  </data>
+  <data name="VaultSync.Conflict.ConcurrentEdit" xml:space="preserve">
+    <value>Two devices edited this entry at the same time. One version is current; the other is kept whole here. Choose which to keep.</value>
+  </data>
+  <data name="VaultSync.Conflict.DeleteVsEdit" xml:space="preserve">
+    <value>One device deleted this entry while another edited it. The edited version was kept (a wrong delete can be redone; a lost new password cannot). Please confirm.</value>
+  </data>
+  <data name="VaultSync.Conflict.Untitled" xml:space="preserve">
+    <value>(entry title unavailable)</value>
+  </data>
+  <data name="VaultSync.Conflict.KeepCurrent" xml:space="preserve">
+    <value>Keep current version</value>
+  </data>
+  <data name="VaultSync.Conflict.UseCopy" xml:space="preserve">
+    <value>Use conflict copy instead</value>
+  </data>
+  <data name="VaultSync.Conflict.Dismiss" xml:space="preserve">
+    <value>Got it, keep the edit</value>
+  </data>
+  <data name="VaultSync.Foreign.Title" xml:space="preserve">
+    <value>The server holds a different vault</value>
+  </data>
+  <data name="VaultSync.Foreign.Hint" xml:space="preserve">
+    <value>This device's vault and the server vault are not the same (different keys) and cannot be merged automatically. Keep this device unsynced, or destroy the local vault and use the server one. Dual-vault merging is not supported in this version.</value>
+  </data>
+  <data name="VaultSync.Foreign.KeepLocal" xml:space="preserve">
+    <value>Keep local, no sync</value>
+  </data>
+  <data name="VaultSync.Foreign.DestroyHint" xml:space="preserve">
+    <value>Destroying the local vault permanently deletes every local entry and cannot be undone. This version has no whole-vault export; record important entries elsewhere first. Afterwards you join with the server vault's master password.</value>
+  </data>
+  <data name="VaultSync.Foreign.ConfirmDestroy" xml:space="preserve">
+    <value>I confirm destroying the local vault (irreversible)</value>
+  </data>
+  <data name="VaultSync.Foreign.DestroyJoin" xml:space="preserve">
+    <value>Destroy local and join server vault</value>
+  </data>
+  <data name="VaultSync.Foreign.ServerPassword" xml:space="preserve">
+    <value>Server vault master password</value>
+  </data>
+  <data name="VaultSync.MetaConflict.Title" xml:space="preserve">
+    <value>Master password conflict</value>
+  </data>
+  <data name="VaultSync.MetaConflict.Hint" xml:space="preserve">
+    <value>Multiple devices changed the master password at the same time. Choose which one survives; other devices will need the chosen password at next unlock.</value>
+  </data>
+  <data name="VaultSync.MetaConflict.KeepMine" xml:space="preserve">
+    <value>Keep this device's master password</value>
+  </data>
+  <data name="VaultSync.MetaConflict.KeepTheirs" xml:space="preserve">
+    <value>Adopt the other device's master password</value>
+  </data>
+  <data name="VaultSync.DeviceCollision.Reset" xml:space="preserve">
+    <value>Reset device identity and retry</value>
+  </data>
+  <data name="VaultSync.Join.Title" xml:space="preserve">
+    <value>Join an existing vault from the server</value>
+  </data>
+  <data name="VaultSync.Join.Hint" xml:space="preserve">
+    <value>A vault already exists on the server. Enter its master password to join on this device and pull all entries; a forgotten master password cannot be recovered — the server copy cannot be opened either. Note: a brand-new device has no local record to compare against, so if the server was rolled back to an old snapshot this device cannot detect it and will join that old state.</value>
+  </data>
+  <data name="VaultSync.Join.Button" xml:space="preserve">
+    <value>Join server vault</value>
+  </data>
+  <data name="VaultSync.Join.Candidate" xml:space="preserve">
+    <value>Master-password version (updated {0})</value>
+  </data>
+  <data name="VaultSync.Join.ChooseCandidate" xml:space="preserve">
+    <value>Join with this version</value>
+  </data>
+  <data name="VaultSync.Disclosure.FreshDeviceRollback" xml:space="preserve">
+    <value>Rollback detection has a boundary: a device that has synced before can detect the server snapshot being rolled back to an older version, but a brand-new device joining for the first time has no local record to compare against. If the server was rolled back to an old snapshot (for example restored from an old backup), the new device cannot detect it and will join that old state. Complete new-device joins while the server state is trusted.</value>
+  </data>
+  <data name="VaultSync.Error.LocalChanged" xml:space="preserve">
+    <value>The local vault kept changing during sync, so this round was aborted to avoid overwriting your edits; local data is fully preserved. Sync again in a moment.</value>
+  </data>
+  <data name="VaultSync.Foreign.LocalPassword" xml:space="preserve">
+    <value>This device's vault master password (re-enter to confirm destruction)</value>
+  </data>
 </root>

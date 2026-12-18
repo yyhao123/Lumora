@@ -36,4 +36,20 @@ public interface IPasswordVaultRepository
 
     /// <summary>Marks an entry deleted (soft delete; the blob row is kept, mirroring diary entries).</summary>
     Task SoftDeleteEntryAsync(Guid id, DateTimeOffset deletedAt, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ALL entry records including soft-deleted ones (vault sync
+    /// baseline / tombstone reconciliation). Default falls back to
+    /// live entries for test doubles.
+    /// </summary>
+    Task<IReadOnlyList<PasswordEntryRecord>> ListAllEntriesAsync(
+        CancellationToken cancellationToken = default) =>
+        ListEntriesAsync(cancellationToken);
+
+    /// <summary>
+    /// Destroys the local vault: every entry row and the meta row.
+    /// Only the explicit destroy-local-and-join flow calls this.
+    /// </summary>
+    Task DestroyVaultAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Vault destruction is not supported by this repository.");
 }

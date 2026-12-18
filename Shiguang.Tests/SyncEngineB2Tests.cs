@@ -180,7 +180,7 @@ public sealed class SyncEngineB2Tests
             var path = Path.Combine(directory, "shiguang.db");
             await DatabaseMigrator.EnsureMigratedAsync(path);
             await DatabaseMigrator.EnsureMigratedAsync(path); // idempotent
-            Assert.Equal(15, DatabaseMigrator.CurrentVersion);
+            Assert.Equal(16, DatabaseMigrator.CurrentVersion);
 
             await using var connection = new SqliteConnection(
                 new SqliteConnectionStringBuilder { DataSource = path }.ToString());
@@ -198,7 +198,7 @@ public sealed class SyncEngineB2Tests
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='IX_DiaryAttachments_ContentHash';";
             Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
             command.CommandText = "PRAGMA user_version;";
-            Assert.Equal(15, Convert.ToInt32(await command.ExecuteScalarAsync()));
+            Assert.Equal(16, Convert.ToInt32(await command.ExecuteScalarAsync()));
         }
         finally
         {

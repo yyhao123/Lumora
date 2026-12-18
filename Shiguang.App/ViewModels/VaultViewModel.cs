@@ -7,6 +7,7 @@ using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 using Shiguang.Core.Ssh;
+using Shiguang.App.Services;
 using Shiguang.Core.Vault;
 
 namespace Shiguang.App.ViewModels;
@@ -57,6 +58,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
     private readonly IVaultSession _session;
     private readonly IPasswordVaultRepository _repository;
     private readonly ISecureClipboardService _clipboard;
+    private readonly VaultSyncCoordinator? _syncCoordinator;
     private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
 
     private readonly List<VaultEntryItemViewModel> _allEntries = [];
@@ -184,13 +186,20 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
         IVaultSession session,
         IPasswordVaultRepository repository,
         ISecureClipboardService clipboard,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        VaultSyncCoordinator? syncCoordinator = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _session = session;
         _repository = repository;
         _clipboard = clipboard;
+        _syncCoordinator = syncCoordinator;
         _session.StateChanged += OnSessionStateChanged;
+        if (_syncCoordinator is not null)
+        {
+            _syncCoordinator.StateChanged += OnSyncCoordinatorStateChanged;
+            _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
+        }
     }
 
     public string ErrorMessage => _errorKey is null
@@ -433,6 +442,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
         }
 
         RefreshEntryCard();
+        await RefreshSyncStateAsync();
     }
 
     /// <summary>Runs <paramref name="action"/> on the captured UI
@@ -504,6 +514,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
 
                 // A search keyword can mirror an entry title/username.
                 SearchText = string.Empty;
+                WipeSyncUiState();
                 SetError(null);
                 IsBusy = false;
 
@@ -660,6 +671,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
             ChangeNewPassword = string.Empty;
             ChangeNewPasswordConfirm = string.Empty;
             Page = VaultPage.List;
+            _syncCoordinator?.NotifyVaultChanged();
             ToastRequested?.Invoke(Localizer.GetString("Vault.MasterChanged"));
         }
         finally
@@ -669,8 +681,15 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void Lock()
+    private async Task LockAsync()
     {
+        // Best-effort publish before locking; bounded inside the
+        // coordinator so it never blocks the lock itself.
+        if (_syncCoordinator is not null)
+        {
+            await _syncCoordinator.PublishBeforeLockAsync();
+        }
+
         _session.Lock(); // StateChanged handler resets pages and data.
     }
 
@@ -890,6 +909,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
         ApplyFilter();
         RefreshEntryCard();
         Page = VaultPage.List;
+        _syncCoordinator?.NotifyVaultChanged();
         ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Deleted"));
     }
 
@@ -916,6 +936,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
             UpdatedAt = now,
         };
         await _repository.SaveEntryAsync(record);
+        _syncCoordinator?.NotifyVaultChanged();
     }
 
     // ---- Edit ----
@@ -1008,6 +1029,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
         ApplyFilter();
         RefreshEntryCard();
         Page = VaultPage.Detail;
+        _syncCoordinator?.NotifyVaultChanged();
         ToastRequested?.Invoke(Localizer.GetString("Shell.Status.Saved"));
     }
 

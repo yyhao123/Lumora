@@ -3484,6 +3484,60 @@
                          Foreground="{DynamicResource SgTextMuted}"
                          FontSize="12"
                          TextWrapping="Wrap" />
+              <!-- Vault WebDAV sync P1: join existing server vault -->
+              <Border IsVisible="{Binding Vault.JoinAvailable}"
+                      Background="{DynamicResource SgSurface}"
+                      CornerRadius="12" Padding="12">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="{localize:Loc VaultSync.Join.Title}"
+                             FontSize="15" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SgTextPrimary}" />
+                  <TextBlock Text="{localize:Loc VaultSync.Join.Hint}"
+                             FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource SgTextMuted}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox Text="{Binding Vault.JoinPassword}"
+                             PasswordChar="●"
+                             RevealPassword="{Binding Vault.ShowJoinPassword}"
+                             PlaceholderText="{localize:Loc Vault.MasterPlaceholder}"
+                             Background="{DynamicResource SgControlBackground}"
+                             CornerRadius="8" Padding="12,10" />
+                    <CheckBox Grid.Column="1"
+                              Content="{localize:Loc Vault.Show}"
+                              IsChecked="{Binding Vault.ShowJoinPassword}"
+                              Margin="10,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
+                  <TextBlock Text="{Binding Vault.SyncErrorText}"
+                             FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource SgDanger}" />
+                  <Button Content="{localize:Loc VaultSync.Join.Button}"
+                          Command="{Binding Vault.JoinFromServerCommand}"
+                          Background="{DynamicResource SgAccent}"
+                          Foreground="{DynamicResource SgOnAccent}"
+                          FontWeight="SemiBold"
+                          CornerRadius="8" Padding="0,12"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center" />
+                  <ItemsControl ItemsSource="{Binding Vault.JoinMetaCandidates}"
+                                IsVisible="{Binding Vault.HasJoinMetaCandidates}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:VaultSyncMetaCandidateItem">
+                        <StackPanel Spacing="6" Margin="0,0,0,8">
+                          <TextBlock Text="{Binding Label}" FontSize="12"
+                                     Foreground="{DynamicResource SgTextMuted}" />
+                          <Button Content="{localize:Loc VaultSync.Join.ChooseCandidate}"
+                                  Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.JoinWithCandidateCommand}"
+                                  CommandParameter="{Binding}"
+                                  Background="{DynamicResource SgControlBackground}"
+                                  Foreground="{DynamicResource SgTextPrimary}"
+                                  CornerRadius="8" Padding="12,8"
+                                  HorizontalAlignment="Left" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </ScrollViewer>
 
@@ -3730,6 +3784,254 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                </StackPanel>
+                <!-- Vault WebDAV sync P1 panel (self-contained block;
+                     move into VaultView.axaml when PR #51 lands). -->
+                <StackPanel Margin="16,14,16,6" Spacing="10">
+                  <TextBlock Text="{localize:Loc VaultSync.Title}"
+                             FontSize="13" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SgTextMuted}" />
+                  <TextBlock Text="{Binding Vault.SyncStatusText}"
+                             FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource SgTextMuted}" />
+                  <TextBlock Text="{Binding Vault.SyncErrorText}"
+                             FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource SgDanger}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="{localize:Loc VaultSync.Enable}"
+                            Command="{Binding Vault.OpenEnableSyncCommand}"
+                            IsVisible="{Binding !Vault.SyncEnabled}"
+                            Background="{DynamicResource SgControlBackground}"
+                            Foreground="{DynamicResource SgTextPrimary}"
+                            CornerRadius="999" Padding="14,6" />
+                    <Button Content="{localize:Loc VaultSync.SyncNow}"
+                            Command="{Binding Vault.SyncNowManualCommand}"
+                            IsVisible="{Binding Vault.SyncEnabled}"
+                            Background="{DynamicResource SgControlBackground}"
+                            Foreground="{DynamicResource SgTextPrimary}"
+                            CornerRadius="999" Padding="14,6" />
+                    <Button Content="{localize:Loc VaultSync.Disable}"
+                            Command="{Binding Vault.DisableSyncCommand}"
+                            IsVisible="{Binding Vault.SyncEnabled}"
+                            Background="{DynamicResource SgControlBackground}"
+                            Foreground="{DynamicResource SgTextMuted}"
+                            CornerRadius="999" Padding="14,6" />
+                  </StackPanel>
+
+                  <!-- Enable: disclosure + re-enter master password -->
+                  <Border IsVisible="{Binding Vault.ShowEnableSyncPanel}"
+                          Background="{DynamicResource SgSurface}"
+                          CornerRadius="12" Padding="12">
+                    <StackPanel Spacing="10">
+                      <TextBlock Text="{localize:Loc VaultSync.EnableHint}"
+                                 FontSize="12" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SgTextPrimary}" />
+                      <ItemsControl ItemsSource="{Binding Vault.SyncDisclosureLines}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" FontSize="12"
+                                       TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Foreground="{DynamicResource SgTextMuted}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Text="{Binding Vault.EnableSyncPassword}"
+                                 PasswordChar="●"
+                                 RevealPassword="{Binding Vault.ShowEnableSyncPassword}"
+                                 PlaceholderText="{localize:Loc Vault.MasterPlaceholder}"
+                                 Background="{DynamicResource SgControlBackground}"
+                                 CornerRadius="8" Padding="12,10" />
+                        <CheckBox Grid.Column="1"
+                                  Content="{localize:Loc Vault.Show}"
+                                  IsChecked="{Binding Vault.ShowEnableSyncPassword}"
+                                  Margin="10,0,0,0" VerticalAlignment="Center" />
+                      </Grid>
+                      <TextBlock Text="{localize:Loc VaultSync.WeakWarning}"
+                                 IsVisible="{Binding Vault.EnableSyncWeakWarning}"
+                                 FontSize="12" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SgDanger}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="{localize:Loc VaultSync.ConfirmEnable}"
+                                Command="{Binding Vault.ConfirmEnableSyncCommand}"
+                                Background="{DynamicResource SgAccent}"
+                                Foreground="{DynamicResource SgOnAccent}"
+                                FontWeight="SemiBold"
+                                CornerRadius="8" Padding="14,8" />
+                        <Button Content="{localize:Loc VaultSync.Cancel}"
+                                Command="{Binding Vault.CancelEnableSyncCommand}"
+                                Background="{DynamicResource SgControlBackground}"
+                                Foreground="{DynamicResource SgTextMuted}"
+                                CornerRadius="8" Padding="14,8" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Foreign vault: keep local or destroy-and-join -->
+                  <Border IsVisible="{Binding Vault.ShowForeignVaultPanel}"
+                          Background="{DynamicResource SgSurface}"
+                          CornerRadius="12" Padding="12">
+                    <StackPanel Spacing="10">
+                      <TextBlock Text="{localize:Loc VaultSync.Foreign.Title}"
+                                 FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource SgDanger}" />
+                      <TextBlock Text="{localize:Loc VaultSync.Foreign.Hint}"
+                                 FontSize="12" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SgTextMuted}" />
+                      <Button Content="{localize:Loc VaultSync.Foreign.KeepLocal}"
+                              Command="{Binding Vault.KeepLocalOnlyCommand}"
+                              Background="{DynamicResource SgControlBackground}"
+                              Foreground="{DynamicResource SgTextPrimary}"
+                              CornerRadius="8" Padding="14,8"
+                              HorizontalAlignment="Left" />
+                      <TextBlock Text="{localize:Loc VaultSync.Foreign.DestroyHint}"
+                                 FontSize="12" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SgDanger}" />
+                      <CheckBox Content="{localize:Loc VaultSync.Foreign.ConfirmDestroy}"
+                                IsChecked="{Binding Vault.ConfirmDestroyLocal}" />
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Text="{Binding Vault.DestroyJoinPassword}"
+                                 PasswordChar="●"
+                                 RevealPassword="{Binding Vault.ShowDestroyJoinPassword}"
+                                 PlaceholderText="{localize:Loc VaultSync.Foreign.ServerPassword}"
+                                 Background="{DynamicResource SgControlBackground}"
+                                 CornerRadius="8" Padding="12,10" />
+                        <CheckBox Grid.Column="1"
+                                  Content="{localize:Loc Vault.Show}"
+                                  IsChecked="{Binding Vault.ShowDestroyJoinPassword}"
+                                  Margin="10,0,0,0" VerticalAlignment="Center" />
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Text="{Binding Vault.DestroyLocalPassword}"
+                                 PasswordChar="●"
+                                 RevealPassword="{Binding Vault.ShowDestroyLocalPassword}"
+                                 PlaceholderText="{localize:Loc VaultSync.Foreign.LocalPassword}"
+                                 Background="{DynamicResource SgControlBackground}"
+                                 CornerRadius="8" Padding="12,10" />
+                        <CheckBox Grid.Column="1"
+                                  Content="{localize:Loc Vault.Show}"
+                                  IsChecked="{Binding Vault.ShowDestroyLocalPassword}"
+                                  Margin="10,0,0,0" VerticalAlignment="Center" />
+                      </Grid>
+                      <Button Content="{localize:Loc VaultSync.Foreign.DestroyJoin}"
+                              Command="{Binding Vault.DestroyLocalAndJoinCommand}"
+                              IsEnabled="{Binding Vault.ConfirmDestroyLocal}"
+                              Background="{DynamicResource SgDanger}"
+                              Foreground="{DynamicResource SgOnAccent}"
+                              FontWeight="SemiBold"
+                              CornerRadius="8" Padding="14,8"
+                              HorizontalAlignment="Left" />
+                      <!-- Ambiguous server meta: explicit candidate choice (M5) -->
+                      <StackPanel IsVisible="{Binding Vault.HasDestroyMetaCandidates}"
+                                  Spacing="8">
+                        <TextBlock Text="{localize:Loc VaultSync.Join.ChooseCandidate}"
+                                   FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SgTextMuted}" />
+                        <ItemsControl ItemsSource="{Binding Vault.DestroyMetaCandidates}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:VaultSyncMetaCandidateItem">
+                              <StackPanel Spacing="6" Margin="0,0,0,8">
+                                <TextBlock Text="{Binding Label}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource SgTextPrimary}" />
+                                <Button Content="{localize:Loc VaultSync.Foreign.DestroyJoin}"
+                                        Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.DestroyWithCandidateCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.ConfirmDestroyLocal}"
+                                        Background="{DynamicResource SgDanger}"
+                                        Foreground="{DynamicResource SgOnAccent}"
+                                        CornerRadius="8" Padding="12,8"
+                                        HorizontalAlignment="Left" />
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Concurrent master-password change adjudication -->
+                  <Border IsVisible="{Binding Vault.MetaConflictVisible}"
+                          Background="{DynamicResource SgSurface}"
+                          CornerRadius="12" Padding="12">
+                    <StackPanel Spacing="10">
+                      <TextBlock Text="{localize:Loc VaultSync.MetaConflict.Title}"
+                                 FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource SgDanger}" />
+                      <TextBlock Text="{localize:Loc VaultSync.MetaConflict.Hint}"
+                                 FontSize="12" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SgTextMuted}" />
+                      <ItemsControl ItemsSource="{Binding Vault.MetaConflictCandidates}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:VaultSyncMetaCandidateItem">
+                            <Button Content="{Binding Label}"
+                                    Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.ResolveMetaCandidateCommand}"
+                                    CommandParameter="{Binding}"
+                                    Background="{DynamicResource SgControlBackground}"
+                                    Foreground="{DynamicResource SgTextPrimary}"
+                                    CornerRadius="8" Padding="12,8"
+                                    Margin="0,0,0,8"
+                                    HorizontalAlignment="Left" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+
+                  <Button Content="{localize:Loc VaultSync.DeviceCollision.Reset}"
+                          Command="{Binding Vault.ResetDeviceIdentityCommand}"
+                          IsVisible="{Binding Vault.DeviceCollisionVisible}"
+                          Background="{DynamicResource SgControlBackground}"
+                          Foreground="{DynamicResource SgTextPrimary}"
+                          CornerRadius="8" Padding="14,8"
+                          HorizontalAlignment="Left" />
+
+                  <!-- Conflict inbox -->
+                  <StackPanel IsVisible="{Binding Vault.HasSyncConflicts}" Spacing="8">
+                    <TextBlock Text="{localize:Loc VaultSync.Conflict.Title}"
+                               FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource SgDanger}" />
+                    <ItemsControl ItemsSource="{Binding Vault.SyncConflicts}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:VaultSyncConflictItem">
+                          <Border Background="{DynamicResource SgSurface}"
+                                  CornerRadius="12" Padding="12" Margin="0,0,0,8">
+                            <StackPanel Spacing="8">
+                              <TextBlock Text="{Binding Title}"
+                                         FontSize="14" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource SgTextPrimary}" />
+                              <TextBlock Text="{Binding Description}"
+                                         FontSize="12" TextWrapping="Wrap"
+                                         Foreground="{DynamicResource SgTextMuted}" />
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="{localize:Loc VaultSync.Conflict.KeepCurrent}"
+                                        Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.ResolveConflictKeepWinnerCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsVisible="{Binding !IsDeleteVsEdit}"
+                                        Background="{DynamicResource SgControlBackground}"
+                                        Foreground="{DynamicResource SgTextPrimary}"
+                                        CornerRadius="8" Padding="12,8" />
+                                <Button Content="{localize:Loc VaultSync.Conflict.Dismiss}"
+                                        Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.ResolveConflictKeepWinnerCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsVisible="{Binding IsDeleteVsEdit}"
+                                        Background="{DynamicResource SgControlBackground}"
+                                        Foreground="{DynamicResource SgTextPrimary}"
+                                        CornerRadius="8" Padding="12,8" />
+                                <Button Content="{localize:Loc VaultSync.Conflict.UseCopy}"
+                                        Command="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Vault.ResolveConflictKeepLoserCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsVisible="{Binding !IsDeleteVsEdit}"
+                                        Background="{DynamicResource SgAccent}"
+                                        Foreground="{DynamicResource SgOnAccent}"
+                                        CornerRadius="8" Padding="12,8" />
+                              </StackPanel>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
                 </StackPanel>
               </StackPanel>
             </ScrollViewer>
