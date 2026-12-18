@@ -304,11 +304,11 @@
                       VerticalAlignment="Center">
             <ComboBox Classes="quiet"
                       Width="72"
-                      SelectedItem="{Binding SelectedFontFamily}"
+                      SelectedItem="{Binding SelectedFontFamily, Mode=TwoWay}"
                       ItemsSource="{Binding FontFamilies}" />
             <ComboBox Classes="quiet"
                       Width="46"
-                      SelectedItem="{Binding SelectedFontSize}"
+                      SelectedItem="{Binding SelectedFontSize, Mode=TwoWay}"
                       ItemsSource="{Binding FontSizes}" />
             <Border Width="1"
                     Margin="3,4"

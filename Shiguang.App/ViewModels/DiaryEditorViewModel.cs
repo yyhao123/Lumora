@@ -730,12 +730,12 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     partial void OnSelectedFontFamilyChanged(string value)
     {
-        PersistFontSettings();
+        PersistFontSetting(SettingKeys.EditorFontFamily, value);
     }
 
     partial void OnSelectedFontSizeChanged(int value)
     {
-        PersistFontSettings();
+        PersistFontSetting(SettingKeys.EditorFontSize, value);
     }
 
     // Entry metadata pickers (category / mood / weather / pin / favorite):
@@ -827,38 +827,55 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
     private async void OnSettingsChanged(object? sender, string key)
     {
-        // Font settings are written by this view-model too; reloading the same
-        // values is a no-op because ObservableProperty only fires on change.
-        if (key is SettingKeys.EditorFontFamily or SettingKeys.EditorFontSize
-            or SettingKeys.AutoSaveEnabled or SettingKeys.AutoSaveIntervalSeconds)
+        // Reload ONLY the key that changed. Reloading the whole set
+        // here reverted the user's pick (2026-12-17 report: the
+        // font-size selector did nothing): the old pair write
+        // persisted family first, its SettingsChanged reload read
+        // the not-yet-written old size back over the new pick, and
+        // the pair write then stored the reverted value.
+        if (key is not (SettingKeys.EditorFontFamily or SettingKeys.EditorFontSize
+            or SettingKeys.AutoSaveEnabled or SettingKeys.AutoSaveIntervalSeconds))
         {
-            var wasLoading = _isLoadingSettings;
-            _isLoadingSettings = true;
-            try
+            return;
+        }
+
+        var wasLoading = _isLoadingSettings;
+        _isLoadingSettings = true;
+        try
+        {
+            switch (key)
             {
-                await LoadSettingsAsync();
+                case SettingKeys.EditorFontFamily:
+                    SelectedFontFamily = await _settingsService.GetAsync(SettingKeys.EditorFontFamily, SettingKeys.DefaultEditorFontFamily);
+                    break;
+                case SettingKeys.EditorFontSize:
+                    SelectedFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
+                    break;
+                case SettingKeys.AutoSaveEnabled:
+                    AutoSaveEnabled = await _settingsService.GetAsync(SettingKeys.AutoSaveEnabled, SettingKeys.DefaultAutoSaveEnabled);
+                    break;
+                case SettingKeys.AutoSaveIntervalSeconds:
+                    AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
+                    break;
             }
-            finally
-            {
-                _isLoadingSettings = wasLoading;
-            }
+        }
+        finally
+        {
+            _isLoadingSettings = wasLoading;
         }
     }
 
-    private void PersistFontSettings()
+    private void PersistFontSetting<T>(string key, T value)
     {
         if (_isLoadingSettings)
         {
             return;
         }
 
-        _ = PersistFontSettingsAsync();
-    }
-
-    private async Task PersistFontSettingsAsync()
-    {
-        await _settingsService.SetAsync(SettingKeys.EditorFontFamily, SelectedFontFamily);
-        await _settingsService.SetAsync(SettingKeys.EditorFontSize, SelectedFontSize);
+        // Write only the key that changed, capturing the picked
+        // value now — never re-read the property after an await,
+        // where a settings reload may have moved it.
+        _ = _settingsService.SetAsync(key, value);
     }
 
     public async Task<EditorImageInsertResult?> SavePastedImageAsync(string dataUrl, CancellationToken cancellationToken = default)

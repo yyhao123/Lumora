@@ -16,14 +16,14 @@
         <TextBlock Text="{localize:Loc Settings.EditorFontFamily}" Opacity="0.8" />
         <ComboBox HorizontalAlignment="Stretch"
                   ItemsSource="{Binding FontFamilies}"
-                  SelectedItem="{Binding EditorFontFamily}" />
+                  SelectedItem="{Binding EditorFontFamily, Mode=TwoWay}" />
       </StackPanel>
 
       <StackPanel Spacing="4">
         <TextBlock Text="{localize:Loc Settings.EditorFontSize}" Opacity="0.8" />
         <ComboBox HorizontalAlignment="Stretch"
                   ItemsSource="{Binding FontSizes}"
-                  SelectedItem="{Binding EditorFontSize}" />
+                  SelectedItem="{Binding EditorFontSize, Mode=TwoWay}" />
       </StackPanel>
 
       <CheckBox Content="{localize:Loc Settings.AutoSave}"
