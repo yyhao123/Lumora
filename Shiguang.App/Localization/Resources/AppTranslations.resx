@@ -1802,9 +1802,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="About.Website.Soon" xml:space="preserve">
     <value>官网即将上线，敬请期待</value>
   </data>
-  <data name="About.Weibo.Soon" xml:space="preserve">
-    <value>官方微博即将上线，敬请期待</value>
-  </data>
   <data name="About.Feedback.NoMail" xml:space="preserve">
     <value>没有找到可用的邮件应用。你也可以手动发邮件到我们的客服邮箱：</value>
   </data>

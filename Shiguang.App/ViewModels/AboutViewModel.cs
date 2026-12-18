@@ -25,9 +25,8 @@ public enum AboutSection
 /// to something real: the version is read at runtime through
 /// <see cref="IAppVersionService"/> (never a written-down string), the
 /// changelog / FAQ / privacy / license pages render embedded offline
-/// content, feedback composes a real email, and the 官网 / 微博 rows are
-/// the user's ruled placeholders — honest "coming soon" taps until the
-/// addresses land in <see cref="AboutLinks"/>.
+/// content, feedback composes a real email, and the 官网 / 微博 rows open
+/// the real addresses in <see cref="AboutLinks"/> in the browser.
 /// </summary>
 public sealed partial class AboutViewModel : LocalizedViewModelBase
 {
@@ -217,13 +216,7 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task OpenWeiboAsync()
     {
-        if (AboutLinks.OfficialWeiboUrl is { Length: > 0 } url)
-        {
-            await _linkService.OpenUrlAsync(url);
-            return;
-        }
-
-        ShowMessage("About.Weibo", "About.Weibo.Soon");
+        await _linkService.OpenUrlAsync(AboutLinks.OfficialWeiboUrl);
     }
 
     // ---- Feedback ----

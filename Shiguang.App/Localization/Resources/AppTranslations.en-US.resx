@@ -1802,9 +1802,6 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   <data name="About.Website.Soon" xml:space="preserve">
     <value>The website is coming soon.</value>
   </data>
-  <data name="About.Weibo.Soon" xml:space="preserve">
-    <value>The official Weibo account is coming soon.</value>
-  </data>
   <data name="About.Feedback.NoMail" xml:space="preserve">
     <value>No mail app is available. You can also write to our support address:</value>
   </data>
