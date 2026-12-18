@@ -263,6 +263,14 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
             case VditorBridgeMessages.VditorSelectionChanged:
                 TableStateChanged?.Invoke(this, message.InTable);
                 break;
+
+            case VditorBridgeMessages.VditorAttachmentOpen:
+                if (_isActive() && !string.IsNullOrWhiteSpace(message.Href))
+                {
+                    await viewModel.OpenAttachmentByPathAsync(message.Href);
+                }
+
+                break;
         }
     }
 

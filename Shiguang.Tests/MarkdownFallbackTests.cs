@@ -6,11 +6,10 @@ using Shiguang.Infrastructure.Data;
 namespace Shiguang.Tests;
 
 /// <summary>
-/// The mode-model corrections of the MDLive fallback: empty entries
-/// switch mode without the degradation prompt, blank creation can
-/// pick Markdown and remembers the choice, and the native surface's
-/// source (the MarkdownSource property the TextBox binds to) saves
-/// byte-for-byte through the existing path.
+/// Markdown-unique model: wysiwyg ↔ source is a view switch over
+/// the same stored Markdown (never a conversion, never dirty),
+/// legacy rich-text entries have no source view, and blank
+/// creation is always Markdown — no format choice anywhere.
 /// </summary>
 public sealed class MarkdownFallbackTests
 {
@@ -26,45 +25,38 @@ public sealed class MarkdownFallbackTests
     }
 
     [Fact]
-    public void EmptyRichEntry_SwitchesToMarkdown_WithoutPrompt()
-    {
-        var editor = CreateEditor(new FakeDiaryRepository());
-        editor.LoadEntry(new DiaryEntry { Title = "t", Content = "<p><br></p>" });
-
-        editor.RequestModeSwitch(toMarkdown: true);
-
-        Assert.False(editor.IsModeSwitchPromptOpen);
-        Assert.True(editor.IsMarkdownMode);
-        Assert.Equal(string.Empty, editor.MarkdownSource);
-    }
-
-    [Fact]
-    public void EmptyMarkdownEntry_SwitchesToRich_WithoutPrompt()
+    public void SourceViewToggle_IsViewOnly_NeverDirties()
     {
         var editor = CreateEditor(new FakeDiaryRepository());
         editor.LoadEntry(new DiaryEntry
         {
             Title = "t",
-            Content = "  \n",
+            Content = "# 标题\n\n正文 **加粗**\n",
             EditorMode = EntryEditorMode.Markdown,
         });
 
-        editor.RequestModeSwitch(toMarkdown: false);
+        editor.ToggleSourceViewCommand.Execute(null);
+        Assert.True(editor.IsSourceView);
+        Assert.False(editor.IsDirty);
+        Assert.Equal("# 标题\n\n正文 **加粗**\n", editor.MarkdownSource);
 
-        Assert.False(editor.IsModeSwitchPromptOpen);
-        Assert.False(editor.IsMarkdownMode);
+        editor.ToggleSourceViewCommand.Execute(null);
+        Assert.False(editor.IsSourceView);
+        Assert.False(editor.IsDirty);
+        Assert.Equal("# 标题\n\n正文 **加粗**\n", editor.MarkdownSource);
     }
 
     [Fact]
-    public void NonEmptyRichEntry_StillRequiresConfirmation()
+    public void LegacyRichEntry_HasNoSourceView_AndStaysRichUntilEditedSave()
     {
         var editor = CreateEditor(new FakeDiaryRepository());
         editor.LoadEntry(new DiaryEntry { Title = "t", Content = "<p>有正文</p>" });
 
-        editor.RequestModeSwitch(toMarkdown: true);
-
-        Assert.True(editor.IsModeSwitchPromptOpen);
+        Assert.True(editor.IsLegacyRichText);
+        editor.ToggleSourceViewCommand.Execute(null);
+        Assert.False(editor.IsSourceView);
         Assert.False(editor.IsMarkdownMode);
+        Assert.False(editor.IsConversionBannerVisible);
     }
 
     [Fact]
@@ -90,10 +82,9 @@ public sealed class MarkdownFallbackTests
     }
 
     [Fact]
-    public async Task Session_BlankCreation_UsesChosenMode_AndPersistsChoice()
+    public async Task Session_BlankCreation_IsAlwaysMarkdown()
     {
         var repository = new FakeDiaryRepository();
-        var settings = new FakeSettingsService();
         var editor = CreateEditor(repository);
         var session = new MobileEditorSessionViewModel(
             editor,
@@ -103,17 +94,9 @@ public sealed class MarkdownFallbackTests
             new MobileCardActionsViewModel(
                 repository, new FakeTagRepository(),
                 new RecordingShareService(), new RecordingClipboardService()),
-            settingsService: settings);
+            settingsService: new FakeSettingsService());
 
-        session.SelectNewEntryMarkdownCommand.Execute(null);
-        Assert.True(session.NewEntryUsesMarkdown);
-        Assert.Equal(
-            nameof(EntryEditorMode.Markdown),
-            await settings.GetAsync(SettingKeys.NewEntryEditorMode, string.Empty));
-
-        await session.CreateEntryForDateAsync(
-            new DateOnly(2026, 12, 8), null,
-            session.NewEntryUsesMarkdown ? EntryEditorMode.Markdown : EntryEditorMode.RichText);
+        await session.CreateEntryForDateAsync(new DateOnly(2026, 12, 8));
 
         Assert.True(session.IsEditorOpen);
         Assert.True(editor.IsMarkdownMode);
@@ -122,11 +105,9 @@ public sealed class MarkdownFallbackTests
     }
 
     [Fact]
-    public async Task Session_TemplateSheet_RemembersLastModeChoice()
+    public async Task Session_TemplateSheet_OpensWithoutFormatChoice()
     {
         var repository = new FakeDiaryRepository();
-        var settings = new FakeSettingsService();
-        await settings.SetAsync(SettingKeys.NewEntryEditorMode, nameof(EntryEditorMode.Markdown));
         var editor = CreateEditor(repository);
         var session = new MobileEditorSessionViewModel(
             editor,
@@ -136,11 +117,10 @@ public sealed class MarkdownFallbackTests
             new MobileCardActionsViewModel(
                 repository, new FakeTagRepository(),
                 new RecordingShareService(), new RecordingClipboardService()),
-            settingsService: settings);
+            settingsService: new FakeSettingsService());
 
         await session.NewEntryCommand.ExecuteAsync(null);
 
         Assert.True(session.IsTemplateSheetOpen);
-        Assert.True(session.NewEntryUsesMarkdown);
     }
 }

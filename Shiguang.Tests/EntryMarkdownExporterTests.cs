@@ -58,7 +58,8 @@ public sealed class EntryMarkdownExporterTests
         Assert.Contains("---", markdown);
         Assert.Contains("- 甲", markdown);
         Assert.Contains("- 乙", markdown);
-        Assert.Contains("![图片](attachments/2026/pic.png)", markdown);
+        // Image alt text survives conversion now.
+        Assert.Contains("![x](attachments/2026/pic.png)", markdown);
     }
 
     [Fact]

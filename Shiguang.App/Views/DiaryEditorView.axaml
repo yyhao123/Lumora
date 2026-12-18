@@ -124,7 +124,7 @@
     </Style>
   </UserControl.Styles>
   <Grid x:Name="EditorLayoutRoot"
-        RowDefinitions="Auto,Auto,*"
+        RowDefinitions="Auto,Auto,Auto,*"
         IsEnabled="{Binding HasSelection}">
     <!-- Entry header (redesign): save state dot + date + meta on the
          left; mode segment, pin / favorite toggles and the "⋯" menu
@@ -158,20 +158,6 @@
                    FontSize="11.5"
                    Foreground="{DynamicResource SgTextWeak}" />
         <Border Grid.Column="3" />
-        <StackPanel Grid.Column="4"
-                    Orientation="Horizontal"
-                    VerticalAlignment="Center">
-            <Button Classes="mode-seg"
-                    Classes.active="{Binding !IsMarkdownMode}"
-                    Content="{localize:Loc Diary.Editor.RichText}"
-                    Tag="rich"
-                    Click="ModeSwitchButton_Click" />
-            <Button Classes="mode-seg"
-                    Classes.active="{Binding IsMarkdownMode}"
-                    Content="{localize:Loc Diary.Editor.Mode.Markdown}"
-                    Tag="md"
-                    Click="ModeSwitchButton_Click" />
-        </StackPanel>
         <Button Grid.Column="5"
                 Classes="head-toggle"
                 Classes.on="{Binding IsPinned}"
@@ -207,6 +193,19 @@
                         BorderThickness="0"
                         Content="{localize:Loc Diary.Editor.Reading}"
                         Click="ReadingButton_Click" />
+                <Button HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        IsVisible="{Binding IsMarkdownMode}"
+                        Content="{Binding SourceViewMenuText}"
+                        Command="{Binding ToggleSourceViewCommand}" />
+                <Button HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Content="{localize:Loc Diary.History.Title}"
+                        Command="{Binding OpenHistoryCommand}" />
                 <Button HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left"
                         Background="Transparent"
@@ -338,11 +337,52 @@
       </Grid>
     </Border>
 
+    <!-- Quiet conversion banner / post-conversion notice
+         (Markdown-unique model): inline, non-modal, never blocks
+         typing. The banner names the measured loss (or 无损)
+         before the converting save; the notice after it carries
+         the undo. -->
+    <Border Grid.Row="2"
+            MaxWidth="720"
+            HorizontalAlignment="Stretch"
+            Padding="24,4,16,4"
+            IsVisible="{Binding IsConversionBannerVisible}">
+      <TextBlock Text="{Binding ConversionBannerText}"
+                 TextWrapping="Wrap"
+                 FontSize="12"
+                 Foreground="{DynamicResource SgTextMuted}" />
+    </Border>
+    <Border Grid.Row="2"
+            MaxWidth="720"
+            HorizontalAlignment="Stretch"
+            Padding="24,4,16,4"
+            IsVisible="{Binding IsConvertedNoticeVisible}">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="{Binding ConvertedNoticeText}"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center"
+                   FontSize="12"
+                   Foreground="{DynamicResource SgTextMuted}" />
+        <Button Content="{localize:Loc Diary.Editor.Conversion.Undo}"
+                Command="{Binding UndoConversionCommand}"
+                Background="Transparent"
+                BorderThickness="0"
+                FontSize="12"
+                Foreground="{DynamicResource SgAccent}" />
+        <Button Content="{localize:Loc Common.Close}"
+                Command="{Binding DismissConvertedNoticeCommand}"
+                Background="Transparent"
+                BorderThickness="0"
+                FontSize="12"
+                Foreground="{DynamicResource SgTextMuted}" />
+      </StackPanel>
+    </Border>
+
     <!-- Writing-first paper: a boxless 720 column centred on a
          stage of the same colour (DesktopWritingLayout.PaperMaxWidth;
          the Vditor page insets to the same 720). No card, no shadow. -->
     <Border x:Name="StageBorder"
-            Grid.Row="2">
+            Grid.Row="3">
       <Border x:Name="PaperCard"
               MaxWidth="720"
               HorizontalAlignment="Stretch"
@@ -457,29 +497,20 @@
       </Border>
     </Border>
 
-    <!-- Mode-switch confirmation (Phase 2 package D): the prompt
-         carries the degradation notice; the conversion only runs
-         on confirm.
-         Layout contract (defect fix, MDLive B1): the card must stay
-         inside the viewport on ANY window size. The old card had a
-         fixed Width=440, which is wider than a phone viewport in
-         DIP (about 411 on the user's S23 Ultra at FHD+): centered,
-         it spilled off both edges, and the native WebView surface
-         (composited above Avalonia-rendered overlays on Android)
-         painted over the part that remained, leaving the prompt
-         unreadable and its buttons unreachable. The card is now
-         sized by MaxWidth + viewport margins instead of a fixed
-         width, the body scrolls inside the card, and the buttons
-         sit in a fixed row that is always on screen. While the
-         prompt is open the code-behind also hides the RichPane
-         (see ApplyModeSwitchPromptOverlayState). -->
+    <!-- History versions (Markdown-unique model): local snapshots
+         taken before lazy conversion / restore. Same layout
+         contract as the retired mode-switch prompt: MaxWidth +
+         viewport margins (never a fixed width wider than a phone),
+         the list scrolls inside the card, and the code-behind
+         hides the WebView panes while it is open (native
+         composition occlusion on Android). -->
     <Panel Grid.Row="0"
-           Grid.RowSpan="3"
+           Grid.RowSpan="4"
            Background="{DynamicResource SgScrim}"
-           IsVisible="{Binding IsModeSwitchPromptOpen}"
+           IsVisible="{Binding IsHistoryOpen}"
            ZIndex="10">
-      <Border MaxWidth="440"
-              MaxHeight="480"
+      <Border MaxWidth="520"
+              MaxHeight="560"
               Margin="24,32"
               VerticalAlignment="Center"
               HorizontalAlignment="Center"
@@ -488,23 +519,62 @@
               Background="{DynamicResource SgPanelBackground}"
               BorderBrush="{DynamicResource SgBorderStrong}"
               BorderThickness="1">
-        <Grid RowDefinitions="*,Auto">
-          <ScrollViewer Grid.Row="0"
+        <Grid RowDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
+            <TextBlock Text="{localize:Loc Diary.History.Title}"
+                       FontSize="15"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{localize:Loc Diary.History.Note}"
+                       TextWrapping="Wrap"
+                       FontSize="12"
+                       Foreground="{DynamicResource SgTextMuted}" />
+            <TextBlock Text="{Binding HistoryStatusText}"
+                       TextWrapping="Wrap"
+                       FontSize="12"
+                       Foreground="{DynamicResource SgTextMuted}" />
+          </StackPanel>
+          <ScrollViewer Grid.Row="1"
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
-            <TextBlock Text="{Binding ModeSwitchPromptText}"
-                       TextWrapping="Wrap"
-                       FontSize="13.5" />
+            <ItemsControl ItemsSource="{Binding HistoryItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:EntrySnapshotItemViewModel">
+                  <Border Padding="10,8"
+                          Margin="0,0,0,8"
+                          CornerRadius="8"
+                          BorderThickness="1"
+                          BorderBrush="{DynamicResource SgBorder}">
+                    <StackPanel Spacing="4">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding TimeText}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding ReasonText}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SgTextMuted}" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding PreviewText}"
+                                 TextWrapping="Wrap"
+                                 FontSize="12.5"
+                                 Foreground="{DynamicResource SgTextMuted}" />
+                      <Button Content="{localize:Loc Diary.History.Restore}"
+                              IsEnabled="{Binding CanRestore}"
+                              HorizontalAlignment="Right"
+                              Command="{Binding $parent[UserControl].DataContext.RestoreSnapshotCommand}"
+                              CommandParameter="{Binding}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
           </ScrollViewer>
-          <StackPanel Grid.Row="1"
+          <StackPanel Grid.Row="2"
                       Orientation="Horizontal"
                       HorizontalAlignment="Right"
                       Spacing="8"
-                      Margin="0,14,0,0">
-            <Button Content="{localize:Loc Common.Cancel}"
-                    Command="{Binding CancelModeSwitchCommand}" />
-            <Button Content="{localize:Loc Common.Confirm}"
-                    Command="{Binding ConfirmModeSwitchCommand}" />
+                      Margin="0,12,0,0">
+            <Button Content="{localize:Loc Common.Close}"
+                    Command="{Binding CloseHistoryCommand}" />
           </StackPanel>
         </Grid>
       </Border>

@@ -3,13 +3,16 @@ using Shiguang.App.ViewModels;
 namespace Shiguang.Tests;
 
 /// <summary>
-/// The template application flow (Phase 2 package B): creating an
-/// entry with template content seeds the entry's stored-format
-/// content, and the mobile new-entry sheet drives the same path.
+/// The template application flow: creating an entry with
+/// template content seeds a Markdown entry (legacy HTML template
+/// content converts on the way in), and the mobile new-entry
+/// sheet drives the same path.
 /// </summary>
 public sealed class TemplateFlowTests
 {
+    // A legacy HTML template: applied content lands as Markdown.
     private const string TemplateContent = "<h2>今日最重要的一件事</h2><p></p>";
+    private const string SeededMarkdown = "## 今日最重要的一件事";
 
     [Fact]
     public async Task CreateNewEntryAsync_WithTemplateContent_SeedsContent()
@@ -19,8 +22,8 @@ public sealed class TemplateFlowTests
 
         var entry = await list.CreateNewEntryAsync(TemplateContent);
 
-        Assert.Equal(TemplateContent, entry.Content);
-        Assert.Equal(TemplateContent, repository.Entries.Single().Content);
+        Assert.Equal(SeededMarkdown, entry.Content);
+        Assert.Equal(SeededMarkdown, repository.Entries.Single().Content);
     }
 
     [Fact]
@@ -51,7 +54,7 @@ public sealed class TemplateFlowTests
 
         Assert.False(session.IsTemplateSheetOpen);
         Assert.True(session.IsEditorOpen);
-        Assert.Equal(TemplateContent, repository.Entries.Single().Content);
+        Assert.Equal(SeededMarkdown, repository.Entries.Single().Content);
     }
 
     [Fact]

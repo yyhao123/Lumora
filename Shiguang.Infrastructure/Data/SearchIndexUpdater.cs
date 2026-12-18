@@ -67,9 +67,10 @@ internal static class SearchIndexUpdater
         string? mood = null;
         var encrypted = isEncrypted ?? false;
         var isLive = false;
+        var editorMode = Shiguang.Core.Entities.EntryEditorMode.RichText;
         await using (var select = connection.CreateCommand())
         {
-            select.CommandText = "SELECT Title, Content, Encryption, Mood, DeletedAt FROM DiaryEntries WHERE Id = $id;";
+            select.CommandText = "SELECT Title, Content, Encryption, Mood, DeletedAt, EditorMode FROM DiaryEntries WHERE Id = $id;";
             select.Parameters.AddWithValue("$id", entryId.ToString());
             await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -83,6 +84,7 @@ internal static class SearchIndexUpdater
                 encrypted = isEncrypted ?? reader.GetInt32(2) != 0;
                 mood = reader.IsDBNull(3) ? null : reader.GetString(3);
                 isLive = reader.IsDBNull(4);
+                editorMode = (Shiguang.Core.Entities.EntryEditorMode)reader.GetInt32(5);
             }
         }
 
@@ -125,7 +127,7 @@ internal static class SearchIndexUpdater
             """;
         insert.Parameters.AddWithValue("$entryId", entryId.ToString());
         insert.Parameters.AddWithValue("$title", title ?? string.Empty);
-        insert.Parameters.AddWithValue("$contentText", TextStatistics.ToPlainText(content));
+        insert.Parameters.AddWithValue("$contentText", TextStatistics.ToPlainText(content, editorMode));
         insert.Parameters.AddWithValue("$tagNames", string.Join(" ", tagNames));
         insert.Parameters.AddWithValue("$mood", mood ?? string.Empty);
         await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

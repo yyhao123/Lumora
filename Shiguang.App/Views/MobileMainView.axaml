@@ -1960,8 +1960,13 @@
               <TextBlock Text="{localize:Loc Mobile.Editor.Favorite}" />
             </Button>
             <Button Classes="meta-chip"
+                    IsVisible="{Binding Editor.DiaryEditor.IsMarkdownMode}"
                     Command="{Binding Editor.SwitchEditorModeCommand}">
               <TextBlock Text="{Binding Editor.ModeChipText}" />
+            </Button>
+            <Button Classes="meta-chip"
+                    Command="{Binding Editor.DiaryEditor.OpenHistoryCommand}">
+              <TextBlock Text="{localize:Loc Diary.History.Title}" />
             </Button>
           </StackPanel>
         </ScrollViewer>
@@ -2557,27 +2562,6 @@
                       Content="{localize:Loc Common.Close}"
                       Command="{Binding Editor.CloseTemplateSheetCommand}" />
             </Grid>
-            <!-- New-entry mode choice (MDLive fallback): governs
-                 BLANK creation only — template picks stay rich text.
-                 The choice is remembered across sessions. -->
-            <StackPanel Orientation="Horizontal"
-                        Spacing="8"
-                        Margin="0,2,0,2">
-              <TextBlock VerticalAlignment="Center"
-                         Text="{localize:Loc Mobile.Templates.NewEntryMode}"
-                         FontSize="13"
-                         Foreground="{DynamicResource SgTextMuted}" />
-              <Button Classes="meta-chip"
-                      Classes.on="{Binding Editor.NewEntryUsesRichText}"
-                      Command="{Binding Editor.SelectNewEntryRichTextCommand}">
-                <TextBlock Text="{localize:Loc Diary.Editor.RichText}" />
-              </Button>
-              <Button Classes="meta-chip"
-                      Classes.on="{Binding Editor.NewEntryUsesMarkdown}"
-                      Command="{Binding Editor.SelectNewEntryMarkdownCommand}">
-                <TextBlock Text="{localize:Loc Diary.Editor.Mode.Markdown}" />
-              </Button>
-            </StackPanel>
             <Button Classes="sheet-row"
                     Command="{Binding Editor.PickBlankTemplateCommand}">
               <TextBlock Text="{localize:Loc Templates.Blank}"

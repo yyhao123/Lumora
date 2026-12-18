@@ -223,18 +223,18 @@ public sealed class DocumentSurfaceContractTests
     }
 
     [HostedFact]
-    public void PromptOpen_HidesWebViewPanes_NativePaneStays()
+    public void HistoryOpen_HidesWebViewPanes_NativePaneStays()
     {
         RunSync(() =>
         {
-            // Vditor active: the prompt hides both WebView panes.
+            // Vditor active: the history panel hides both WebView panes.
             var (view, window, editor) = ShowEditor(
                 vditor: true, native: true, MarkdownEntry("# 长内容\n\n正文不少于一句。"));
             try
             {
-                editor.RequestModeSwitch(toMarkdown: false);
+                editor.OpenHistoryCommand.Execute(null);
                 PumpDispatcher(300);
-                Assert.True(editor.IsModeSwitchPromptOpen);
+                Assert.True(editor.IsHistoryOpen);
                 Assert.False(FindPane(view, "VditorPane").IsEffectivelyVisible);
                 Assert.False(FindPane(view, "RichPane").IsEffectivelyVisible);
             }
@@ -246,14 +246,14 @@ public sealed class DocumentSurfaceContractTests
             }
 
             // Native active: the pane is Avalonia-rendered, so the
-            // prompt draws above it and the pane stays visible.
+            // panel draws above it and the pane stays visible.
             (view, window, editor) = ShowEditor(
                 vditor: false, native: true, MarkdownEntry("# 长内容\n\n正文不少于一句。"));
             try
             {
-                editor.RequestModeSwitch(toMarkdown: false);
+                editor.OpenHistoryCommand.Execute(null);
                 PumpDispatcher(300);
-                Assert.True(editor.IsModeSwitchPromptOpen);
+                Assert.True(editor.IsHistoryOpen);
                 Assert.True(FindPane(view, "NativeMdPane").IsEffectivelyVisible);
                 var preview = view.GetVisualDescendants().OfType<NativeWebView>()
                     .Single(webView => webView.Name == "NativeMdPreviewWebView");

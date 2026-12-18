@@ -162,6 +162,10 @@ public static class AppBootstrapper
         services.AddSingleton<IEditorDocumentService, EditorDocumentService>();
         services.AddSingleton<IMarkdownRenderService, MarkdownRenderService>();
         services.AddSingleton<ITemplateService, SqliteTemplateService>();
+        // Local-only entry history snapshots (schema v17).
+        services.AddSingleton<SqliteEntrySnapshotRepository>();
+        services.AddSingleton<IEntrySnapshotRepository>(
+            provider => provider.GetRequiredService<SqliteEntrySnapshotRepository>());
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<ISettingsService, SqliteSettingsService>();
 
@@ -482,6 +486,9 @@ public static class AppBootstrapper
         // racing them.
         provider.GetRequiredService<SqliteDiaryRepository>().LockCoordinator =
             provider.GetRequiredService<IDiaryLockCoordinator>();
+        // Snapshot payloads seal under the same Diary Key.
+        provider.GetRequiredService<SqliteEntrySnapshotRepository>().EncryptionSession =
+            provider.GetRequiredService<IDiaryEncryptionSession>();
         // Phase 3 B5 wiring: plug the KDF calibration sink into the
         // session (registered above). One `diary-unlock:` line per
         // derivation, flushed to startup.log immediately — a kill
