@@ -9,9 +9,9 @@
     <Style Selector="Button.editor-tool">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="MinWidth" Value="27" />
+      <Setter Property="MinWidth" Value="24" />
       <Setter Property="MinHeight" Value="27" />
-      <Setter Property="Padding" Value="5,1" />
+      <Setter Property="Padding" Value="4,1" />
       <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
       <Setter Property="FontSize" Value="12.5" />
@@ -64,6 +64,18 @@
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Padding" Value="4,2" />
       <Setter Property="MinHeight" Value="26" />
+    </Style>
+    <!-- Slim the Fluent ComboBox chrome for the quiet meta row:
+         the stock template reserves 32px for the drop-down glyph
+         plus a 64px MinWidth floor, which both clipped short
+         fixed widths and starves the one-line 720 row. Glyph
+         column 16 + 2px trailing margin keeps the chevron
+         legible at roughly half the reserve. -->
+    <Style Selector="ComboBox.quiet /template/ PathIcon#DropDownGlyph">
+      <Setter Property="Margin" Value="0,0,2,0" />
+    </Style>
+    <Style Selector="ComboBox.quiet /template/ Border#Background">
+      <Setter Property="MinWidth" Value="0" />
     </Style>
     <!-- Native MD surface paint (visual debt from the experience
          Spike memo, "fix regardless of route"): the Fluent theme's
@@ -246,25 +258,38 @@
                    Orientation="Horizontal">
           <StackPanel x:Name="MetaBar"
                       Orientation="Horizontal"
-                      Spacing="8"
+                      Spacing="4"
                       VerticalAlignment="Center"
-                      Margin="0,0,10,0">
+                      Margin="0,0,4,0">
             <!-- No text labels (review must-fix 1): the pickers'
-                 values speak, tooltips carry the names; fixed widths
-                 keep the whole row on one line inside 720. -->
-            <ComboBox Classes="quiet"
-                      Width="72"
+                 values speak, tooltips carry the names. MinWidth,
+                 never fixed Width: the Fluent template spends
+                 ~36px on the drop-down arrow and padding, so the
+                 old fixed widths (52/46) left a single glyph of
+                 text visible — mood/weather showed only "（" of
+                 "（无）" and the font size only "2" of "20".
+                 MinWidth floors each picker at text + chrome and
+                 lets longer values grow; MaxWidth caps the two
+                 open-ended ones (category names, font families)
+                 so the WrapPanel still folds the row on narrow
+                 windows instead of overflowing. -->
+            <ComboBox x:Name="CategoryPicker"
+                      Classes="quiet"
+                      MinWidth="74"
+                      MaxWidth="160"
                       ToolTip.Tip="{localize:Loc Diary.Editor.Category}"
                       ItemsSource="{Binding CategoryChoices}"
                       SelectedItem="{Binding SelectedCategoryChoice, Mode=TwoWay}">
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:CategoryChoice">
-                  <TextBlock Text="{Binding Name}" />
+                  <TextBlock Text="{Binding Name}"
+                             TextTrimming="CharacterEllipsis" />
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <ComboBox Classes="quiet"
-                      Width="52"
+            <ComboBox x:Name="MoodPicker"
+                      Classes="quiet"
+                      MinWidth="74"
                       ToolTip.Tip="{localize:Loc Diary.Editor.Mood}"
                       ItemsSource="{Binding MoodOptions}"
                       SelectedItem="{Binding SelectedMoodOption, Mode=TwoWay}">
@@ -274,8 +299,9 @@
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <ComboBox Classes="quiet"
-                      Width="52"
+            <ComboBox x:Name="WeatherPicker"
+                      Classes="quiet"
+                      MinWidth="74"
                       ToolTip.Tip="{localize:Loc Diary.Editor.Weather}"
                       ItemsSource="{Binding WeatherOptions}"
                       SelectedItem="{Binding SelectedWeatherOption, Mode=TwoWay}">
@@ -299,20 +325,21 @@
           </StackPanel>
           <StackPanel x:Name="FormatBar"
                       Orientation="Horizontal"
-                      Spacing="4"
+                      Spacing="2"
                       VerticalAlignment="Center">
             <ComboBox x:Name="FontFamilyPicker"
                       Classes="quiet"
-                      Width="72"
+                      MinWidth="96"
+                      MaxWidth="168"
                       SelectedItem="{Binding SelectedFontFamily, Mode=TwoWay}"
                       ItemsSource="{Binding FontFamilies}" />
             <ComboBox x:Name="FontSizePicker"
                       Classes="quiet"
-                      Width="46"
+                      MinWidth="52"
                       SelectedItem="{Binding SelectedFontSize, Mode=TwoWay}"
                       ItemsSource="{Binding FontSizes}" />
             <Border Width="1"
-                    Margin="3,4"
+                    Margin="2,4"
                     Background="{DynamicResource SgHairline}" />
             <StackPanel Orientation="Horizontal"
                         Spacing="1"
@@ -323,11 +350,11 @@
               <Button x:Name="StrikeButton" Classes="editor-tool" Tag="strike" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Strike}" Click="ToolbarButton_Click">
                 <TextBlock Text="S" TextDecorations="Strikethrough" />
               </Button>
-              <Border Width="1" Margin="3,4" Background="{DynamicResource SgHairline}" />
+              <Border Width="1" Margin="2,4" Background="{DynamicResource SgHairline}" />
               <Button x:Name="BulletButton" Classes="editor-tool" Content="☰" Tag="bullet" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Bullet}" Click="ToolbarButton_Click" />
               <Button x:Name="NumberedButton" Classes="editor-tool" Content="1." Tag="numbered" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Numbered}" Click="ToolbarButton_Click" />
               <Button x:Name="QuoteButton" Classes="editor-tool" Content="&gt;" Tag="quote" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Quote}" Click="ToolbarButton_Click" />
-              <Border Width="1" Margin="3,4" Background="{DynamicResource SgHairline}" />
+              <Border Width="1" Margin="2,4" Background="{DynamicResource SgHairline}" />
               <Button x:Name="CodeButton" Classes="editor-tool" Content="{}" Tag="code" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Code}" Click="ToolbarButton_Click" />
               <Button x:Name="DividerButton" Classes="editor-tool" Content="―" Tag="divider" ToolTip.Tip="{localize:Loc Diary.Editor.Tool.Divider}" Click="ToolbarButton_Click" />
             </StackPanel>

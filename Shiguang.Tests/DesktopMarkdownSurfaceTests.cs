@@ -113,6 +113,61 @@ public sealed class DesktopMarkdownSurfaceTests
         });
     }
 
+    /// <summary>
+    /// Meta-row pickers must show their whole value: the Fluent
+    /// template spends ~36px on arrow + padding, and the old fixed
+    /// widths (mood/weather 52, font size 46) clipped "（无）" to
+    /// "（" and "20" to "2" on the user's desktop. Each picker
+    /// carries a MinWidth floor (text + chrome) and no fixed
+    /// Width, and its selection text is laid out unclipped even
+    /// for the longest values (longest font family, two-digit
+    /// size).
+    /// </summary>
+    [HostedFact]
+    public void MetaRowPickers_ShowWholeValue_NotClippedByTemplateChrome()
+    {
+        RunSync(() =>
+        {
+            var fixture = DesktopShellFixture.Create();
+            var (view, window) = ShowShell(fixture);
+            SeedMarkdownEntry(fixture, DateOnly.FromDateTime(DateTime.Today));
+            OpenFirstEntry(fixture);
+            var editor = fixture.Shell.DiaryEditor;
+            editor.SelectedFontFamily = "Microsoft YaHei UI";
+            editor.SelectedFontSize = 20;
+            PumpDispatcher(300);
+
+            var editorView = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
+            foreach (var (name, minWidth) in new[]
+                     {
+                         ("CategoryPicker", 74d),
+                         ("MoodPicker", 74d),
+                         ("WeatherPicker", 74d),
+                         ("FontFamilyPicker", 96d),
+                         ("FontSizePicker", 52d),
+                     })
+            {
+                var picker = editorView.GetVisualDescendants().OfType<ComboBox>()
+                    .Single(box => box.Name == name);
+                Assert.True(double.IsNaN(picker.Width),
+                    $"{name} must not carry a fixed Width (it clips the value)");
+                Assert.True(picker.MinWidth >= minWidth,
+                    $"{name} MinWidth {picker.MinWidth} below floor {minWidth}");
+                Assert.True(picker.Bounds.Width >= picker.MinWidth,
+                    $"{name} laid out at {picker.Bounds.Width}, below its MinWidth");
+                var text = picker.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(block => !string.IsNullOrEmpty(block.Text))
+                    .OrderByDescending(block => block.DesiredSize.Width)
+                    .First();
+                Assert.True(text.Bounds.Width + 0.5 >= text.DesiredSize.Width,
+                    $"{name} value '{text.Text}' clipped: laid out " +
+                    $"{text.Bounds.Width} of desired {text.DesiredSize.Width}");
+            }
+
+            window.Close();
+        });
+    }
+
     [HostedFact]
     public void DesktopInsertRequests_OnVditorSurface_QueueMarkdownForThePage()
     {
