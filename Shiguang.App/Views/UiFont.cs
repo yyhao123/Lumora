@@ -35,8 +35,11 @@ public static class UiFont
     /// resolves the bundled subset; a bare name would only match a
     /// system-installed copy.
     /// </summary>
+    // Single-string uri#family form: the two-argument
+    // FontFamily(Uri, name) form does not resolve bundled subsets
+    // (see EditorFont.WenKaiAvaloniaFamily).
     public static FontFamily AvaloniaFamily { get; } =
-        new(new Uri("avares://Shiguang.App/Assets/Fonts"), FamilyName);
+        new($"avares://Shiguang.App/Assets/Fonts#{FamilyName}");
 
     /// <summary>
     /// Points Avalonia's default font family at the bundled Noto
