@@ -17,6 +17,7 @@ public partial class MainView : UserControl
     private Window? _terminalWindow;
     private Window? _readingWindow;
     private Window? _vaultWindow;
+    private Window? _accountingWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -173,6 +174,7 @@ public partial class MainView : UserControl
             _viewModel.ServersRequested -= OnServersRequested;
             _viewModel.ReaderRequested -= OnReaderRequested;
             _viewModel.VaultRequested -= OnVaultRequested;
+            _viewModel.AccountingRequested -= OnAccountingRequested;
             _viewModel.VaultSshHostEditRequested -= OnVaultSshHostEditRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
@@ -199,6 +201,7 @@ public partial class MainView : UserControl
         _viewModel.ServersRequested += OnServersRequested;
         _viewModel.ReaderRequested += OnReaderRequested;
         _viewModel.VaultRequested += OnVaultRequested;
+        _viewModel.AccountingRequested += OnAccountingRequested;
         _viewModel.VaultSshHostEditRequested += OnVaultSshHostEditRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
@@ -676,6 +679,38 @@ public partial class MainView : UserControl
         var open = session.OpenBookAsync(bookId);
         await window.ShowDialog(owner);
         await open;
+    }
+
+    private async void OnAccountingRequested(object? sender, AccountingViewModel accountingViewModel)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || _accountingWindow is not null)
+        {
+            return;
+        }
+
+        await accountingViewModel.PrepareAsync();
+        var view = new AccountingView { DataContext = accountingViewModel };
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Window.Accounting"),
+            Content = view,
+            Width = 1180,
+            Height = 760,
+            MinWidth = 860,
+            MinHeight = 560,
+            Background = ThemeBrush("SgBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        _accountingWindow = window;
+        view.CloseRequested += (_, _) => window.Close();
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            _accountingWindow = null;
+        }
     }
 
     private async void OnVaultRequested(object? sender, VaultViewModel vaultViewModel)

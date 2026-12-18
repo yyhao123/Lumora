@@ -76,6 +76,18 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private bool _isVaultOpen;
 
     [ObservableProperty]
+    private bool _isAccountingOpen;
+
+    [ObservableProperty]
+    private bool _isFabExpanded;
+
+    [ObservableProperty]
+    private string _accountingSubtitle = string.Empty;
+
+    [ObservableProperty]
+    private string _accountingDayCardText = string.Empty;
+
+    [ObservableProperty]
     private bool _isServersOpen;
 
     [ObservableProperty]
@@ -144,7 +156,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IDiaryLockCoordinator? lockCoordinator = null,
         BookLoginViewModel? bookLogin = null,
         SyncSettingsViewModel? syncSettings = null,
-        Services.SyncCoordinator? syncCoordinator = null)
+        Services.SyncCoordinator? syncCoordinator = null,
+        AccountingViewModel? accounting = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -172,6 +185,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         _screenProtectionService = screenProtectionService;
         Reminders = reminders;
         DiaryEncryption = diaryEncryption;
+        Accounting = accounting;
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
         if (_syncCoordinator is not null)
@@ -266,6 +280,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             EntryReading = viewModel;
             IsEntryReadingOpen = true;
+            viewModel.DayCardLedgerRequested += async (_, _) =>
+            {
+                CloseEntryReading();
+                await OpenAccountingAsync();
+            };
+            _ = LoadReadingDayCardAsync(viewModel);
         };
         Vault.ToastRequested += message => _ = ShowToastAsync(message);
         Vault.SshHostEditRequested += OnVaultSshHostEditRequested;
@@ -304,6 +324,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         DiaryEditor.EntrySaved += OnEntrySavedAsync;
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;
         DiaryEditor.StatusChanged += OnEditorStatusChanged;
+        DiaryEditor.DayCardLedgerRequested += async (_, _) => await OpenAccountingAsync();
+        DiaryEditor.DayCardLoadRequested += async (_, _) =>
+        {
+            if (Accounting is not null && DiaryEditor.CurrentEntry is { } e)
+                DiaryEditor.SetDayCard(await Accounting.DayCardAsync(e.DiaryDate));
+        };
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
         Categories.CategoriesChanged += OnCategoriesChanged;
 
@@ -368,6 +394,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// lock: the vault has its own master password and real encryption.
     /// </summary>
     public VaultViewModel Vault { get; }
+
+    /// <summary>记账 surface (expanding主按钮 / 我页磁贴); null in hand-built test graphs.</summary>
+    public AccountingViewModel? Accounting { get; }
 
     /// <summary>
     /// SSH host management (SSH MVP B2): its own full-screen overlay
@@ -502,7 +531,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -511,7 +540,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
+    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -714,6 +743,86 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void CloseVault()
     {
         IsVaultOpen = false;
+    }
+
+    // ---- Accounting overlay （记账 MVP) ----
+
+    [RelayCommand]
+    private void ToggleFab() => IsFabExpanded = !IsFabExpanded;
+
+    [RelayCommand]
+    private async Task OpenAccountingAsync()
+    {
+        IsFabExpanded = false;
+        if (Accounting is null)
+        {
+            return;
+        }
+
+        if (!ShowBookContent)
+        {
+            // 快记先解锁 / 锁定零金额: route through the book gate;
+            // the intent replays after unlock.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenAccounting, BookUnlockSource.ProfileTab));
+            return;
+        }
+
+        IsAccountingOpen = true;
+        await Accounting.PrepareAsync();
+        await RefreshAccountingSubtitleAsync();
+    }
+
+    [RelayCommand]
+    private async Task OpenAccountingQuickAsync()
+    {
+        IsFabExpanded = false;
+        if (Accounting is null)
+        {
+            return;
+        }
+
+        if (!ShowBookContent)
+        {
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenAccountingQuick, SourceForTab(SelectedTab),
+                TargetTab: SelectedTab));
+            return;
+        }
+
+        IsAccountingOpen = true;
+        await Accounting.OpenQuickAsync();
+    }
+
+    [RelayCommand]
+    private async Task CloseAccountingAsync()
+    {
+        IsAccountingOpen = false;
+        await RefreshAccountingSubtitleAsync();
+    }
+
+    public async Task RefreshAccountingSubtitleAsync()
+    {
+        if (Accounting is not null)
+        {
+            AccountingSubtitle = await Accounting.ProfileSubtitleAsync();
+        }
+    }
+
+    private async Task LoadReadingDayCardAsync(ReadingViewModel viewModel)
+    {
+        if (Accounting is not null)
+        {
+            viewModel.SetDayCard(await Accounting.DayCardAsync(viewModel.DiaryDate));
+        }
+    }
+
+    /// <summary>日记「这一天」消费卡 refresh for the entry-info date.</summary>
+    public async Task RefreshAccountingDayCardAsync(DateOnly date)
+    {
+        AccountingDayCardText = Accounting is null
+            ? string.Empty
+            : await Accounting.DayCardTextAsync(date) ?? string.Empty;
     }
 
     // ---- Servers overlay (SSH host management, B2) ----
@@ -922,6 +1031,18 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             return true;
         }
 
+        if (IsAccountingOpen)
+        {
+            _ = CloseAccountingAsync();
+            return true;
+        }
+
+        if (IsFabExpanded)
+        {
+            IsFabExpanded = false;
+            return true;
+        }
+
         // Whole-book login page (R5.2): back cancels the pending
         // intent and lands on the profile tab (or stays there when
         // the round started from profile) — it never reveals the
@@ -1103,6 +1224,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IsCalendarOpen = false;
         IsMoreSheetOpen = false;
         Profile.ClearDiaryStatistics();
+        Accounting?.ClearForLock();
+        IsAccountingOpen = false;
+        IsFabExpanded = false;
+        AccountingDayCardText = string.Empty;
+        _ = RefreshAccountingSubtitleAsync();
         if (Profile.CurrentPage == MobileProfilePage.RecycleBin)
         {
             Profile.GoToPage(MobileProfilePage.Home);
@@ -1278,6 +1404,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             case BookUnlockIntentKind.DeepLinkReview:
                 SelectedTab = DiaryTabIndex;
                 await Diary.GoToReviewSegmentAsync();
+                break;
+            case BookUnlockIntentKind.OpenAccounting:
+                await OpenAccountingAsync();
+                break;
+            case BookUnlockIntentKind.OpenAccountingQuick:
+                await OpenAccountingQuickAsync();
                 break;
             case BookUnlockIntentKind.OpenRecycleBin:
                 SelectedTab = ProfileTabIndex;
@@ -1563,6 +1695,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         SelectedTab = ProfileTabIndex;
         await Profile.RefreshAsync();
+        await RefreshAccountingSubtitleAsync();
         await LoadStatisticsSurfaceAsync();
         await Categories.LoadAsync();
         // The reminder rows live in this tab's settings page; the
@@ -1828,6 +1961,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (EntryInfo.HasEntry)
         {
             IsEntryInfoOpen = true;
+            if (EntryInfo.CurrentEntry is { } entry)
+            {
+                await RefreshAccountingDayCardAsync(entry.DiaryDate);
+            }
         }
         else
         {

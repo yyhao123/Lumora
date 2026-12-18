@@ -336,6 +336,31 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     /// <summary>Raised by the header "⋯" menu (desktop redesign): the shell deletes through the diary list's own path so every panel refreshes.</summary>
     public event EventHandler? DeleteEntryRequested;
 
+    /// <summary>「这一天」消费卡：编辑页正文下方（与阅读页同口径）。</summary>
+    public event EventHandler? DayCardLedgerRequested;
+    public event EventHandler? DayCardLoadRequested;
+
+    [ObservableProperty] private bool _hasDayCard;
+    [ObservableProperty] private string _dayCardTotalText = string.Empty;
+    [ObservableProperty] private bool _dayCardAmountsHidden;
+    [ObservableProperty] private IReadOnlyList<AccountingTxItemViewModel> _dayCardItems = [];
+    private string _dayCardRawTotal = string.Empty;
+    private IReadOnlyList<AccountingTxItemViewModel> _dayCardRawItems = [];
+
+    public void SetDayCard(AccountingDayCard? card)
+    {
+        if (card is null) { HasDayCard=false; DayCardItems=[]; DayCardTotalText=string.Empty; _dayCardRawItems=[]; _dayCardRawTotal=string.Empty; return; }
+        _dayCardRawTotal=card.TotalText; _dayCardRawItems=card.Items; DayCardAmountsHidden=card.AmountsHidden;
+        ApplyDayCardVisibility(); HasDayCard=true;
+    }
+    [RelayCommand] private void ToggleDayCardAmounts(){ DayCardAmountsHidden=!DayCardAmountsHidden; ApplyDayCardVisibility(); }
+    [RelayCommand] private void OpenDayCardLedger()=>DayCardLedgerRequested?.Invoke(this,EventArgs.Empty);
+    private void ApplyDayCardVisibility(){
+        var hidden=Localizer.GetString("Accounting.Hidden");
+        DayCardTotalText=DayCardAmountsHidden?hidden:_dayCardRawTotal;
+        DayCardItems=DayCardAmountsHidden?_dayCardRawItems.Select(i=>new AccountingTxItemViewModel{Id=i.Id,Title=i.Title,Subtitle=i.Subtitle,AmountText=hidden,IconPath=i.IconPath}).ToList():_dayCardRawItems;
+    }
+
     public void RequestSaveAsTemplate()
     {
         if (HasEntry)
@@ -433,7 +458,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IsFavorite = entry?.IsFavorite ?? false;
         _suppressDirtyTracking = false;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        SetDayCard(null);
         EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+        if (entry is not null) DayCardLoadRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

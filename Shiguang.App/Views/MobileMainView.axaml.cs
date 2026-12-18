@@ -108,6 +108,9 @@ public partial class MobileMainView : UserControl
     private void OnVaultCloseRequested(object? sender, EventArgs e) =>
         _viewModel?.CloseVaultCommand.Execute(null);
 
+    private void OnAccountingCloseRequested(object? sender, EventArgs e) =>
+        _viewModel?.CloseAccountingCommand.Execute(null);
+
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         // Same TopLevel registration as the desktop shell: the file picker

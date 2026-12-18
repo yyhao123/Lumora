@@ -214,6 +214,67 @@ public sealed class VditorSurfaceTests
         Assert.True(sync.ShouldPullForSave(isPageReady: true));
     }
 
+    // ---- Apply verification (blank-editor incident 2026-12-18) -----
+    //
+    // Opening an old note occasionally showed a loaded Vditor
+    // toolbar over an empty body while the word count proved the
+    // view-model held the text. The apply was fire-and-forget and
+    // the Vditor surface had no NavigationCompleted fallback, so
+    // one lost vditor-ready message (or a JS exception inside
+    // setValue) consumed the owed apply with nothing retrying.
+    // These pin the verification contract; the adapter wiring
+    // (NavigationCompleted + ready-before-view-model + bounded
+    // delayed re-apply + vditor-apply: diagnostic lines) is
+    // device-verified, the sandbox has no WebView.
+
+    [Fact]
+    public void ApplyVerification_AcceptsAppliedAndPendingAnswers()
+    {
+        Assert.True(VditorApplyVerification.IsAccepted("\"applied\""));
+        Assert.True(VditorApplyVerification.IsAccepted("\"pending\""));
+        Assert.True(VditorApplyVerification.IsPending("\"pending\""));
+        Assert.False(VditorApplyVerification.IsPending("\"applied\""));
+    }
+
+    [Fact]
+    public void ApplyVerification_RejectsMissingOrForeignResults()
+    {
+        // A JS exception / undefined window.shiguangVditor surfaces
+        // as a null or empty InvokeScript result — never accepted.
+        Assert.False(VditorApplyVerification.IsAccepted(null));
+        Assert.False(VditorApplyVerification.IsAccepted(string.Empty));
+        Assert.False(VditorApplyVerification.IsAccepted("undefined"));
+    }
+
+    [Fact]
+    public void ApplyVerification_NonEmptySourceReadingBackEmpty_Retries()
+    {
+        Assert.True(VditorApplyVerification.NeedsRetry("你好。", string.Empty));
+        Assert.True(VditorApplyVerification.NeedsRetry("你好。", "  \n"));
+        Assert.True(VditorApplyVerification.NeedsRetry("你好。", null));
+        Assert.False(VditorApplyVerification.NeedsRetry("你好。", "你好。\n"));
+        // An empty source legitimately reads back empty.
+        Assert.False(VditorApplyVerification.NeedsRetry(string.Empty, string.Empty));
+        Assert.False(VditorApplyVerification.NeedsRetry("  ", null));
+    }
+
+    [Fact]
+    public void ApplyVerification_RetryBudgetIsBounded()
+    {
+        Assert.True(VditorApplyVerification.ShouldScheduleRetry(1));
+        Assert.True(VditorApplyVerification.ShouldScheduleRetry(VditorApplyVerification.MaxRetries));
+        Assert.False(VditorApplyVerification.ShouldScheduleRetry(VditorApplyVerification.MaxRetries + 1));
+        Assert.False(VditorApplyVerification.ShouldScheduleRetry(0));
+    }
+
+    [Fact]
+    public void InitScript_SetContent_AnswersAppliedOrPending()
+    {
+        var init = VditorShell.LoadInitScript();
+        Assert.Contains("return 'applied';", init);
+        Assert.Contains("return 'pending';", init);
+    }
+
     // ---- Round trip through the shipped lute build -------------------
     //
     // The harness runs the exact lute bytes the app ships under Node

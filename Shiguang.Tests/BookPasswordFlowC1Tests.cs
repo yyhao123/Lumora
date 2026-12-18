@@ -782,6 +782,14 @@ internal sealed class StubDiaryEncryptionSession : IDiaryEncryptionSession
 
     public string DecryptContent(Guid entryId, string envelopeBase64) => envelopeBase64;
 
+    public string EncryptAccounting(
+        Shiguang.Core.Accounting.AccountingEnvelopeDto envelope, string plaintext) => plaintext;
+
+    public string DecryptAccounting(
+        Shiguang.Core.Accounting.AccountingEnvelopeDto envelope) => envelope.Cipher;
+
+    public string AccountingFingerprint() => "stub-fingerprint";
+
     public string ComputeSyncSemanticHash(string label, ReadOnlySpan<byte> canonicalPayload) =>
         throw new NotSupportedException("Sync is not exercised by the stub session.");
 

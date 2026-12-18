@@ -28,6 +28,12 @@ public enum BookUnlockIntentKind
     /// <summary>Open the recycle bin (a book surface inside the profile tab).</summary>
     OpenRecycleBin,
 
+    /// <summary>Open accounting (快记先解锁: locked state shows zero amounts).</summary>
+    OpenAccounting,
+
+    /// <summary>Open the accounting quick-entry sheet after unlock.</summary>
+    OpenAccountingQuick,
+
     /// <summary>Return to diary-book management after unlock (never auto-runs a management action).</summary>
     ReturnToBookManagement,
 
@@ -97,6 +103,8 @@ public sealed record BookUnlockIntent(
         or BookUnlockIntentKind.CreateEntry
         or BookUnlockIntentKind.DeepLinkReview
         or BookUnlockIntentKind.OpenRecycleBin
+        or BookUnlockIntentKind.OpenAccounting
+        or BookUnlockIntentKind.OpenAccountingQuick
         or BookUnlockIntentKind.ReturnToBookManagement;
 
     public bool IsExternalSideEffect => Kind is

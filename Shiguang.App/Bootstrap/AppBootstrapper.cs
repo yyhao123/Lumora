@@ -17,6 +17,7 @@ using Shiguang.Infrastructure.Platform;
 using Shiguang.Infrastructure.Sync;
 using Shiguang.Core.Sync;
 using Shiguang.Core.VaultSync;
+using Shiguang.Core.Accounting;
 
 namespace Shiguang.App.Bootstrap;
 
@@ -188,6 +189,31 @@ public static class AppBootstrapper
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
                     provider.GetRequiredService<IWebDavRequestGate>())));
+
+        // Accounting MVP: envelope store + service (HKDF from the
+        // Diary Key via the session) + independent-opt-in WebDAV
+        // sync reusing the diary-sync custody/gate/configuration.
+        services.AddSingleton<IAccountingStore, SqliteAccountingStore>();
+        services.AddSingleton<AccountingService>(provider => new AccountingService(
+            provider.GetRequiredService<IAccountingStore>(),
+            provider.GetRequiredService<IDiaryEncryptionSession>()));
+        services.AddSingleton<IAccountingAnalyticsService, AccountingAnalyticsService>();
+        services.AddSingleton<Services.AccountingSyncCoordinator>(provider =>
+            new Services.AccountingSyncCoordinator(
+                provider.GetRequiredService<AccountingService>(),
+                provider.GetRequiredService<IWebDavCredentialCustodyService>(),
+                async cancellationToken =>
+                    await provider.GetRequiredService<ISyncLocalStore>().GetMetaAsync(
+                        SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
+                        .ConfigureAwait(false) == "1",
+                (credentials, allowInsecureHttp) => new WebDavClientAdapter(
+                    credentials, allowInsecureHttp,
+                    provider.GetRequiredService<IWebDavRequestGate>())));
+        services.AddTransient<AccountingViewModel>(provider => new AccountingViewModel(
+            provider.GetRequiredService<AccountingService>(),
+            sync: provider.GetRequiredService<Services.AccountingSyncCoordinator>(),
+            export: provider.GetRequiredService<IExportFileService>(),
+            analytics: provider.GetRequiredService<IAccountingAnalyticsService>()));
 
         // SSH host-key trust (TOFU): plaintext public key material, kept
         // independent of the vault so trust checks work while locked.

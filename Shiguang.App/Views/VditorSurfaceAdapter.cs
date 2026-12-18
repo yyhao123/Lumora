@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Shiguang.App.Diagnostics;
 using Shiguang.Core.Attachments;
 using Shiguang.Infrastructure.Data;
 
@@ -27,6 +29,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
     private readonly EditorWebViewGate _gate = new();
     private readonly VditorDocumentSync _sync = new();
     private bool _isFlushing;
+    private int _applyFailures;
 
     public VditorSurfaceAdapter(NativeWebView webView, IDocumentSurfaceHost host, Func<bool> isActive)
     {
@@ -36,6 +39,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         _webView.AdapterCreated += OnAdapterCreated;
         _webView.AdapterDestroyed += OnAdapterDestroyed;
         _webView.NavigationStarted += OnNavigationStarted;
+        _webView.NavigationCompleted += OnNavigationCompleted;
         _webView.ProcessTerminated += OnProcessTerminated;
         _webView.WebMessageReceived += OnWebMessageReceived;
     }
@@ -98,7 +102,12 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         return FlushGateAsync();
     }
 
-    public Task OnDocumentReloadedAsync() => ApplyDocumentAsync();
+    public Task OnDocumentReloadedAsync()
+    {
+        // A fresh entry gets a fresh retry budget.
+        _applyFailures = 0;
+        return ApplyDocumentAsync();
+    }
 
     /// <summary>
     /// The dirty-gated pull behind every save path: only a page
@@ -206,6 +215,30 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         _gate.MarkPageGone();
     }
 
+    private async void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
+    {
+        // Fallback ready signal (blank-editor incident 2026-12-18):
+        // the rich shell always had this second trigger, the Vditor
+        // surface relied on the page's vditor-ready message alone —
+        // one lost message (bridge not yet injected when after()
+        // fired, or no view-model bound at that moment) left a
+        // loaded toolbar over an empty document, nothing owed, no
+        // retry. NavigationCompleted may fire before Vditor itself
+        // initialises; the page parks the source ('pending') and
+        // the ready transition re-applies, so the double trigger is
+        // idempotent.
+        if (!e.IsSuccess)
+        {
+            _gate.MarkPageGone();
+            return;
+        }
+
+        CrashLog.Step("vditor-apply: navigation-completed");
+        _gate.MarkPageReady();
+        _gate.RequestAppearanceApply();
+        await ApplyDocumentAsync();
+    }
+
     private void OnProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
     {
         _gate.MarkPageGone();
@@ -213,8 +246,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
     private async void OnWebMessageReceived(object? sender, WebMessageReceivedEventArgs e)
     {
-        var viewModel = _host.ViewModel;
-        if (viewModel is null || string.IsNullOrWhiteSpace(e.Body))
+        if (string.IsNullOrWhiteSpace(e.Body))
         {
             return;
         }
@@ -234,13 +266,27 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
             return;
         }
 
+        // The ready transition is gate state, not view-model state:
+        // it must land even when no view-model is bound yet, or the
+        // owed document apply stays pending forever behind a page
+        // that already loaded (blank-editor incident 2026-12-18).
+        if (message.Type == VditorBridgeMessages.VditorReady)
+        {
+            CrashLog.Step("vditor-apply: vditor-ready");
+            _gate.MarkPageReady();
+            _gate.RequestAppearanceApply();
+            await ApplyDocumentAsync();
+            return;
+        }
+
+        var viewModel = _host.ViewModel;
+        if (viewModel is null)
+        {
+            return;
+        }
+
         switch (message.Type)
         {
-            case VditorBridgeMessages.VditorReady:
-                _gate.MarkPageReady();
-                _gate.RequestAppearanceApply();
-                await ApplyDocumentAsync();
-                break;
 
             case VditorBridgeMessages.VditorContentChanged:
                 if (!_isActive() || message.Source is null)
@@ -344,7 +390,33 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     }
 
                     var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
-                    await _webView.InvokeScript(VditorScript.SetContentFromBase64(payload));
+                    var result = await _webView.InvokeScript(VditorScript.SetContentFromBase64(payload));
+                    if (!VditorApplyVerification.IsAccepted(result))
+                    {
+                        // The script did not land (JS exception, or
+                        // window.shiguangVditor not defined yet):
+                        // the owed flag is already consumed, so
+                        // schedule a bounded delayed re-apply
+                        // instead of leaving a blank editor.
+                        NoteApplyFailure($"not-accepted result={(result is null ? "null" : "other")} sourceLength={source.Length}");
+                    }
+                    else if (!VditorApplyVerification.IsPending(result))
+                    {
+                        // 'applied': read back. A non-empty source
+                        // reading back whitespace-only never landed,
+                        // whatever the script claimed. ('pending'
+                        // parks the source; the ready transition
+                        // re-applies and verifies then.)
+                        var pageValue = await GetPageValueRawAsync();
+                        if (VditorApplyVerification.NeedsRetry(source, pageValue))
+                        {
+                            NoteApplyFailure($"readback-empty sourceLength={source.Length}");
+                        }
+                        else
+                        {
+                            _applyFailures = 0;
+                        }
+                    }
                 }
                 finally
                 {
@@ -371,6 +443,61 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                 }
 
                 break;
+        }
+    }
+
+    /// <summary>
+    /// One document apply did not land. Leaves a diagnostic line
+    /// (lengths only, never content) and schedules a bounded
+    /// delayed re-apply on the UI thread; the delay keeps a
+    /// persistently failing page from spinning the flush loop.
+    /// </summary>
+    private void NoteApplyFailure(string detail)
+    {
+        _applyFailures++;
+        CrashLog.Step($"vditor-apply: failure #{_applyFailures} {detail}");
+        if (!VditorApplyVerification.ShouldScheduleRetry(_applyFailures))
+        {
+            CrashLog.Step("vditor-apply: retry budget exhausted; document stays in view-model");
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500);
+            Dispatcher.UIThread.Post(() => _ = ApplyDocumentAsync());
+        });
+    }
+
+    /// <summary>
+    /// The page's own value with NO view-model fallback — the
+    /// read-back verification must see the page as it is, where
+    /// <see cref="GetVditorValueAsync"/>'s save-oriented fallback
+    /// (empty page → view-model source) would mask exactly the
+    /// blank-editor failure being verified against.
+    /// </summary>
+    private async Task<string> GetPageValueRawAsync()
+    {
+        try
+        {
+            var raw = await _webView.InvokeScript(VditorScript.GetValue);
+            if (string.IsNullOrEmpty(raw))
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize(raw, EditorJsonContext.Default.String) ?? string.Empty;
+            }
+            catch (JsonException)
+            {
+                return raw;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            return string.Empty;
         }
     }
 

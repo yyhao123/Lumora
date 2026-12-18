@@ -1,3 +1,4 @@
+using Shiguang.Core.Accounting;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Vault;
 
@@ -312,6 +313,25 @@ public interface IDiaryEncryptionSession
     /// mismatch, unknown key version — never unauthenticated plaintext.
     /// </summary>
     string DecryptContent(Guid entryId, string envelopeBase64);
+
+    /// <summary>
+    /// Encrypts one accounting record payload under the HKDF-derived
+    /// accounting key (info="shiguang-accounting-v1"). The AAD binds
+    /// the whole envelope header, so the envelope must be fully
+    /// constructed before its Cipher is filled. Throws while
+    /// locked — the locked state therefore shows zero amounts.
+    /// </summary>
+    string EncryptAccounting(AccountingEnvelopeDto envelope, string plaintext);
+
+    /// <summary>Decrypts an accounting envelope (header-authenticated). Throws while locked / on tampering.</summary>
+    string DecryptAccounting(AccountingEnvelopeDto envelope);
+
+    /// <summary>
+    /// Accounting ledger fingerprint (HKDF sub-domain
+    /// "shiguang-accounting-v1/fingerprint") for the sync manifest
+    /// gate. Throws while locked.
+    /// </summary>
+    string AccountingFingerprint();
 
     // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
     // The sync key (HKDF domain shiguang/diary-sync/v1) is derived
