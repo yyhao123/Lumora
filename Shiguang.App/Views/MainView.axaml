@@ -15,6 +15,7 @@
     <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
     <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+K" Command="{Binding FocusSearchCommand}" />
+    <KeyBinding Gesture="Ctrl+Shift+P" Command="{Binding OpenVaultCommand}" />
   </UserControl.KeyBindings>
   <UserControl.Styles>
     <!-- Calendar day cells (redesign): quiet circles; today is the
@@ -464,6 +465,9 @@
           <MenuItem Header="{localize:Loc Desktop.Menu.Tools}">
             <MenuItem Header="{localize:Loc Desktop.Menu.Settings}"
                       Command="{Binding OpenSettingsCommand}" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.Vault}"
+                      Command="{Binding OpenVaultCommand}"
+                      InputGesture="Ctrl+Shift+P" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Servers}"
                       Command="{Binding OpenServersCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Reader}"

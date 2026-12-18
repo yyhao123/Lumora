@@ -38,13 +38,10 @@ public sealed class UiLiteralLocalizationTests
     /// </summary>
     private static (string Path, string Literal)[] Allowed(string root) =>
     [
-        // Sidebar monogram. The character 时 is the brand mark beside the
-        // translated app title, not a sentence.
-        (Rel(root, "Shiguang.App/Views/MainView.axaml"), "时"),
+        // (The former sidebar 时 monogram entry went stale when the
+        // brand area switched to the real app icon; no exceptions
+        // remain.)
     ];
-
-    private static string Rel(string root, string relative) =>
-        Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
 
     private static IEnumerable<(string Path, int Line, string Literal)> FindChineseLiterals(string root)
     {

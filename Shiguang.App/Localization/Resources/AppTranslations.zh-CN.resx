@@ -667,6 +667,9 @@
   <data name="Templates.SetDefault" xml:space="preserve">
     <value>设为默认</value>
   </data>
+  <data name="Desktop.Menu.Vault" xml:space="preserve">
+    <value>密码管理器(_P)…</value>
+  </data>
   <data name="Templates.Use" xml:space="preserve">
     <value>使用此模板</value>
   </data>
@@ -687,6 +690,9 @@
   </data>
   <data name="Window.Terminal" xml:space="preserve">
     <value>SSH · {0}</value>
+  </data>
+  <data name="Window.Vault" xml:space="preserve">
+    <value>密码管理器</value>
   </data>
   <data name="Mobile.Card.Copied" xml:space="preserve">
     <value>已复制内容</value>

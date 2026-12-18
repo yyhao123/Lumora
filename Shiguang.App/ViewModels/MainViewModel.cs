@@ -191,7 +191,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         IDiaryLockCoordinator? lockCoordinator = null,
         BookLoginViewModel? bookLogin = null,
         SyncSettingsViewModel? syncSettings = null,
-        Services.SyncCoordinator? syncCoordinator = null)
+        Services.SyncCoordinator? syncCoordinator = null,
+        VaultViewModel? vault = null)
         : base(localizer)
     {
         _documentService = documentService;
@@ -341,6 +342,20 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Categories.CategoriesChanged += OnCategoriesChanged;
         Timeline.EntryOpenRequested += OnPanelEntryOpenRequested;
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
+        Vault = vault;
+        if (Vault is not null)
+        {
+            // Same toast contract as the mobile shell, on the desktop
+            // status line (the DiaryEncryption precedent): copy/create/
+            // change-master confirmations must be visible, not silent.
+            Vault.ToastRequested += message => StatusMessage = message;
+            // 编辑 on an ssh-host row inside the vault lands on that
+            // host's edit form in the servers dialog — the same jump
+            // the mobile shell makes between its overlays. The view
+            // owns the window stacking, so it is re-published here.
+            Vault.SshHostEditRequested += hostId =>
+                VaultSshHostEditRequested?.Invoke(this, hostId);
+        }
         Servers.ConnectRequested += host => TerminalRequested?.Invoke(this, host);
         Terminal.CloseRequested += OnTerminalCloseRequested;
         Terminal.UnlockRequested += OnTerminalCloseRequested;
@@ -359,6 +374,16 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// the shared vault session like everything vault-shaped.
     /// </summary>
     public SshServersViewModel Servers { get; }
+
+    /// <summary>
+    /// The password vault (desktop entry, Tools menu / Ctrl+Shift+P),
+    /// hosted by the desktop shell in a dialog window — the same
+    /// VaultViewModel (and VaultView) the mobile shell hosts in its
+    /// overlay. Null in hand-built test graphs that do not wire it;
+    /// production DI always supplies it (registered transient, the
+    /// vault session underneath is the shared singleton).
+    /// </summary>
+    public VaultViewModel? Vault { get; }
 
     /// <summary>
     /// Novel reader B1: bookshelf + import + book detail, hosted by
@@ -734,6 +759,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the novel reader dialog with the shell's reader view-model.</summary>
     public event EventHandler<ReaderShelfViewModel>? ReaderRequested;
+
+    /// <summary>View should open the password-vault dialog with the shell's vault view-model.</summary>
+    public event EventHandler<VaultViewModel>? VaultRequested;
+
+    /// <summary>
+    /// View should close the vault dialog and open the servers dialog
+    /// on the given host's edit form (the vault's ssh-host 编辑 jump).
+    /// </summary>
+    public event EventHandler<Guid>? VaultSshHostEditRequested;
 
     /// <summary>
     /// View should open the reading window (B2) for the given book and
@@ -1660,6 +1694,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private void OpenReader()
     {
         ReaderRequested?.Invoke(this, Reader);
+    }
+
+    [RelayCommand]
+    private void OpenVault()
+    {
+        if (Vault is not null)
+        {
+            VaultRequested?.Invoke(this, Vault);
+        }
     }
 
     // ---- Help menu ----
