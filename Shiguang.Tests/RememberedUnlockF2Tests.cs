@@ -36,7 +36,7 @@ public sealed class RememberedUnlockF2Tests
     private const string NewPassword = "new correct horse battery";
 
     private const string FrozenDisclosure =
-        "开启后，冷启动将自动进入日记本，不再要求输入日记口令。手机丢失且锁屏被打开时，日记内容可被直接查看；"
+        "开启后，冷启动将自动进入日记本，不再要求输入日记口令，闲置或切到后台也不会自动锁定；手动上锁后须输一次口令。手机丢失且锁屏被打开时，日记内容可被直接查看；"
         + "加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。须保持手机锁屏。";
 
     private static readonly HeadlessUnitTestSession HostedSession =
@@ -266,7 +266,7 @@ public sealed class RememberedUnlockF2Tests
         Assert.True(management.RememberedUnlockEnabled);
         Assert.True(File.Exists(fixture.StateFilePath));
         Assert.Equal(
-            "记住解锁已开启：冷启动自动进入。手动上锁后须输一次口令。",
+            "记住解锁已开启：冷启动自动进入，闲置/后台不自动锁定。手动上锁后须输一次口令。",
             management.RememberedUnlockStatusText);
     }
 
@@ -571,7 +571,7 @@ public sealed class RememberedUnlockF2Tests
 
         Assert.Equal(FrozenDisclosure, zh["Book.Remembered.Disclosure"]);
         Assert.Equal(
-            "记住解锁已开启：冷启动自动进入。手动上锁后须输一次口令。",
+            "记住解锁已开启：冷启动自动进入，闲置/后台不自动锁定。手动上锁后须输一次口令。",
             zh["Book.Remembered.StatusOn"]);
         Assert.Equal(
             "已记住解锁，点按进入。使用口令解锁 ›",
@@ -926,7 +926,7 @@ public sealed class RememberedUnlockF2Tests
             PumpDispatcher(200);
             Assert.True(toggle.IsChecked);
             Assert.Contains(
-                "记住解锁已开启：冷启动自动进入。手动上锁后须输一次口令。",
+                "记住解锁已开启：冷启动自动进入，闲置/后台不自动锁定。手动上锁后须输一次口令。",
                 VisibleTexts(view));
             Assert.Contains(
                 "改口令不会撤销已记住解锁的设备；如需撤销，请关闭记住解锁。",

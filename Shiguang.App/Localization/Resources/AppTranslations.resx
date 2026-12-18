@@ -2690,19 +2690,19 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>记住解锁，冷启动自动进入</value>
   </data>
   <data name="Book.Remembered.Disclosure" xml:space="preserve">
-    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令。手机丢失且锁屏被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。须保持手机锁屏。</value>
+    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令，闲置或切到后台也不会自动锁定；手动上锁后须输一次口令。手机丢失且锁屏被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。须保持手机锁屏。</value>
   </data>
   <data name="Book.Remembered.DisclosureDesktop" xml:space="preserve">
-    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令。电脑丢失且 Windows 账户被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。</value>
+    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令，闲置或切到后台也不会自动锁定；手动上锁后须输一次口令。电脑丢失且 Windows 账户被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。</value>
   </data>
   <data name="Book.Remembered.DpapiDisclosure" xml:space="preserve">
     <value>Windows 记住解锁使用 DPAPI（当前用户作用域）保管密钥：同一 Windows 用户下的任意进程都可解开，锁屏不会阻止解开，其保护弱于 Android 的硬件保管。</value>
   </data>
   <data name="Book.Remembered.StatusOn" xml:space="preserve">
-    <value>记住解锁已开启：冷启动自动进入。手动上锁后须输一次口令。</value>
+    <value>记住解锁已开启：冷启动自动进入，闲置/后台不自动锁定。手动上锁后须输一次口令。</value>
   </data>
   <data name="Book.Remembered.StatusOff" xml:space="preserve">
-    <value>记住解锁已关闭：每次冷启动须输口令。</value>
+    <value>记住解锁已关闭：每次冷启动须输口令，闲置 5 分钟或后台 1 分钟将自动锁定。</value>
   </data>
   <data name="Book.Remembered.StatusSuspended" xml:space="preserve">
     <value>记住解锁已开启（已挂起）：输一次口令后恢复冷启动自动进入。</value>
