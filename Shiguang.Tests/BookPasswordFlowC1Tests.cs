@@ -782,6 +782,10 @@ internal sealed class StubDiaryEncryptionSession : IDiaryEncryptionSession
 
     public string DecryptContent(Guid entryId, string envelopeBase64) => envelopeBase64;
 
+    public string EncryptAccounting(Guid recordId, string plaintext) => plaintext;
+
+    public string DecryptAccounting(Guid recordId, string envelopeBase64) => envelopeBase64;
+
     public string ComputeSyncSemanticHash(string label, ReadOnlySpan<byte> canonicalPayload) =>
         throw new NotSupportedException("Sync is not exercised by the stub session.");
 

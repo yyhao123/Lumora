@@ -3568,4 +3568,283 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Diary.History.Locked" xml:space="preserve">
     <value>日记已锁定，解锁后重试。</value>
   </data>
+  <data name="Accounting.Title" xml:space="preserve">
+    <value>记账</value>
+  </data>
+  <data name="Accounting.QuickAdd" xml:space="preserve">
+    <value>记一笔</value>
+  </data>
+  <data name="Accounting.WriteDiary" xml:space="preserve">
+    <value>写日记</value>
+  </data>
+  <data name="Accounting.Expense" xml:space="preserve">
+    <value>支出</value>
+  </data>
+  <data name="Accounting.Income" xml:space="preserve">
+    <value>收入</value>
+  </data>
+  <data name="Accounting.Transfer" xml:space="preserve">
+    <value>转账</value>
+  </data>
+  <data name="Accounting.Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Accounting.SaveAndNew" xml:space="preserve">
+    <value>保存并新建</value>
+  </data>
+  <data name="Accounting.Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Accounting.Delete" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Accounting.Restore" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="Accounting.Purge" xml:space="preserve">
+    <value>彻底删除</value>
+  </data>
+  <data name="Accounting.Note" xml:space="preserve">
+    <value>备注</value>
+  </data>
+  <data name="Accounting.Merchant" xml:space="preserve">
+    <value>商户</value>
+  </data>
+  <data name="Accounting.Date" xml:space="preserve">
+    <value>日期</value>
+  </data>
+  <data name="Accounting.Account" xml:space="preserve">
+    <value>账户</value>
+  </data>
+  <data name="Accounting.ToAccount" xml:space="preserve">
+    <value>转入账户</value>
+  </data>
+  <data name="Accounting.Category" xml:space="preserve">
+    <value>分类</value>
+  </data>
+  <data name="Accounting.Amount" xml:space="preserve">
+    <value>金额</value>
+  </data>
+  <data name="Accounting.Search" xml:space="preserve">
+    <value>搜索备注、商户、分类…</value>
+  </data>
+  <data name="Accounting.MonthExpense" xml:space="preserve">
+    <value>本月支出</value>
+  </data>
+  <data name="Accounting.MonthIncome" xml:space="preserve">
+    <value>本月收入</value>
+  </data>
+  <data name="Accounting.MonthNet" xml:space="preserve">
+    <value>结余</value>
+  </data>
+  <data name="Accounting.Budget" xml:space="preserve">
+    <value>月度预算</value>
+  </data>
+  <data name="Accounting.BudgetSet" xml:space="preserve">
+    <value>设定预算</value>
+  </data>
+  <data name="Accounting.BudgetRemaining" xml:space="preserve">
+    <value>还剩 {0}</value>
+  </data>
+  <data name="Accounting.BudgetOver" xml:space="preserve">
+    <value>已超支 {0}</value>
+  </data>
+  <data name="Accounting.BudgetNone" xml:space="preserve">
+    <value>尚未设定预算，先记一个月再定也不迟。</value>
+  </data>
+  <data name="Accounting.BudgetHint" xml:space="preserve">
+    <value>按当前速度，本月预计支出 {0}。</value>
+  </data>
+  <data name="Accounting.Statistics" xml:space="preserve">
+    <value>统计</value>
+  </data>
+  <data name="Accounting.Transactions" xml:space="preserve">
+    <value>流水</value>
+  </data>
+  <data name="Accounting.CategoryRanking" xml:space="preserve">
+    <value>花在哪</value>
+  </data>
+  <data name="Accounting.Trend" xml:space="preserve">
+    <value>近 6 个月趋势</value>
+  </data>
+  <data name="Accounting.YearView" xml:space="preserve">
+    <value>{0} 年</value>
+  </data>
+  <data name="Accounting.Accounts" xml:space="preserve">
+    <value>账户</value>
+  </data>
+  <data name="Accounting.AddAccount" xml:space="preserve">
+    <value>新增账户</value>
+  </data>
+  <data name="Accounting.InitialBalance" xml:space="preserve">
+    <value>初始余额</value>
+  </data>
+  <data name="Accounting.AddCategory" xml:space="preserve">
+    <value>新增分类</value>
+  </data>
+  <data name="Accounting.Rename" xml:space="preserve">
+    <value>改名</value>
+  </data>
+  <data name="Accounting.RecycleBin" xml:space="preserve">
+    <value>回收站</value>
+  </data>
+  <data name="Accounting.RecycleEmpty" xml:space="preserve">
+    <value>回收站是空的。删除的流水会在这里保留 30 天。</value>
+  </data>
+  <data name="Accounting.Conflicts" xml:space="preserve">
+    <value>冲突收件箱</value>
+  </data>
+  <data name="Accounting.ConflictsEmpty" xml:space="preserve">
+    <value>没有待裁决的冲突。</value>
+  </data>
+  <data name="Accounting.ConflictKeepMine" xml:space="preserve">
+    <value>保留当前</value>
+  </data>
+  <data name="Accounting.ConflictKeepOther" xml:space="preserve">
+    <value>改用另一份</value>
+  </data>
+  <data name="Accounting.ConflictNote" xml:space="preserve">
+    <value>未裁决的副本不计入统计与余额。</value>
+  </data>
+  <data name="Accounting.ConflictDeleteVsEdit" xml:space="preserve">
+    <value>一端删除、一端编辑，已保留编辑版。</value>
+  </data>
+  <data name="Accounting.Sync" xml:space="preserve">
+    <value>记账同步</value>
+  </data>
+  <data name="Accounting.SyncEnable" xml:space="preserve">
+    <value>开启记账同步</value>
+  </data>
+  <data name="Accounting.SyncDisable" xml:space="preserve">
+    <value>关闭记账同步</value>
+  </data>
+  <data name="Accounting.SyncNow" xml:space="preserve">
+    <value>立即同步</value>
+  </data>
+  <data name="Accounting.SyncDisclosure" xml:space="preserve">
+    <value>独立开关，与日记/保险库同步互不影响。复用已配置的 WebDAV；服务器上只有加密后的账本分片，看不到金额、分类与日期。</value>
+  </data>
+  <data name="Accounting.SyncNotConfigured" xml:space="preserve">
+    <value>尚未配置 WebDAV，先在同步设置里配置。</value>
+  </data>
+  <data name="Accounting.SyncDone" xml:space="preserve">
+    <value>同步完成：上传 {0} 个分片，下载 {1} 个，待裁决冲突 {2}。</value>
+  </data>
+  <data name="Accounting.SyncSchemaGate" xml:space="preserve">
+    <value>服务器上的记账数据来自更新版本，记账同步已暂停（日记与保险库同步不受影响）。请升级应用。</value>
+  </data>
+  <data name="Accounting.ExportCsv" xml:space="preserve">
+    <value>导出 CSV</value>
+  </data>
+  <data name="Accounting.ExportDone" xml:space="preserve">
+    <value>已导出到 {0}</value>
+  </data>
+  <data name="Accounting.HideAmounts" xml:space="preserve">
+    <value>隐藏金额</value>
+  </data>
+  <data name="Accounting.ShowAmounts" xml:space="preserve">
+    <value>显示金额</value>
+  </data>
+  <data name="Accounting.Hidden" xml:space="preserve">
+    <value>••••</value>
+  </data>
+  <data name="Accounting.Locked" xml:space="preserve">
+    <value>日记已锁定，解锁后才能记账与看账。</value>
+  </data>
+  <data name="Accounting.LargeAmountConfirm" xml:space="preserve">
+    <value>金额较大（{0}），确认没多打一个零？再点一次保存确认。</value>
+  </data>
+  <data name="Accounting.DuplicateHint" xml:space="preserve">
+    <value>2 分钟内有一笔同额同类，已保存，可撤销。</value>
+  </data>
+  <data name="Accounting.Saved" xml:space="preserve">
+    <value>已记一笔</value>
+  </data>
+  <data name="Accounting.Undo" xml:space="preserve">
+    <value>撤销</value>
+  </data>
+  <data name="Accounting.DeletedToast" xml:space="preserve">
+    <value>已移到回收站</value>
+  </data>
+  <data name="Accounting.EmptyMonth" xml:space="preserve">
+    <value>这个月还没有流水。点「记一笔」开始。</value>
+  </data>
+  <data name="Accounting.ThisDay" xml:space="preserve">
+    <value>这一天</value>
+  </data>
+  <data name="Accounting.ThisDaySummary" xml:space="preserve">
+    <value>支出 {0} · 收入 {1} · {2} 笔</value>
+  </data>
+  <data name="Accounting.ThisDayEmpty" xml:space="preserve">
+    <value>这一天没有记账。</value>
+  </data>
+  <data name="Accounting.ProfileSubtitle" xml:space="preserve">
+    <value>本月支出 {0}</value>
+  </data>
+  <data name="Accounting.ProfileSubtitleLocked" xml:space="preserve">
+    <value>解锁后查看</value>
+  </data>
+  <data name="Accounting.Category.Food" xml:space="preserve">
+    <value>餐饮</value>
+  </data>
+  <data name="Accounting.Category.Transport" xml:space="preserve">
+    <value>交通</value>
+  </data>
+  <data name="Accounting.Category.Shopping" xml:space="preserve">
+    <value>购物</value>
+  </data>
+  <data name="Accounting.Category.Housing" xml:space="preserve">
+    <value>居住</value>
+  </data>
+  <data name="Accounting.Category.Entertainment" xml:space="preserve">
+    <value>娱乐</value>
+  </data>
+  <data name="Accounting.Category.Health" xml:space="preserve">
+    <value>医疗</value>
+  </data>
+  <data name="Accounting.Category.Education" xml:space="preserve">
+    <value>学习</value>
+  </data>
+  <data name="Accounting.Category.OtherExpense" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="Accounting.Category.Salary" xml:space="preserve">
+    <value>工资</value>
+  </data>
+  <data name="Accounting.Category.Bonus" xml:space="preserve">
+    <value>奖金</value>
+  </data>
+  <data name="Accounting.Category.Investment" xml:space="preserve">
+    <value>理财</value>
+  </data>
+  <data name="Accounting.Category.OtherIncome" xml:space="preserve">
+    <value>其他收入</value>
+  </data>
+  <data name="Accounting.Account.Cash" xml:space="preserve">
+    <value>现金</value>
+  </data>
+  <data name="Accounting.Ledger.Default" xml:space="preserve">
+    <value>日常账本</value>
+  </data>
+  <data name="Accounting.NamePlaceholder" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="Accounting.Months" xml:space="preserve">
+    <value>月份</value>
+  </data>
+  <data name="Accounting.Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="Accounting.Edit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="Accounting.More" xml:space="preserve">
+    <value>更多</value>
+  </data>
+  <data name="Desktop.Menu.Accounting" xml:space="preserve">
+    <value>记账</value>
+  </data>
+  <data name="Window.Accounting" xml:space="preserve">
+    <value>时光记账</value>
+  </data>
 </root>

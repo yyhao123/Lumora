@@ -1123,6 +1123,25 @@
               </Grid>
             </Border>
 
+            <!-- 记账磁贴: subtitle is this month's spend (zero amounts while locked) -->
+            <Border Background="{DynamicResource SgControlBackground}"
+                    CornerRadius="12" Padding="13,2" Margin="0,10,0,0">
+              <Button Classes="profile-row"
+                      Command="{Binding OpenAccountingCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Data="M5,3 L19,3 L19,21 L5,21 Z M8.5,8 L15.5,8 M8.5,12.5 L15.5,12.5 M8.5,17 L12,17"
+                        Width="20" Height="20" Stretch="Uniform"
+                        Stroke="{DynamicResource SgAccent}" StrokeThickness="1.7"
+                        StrokeLineCap="Round" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Title}"
+                             FontSize="13.5" Margin="10,0,0,0" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding AccountingSubtitle}"
+                             FontSize="11.5" Foreground="{DynamicResource SgTextMuted}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </Border>
+
             <!-- List group 1: book / backup / app lock -->
             <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
@@ -2037,6 +2056,16 @@
                            HorizontalAlignment="Center"
                            FontSize="14" />
               </Button>
+              <!-- 情境入口 (记账 MVP): editor insert-bar chip opens quick accounting;
+                   the ledger stays a separate entity, nothing enters the body. -->
+              <Button Classes="insert-tool"
+                      MinWidth="76"
+                      Command="{Binding OpenAccountingQuickCommand}">
+                <TextBlock Text="{localize:Loc Accounting.QuickAdd}"
+                           HorizontalAlignment="Center"
+                           FontSize="14"
+                           Foreground="{DynamicResource SgAccent}" />
+              </Button>
               <Button Classes="insert-tool"
                       MinWidth="76"
                       Command="{Binding Editor.InsertTableCommand}">
@@ -2387,9 +2416,28 @@
 
       </Grid>
 
-      <!-- Floating action button: new entry for today -->
+      <!-- Expanding主按钮 (记账 MVP): tap expands 写日记 / 记一笔;
+           the diary-page primary entry for 3-second quick accounting. -->
+      <StackPanel IsVisible="{Binding ShowFab}"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Margin="0,0,20,92" Spacing="10"
+                  >
+        <Button IsVisible="{Binding IsFabExpanded}"
+                Command="{Binding Editor.NewEntryCommand}"
+                Background="{DynamicResource SgControlBackground}"
+                CornerRadius="22" Padding="16,11">
+          <TextBlock Text="{localize:Loc Accounting.WriteDiary}" FontSize="14.5" />
+        </Button>
+        <Button IsVisible="{Binding IsFabExpanded}"
+                Command="{Binding OpenAccountingQuickCommand}"
+                Background="{DynamicResource SgControlBackground}"
+                CornerRadius="22" Padding="16,11">
+          <TextBlock Text="{localize:Loc Accounting.QuickAdd}" FontSize="14.5"
+                     Foreground="{DynamicResource SgAccent}" FontWeight="SemiBold" />
+        </Button>
+      </StackPanel>
       <Button Classes="fab"
-              Command="{Binding Editor.NewEntryCommand}"
+              Command="{Binding ToggleFabCommand}"
               IsVisible="{Binding ShowFab}"
               HorizontalAlignment="Right"
               VerticalAlignment="Bottom"
@@ -3115,6 +3163,17 @@
                   </StackPanel>
                 </Button>
               </Grid>
+              <!-- 日记「这一天」消费卡 (记账 MVP): date is the join key,
+                   the ledger stays a separate entity. -->
+              <Border Background="{DynamicResource SgControlBackground}"
+                      CornerRadius="12" Padding="14,11" Margin="0,10,0,0"
+                      IsVisible="{Binding AccountingDayCardText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{localize:Loc Accounting.ThisDay}"
+                             FontSize="12" Opacity="0.7" />
+                  <TextBlock Text="{Binding AccountingDayCardText}" FontSize="14.5" />
+                </StackPanel>
+              </Border>
               <!-- Reading view (Phase 2 package F): the typeset
                    read-only presentation of this entry. -->
               <Button Classes="sheet-row"
@@ -3391,6 +3450,15 @@
                        CloseRequested="OnVaultCloseRequested" />
     </Grid>
 
+
+    <!-- 记账: full-screen overlay, same host pattern as the vault. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding IsAccountingOpen}">
+      <views:AccountingView DataContext="{Binding Accounting}"
+                            CloseRequested="OnAccountingCloseRequested" />
+    </Grid>
 
     <!-- Servers (SSH host management, B2): full-screen overlay on the
          same terms as the vault — FLAG_SECURE while open (see

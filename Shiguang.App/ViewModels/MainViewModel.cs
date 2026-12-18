@@ -192,7 +192,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         BookLoginViewModel? bookLogin = null,
         SyncSettingsViewModel? syncSettings = null,
         Services.SyncCoordinator? syncCoordinator = null,
-        VaultViewModel? vault = null)
+        VaultViewModel? vault = null,
+        AccountingViewModel? accounting = null)
         : base(localizer)
     {
         _documentService = documentService;
@@ -343,6 +344,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Timeline.EntryOpenRequested += OnPanelEntryOpenRequested;
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
         Vault = vault;
+        Accounting = accounting;
         if (Vault is not null)
         {
             // Same toast contract as the mobile shell, on the desktop
@@ -384,6 +386,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// vault session underneath is the shared singleton).
     /// </summary>
     public VaultViewModel? Vault { get; }
+
+    /// <summary>记账 (Tools menu, independent window); null in hand-built test graphs.</summary>
+    public AccountingViewModel? Accounting { get; }
 
     /// <summary>
     /// Novel reader B1: bookshelf + import + book detail, hosted by
@@ -588,6 +593,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Archive.ClearForLock();
         Tags.ClearForLock();
         Categories.ClearForLock();
+        Accounting?.ClearForLock();
     }
 
     private async Task OnBookLoginSucceededAsync()
@@ -742,6 +748,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 // user opens diary-book management from Settings.
                 SetStatus("Shell.Status.Ready");
                 break;
+            case BookUnlockIntentKind.OpenAccounting:
+            case BookUnlockIntentKind.OpenAccountingQuick:
+                OpenAccounting();
+                break;
             case BookUnlockIntentKind.CopyEntry:
             case BookUnlockIntentKind.ShareEntry:
             case BookUnlockIntentKind.ExportEntry:
@@ -762,6 +772,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the password-vault dialog with the shell's vault view-model.</summary>
     public event EventHandler<VaultViewModel>? VaultRequested;
+
+    /// <summary>View should open the accounting window with the shell's accounting view-model.</summary>
+    public event EventHandler<AccountingViewModel>? AccountingRequested;
 
     /// <summary>
     /// View should close the vault dialog and open the servers dialog
@@ -1703,6 +1716,25 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         {
             VaultRequested?.Invoke(this, Vault);
         }
+    }
+
+    [RelayCommand]
+    private void OpenAccounting()
+    {
+        if (Accounting is null)
+        {
+            return;
+        }
+
+        if (_encryptionSession is { HasEncryption: true, IsUnlocked: false })
+        {
+            // 快记先解锁 / 锁定零金额.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenAccounting, BookUnlockSource.DesktopShell));
+            return;
+        }
+
+        AccountingRequested?.Invoke(this, Accounting);
     }
 
     // ---- Help menu ----

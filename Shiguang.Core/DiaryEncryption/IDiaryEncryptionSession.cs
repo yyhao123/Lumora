@@ -313,6 +313,16 @@ public interface IDiaryEncryptionSession
     /// </summary>
     string DecryptContent(Guid entryId, string envelopeBase64);
 
+    /// <summary>
+    /// Encrypts one accounting record payload under the HKDF-derived
+    /// accounting key (info="shiguang-accounting-v1"). Throws while
+    /// locked — the locked state therefore shows zero amounts.
+    /// </summary>
+    string EncryptAccounting(Guid recordId, string plaintext);
+
+    /// <summary>Decrypts an accounting payload envelope. Throws while locked / on tampering.</summary>
+    string DecryptAccounting(Guid recordId, string envelopeBase64);
+
     // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
     // The sync key (HKDF domain shiguang/diary-sync/v1) is derived
     // inside the session from the Diary Key, used for exactly one

@@ -626,7 +626,7 @@ public sealed class SyncB4GateTests
         await verify.OpenAsync();
         await using var check = verify.CreateCommand();
         check.CommandText = "PRAGMA user_version;";
-        Assert.Equal(17, Convert.ToInt32(await check.ExecuteScalarAsync()));
+        Assert.Equal(18, Convert.ToInt32(await check.ExecuteScalarAsync()));
         check.CommandText =
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' " +
             "AND name IN ('SyncState','SyncTombstones','SyncConflicts','SyncMeta');";

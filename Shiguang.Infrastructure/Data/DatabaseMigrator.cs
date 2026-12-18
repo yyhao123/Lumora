@@ -102,6 +102,10 @@ namespace Shiguang.Infrastructure.Data;
 /// - v17 (Markdown-unique format): EntrySnapshots — local-only
 ///   entry history (pre-conversion / pre-restore), Diary Key
 ///   envelope payload, never synced; add-only.
+/// - v18 (accounting MVP): AccountingRecords envelope table +
+///   AccountingKv — whole-payload AES-256-GCM ciphertext only
+///   (HKDF from the Diary Key), plaintext columns are sync
+///   bookkeeping alone; add-only, never FTS-indexed.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -142,6 +146,7 @@ internal static class DatabaseMigrator
         new(15, MigrateToV15Async),
         new(16, MigrateToV16Async),
         new(17, MigrateToV17Async),
+        new(18, MigrateToV18Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -174,6 +179,7 @@ internal static class DatabaseMigrator
                 await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureVaultSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureEntrySnapshotObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -641,6 +647,45 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV17Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureEntrySnapshotObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v18 step (accounting MVP): envelope + kv tables; DDL shared
+    /// with the safety net via <see cref="EnsureAccountingObjectsAsync"/>.
+    /// </summary>
+    private static async Task MigrateToV18Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureAccountingObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // Cipher holds the whole payload (amount/category/account/
+        // merchant/date) under the HKDF-derived accounting key.
+        // Plaintext columns are sync bookkeeping only — there is
+        // deliberately no amount/date/category column to query.
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS AccountingRecords (
+                Id TEXT NOT NULL PRIMARY KEY,
+                Kind INTEGER NOT NULL,
+                VersionId TEXT NOT NULL,
+                ParentVersionId TEXT NULL,
+                AncestorsJson TEXT NOT NULL DEFAULT '[]',
+                LogicalClock INTEGER NOT NULL DEFAULT 0,
+                DeviceId TEXT NOT NULL DEFAULT '',
+                Deleted INTEGER NOT NULL DEFAULT 0,
+                UpdatedAt TEXT NOT NULL,
+                Cipher TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_AccountingRecords_Kind
+                ON AccountingRecords (Kind);
+
+            CREATE TABLE IF NOT EXISTS AccountingKv (
+                Key TEXT NOT NULL PRIMARY KEY,
+                Value TEXT NOT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureEntrySnapshotObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
