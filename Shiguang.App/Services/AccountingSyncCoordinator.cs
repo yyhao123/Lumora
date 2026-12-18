@@ -14,20 +14,20 @@ public sealed class AccountingSyncCoordinator
 {
     private readonly AccountingService _service;
     private readonly IWebDavCredentialCustodyService _custody;
-    private readonly ISyncLocalStore _diarySyncStore;
+    private readonly Func<CancellationToken, Task<bool>> _allowInsecureHttp;
     private readonly Func<WebDavCredentials, bool, IWebDavClient> _clientFactory;
     private readonly SemaphoreSlim _roundLock = new(1, 1);
 
     public AccountingSyncCoordinator(
         AccountingService service,
         IWebDavCredentialCustodyService custody,
-        ISyncLocalStore diarySyncStore,
+        Func<CancellationToken, Task<bool>> allowInsecureHttp,
         Func<WebDavCredentials, bool, IWebDavClient> clientFactory)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _custody = custody ?? throw new ArgumentNullException(nameof(custody));
-        _diarySyncStore = diarySyncStore
-            ?? throw new ArgumentNullException(nameof(diarySyncStore));
+        _allowInsecureHttp = allowInsecureHttp
+            ?? throw new ArgumentNullException(nameof(allowInsecureHttp));
         _clientFactory = clientFactory
             ?? throw new ArgumentNullException(nameof(clientFactory));
     }
@@ -66,9 +66,8 @@ public sealed class AccountingSyncCoordinator
                 return null;
             }
 
-            var allowInsecureHttp = await _diarySyncStore.GetMetaAsync(
-                SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
-                .ConfigureAwait(false) == "1";
+            var allowInsecureHttp = await _allowInsecureHttp(cancellationToken)
+                .ConfigureAwait(false);
             var client = _clientFactory(credentials, allowInsecureHttp);
             try
             {

@@ -202,7 +202,10 @@ public static class AppBootstrapper
             new Services.AccountingSyncCoordinator(
                 provider.GetRequiredService<AccountingService>(),
                 provider.GetRequiredService<IWebDavCredentialCustodyService>(),
-                provider.GetRequiredService<ISyncLocalStore>(),
+                async cancellationToken =>
+                    await provider.GetRequiredService<ISyncLocalStore>().GetMetaAsync(
+                        SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
+                        .ConfigureAwait(false) == "1",
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
                     provider.GetRequiredService<IWebDavRequestGate>())));

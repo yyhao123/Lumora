@@ -3722,7 +3722,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Sync now</value>
   </data>
   <data name="Accounting.SyncDisclosure" xml:space="preserve">
-    <value>A separate switch, independent of diary/vault sync. Reuses your WebDAV setup; the server only holds encrypted shards — no amounts, categories or dates.</value>
+    <value>A separate switch, independent of diary/vault sync. Reuses your WebDAV setup; the server only holds encrypted shards — no amounts, categories, merchants or dates. It can still see shard count and sizes (roughly how many records you have) and when you sync.</value>
   </data>
   <data name="Accounting.SyncNotConfigured" xml:space="preserve">
     <value>WebDAV is not configured yet — set it up in sync settings first.</value>
@@ -3840,6 +3840,51 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Accounting.More" xml:space="preserve">
     <value>More</value>
+  </data>
+  <data name="Accounting.Refund" xml:space="preserve">
+    <value>Refund</value>
+  </data>
+  <data name="Accounting.RefundHint" xml:space="preserve">
+    <value>The refund lands in the original category and account, capped at the un-refunded remainder.</value>
+  </data>
+  <data name="Accounting.RefundInvalid" xml:space="preserve">
+    <value>Refund exceeds the un-refunded remainder, or the original no longer exists.</value>
+  </data>
+  <data name="Accounting.NegativeNotAllowed" xml:space="preserve">
+    <value>Amounts cannot be negative; record money back via Refund on the original expense.</value>
+  </data>
+  <data name="Accounting.SaveFailed" xml:space="preserve">
+    <value>Save failed; check the amount and account, then retry.</value>
+  </data>
+  <data name="Accounting.HasRefunds" xml:space="preserve">
+    <value>This expense has refunds; handle them before deleting.</value>
+  </data>
+  <data name="Accounting.LastAccount" xml:space="preserve">
+    <value>The last account cannot be deleted.</value>
+  </data>
+  <data name="Accounting.AccountInUse" xml:space="preserve">
+    <value>This account still has {0} transaction(s) and cannot be deleted.</value>
+  </data>
+  <data name="Accounting.CategoryInUse" xml:space="preserve">
+    <value>This category still has {0} transaction(s) and cannot be deleted.</value>
+  </data>
+  <data name="Accounting.LastCategory" xml:space="preserve">
+    <value>The last category of its kind cannot be deleted.</value>
+  </data>
+  <data name="Accounting.ConflictCurrent" xml:space="preserve">
+    <value>Currently kept</value>
+  </data>
+  <data name="Accounting.ConflictOther" xml:space="preserve">
+    <value>Other copy</value>
+  </data>
+  <data name="Accounting.ConflictDeleted" xml:space="preserve">
+    <value>(deleted)</value>
+  </data>
+  <data name="Accounting.SyncFingerprintGate" xml:space="preserve">
+    <value>The server ledger belongs to a different diary book (or an old version). Accounting sync stopped; nothing was merged. Check the WebDAV folder, or clear the server accounting folder and retry.</value>
+  </data>
+  <data name="Accounting.Undecryptable" xml:space="preserve">
+    <value>{0} record(s) could not be decrypted and were skipped (possibly old-version test data; clearing app data removes this).</value>
   </data>
   <data name="Desktop.Menu.Accounting" xml:space="preserve">
     <value>Accounting</value>

@@ -16,6 +16,11 @@ public sealed class AccountingTxItemViewModel
     public required string Subtitle { get; init; }
     public required string AmountText { get; init; }
     public required string IconPath { get; init; }
+
+    /// <summary>Positive expense that can take a refund (shows the refund entry).</summary>
+    public bool CanRefund { get; init; }
+
+    public bool IsRefund { get; init; }
 }
 
 public sealed class AccountingDayGroupViewModel
@@ -54,7 +59,11 @@ public sealed class AccountingBarViewModel
 public sealed class AccountingConflictItemViewModel
 {
     public required Guid Id { get; init; }
-    public required string SummaryText { get; init; }
+
+    /// <summary>Side-by-side summaries (must-fix 8): current winner vs inbox loser.</summary>
+    public required string WinnerText { get; init; }
+    public required string LoserText { get; init; }
+    public string NoteText { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -72,6 +81,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     private AccountingSnapshot? _snapshot;
     private Guid? _editingId;
     private Guid? _lastSavedId;
+    private Guid? _refundOfId;
     private bool _largeConfirmed;
 
     public AccountingViewModel(
@@ -139,6 +149,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     private string _syncStatusText = string.Empty;
 
     [ObservableProperty]
+    private string _undecryptableText = string.Empty;
+
+    [ObservableProperty]
     private bool _isSyncEnabled;
 
     [ObservableProperty]
@@ -172,6 +185,10 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     /// <summary>0 expense / 1 income / 2 transfer.</summary>
     [ObservableProperty]
     private int _quickType;
+
+    /// <summary>Refund mode: amount is entered positive, stored as a linked negative expense.</summary>
+    [ObservableProperty]
+    private bool _isRefundMode;
 
     [ObservableProperty]
     private string _amountExpression = string.Empty;
@@ -238,7 +255,10 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
     // ---- lifecycle ------------------------------------------------
 
-    public async Task PrepareAsync()
+    /// <summary>The in-flight open-page auto-sync round, if any (test seam).</summary>
+    public Task? PendingAutoSync { get; private set; }
+
+    public async Task PrepareAsync(bool autoSync = true)
     {
         if (!_service.IsUnlocked)
         {
@@ -254,13 +274,31 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         }
 
         await ReloadAsync();
+
+        // Opening the accounting page runs one sync round when
+        // enabled (should-fix), without blocking the page on the
+        // network; the round reloads the surface when it lands.
+        if (autoSync && _sync is not null && IsSyncEnabled)
+        {
+            PendingAutoSync = SyncNowCoreAsync();
+        }
     }
 
-    /// <summary>Lock cleanup: amounts are dropped, not covered.</summary>
+    /// <summary>
+    /// Lock cleanup: amounts are dropped, not covered. EVERY field
+    /// that can carry an amount, a merchant/note, a search term or
+    /// an account balance is zeroed (must-fix 5) — including the
+    /// quick-entry sheet and the account combo selection, whose
+    /// BalanceText would otherwise survive the lock.
+    /// </summary>
     public void ClearForLock()
     {
         IsLocked = true;
         _snapshot = null;
+        _editingId = null;
+        _lastSavedId = null;
+        _refundOfId = null;
+        _largeConfirmed = false;
         Groups.Clear();
         Accounts.Clear();
         CategoryBars.Clear();
@@ -269,11 +307,31 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         Recycled.Clear();
         Conflicts.Clear();
         QuickCategories.Clear();
+        Months.Clear();
         MonthExpenseText = MonthIncomeText = MonthNetText = BudgetText = string.Empty;
+        BudgetPercent = 0;
+        HasBudget = false;
+        BudgetInput = string.Empty;
+        SearchText = string.Empty;
+        AmountExpression = string.Empty;
+        QuickNote = string.Empty;
+        QuickMerchant = string.Empty;
+        QuickDate = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd");
+        QuickType = 0;
+        IsRefundMode = false;
+        QuickAccount = null;
+        QuickToAccount = null;
+        NewAccountName = string.Empty;
+        NewAccountInitial = string.Empty;
+        NewCategoryName = string.Empty;
+        SyncStatusText = string.Empty;
+        UndecryptableText = string.Empty;
         ToastText = string.Empty;
         ShowUndo = false;
+        ShowStats = false;
         IsQuickOpen = false;
         NotifyDerived();
+        OnPropertyChanged(nameof(AmountDisplay));
     }
 
     private async Task ReloadAsync()
@@ -290,8 +348,8 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         RebuildQuickCategories();
         if (QuickAccount is null && Accounts.Count > 0)
         {
-            var lastId = await _service.Store.GetKvAsync(AccountingKvKeys.LastAccountId);
-            QuickAccount = Accounts.FirstOrDefault(a => a.Id.ToString() == lastId)
+            var lastId = await _service.GetLastAccountIdAsync();
+            QuickAccount = Accounts.FirstOrDefault(a => a.Id == lastId)
                            ?? Accounts[0];
             QuickToAccount = Accounts.FirstOrDefault(a => a.Id != QuickAccount.Id)
                              ?? QuickAccount;
@@ -352,6 +410,10 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         }
 
         var snapshot = _snapshot;
+        UndecryptableText = snapshot.UndecryptableCount > 0
+            ? Localizer.GetFormatString(
+                "Accounting.Undecryptable", snapshot.UndecryptableCount)
+            : string.Empty;
         var summary = _analytics.MonthSummary(snapshot, Month);
         MonthExpenseText = Money(summary.ExpenseMinor);
         MonthIncomeText = Money(summary.IncomeMinor);
@@ -400,7 +462,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
                 DateText = day.Key,
                 TotalText = HideAmounts
                     ? Localizer.GetString("Accounting.Hidden")
-                    : $"-{AccountingAmount.Format(daySummary.ExpenseMinor)}",
+                    : daySummary.ExpenseMinor >= 0
+                        ? $"-{AccountingAmount.Format(daySummary.ExpenseMinor)}"
+                        : $"+{AccountingAmount.Format(-daySummary.ExpenseMinor)}",
                 Items = day
                     .OrderByDescending(t => t.Envelope.LogicalClock)
                     .Select(t => ToItem(snapshot, t))
@@ -408,6 +472,8 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             });
         }
 
+        var quickAccountId = QuickAccount?.Id;
+        var quickToAccountId = QuickToAccount?.Id;
         Accounts.Clear();
         var balances = _analytics.AccountBalances(snapshot);
         foreach (var account in snapshot.Accounts)
@@ -419,6 +485,11 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
                 BalanceText = Money(balances.GetValueOrDefault(account.Id)),
             });
         }
+
+        // Rebind selections to the fresh rows so no stale
+        // BalanceText survives a reload (or a lock cycle).
+        QuickAccount = Accounts.FirstOrDefault(a => a.Id == quickAccountId);
+        QuickToAccount = Accounts.FirstOrDefault(a => a.Id == quickToAccountId);
 
         CategoryBars.Clear();
         var ranking = _analytics.CategoryRanking(snapshot, Month);
@@ -470,11 +541,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         Conflicts.Clear();
         foreach (var conflict in snapshot.UnresolvedConflicts)
         {
-            Conflicts.Add(new AccountingConflictItemViewModel
-            {
-                Id = conflict.Id,
-                SummaryText = ConflictSummary(snapshot, conflict),
-            });
+            Conflicts.Add(ToConflictItem(snapshot, conflict));
         }
 
         NotifyDerived();
@@ -516,12 +583,20 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             subtitleParts.Add(payload.Note);
         }
 
+        // Signed display: expense -x, refund (negative expense)
+        // +x — never "--5.00" (must-fix 7). Format() already
+        // carries the sign of a negative amount, so prefix only
+        // for the positive-expense / positive-income cases.
         var amount = HideAmounts
             ? Localizer.GetString("Accounting.Hidden")
             : payload.TxType switch
             {
-                AccountingTxType.Expense => "-" + AccountingAmount.Format(payload.AmountMinor),
-                AccountingTxType.Income => "+" + AccountingAmount.Format(payload.AmountMinor),
+                AccountingTxType.Expense when payload.AmountMinor < 0 =>
+                    "+" + AccountingAmount.Format(-payload.AmountMinor),
+                AccountingTxType.Expense =>
+                    "-" + AccountingAmount.Format(payload.AmountMinor),
+                AccountingTxType.Income =>
+                    "+" + AccountingAmount.Format(payload.AmountMinor),
                 _ => AccountingAmount.Format(payload.AmountMinor),
             };
         return new AccountingTxItemViewModel
@@ -531,41 +606,78 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             Subtitle = string.Join(" · ", subtitleParts),
             AmountText = amount,
             IconPath = IconFor(category?.Payload.SemanticCode),
+            CanRefund = payload.TxType == AccountingTxType.Expense
+                        && payload.AmountMinor > 0
+                        && payload.RecycledAt is null,
+            IsRefund = payload.RefundOfId is not null,
         };
     }
 
-    private string ConflictSummary(AccountingSnapshot snapshot, AccountingRecord conflict)
+    private AccountingConflictItemViewModel ToConflictItem(
+        AccountingSnapshot snapshot, AccountingRecord conflict)
     {
+        var winner = snapshot.Records.FirstOrDefault(
+            r => r.Id == conflict.Payload.ConflictEntryId);
         var loser = conflict.Payload.ConflictLoser;
-        var parts = new List<string>();
-        if (conflict.Payload.ConflictDeleteVsEdit)
+        AccountingRecord? loserRecord = null;
+        if (loser is not null && !loser.Deleted
+            && _service.TryDecrypt(loser, out var decrypted))
         {
-            parts.Add(Localizer.GetString("Accounting.ConflictDeleteVsEdit"));
+            loserRecord = decrypted;
         }
 
-        if (loser is not null && !loser.Deleted)
+        return new AccountingConflictItemViewModel
         {
-            try
-            {
-                var loserRecord = _service.Decrypt(loser);
-                if (loserRecord.Kind == AccountingRecordKind.Transaction)
-                {
-                    parts.Add(
-                        $"{loserRecord.Payload.OccurredOn} {Money(loserRecord.Payload.AmountMinor)} {loserRecord.Payload.Note}".Trim());
-                }
-                else
-                {
-                    parts.Add(NameOf(loserRecord));
-                }
-            }
-            catch (Exception)
-            {
-                // A loser from a different key cannot be shown; the
-                // inbox row still offers keep-current.
-            }
+            Id = conflict.Id,
+            WinnerText = winner is null
+                ? Localizer.GetString("Accounting.ConflictDeleted")
+                : RecordSummary(snapshot, winner),
+            LoserText = loser is null || loser.Deleted
+                ? Localizer.GetString("Accounting.ConflictDeleted")
+                : loserRecord is null
+                    ? Localizer.GetString("Accounting.Hidden")
+                    : RecordSummary(snapshot, loserRecord),
+            NoteText = conflict.Payload.ConflictDeleteVsEdit
+                ? Localizer.GetString("Accounting.ConflictDeleteVsEdit")
+                : string.Empty,
+        };
+    }
+
+    private string RecordSummary(AccountingSnapshot snapshot, AccountingRecord record)
+    {
+        if (record.Envelope.Deleted)
+        {
+            return Localizer.GetString("Accounting.ConflictDeleted");
         }
 
-        return string.Join(" ", parts);
+        if (record.Kind != AccountingRecordKind.Transaction)
+        {
+            return NameOf(record);
+        }
+
+        var payload = record.Payload;
+        var category = snapshot.Find(payload.CategoryId);
+        var parts = new List<string>
+        {
+            payload.OccurredOn,
+            Money(payload.AmountMinor),
+        };
+        if (category is not null)
+        {
+            parts.Add(NameOf(category));
+        }
+
+        if (!string.IsNullOrWhiteSpace(payload.Merchant))
+        {
+            parts.Add(payload.Merchant);
+        }
+
+        if (!string.IsNullOrWhiteSpace(payload.Note))
+        {
+            parts.Add(payload.Note);
+        }
+
+        return string.Join(" · ", parts);
     }
 
     private void RebuildQuickCategories()
@@ -656,17 +768,19 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         }
 
         _editingId = null;
+        _refundOfId = null;
+        IsRefundMode = false;
         QuickType = 0;
         AmountExpression = string.Empty;
         QuickNote = string.Empty;
         QuickMerchant = string.Empty;
         QuickDate = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd");
         IsQuickOpen = true;
-        await PrepareAsync();
-        var lastCategory = await _service.Store.GetKvAsync(AccountingKvKeys.LastCategoryId);
+        await PrepareAsync(autoSync: false);
+        var lastCategory = await _service.GetLastCategoryIdAsync();
         foreach (var chip in QuickCategories)
         {
-            chip.IsSelected = chip.Id.ToString() == lastCategory;
+            chip.IsSelected = chip.Id == lastCategory;
         }
 
         if (QuickCategories.All(c => !c.IsSelected) && QuickCategories.Count > 0)
@@ -718,7 +832,12 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             case null:
                 break;
             default:
-                AmountExpression += key;
+                if (AmountExpression.Length + key.Length
+                    <= AccountingAmount.MaxExpressionLength)
+                {
+                    AmountExpression += key;
+                }
+
                 break;
         }
     }
@@ -742,28 +861,50 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (Math.Abs(minor.Value) >= AccountingAmount.LargeAmountMinor && !_largeConfirmed)
+        // Negative results are never saved directly: money back
+        // goes through the refund entry linked to its original.
+        if (minor.Value < 0)
+        {
+            ToastText = Localizer.GetString("Accounting.NegativeNotAllowed");
+            ShowUndo = false;
+            return;
+        }
+
+        if (minor.Value >= AccountingAmount.LargeAmountMinor && !_largeConfirmed)
         {
             _largeConfirmed = true;
             ToastText = Localizer.GetFormatString(
-                "Accounting.LargeAmountConfirm", Money(Math.Abs(minor.Value)));
+                "Accounting.LargeAmountConfirm", Money(minor.Value));
             ShowUndo = false;
             return;
         }
 
         var category = QuickCategories.FirstOrDefault(c => c.IsSelected);
         var ledger = _snapshot.DefaultLedger;
+        var isRefund = _refundOfId is not null;
+        var original = isRefund ? _snapshot.Find(_refundOfId!.Value) : null;
+        if (isRefund && original is null)
+        {
+            ToastText = Localizer.GetString("Accounting.RefundInvalid");
+            ShowUndo = false;
+            return;
+        }
+
         var payload = new AccountingPayloadDto
         {
             LedgerId = ledger?.Id ?? AccountingService.DefaultLedgerId,
-            TxType = (AccountingTxType)QuickType,
-            AmountMinor = QuickType == 2 ? Math.Abs(minor.Value) : minor.Value,
-            CategoryId = category?.Id ?? Guid.Empty,
-            AccountId = QuickAccount.Id,
-            ToAccountId = QuickType == 2 ? QuickToAccount?.Id : null,
+            TxType = isRefund ? AccountingTxType.Expense : (AccountingTxType)QuickType,
+            AmountMinor = isRefund ? -minor.Value : minor.Value,
+            // A refund stays in the original category/account.
+            CategoryId = isRefund
+                ? original!.Payload.CategoryId
+                : category?.Id ?? Guid.Empty,
+            AccountId = isRefund ? original!.Payload.AccountId : QuickAccount.Id,
+            ToAccountId = !isRefund && QuickType == 2 ? QuickToAccount?.Id : null,
             OccurredOn = QuickDate,
             Note = QuickNote.Trim(),
             Merchant = QuickMerchant.Trim(),
+            RefundOfId = _refundOfId,
         };
 
         // 2-minute same-amount same-category duplicate hint (never blocks).
@@ -773,23 +914,35 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             && t.Payload.TxType == payload.TxType
             && DateTimeOffset.Now - t.Envelope.UpdatedAt < TimeSpan.FromMinutes(2));
 
-        var saved = await _service.SaveAsync(
-            AccountingRecordKind.Transaction, _editingId, payload);
-        _lastSavedId = saved.Id;
-        if (category is not null)
+        AccountingRecord saved;
+        try
         {
-            await _service.Store.SetKvAsync(
-                AccountingKvKeys.LastCategoryId, category.Id.ToString());
+            saved = await _service.SaveAsync(
+                AccountingRecordKind.Transaction, _editingId, payload);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            ToastText = Localizer.GetString(
+                isRefund ? "Accounting.RefundInvalid" : "Accounting.SaveFailed");
+            ShowUndo = false;
+            return;
         }
 
-        await _service.Store.SetKvAsync(
-            AccountingKvKeys.LastAccountId, QuickAccount.Id.ToString());
+        _lastSavedId = saved.Id;
+        if (category is not null && !isRefund)
+        {
+            await _service.SetLastCategoryIdAsync(category.Id);
+        }
+
+        await _service.SetLastAccountIdAsync(QuickAccount.Id);
 
         ToastText = duplicate
             ? Localizer.GetString("Accounting.DuplicateHint")
             : Localizer.GetString("Accounting.Saved");
         ShowUndo = true;
         _editingId = null;
+        _refundOfId = null;
+        IsRefundMode = false;
         AmountExpression = string.Empty;
         QuickNote = string.Empty;
         QuickMerchant = string.Empty;
@@ -799,6 +952,36 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         }
 
         await ReloadAsync();
+    }
+
+    /// <summary>Refund entry: opens the sheet prefilled from the original expense.</summary>
+    [RelayCommand]
+    private void OpenRefund(AccountingTxItemViewModel? item)
+    {
+        if (item is null || _snapshot?.Find(item.Id) is not { } record
+            || record.Payload.TxType != AccountingTxType.Expense
+            || record.Payload.AmountMinor <= 0)
+        {
+            return;
+        }
+
+        _editingId = null;
+        _refundOfId = item.Id;
+        IsRefundMode = true;
+        QuickType = 0;
+        AmountExpression = AccountingAmount.FormatPlain(record.Payload.AmountMinor);
+        QuickNote = string.Empty;
+        QuickMerchant = record.Payload.Merchant;
+        QuickDate = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd");
+        QuickAccount = Accounts.FirstOrDefault(a => a.Id == record.Payload.AccountId)
+                       ?? QuickAccount;
+        RebuildQuickCategories();
+        foreach (var chip in QuickCategories)
+        {
+            chip.IsSelected = chip.Id == record.Payload.CategoryId;
+        }
+
+        IsQuickOpen = true;
     }
 
     [RelayCommand]
@@ -823,8 +1006,11 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         }
 
         _editingId = item.Id;
+        _refundOfId = record.Payload.RefundOfId;
+        IsRefundMode = _refundOfId is not null;
         QuickType = (int)record.Payload.TxType;
-        AmountExpression = AccountingAmount.FormatPlain(record.Payload.AmountMinor);
+        AmountExpression = AccountingAmount.FormatPlain(
+            Math.Abs(record.Payload.AmountMinor));
         QuickNote = record.Payload.Note;
         QuickMerchant = record.Payload.Merchant;
         QuickDate = record.Payload.OccurredOn;
@@ -849,7 +1035,17 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             return;
         }
 
-        await _service.RecycleTransactionAsync(item.Id);
+        try
+        {
+            await _service.RecycleTransactionAsync(item.Id);
+        }
+        catch (InvalidOperationException)
+        {
+            ToastText = Localizer.GetString("Accounting.HasRefunds");
+            ShowUndo = false;
+            return;
+        }
+
         _lastSavedId = item.Id;
         ToastText = Localizer.GetString("Accounting.DeletedToast");
         ShowUndo = true;
@@ -916,12 +1112,42 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task DeleteAccountAsync(AccountingAccountItemViewModel? account)
     {
-        if (account is null)
+        if (account is null || _snapshot is null)
         {
             return;
         }
 
-        await _service.DeleteAsync(account.Id);
+        if (_snapshot.Accounts.Count <= 1)
+        {
+            ToastText = Localizer.GetString("Accounting.LastAccount");
+            ShowUndo = false;
+            return;
+        }
+
+        var referencing = _snapshot.Records.Count(r =>
+            r.Kind == AccountingRecordKind.Transaction
+            && !r.Envelope.Deleted
+            && (r.Payload.AccountId == account.Id
+                || r.Payload.ToAccountId == account.Id));
+        if (referencing > 0)
+        {
+            ToastText = Localizer.GetFormatString(
+                "Accounting.AccountInUse", referencing);
+            ShowUndo = false;
+            return;
+        }
+
+        try
+        {
+            await _service.DeleteAsync(account.Id);
+        }
+        catch (InvalidOperationException)
+        {
+            ToastText = Localizer.GetString("Accounting.SaveFailed");
+            ShowUndo = false;
+            return;
+        }
+
         await ReloadAsync();
     }
 
@@ -949,12 +1175,34 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task DeleteCategoryAsync(AccountingChipViewModel? chip)
     {
-        if (chip is null)
+        if (chip is null || _snapshot is null)
         {
             return;
         }
 
-        await _service.DeleteAsync(chip.Id);
+        var referencing = _snapshot.Records.Count(r =>
+            r.Kind == AccountingRecordKind.Transaction
+            && !r.Envelope.Deleted
+            && r.Payload.CategoryId == chip.Id);
+        if (referencing > 0)
+        {
+            ToastText = Localizer.GetFormatString(
+                "Accounting.CategoryInUse", referencing);
+            ShowUndo = false;
+            return;
+        }
+
+        try
+        {
+            await _service.DeleteAsync(chip.Id);
+        }
+        catch (InvalidOperationException)
+        {
+            ToastText = Localizer.GetString("Accounting.LastCategory");
+            ShowUndo = false;
+            return;
+        }
+
         await ReloadAsync();
     }
 
@@ -1006,7 +1254,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private async Task SyncNowAsync()
+    private async Task SyncNowAsync() => await SyncNowCoreAsync();
+
+    private async Task SyncNowCoreAsync()
     {
         if (_sync is null)
         {
@@ -1026,6 +1276,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             await ReloadAsync();
         }
         catch (AccountingSyncSchemaException)
+        {
+            SyncStatusText = Localizer.GetString("Accounting.SyncSchemaGate");
+        }
+        catch (AccountingSyncFingerprintException)
+        {
+            SyncStatusText = Localizer.GetString("Accounting.SyncFingerprintGate");
+        }
+        catch (AccountingSyncManifestException)
         {
             SyncStatusText = Localizer.GetString("Accounting.SyncSchemaGate");
         }
@@ -1088,10 +1346,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             return Localizer.GetString("Accounting.ThisDayEmpty");
         }
 
+        // The diary 这一天 card respects 隐藏金额 like every
+        // other surface (must-fix 5).
+        var hide = await _service.Store.GetKvAsync(AccountingKvKeys.HideAmounts) == "1";
+        var hidden = Localizer.GetString("Accounting.Hidden");
         return Localizer.GetFormatString(
             "Accounting.ThisDaySummary",
-            "¥" + AccountingAmount.Format(day.ExpenseMinor),
-            "¥" + AccountingAmount.Format(day.IncomeMinor),
+            hide ? hidden : "¥" + AccountingAmount.Format(day.ExpenseMinor),
+            hide ? hidden : "¥" + AccountingAmount.Format(day.IncomeMinor),
             day.TransactionCount);
     }
 }

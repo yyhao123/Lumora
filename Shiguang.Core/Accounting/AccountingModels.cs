@@ -208,6 +208,14 @@ public sealed class AccountingSnapshot
 {
     public required IReadOnlyList<AccountingRecord> Records { get; init; }
 
+    /// <summary>
+    /// Envelopes skipped because they would not decrypt/authenticate
+    /// (foreign key, tampered header, pre-AAD 1.0.43 ciphertext).
+    /// One bad row must never brick the whole ledger; the count is
+    /// surfaced so the skip is visible, not silent.
+    /// </summary>
+    public int UndecryptableCount { get; init; }
+
     public IReadOnlyList<AccountingRecord> Ledgers => Live(AccountingRecordKind.Ledger);
     public IReadOnlyList<AccountingRecord> Accounts => Live(AccountingRecordKind.Account);
 

@@ -3722,7 +3722,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>立即同步</value>
   </data>
   <data name="Accounting.SyncDisclosure" xml:space="preserve">
-    <value>独立开关，与日记/保险库同步互不影响。复用已配置的 WebDAV；服务器上只有加密后的账本分片，看不到金额、分类与日期。</value>
+    <value>独立开关，与日记/保险库同步互不影响。复用已配置的 WebDAV；服务器上只有加密后的账本分片，看不到金额、分类、商户与日期；但服务器能看到分片数量与大小（可推测记录条数的大致规模），以及你同步的时间。</value>
   </data>
   <data name="Accounting.SyncNotConfigured" xml:space="preserve">
     <value>尚未配置 WebDAV，先在同步设置里配置。</value>
@@ -3840,6 +3840,51 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Accounting.More" xml:space="preserve">
     <value>更多</value>
+  </data>
+  <data name="Accounting.Refund" xml:space="preserve">
+    <value>退款</value>
+  </data>
+  <data name="Accounting.RefundHint" xml:space="preserve">
+    <value>退款记入原分类与账户，金额不能超过原支出未退部分。</value>
+  </data>
+  <data name="Accounting.RefundInvalid" xml:space="preserve">
+    <value>退款金额超过原支出未退部分，或原支出已不存在。</value>
+  </data>
+  <data name="Accounting.NegativeNotAllowed" xml:space="preserve">
+    <value>金额不能为负；退款请从原支出点「退款」记入。</value>
+  </data>
+  <data name="Accounting.SaveFailed" xml:space="preserve">
+    <value>保存失败，请检查金额与账户后重试。</value>
+  </data>
+  <data name="Accounting.HasRefunds" xml:space="preserve">
+    <value>这笔支出已有退款，先处理退款再删除。</value>
+  </data>
+  <data name="Accounting.LastAccount" xml:space="preserve">
+    <value>最后一个账户不能删除。</value>
+  </data>
+  <data name="Accounting.AccountInUse" xml:space="preserve">
+    <value>该账户还有 {0} 笔流水，不能删除。</value>
+  </data>
+  <data name="Accounting.CategoryInUse" xml:space="preserve">
+    <value>该分类还有 {0} 笔流水，不能删除。</value>
+  </data>
+  <data name="Accounting.LastCategory" xml:space="preserve">
+    <value>该类最后一个分类不能删除。</value>
+  </data>
+  <data name="Accounting.ConflictCurrent" xml:space="preserve">
+    <value>当前保留</value>
+  </data>
+  <data name="Accounting.ConflictOther" xml:space="preserve">
+    <value>另一份副本</value>
+  </data>
+  <data name="Accounting.ConflictDeleted" xml:space="preserve">
+    <value>（已删除）</value>
+  </data>
+  <data name="Accounting.SyncFingerprintGate" xml:space="preserve">
+    <value>服务器上的账本属于另一本日记（或来自旧版本），记账同步已停止，未合并任何数据。请确认 WebDAV 目录，或清空服务器记账目录后重试。</value>
+  </data>
+  <data name="Accounting.Undecryptable" xml:space="preserve">
+    <value>{0} 条记录无法解密，已跳过（可能来自旧版本测试数据，清数据后可消除）。</value>
   </data>
   <data name="Desktop.Menu.Accounting" xml:space="preserve">
     <value>记账</value>

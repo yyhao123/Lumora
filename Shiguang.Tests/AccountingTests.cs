@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using Shiguang.App.ViewModels;
@@ -46,14 +47,21 @@ public sealed class AccountingTests
         public Dictionary<Guid, AccountingEnvelopeDto> Rows { get; } = [];
         public Dictionary<string, string> Kv { get; } = [];
 
+        /// <summary>Test hook: return true to fail/delay an upsert (ack + gate tests).</summary>
+        public Func<AccountingEnvelopeDto, Task<bool>>? UpsertHook { get; set; }
+
         public Task<IReadOnlyList<AccountingEnvelopeDto>> LoadAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AccountingEnvelopeDto>>(
                 Rows.Values.Select(r => r.Clone()).ToList());
 
-        public Task UpsertAsync(AccountingEnvelopeDto envelope, CancellationToken cancellationToken = default)
+        public async Task UpsertAsync(AccountingEnvelopeDto envelope, CancellationToken cancellationToken = default)
         {
+            if (UpsertHook is not null && await UpsertHook(envelope))
+            {
+                throw new InvalidOperationException("Injected upsert failure.");
+            }
+
             Rows[envelope.Id] = envelope.Clone();
-            return Task.CompletedTask;
         }
 
         public Task<string?> GetKvAsync(string key, CancellationToken cancellationToken = default) =>
@@ -105,24 +113,75 @@ public sealed class AccountingTests
         Merchant = merchant,
     };
 
+    private static AccountingEnvelopeDto Header(Guid? id = null) => new()
+    {
+        Id = id ?? Guid.NewGuid(),
+        Kind = AccountingRecordKind.Transaction,
+        VersionId = "v1",
+        ParentVersionId = "v0",
+        Ancestors = ["v0"],
+        LogicalClock = 7,
+        DeviceId = "device-a",
+        Deleted = false,
+        UpdatedAt = DateTimeOffset.UnixEpoch,
+    };
+
     [Fact]
-    public void Crypto_RoundTrips_AndBindsRecordId()
+    public void Crypto_RoundTrips_AndBindsWholeEnvelopeHeader()
     {
         var diaryKey = RandomNumberGenerator.GetBytes(32);
-        var id = Guid.NewGuid();
-        var cipher = AccountingCrypto.Encrypt(diaryKey, id, Encoding.UTF8.GetBytes("{\"amount\":1234}"));
+        var envelope = Header();
+        envelope.Cipher = AccountingCrypto.Encrypt(
+            diaryKey, envelope, Encoding.UTF8.GetBytes("{\"amount\":1234}"));
         Assert.Equal(
             "{\"amount\":1234}",
-            Encoding.UTF8.GetString(AccountingCrypto.Decrypt(diaryKey, id, cipher)));
+            Encoding.UTF8.GetString(AccountingCrypto.Decrypt(diaryKey, envelope)));
         Assert.ThrowsAny<CryptographicException>(() =>
-            AccountingCrypto.Decrypt(diaryKey, Guid.NewGuid(), cipher));
-        Assert.ThrowsAny<CryptographicException>(() =>
-            AccountingCrypto.Decrypt(RandomNumberGenerator.GetBytes(32), id, cipher));
-        // HKDF domain separation from the diary content key.
+            AccountingCrypto.Decrypt(RandomNumberGenerator.GetBytes(32), envelope));
+
+        // Every header field is authenticated: flipping any one
+        // (tombstone resurrection, fake ancestry, clock/device
+        // spoofing, transplant) breaks decryption.
+        foreach (var mutate in new Action<AccountingEnvelopeDto>[]
+        {
+            e => e.Id = Guid.NewGuid(),
+            e => e.Kind = AccountingRecordKind.Account,
+            e => e.Deleted = true,
+            e => e.VersionId = "v2",
+            e => e.ParentVersionId = "other",
+            e => e.Ancestors = ["v0", "forged"],
+            e => e.LogicalClock = 99,
+            e => e.DeviceId = "device-b",
+        })
+        {
+            var tampered = envelope.Clone();
+            mutate(tampered);
+            Assert.ThrowsAny<CryptographicException>(() =>
+                AccountingCrypto.Decrypt(diaryKey, tampered));
+        }
+
+        // UpdatedAt is excluded (seed AAD must agree across devices).
+        var retimed = envelope.Clone();
+        retimed.UpdatedAt = DateTimeOffset.Now;
+        Assert.Equal(
+            "{\"amount\":1234}",
+            Encoding.UTF8.GetString(AccountingCrypto.Decrypt(diaryKey, retimed)));
+
+        // HKDF domain separation from the diary content key, and
+        // the fingerprint lives in its own sub-domain.
         Assert.NotEqual(
             DiaryCrypto.DeriveContentKey(diaryKey),
             AccountingCrypto.DeriveKey(diaryKey));
         Assert.Equal("shiguang-accounting-v1", AccountingCrypto.HkdfInfo);
+        Assert.Equal(
+            "shiguang-accounting-v1/fingerprint",
+            AccountingCrypto.FingerprintHkdfInfo);
+        Assert.Equal(
+            AccountingCrypto.Fingerprint(diaryKey),
+            AccountingCrypto.Fingerprint(diaryKey));
+        Assert.NotEqual(
+            AccountingCrypto.Fingerprint(diaryKey),
+            AccountingCrypto.Fingerprint(RandomNumberGenerator.GetBytes(32)));
     }
 
     [Fact]
@@ -189,10 +248,9 @@ public sealed class AccountingTests
             InitialBalanceMinor = 100_000,
         });
 
-        await service.SaveAsync(AccountingRecordKind.Transaction, null,
+        var lunch = await service.SaveAsync(AccountingRecordKind.Transaction, null,
             Tx(AccountingTxType.Expense, 3_000, note: "午饭"));
-        await service.SaveAsync(AccountingRecordKind.Transaction, null,
-            Tx(AccountingTxType.Expense, -500, note: "退款"));
+        await service.CreateRefundAsync(lunch.Id, 500, occurredOn: "2026-12-17", note: "退款");
         await service.SaveAsync(AccountingRecordKind.Transaction, null,
             Tx(AccountingTxType.Income, 500_000,
                 category: AccountingService.SeedCategoryId("salary"),
@@ -513,5 +571,635 @@ public sealed class AccountingTests
         var found = AccountingService.Search(snapshot, "shop", r => r.Payload.SemanticCode);
         Assert.Single(found);
         Assert.Empty(AccountingService.Search(snapshot, "nope", r => r.Payload.SemanticCode));
+    }
+
+    // ---- PR #57 review must-fix / should-fix coverage -------------
+
+    [Fact]
+    public async Task Load_SkipsUndecryptableRows_CountsAndKeepsLedger()
+    {
+        var (session, _) = await NewSessionAsync();
+        var store = new MemoryAccountingStore();
+        var service = new AccountingService(store, session);
+        await service.LoadAsync();
+        var good = await service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        var tampered = await service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 2_000));
+
+        // Header tamper (tombstone flip) breaks the AAD; a foreign
+        // book's envelope cannot decrypt at all. Neither may brick
+        // the ledger.
+        store.Rows[tampered.Id].Deleted = true;
+        var (foreignSession, _) = await NewSessionAsync();
+        var foreignStore = new MemoryAccountingStore();
+        var foreign = new AccountingService(foreignStore, foreignSession);
+        await foreign.LoadAsync();
+        var foreignTx = await foreign.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 3_000));
+        store.Rows[foreignTx.Id] = foreignStore.Rows[foreignTx.Id];
+
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(2, snapshot.UndecryptableCount);
+        Assert.Single(snapshot.Transactions);
+        Assert.Equal(good.Id, snapshot.Transactions[0].Id);
+        Assert.Single(snapshot.Accounts);
+        Assert.Equal(12, snapshot.Categories.Count);
+    }
+
+    [Theory]
+    [InlineData("123456789012345678901234567890123")] // > 32 chars
+    [InlineData("999999999999999999999999")]
+    [InlineData("1000000000")] // above the amount cap
+    [InlineData("999999999+999999999")]
+    [InlineData("79228162514264337593543950335+1")]
+    public void AmountExpression_BoundsReturnNull(string expression) =>
+        Assert.Null(AccountingAmount.EvaluateExpression(expression));
+
+    [Fact]
+    public void AmountExpression_AtCapAndFormatExtremes()
+    {
+        Assert.Equal(
+            AccountingAmount.MaxAmountMinor,
+            AccountingAmount.EvaluateExpression("999999999.99"));
+        Assert.Equal("-92,233,720,368,547,758.08", AccountingAmount.Format(long.MinValue));
+        Assert.StartsWith("-", AccountingAmount.FormatPlain(long.MinValue));
+    }
+
+    [Fact]
+    public async Task Refund_RulesEnforced()
+    {
+        var (session, _) = await NewSessionAsync();
+        var service = new AccountingService(new MemoryAccountingStore(), session);
+        await service.LoadAsync();
+        var original = await service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 3_000));
+
+        // Negative expense without a refund link, negative income.
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, -100)));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Income, -100)));
+
+        // Partial refunds accumulate against the cap.
+        await service.CreateRefundAsync(original.Id, 2_000, occurredOn: "2026-12-17");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateRefundAsync(original.Id, 1_001, occurredOn: "2026-12-17"));
+        await service.CreateRefundAsync(original.Id, 1_000, occurredOn: "2026-12-17");
+
+        // Shrinking the original below the refunded total, and
+        // recycling an original that has refunds, are both refused.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(
+            AccountingRecordKind.Transaction, original.Id,
+            Tx(AccountingTxType.Expense, 2_999)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RecycleTransactionAsync(original.Id));
+
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(
+            0,
+            new AccountingAnalyticsService().MonthSummary(snapshot, "2026-12").ExpenseMinor);
+    }
+
+    [Fact]
+    public async Task Delete_ReferenceGuards()
+    {
+        var (session, _) = await NewSessionAsync();
+        var service = new AccountingService(new MemoryAccountingStore(), session);
+        await service.LoadAsync();
+
+        // Last account.
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.DeleteAsync(AccountingService.DefaultAccountId));
+
+        var bank = await service.SaveAsync(AccountingRecordKind.Account, null,
+            new AccountingPayloadDto
+            {
+                Name = "银行卡",
+                LedgerId = AccountingService.DefaultLedgerId,
+            });
+        await service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 500));
+
+        // Referenced account + category.
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.DeleteAsync(AccountingService.DefaultAccountId));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.DeleteAsync(AccountingService.SeedCategoryId("food")));
+
+        // Unreferenced account/category delete fine.
+        await service.DeleteAsync(bank.Id);
+        await service.DeleteAsync(AccountingService.SeedCategoryId("transport"));
+        var snapshot = await service.LoadAsync();
+        Assert.Single(snapshot.Accounts);
+        Assert.DoesNotContain(
+            snapshot.Categories, c => c.Payload.SemanticCode == "transport");
+
+        // Last category of a kind.
+        foreach (var code in new[] { "salary", "bonus", "investment" })
+        {
+            await service.DeleteAsync(AccountingService.SeedCategoryId(code));
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.DeleteAsync(AccountingService.SeedCategoryId("other_income")));
+    }
+
+    [Fact]
+    public async Task Csv_FormulaInjectionNeutralized()
+    {
+        var (session, _) = await NewSessionAsync();
+        var service = new AccountingService(new MemoryAccountingStore(), session);
+        await service.LoadAsync();
+        await service.SaveAsync(AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 100, note: "@SUM(A1:A9)", merchant: "=2+5"));
+        await service.SaveAsync(AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 200, note: "-cmd", merchant: "+cmd"));
+        var csv = AccountingService.ExportCsv(
+            await service.LoadAsync(), r => r.Payload.SemanticCode);
+        Assert.Contains("'=2+5", csv);
+        Assert.Contains("'@SUM(A1:A9)", csv);
+        Assert.Contains("'-cmd", csv);
+        Assert.Contains("'+cmd", csv);
+    }
+
+    [Fact]
+    public async Task LastUsed_EncryptedKv_LegacyPlaintextIgnored()
+    {
+        var (session, _) = await NewSessionAsync();
+        var store = new MemoryAccountingStore();
+        var service = new AccountingService(store, session);
+        await service.LoadAsync();
+        var categoryId = AccountingService.SeedCategoryId("food");
+        await service.SetLastCategoryIdAsync(categoryId);
+        await service.SetLastAccountIdAsync(AccountingService.DefaultAccountId);
+        Assert.Equal(categoryId, await service.GetLastCategoryIdAsync());
+        Assert.Equal(
+            AccountingService.DefaultAccountId, await service.GetLastAccountIdAsync());
+        Assert.DoesNotContain(
+            categoryId.ToString(), store.Kv[AccountingKvKeys.LastCategoryId]);
+        Assert.DoesNotContain(
+            AccountingService.DefaultAccountId.ToString(),
+            store.Kv[AccountingKvKeys.LastAccountId]);
+
+        // 1.0.43 plaintext value: ignored, not trusted.
+        store.Kv[AccountingKvKeys.LastCategoryId] = categoryId.ToString();
+        Assert.Null(await service.GetLastCategoryIdAsync());
+    }
+
+    private static async Task<(AccountingService A, AccountingService B,
+        AccountingSyncEngine EngineA, AccountingSyncEngine EngineB)>
+        TwoDevicesAsync(FakeWebDavServer server)
+    {
+        var (sessionA, meta) = await NewSessionAsync();
+        var sessionB = await JoinSessionAsync(meta);
+        var a = new AccountingService(new MemoryAccountingStore(), sessionA);
+        var b = new AccountingService(new MemoryAccountingStore(), sessionB);
+        return (a, b, new AccountingSyncEngine(server, a), new AccountingSyncEngine(server, b));
+    }
+
+    [Fact]
+    public async Task Sync_FingerprintGate_ForeignBookHardRejectedBeforeMerge()
+    {
+        var server = new FakeWebDavServer();
+        var (serviceA, _, engineA, _) = await TwoDevicesAsync(server);
+        await serviceA.LoadAsync();
+        await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await engineA.SyncAsync();
+        var manifestBefore = server.ReadRaw(AccountingSyncLayout.ManifestPath);
+
+        // A different diary book pointing at the same WebDAV folder.
+        var (foreignSession, _) = await NewSessionAsync();
+        var foreign = new AccountingService(new MemoryAccountingStore(), foreignSession);
+        await foreign.LoadAsync();
+        var logBefore = server.RequestLog.Count;
+        await Assert.ThrowsAsync<AccountingSyncFingerprintException>(() =>
+            new AccountingSyncEngine(server, foreign).SyncAsync());
+
+        // Gate ran first: one manifest GET, no MKCOL/PUT, no merge.
+        var round = server.RequestLog.Skip(logBefore).ToList();
+        Assert.Single(round);
+        Assert.StartsWith("GET", round[0]);
+        Assert.Equal(manifestBefore, server.ReadRaw(AccountingSyncLayout.ManifestPath));
+        Assert.Empty((await foreign.LoadAsync()).Transactions);
+    }
+
+    [Fact]
+    public async Task Sync_LegacyManifestWithoutFingerprint_Rejected()
+    {
+        var server = new FakeWebDavServer();
+        server.SeedCollection("shiguang-sync/accounting/v1");
+        server.SeedFile(
+            AccountingSyncLayout.ManifestPath,
+            Encoding.UTF8.GetBytes(
+                "{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":1,\"deviceId\":\"old\"}"));
+        var (session, _) = await NewSessionAsync();
+        var service = new AccountingService(new MemoryAccountingStore(), session);
+        await Assert.ThrowsAsync<AccountingSyncFingerprintException>(() =>
+            new AccountingSyncEngine(server, service).SyncAsync());
+    }
+
+    [Theory]
+    [InlineData("{\"format\":\"other\",\"schemaVersion\":1,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
+        typeof(AccountingSyncManifestException))]
+    [InlineData("not json", typeof(AccountingSyncManifestException))]
+    [InlineData("{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":0,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
+        typeof(AccountingSyncSchemaException))]
+    public async Task Sync_ManifestShapeValidated(string manifestJson, Type expected)
+    {
+        var server = new FakeWebDavServer();
+        server.SeedCollection("shiguang-sync/accounting/v1");
+        server.SeedFile(
+            AccountingSyncLayout.ManifestPath, Encoding.UTF8.GetBytes(manifestJson));
+        var (session, _) = await NewSessionAsync();
+        var service = new AccountingService(new MemoryAccountingStore(), session);
+        await Assert.ThrowsAsync(
+            expected, () => new AccountingSyncEngine(server, service).SyncAsync());
+    }
+
+    [Fact]
+    public async Task Sync_IdleRound_AtMostThreeRequests_NoMkcolNoPut()
+    {
+        var server = new FakeWebDavServer();
+        var (serviceA, _, engineA, _) = await TwoDevicesAsync(server);
+        await serviceA.LoadAsync();
+        await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await engineA.SyncAsync();
+
+        var before = server.RequestLog.Count;
+        var idle = await engineA.SyncAsync();
+        var round = server.RequestLog.Skip(before).ToList();
+        Assert.Equal(0, idle.UploadedBuckets);
+        Assert.Equal(0, idle.DownloadedBuckets);
+        Assert.True(round.Count <= 3, string.Join("; ", round));
+        Assert.DoesNotContain(round, r => r.StartsWith("MKCOL"));
+        Assert.DoesNotContain(round, r => r.StartsWith("PUT"));
+    }
+
+    [Fact]
+    public async Task Sync_JianguoyunTier_OmitGetETag_AcksFromPropfind()
+    {
+        // 坚果云档： GET has no ETag, conditional writes ignored.
+        var server = new FakeWebDavServer
+        {
+            OmitGetETag = true,
+            IgnoreIfNoneMatch = true,
+            IgnoreIfMatch = true,
+        };
+        var (serviceA, serviceB, engineA, engineB) = await TwoDevicesAsync(server);
+        await serviceA.LoadAsync();
+        await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await engineA.SyncAsync();
+        var joined = await engineB.SyncAsync();
+        Assert.True(joined.DownloadedBuckets > 0);
+        Assert.Equal(
+            1_000,
+            new AccountingAnalyticsService()
+                .MonthSummary(await serviceB.LoadAsync(), "2026-12").ExpenseMinor);
+
+        var before = server.RequestLog.Count;
+        var idle = await engineB.SyncAsync();
+        var round = server.RequestLog.Skip(before).ToList();
+        Assert.Equal(0, idle.DownloadedBuckets);
+        Assert.Equal(0, idle.UploadedBuckets);
+        Assert.DoesNotContain(round, r => r.StartsWith("MKCOL"));
+        Assert.DoesNotContain(round, r => r.StartsWith("PUT"));
+        Assert.DoesNotContain(round, r => r.Contains("bucket-"));
+        // manifest GET + devices + other-device dir + own dir.
+        Assert.True(round.Count <= 4, string.Join("; ", round));
+    }
+
+    [Fact]
+    public async Task Sync_Publish_BucketVanishedServerSide_Reuploads()
+    {
+        var server = new FakeWebDavServer();
+        var (serviceA, _, engineA, _) = await TwoDevicesAsync(server);
+        await serviceA.LoadAsync();
+        var tx = await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await engineA.SyncAsync();
+        var deviceId = await serviceA.DeviceIdAsync();
+        var bucketPath = AccountingSyncLayout.BucketPath(
+            deviceId, AccountingSyncLayout.BucketOf(tx.Id));
+        Assert.True(server.Exists(bucketPath));
+
+        await server.DeleteAsync(bucketPath);
+        var round = await engineA.SyncAsync();
+        Assert.True(round.UploadedBuckets >= 1);
+        Assert.True(server.Exists(bucketPath));
+    }
+
+    [Fact]
+    public async Task Sync_AckOnlyAfterMergePersist_CrashRedownloads()
+    {
+        var server = new FakeWebDavServer();
+        var (sessionA, meta) = await NewSessionAsync();
+        var sessionB = await JoinSessionAsync(meta);
+        var serviceA = new AccountingService(new MemoryAccountingStore(), sessionA);
+        var storeB = new MemoryAccountingStore();
+        var serviceB = new AccountingService(storeB, sessionB);
+        await serviceA.LoadAsync();
+        var tx = await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await new AccountingSyncEngine(server, serviceA).SyncAsync();
+
+        // Merge persist fails: no ETag may be acked, so the next
+        // round re-downloads instead of losing the merge.
+        storeB.UpsertHook = envelope =>
+            Task.FromResult(envelope.Id == tx.Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new AccountingSyncEngine(server, serviceB).SyncAsync());
+        Assert.DoesNotContain(
+            storeB.Kv.Keys, k => k.StartsWith(AccountingKvKeys.SyncAckEtagPrefix));
+
+        storeB.UpsertHook = null;
+        var recovered = await new AccountingSyncEngine(server, serviceB).SyncAsync();
+        Assert.True(recovered.DownloadedBuckets > 0);
+        Assert.Single((await serviceB.LoadAsync()).Transactions);
+    }
+
+    [Fact]
+    public async Task Sync_RemoteShapeValidation_SkipsMalformed()
+    {
+        var server = new FakeWebDavServer();
+        var (serviceA, serviceB, engineA, engineB) = await TwoDevicesAsync(server);
+        await serviceA.LoadAsync();
+        await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await engineA.SyncAsync();
+
+        // A malformed bucket from a third "device": wrong format
+        // device, empty version, record in the wrong bucket.
+        server.SeedCollection(AccountingSyncLayout.DeviceDirectory("fake-device"));
+        var badBucket = new AccountingBucketDto
+        {
+            DeviceId = "fake-device",
+            Bucket = 0,
+            Records =
+            [
+                new AccountingEnvelopeDto
+                {
+                    Id = Guid.NewGuid(),
+                    Kind = AccountingRecordKind.Transaction,
+                    VersionId = string.Empty,
+                    DeviceId = "fake-device",
+                    Cipher = "AAAA",
+                },
+            ],
+        };
+        server.SeedFile(
+            AccountingSyncLayout.BucketPath("fake-device", 0),
+            JsonSerializer.SerializeToUtf8Bytes(
+                badBucket, AccountingJsonContext.Default.AccountingBucketDto));
+        server.SeedFile(
+            AccountingSyncLayout.BucketPath("fake-device", 1),
+            Encoding.UTF8.GetBytes("{broken"));
+
+        var result = await engineB.SyncAsync();
+        Assert.True(result.SkippedRemoteRecords >= 2);
+        var snapshot = await serviceB.LoadAsync();
+        Assert.Single(snapshot.Transactions);
+        Assert.Equal(0, snapshot.UndecryptableCount);
+    }
+
+    [Fact]
+    public async Task Sync_KeepWinnerResolutionPropagates()
+    {
+        var server = new FakeWebDavServer();
+        var (serviceA, serviceB, engineA, engineB) = await TwoDevicesAsync(server);
+        var analytics = new AccountingAnalyticsService();
+        await serviceA.LoadAsync();
+        var tx = await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await engineA.SyncAsync();
+        await engineB.SyncAsync();
+
+        await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, tx.Id, Tx(AccountingTxType.Expense, 2_000));
+        await serviceB.SaveAsync(
+            AccountingRecordKind.Transaction, tx.Id, Tx(AccountingTxType.Expense, 3_000));
+        await engineA.SyncAsync();
+        await engineB.SyncAsync();
+        await engineA.SyncAsync();
+        var conflictB = (await serviceB.LoadAsync()).UnresolvedConflicts;
+        Assert.Single(conflictB);
+        var winnerAmount = analytics
+            .MonthSummary(await serviceB.LoadAsync(), "2026-12").ExpenseMinor;
+
+        await serviceB.ResolveConflictAsync(conflictB[0].Id, keepLoser: false);
+        await engineB.SyncAsync();
+        await engineA.SyncAsync();
+
+        Assert.Empty((await serviceA.LoadAsync()).UnresolvedConflicts);
+        Assert.Empty((await serviceB.LoadAsync()).UnresolvedConflicts);
+        Assert.Equal(
+            winnerAmount,
+            analytics.MonthSummary(await serviceA.LoadAsync(), "2026-12").ExpenseMinor);
+    }
+
+    [Fact]
+    public async Task Gate_LocalWriteWaitsForMergePersist()
+    {
+        var server = new FakeWebDavServer();
+        var (sessionA, meta) = await NewSessionAsync();
+        var sessionB = await JoinSessionAsync(meta);
+        var serviceA = new AccountingService(new MemoryAccountingStore(), sessionA);
+        var storeB = new MemoryAccountingStore();
+        var serviceB = new AccountingService(storeB, sessionB);
+        await serviceA.LoadAsync();
+        var tx = await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await new AccountingSyncEngine(server, serviceA).SyncAsync();
+        await serviceB.LoadAsync();
+
+        // Hold the merge persist open; a local write must wait for
+        // the gate instead of racing the merge upserts.
+        var entered = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        var held = 0;
+        storeB.UpsertHook = async envelope =>
+        {
+            if (envelope.Id == tx.Id && Interlocked.Exchange(ref held, 1) == 0)
+            {
+                entered.SetResult();
+                await release.Task;
+            }
+
+            return false;
+        };
+        var syncTask = new AccountingSyncEngine(server, serviceB).SyncAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var saveTask = serviceB.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 500));
+        var winner = await Task.WhenAny(saveTask, Task.Delay(300));
+        Assert.NotSame(saveTask, winner);
+        release.SetResult();
+        await syncTask;
+        await saveTask;
+        storeB.UpsertHook = null;
+        Assert.Equal(2, (await serviceB.LoadAsync()).Transactions.Count);
+    }
+
+    private sealed class StubCustody : Shiguang.Core.Sync.IWebDavCredentialCustodyService
+    {
+        public bool IsSupported => true;
+        public Action<string>? DiagnosticSink { get; set; }
+
+        public Task<Shiguang.Core.Sync.WebDavCredentialStoreResult> StoreAsync(
+            Shiguang.Core.Sync.WebDavCredentials credentials,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Shiguang.Core.Sync.WebDavCredentialRetrieveResult> TryRetrieveAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Shiguang.Core.Sync.WebDavCredentialRetrieveResult(
+                Shiguang.Core.Sync.WebDavCredentialRetrieveOutcome.Retrieved,
+                new Shiguang.Core.Sync.WebDavCredentials("https://dav.example", "u", "p")));
+
+        public Task<bool> ClearAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task ViewModel_ClearForLockZeroesEveryField_AndRefundDisplay()
+    {
+        var (session, _) = await NewSessionAsync();
+        var store = new MemoryAccountingStore();
+        var service = new AccountingService(store, session);
+        await service.LoadAsync();
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        var expense = await service.SaveAsync(
+            AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 3_000, date: today, merchant: "secret-shop"));
+        await service.CreateRefundAsync(expense.Id, 500, occurredOn: today);
+
+        var viewModel = new AccountingViewModel(service);
+        await viewModel.PrepareAsync();
+        var items = viewModel.Groups.SelectMany(g => g.Items).ToList();
+        Assert.Contains(items, i => i.AmountText == "-30.00" && i.CanRefund);
+        Assert.Contains(items, i => i.AmountText == "+5.00" && i.IsRefund);
+        Assert.DoesNotContain(items, i => i.AmountText.Contains("--"));
+
+        // 这一天 card respects 隐藏金额.
+        await store.SetKvAsync(AccountingKvKeys.HideAmounts, "1");
+        var card = await viewModel.DayCardTextAsync(DateOnly.FromDateTime(DateTime.Now));
+        Assert.NotNull(card);
+        Assert.DoesNotContain("25.00", card);
+        Assert.Contains("••••", card);
+
+        viewModel.AmountExpression = "123.45";
+        viewModel.QuickNote = "secret-note";
+        viewModel.QuickMerchant = "secret-shop";
+        viewModel.BudgetInput = "999";
+        viewModel.NewAccountName = "secret-account";
+        viewModel.NewAccountInitial = "888";
+        viewModel.SearchText = "secret";
+        viewModel.SyncStatusText = "secret-status";
+        viewModel.BudgetPercent = 42;
+        Assert.NotNull(viewModel.QuickAccount);
+
+        session.Lock();
+        viewModel.ClearForLock();
+        Assert.True(viewModel.IsLocked);
+        Assert.Equal(string.Empty, viewModel.AmountExpression);
+        Assert.Equal(string.Empty, viewModel.QuickNote);
+        Assert.Equal(string.Empty, viewModel.QuickMerchant);
+        Assert.Equal(string.Empty, viewModel.BudgetInput);
+        Assert.Equal(string.Empty, viewModel.NewAccountName);
+        Assert.Equal(string.Empty, viewModel.NewAccountInitial);
+        Assert.Equal(string.Empty, viewModel.SearchText);
+        Assert.Equal(string.Empty, viewModel.SyncStatusText);
+        Assert.Equal(string.Empty, viewModel.MonthExpenseText);
+        Assert.Equal(0, viewModel.BudgetPercent);
+        Assert.Null(viewModel.QuickAccount);
+        Assert.Null(viewModel.QuickToAccount);
+        Assert.Empty(viewModel.Groups);
+        Assert.Empty(viewModel.Accounts);
+        Assert.Empty(viewModel.Conflicts);
+    }
+
+    [Fact]
+    public async Task ViewModel_ConflictShowsWinnerAndLoserSideBySide()
+    {
+        var server = new FakeWebDavServer();
+        var (serviceA, serviceB, engineA, engineB) = await TwoDevicesAsync(server);
+        await serviceA.LoadAsync();
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        var tx = await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 1_000, date: today, note: "orig"));
+        await engineA.SyncAsync();
+        await engineB.SyncAsync();
+        await serviceA.SaveAsync(
+            AccountingRecordKind.Transaction, tx.Id,
+            Tx(AccountingTxType.Expense, 2_000, date: today, note: "from-a"));
+        await serviceB.SaveAsync(
+            AccountingRecordKind.Transaction, tx.Id,
+            Tx(AccountingTxType.Expense, 3_000, date: today, note: "from-b"));
+        await engineA.SyncAsync();
+        await engineB.SyncAsync();
+
+        var viewModel = new AccountingViewModel(serviceB);
+        await viewModel.PrepareAsync();
+        var conflict = Assert.Single(viewModel.Conflicts);
+        Assert.False(string.IsNullOrWhiteSpace(conflict.WinnerText));
+        Assert.False(string.IsNullOrWhiteSpace(conflict.LoserText));
+        Assert.NotEqual(conflict.WinnerText, conflict.LoserText);
+        var both = conflict.WinnerText + "|" + conflict.LoserText;
+        Assert.Contains("20.00", both);
+        Assert.Contains("30.00", both);
+    }
+
+    [Fact]
+    public async Task ViewModel_OpenPageAutoSyncsOneRound()
+    {
+        var server = new FakeWebDavServer();
+        var (session, _) = await NewSessionAsync();
+        var store = new MemoryAccountingStore();
+        var service = new AccountingService(store, session);
+        await service.LoadAsync();
+        await service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        await store.SetKvAsync(AccountingKvKeys.SyncEnabled, "1");
+        var coordinator = new Shiguang.App.Services.AccountingSyncCoordinator(
+            service,
+            new StubCustody(),
+            _ => Task.FromResult(false),
+            (_, _) => server);
+        var viewModel = new AccountingViewModel(service, sync: coordinator);
+
+        await viewModel.PrepareAsync();
+        Assert.NotNull(viewModel.PendingAutoSync);
+        await viewModel.PendingAutoSync!;
+        Assert.True(server.Exists(AccountingSyncLayout.ManifestPath));
+        Assert.False(string.IsNullOrWhiteSpace(viewModel.SyncStatusText));
+    }
+
+    [Fact]
+    public async Task Sync_UndecryptableLocalRow_NotMergedOrPublished()
+    {
+        var server = new FakeWebDavServer();
+        var (session, _) = await NewSessionAsync();
+        var store = new MemoryAccountingStore();
+        var service = new AccountingService(store, session);
+        await service.LoadAsync();
+        var tx = await service.SaveAsync(
+            AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
+        store.Rows[tx.Id].Deleted = true; // AAD tamper
+        var result = await new AccountingSyncEngine(server, service).SyncAsync();
+        var deviceId = await service.DeviceIdAsync();
+        var bucketPath = AccountingSyncLayout.BucketPath(
+            deviceId, AccountingSyncLayout.BucketOf(tx.Id));
+        var raw = server.ReadRaw(bucketPath);
+        if (raw is not null)
+        {
+            Assert.DoesNotContain(tx.Id.ToString(), Encoding.UTF8.GetString(raw));
+        }
+
+        Assert.Equal(1, (await service.LoadAsync()).UndecryptableCount);
+        Assert.True(result.MergedRecords >= 14); // seeds still merge/publish
     }
 }
