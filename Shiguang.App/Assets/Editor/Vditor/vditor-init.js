@@ -21,7 +21,8 @@
   const BridgeMessage = {
     VditorReady: 'vditor-ready',
     VditorContentChanged: 'vditor-content-changed',
-    VditorSelectionChanged: 'vditor-selection-changed'
+    VditorSelectionChanged: 'vditor-selection-changed',
+    VditorAttachmentOpen: 'vditor-attachment-open'
   };
 
   function postMessage(message) {
@@ -96,6 +97,28 @@
     }
     lastInTable = inTable;
     postMessage({ type: BridgeMessage.VditorSelectionChanged, inTable });
+  }
+
+  // Attachment links ([附件：name](attachments/…)) are functional
+  // references, not web links: a tap opens the stored file through
+  // the host instead of navigating the page away. The href in the
+  // Markdown source is preserved verbatim either way.
+  function armAttachmentOpen() {
+    const surface = wysiwygElement();
+    if (!surface) {
+      return;
+    }
+    surface.addEventListener('click', event => {
+      const anchor = event.target && event.target.closest
+        ? event.target.closest('a[href^="attachments/"]')
+        : null;
+      if (!anchor) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      postMessage({ type: BridgeMessage.VditorAttachmentOpen, href: anchor.getAttribute('href') });
+    }, true);
   }
 
   function armTableSelectionReporting() {
@@ -328,6 +351,7 @@
     after() {
       armPanelReanchoring();
       armTableSelectionReporting();
+      armAttachmentOpen();
       if (location.protocol === 'file:') {
         enableMermaidPaste();
       }

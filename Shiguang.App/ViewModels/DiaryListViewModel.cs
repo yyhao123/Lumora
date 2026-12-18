@@ -231,7 +231,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// </summary>
     public async Task<DiaryEntry?> CreateNewEntryAsync(
         string? templateContent = null,
-        Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.RichText)
+        Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.Markdown)
     {
         CreateRequiresUnlock = false;
         if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
@@ -248,13 +248,14 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
             // exact value as "no title", and the desktop list maps it when
             // drawing the card.
             Title = UiFormat.UntitledSentinel,
-            // Body starts empty unless a template seeds it (Phase 2
-            // package B): template content is stored-format HTML, the
-            // same shape the editor produces, and reaches the WebView
-            // through the bridge's document channel. (Previously seeded
-            // with a "# Untitled" Markdown literal, which the editor's
-            // legacy-text conversion renders as literal text.)
-            Content = templateContent ?? string.Empty,
+            // Body starts empty unless a template seeds it.
+            // Markdown is the canonical format: new entries are
+            // Markdown + wysiwyg, and template content is
+            // normalized to Markdown on the way in (legacy HTML
+            // templates convert; the template row is untouched).
+            Content = templateContent is null
+                ? string.Empty
+                : Shiguang.Core.Entries.TemplateContent.ToMarkdown(templateContent),
             DiaryDate = CurrentDate,
             CreatedAt = now,
             UpdatedAt = now

@@ -26,8 +26,17 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly IFileOpenService? _fileOpenService;
     private readonly IDiaryEncryptionSession? _encryptionSession;
     private readonly IDiaryLockCoordinator? _lockCoordinator;
+    private readonly IEntrySnapshotRepository? _snapshotRepository;
     private DiaryEntry? _entry;
-    private bool _pendingSwitchToMarkdown;
+    // Markdown-unique model: a legacy rich-text entry converts to
+    // Markdown only when its BODY was actually edited and then
+    // saved. _loadedBodyContent is the normalized body as loaded;
+    // _legacyBodyEdited tracks a real body change against it
+    // (metadata/title edits never convert).
+    private string _loadedBodyContent = string.Empty;
+    private bool _legacyBodyEdited;
+    private Guid? _lastConversionSnapshotId;
+    private IReadOnlyList<RichTextLoss> _pendingConversionLosses = [];
     private bool _suppressDirtyTracking;
     private bool _isLoadingSettings = true;
     private string _tagHintKey = "Diary.Editor.AddTags";
@@ -157,13 +166,56 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
     }
 
-    /// <summary>True while the mode-switch confirmation prompt (with its degradation notice) is open.</summary>
+    /// <summary>
+    /// True while the open entry is a legacy rich-text entry not
+    /// yet converted. It renders and edits exactly as before;
+    /// conversion happens lazily on the first body-edit save.
+    /// </summary>
     [ObservableProperty]
-    private bool _isModeSwitchPromptOpen;
+    private bool _isLegacyRichText;
 
-    /// <summary>The mode-switch prompt body: what will happen and what will degrade.</summary>
+    /// <summary>
+    /// Source view of a Markdown entry: the same stored Markdown,
+    /// shown as source (native surface) instead of wysiwyg
+    /// (Vditor). A pure view switch — toggling never converts,
+    /// never dirties, and an unedited document's bytes are
+    /// untouched (the Vditor dirty gate still owns pulls).
+    /// </summary>
     [ObservableProperty]
-    private string _modeSwitchPromptText = string.Empty;
+    private bool _isSourceView;
+
+    /// <summary>Quiet inline notice shown while a legacy entry's body edit awaits its converting save.</summary>
+    [ObservableProperty]
+    private bool _isConversionBannerVisible;
+
+    [ObservableProperty]
+    private string _conversionBannerText = string.Empty;
+
+    /// <summary>Post-conversion notice with undo (restore the pre-conversion snapshot).</summary>
+    [ObservableProperty]
+    private bool _isConvertedNoticeVisible;
+
+    [ObservableProperty]
+    private string _convertedNoticeText = string.Empty;
+
+    /// <summary>True while the history-version panel is open.</summary>
+    [ObservableProperty]
+    private bool _isHistoryOpen;
+
+    [ObservableProperty]
+    private string _historyStatusText = string.Empty;
+
+    /// <summary>More-menu label for the source/wysiwyg view toggle.</summary>
+    public string SourceViewMenuText => Localizer.GetString(
+        IsSourceView ? "Diary.Editor.View.Wysiwyg" : "Diary.Editor.View.Source");
+
+    partial void OnIsSourceViewChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SourceViewMenuText));
+    }
+
+    /// <summary>History rows for the open entry, newest first.</summary>
+    public ObservableCollection<EntrySnapshotItemViewModel> HistoryItems { get; } = [];
 
     [ObservableProperty]
     private CategoryChoice? _selectedCategoryChoice;
@@ -192,7 +244,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IAttachmentRepository? attachmentRepository = null,
         IFileOpenService? fileOpenService = null,
         IDiaryEncryptionSession? encryptionSession = null,
-        IDiaryLockCoordinator? lockCoordinator = null)
+        IDiaryLockCoordinator? lockCoordinator = null,
+        IEntrySnapshotRepository? snapshotRepository = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -206,6 +259,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _fileOpenService = fileOpenService;
         _encryptionSession = encryptionSession;
         _lockCoordinator = lockCoordinator;
+        _snapshotRepository = snapshotRepository;
         if (_themeService is not null)
         {
             _themeService.ThemeChanged += (_, _) => ThemePaletteChanged?.Invoke(this, EventArgs.Empty);
@@ -357,7 +411,17 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         SaveRequiresUnlock = false;
         IsDecryptionFailed = entry?.DecryptionFailed ?? false;
         SaveBlockedDecryptionFailed = false;
-        IsModeSwitchPromptOpen = false;
+        IsLegacyRichText = entry is { EditorMode: EntryEditorMode.RichText };
+        IsSourceView = false;
+        _loadedBodyContent = IsLegacyRichText ? _documentService.NormalizeStoredHtml(Content) : string.Empty;
+        _legacyBodyEdited = false;
+        _pendingConversionLosses = [];
+        IsConversionBannerVisible = false;
+        IsConvertedNoticeVisible = false;
+        _lastConversionSnapshotId = null;
+        IsHistoryOpen = false;
+        HistoryStatusText = string.Empty;
+        HistoryItems.Clear();
         LastSavedAt = entry?.UpdatedAt;
         RefreshEntryChrome();
         ShowTagHint("Diary.Editor.AddTags");
@@ -432,9 +496,41 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IsBusy = true;
         IsSaving = true;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        var convertedThisSave = false;
         try
         {
             _entry.Title = string.IsNullOrWhiteSpace(Title) ? UiFormat.UntitledSentinel : Title.Trim();
+            if (IsLegacyRichText && _legacyBodyEdited && !IsDecryptionFailed)
+            {
+                // Lazy conversion (Markdown-unique model): the body
+                // was really edited, so this save converts. The
+                // edited rich state is snapshotted FIRST — if the
+                // snapshot is refused (locked diary) nothing has
+                // mutated yet and the entry stays dirty for retry.
+                var richHtml = _documentService.NormalizeStoredHtml(Content);
+                EntrySnapshot? snapshot = null;
+                if (_snapshotRepository is not null)
+                {
+                    snapshot = await _snapshotRepository.CreateAsync(
+                        _entry.Id, EntrySnapshotReason.BeforeMarkdownConversion,
+                        EntryEditorMode.RichText, _entry.Title, richHtml);
+                }
+
+                _pendingConversionLosses = RichTextLossAnalyzer.Analyze(richHtml);
+                _suppressDirtyTracking = true;
+                MarkdownSource = EntryMarkdownExporter.ConvertBody(richHtml);
+                Content = MarkdownSource;
+                IsMarkdownMode = true;
+                IsLegacyRichText = false;
+                IsSourceView = false;
+                _suppressDirtyTracking = false;
+                _legacyBodyEdited = false;
+                IsConversionBannerVisible = false;
+                _lastConversionSnapshotId = snapshot?.Id;
+                EditorModeText = Localizer.GetString("Diary.Editor.Mode.Markdown");
+                convertedThisSave = true;
+            }
+
             if (IsMarkdownMode)
             {
                 // Markdown entries store the source verbatim — the
@@ -462,6 +558,15 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             _encryptionSession?.Touch();
             _lockCoordinator?.NotifySaveCompleted();
             RefreshEntryChrome();
+            if (convertedThisSave)
+            {
+                // Quiet post-conversion notice + undo; the surface
+                // switch to wysiwyg rides the reload below.
+                ConvertedNoticeText = BuildConvertedNoticeText(_pendingConversionLosses);
+                IsConvertedNoticeVisible = _lastConversionSnapshotId is not null;
+                EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+            }
+
             StatusChanged?.Invoke(this, EventArgs.Empty);
 
             if (isAutoSave)
@@ -551,7 +656,36 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
     }
 
-    public void UpdateEditorHtml(string editorHtml)
+    /// <summary>
+    /// Opens an attachment referenced by its stored relative path
+    /// (attachments/…) — the Markdown attachment link's click
+    /// target in the wysiwyg surface. The reference itself is
+    /// preserved verbatim in the source; resolution is by path
+    /// against this entry's attachment rows.
+    /// </summary>
+    public async Task<bool> OpenAttachmentByPathAsync(string storedPath, CancellationToken cancellationToken = default)
+    {
+        if (_entry is null || _attachmentRepository is null || _fileOpenService is null
+            || string.IsNullOrWhiteSpace(storedPath))
+        {
+            return false;
+        }
+
+        var normalized = Uri.UnescapeDataString(storedPath.Trim()).Replace('\\', '/');
+        var attachments = await _attachmentRepository.ListByEntryAsync(_entry.Id, cancellationToken);
+        var match = attachments.FirstOrDefault(attachment =>
+            attachment.LocalPath.Replace('\\', '/').EndsWith(normalized, StringComparison.OrdinalIgnoreCase));
+        return match is not null
+            && await _fileOpenService.OpenFileAsync(match.LocalPath, match.ContentType, cancellationToken);
+    }
+
+    /// <param name="fromUserEdit">
+    /// True for input-driven reports from the page; false for the
+    /// save-time pull, whose normalized page HTML must never by
+    /// itself count as a body edit (a metadata-only save of a
+    /// legacy entry must not convert it).
+    /// </param>
+    public void UpdateEditorHtml(string editorHtml, bool fromUserEdit = true)
     {
         if (_suppressDirtyTracking || IsMarkdownMode)
         {
@@ -563,6 +697,55 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
         EditorHtml = string.IsNullOrWhiteSpace(editorHtml) ? "<p><br></p>" : editorHtml;
         Content = _documentService.NormalizeStoredHtml(EditorHtml);
+        if (fromUserEdit)
+        {
+            NoteLegacyBodyEditState();
+        }
+    }
+
+    /// <summary>
+    /// Recomputes whether the legacy body really changed and
+    /// refreshes the quiet conversion banner with the measured
+    /// loss list for the CURRENT body (无损 when nothing hits).
+    /// </summary>
+    private void NoteLegacyBodyEditState()
+    {
+        if (!IsLegacyRichText || IsDecryptionFailed)
+        {
+            return;
+        }
+
+        _legacyBodyEdited = !string.Equals(Content, _loadedBodyContent, StringComparison.Ordinal);
+        if (!_legacyBodyEdited)
+        {
+            IsConversionBannerVisible = false;
+            return;
+        }
+
+        _pendingConversionLosses = RichTextLossAnalyzer.Analyze(Content);
+        ConversionBannerText = _pendingConversionLosses.Count == 0
+            ? Localizer.GetString("Diary.Editor.Conversion.BannerLossless")
+            : Localizer.GetFormatString(
+                "Diary.Editor.Conversion.BannerLossy", DescribeLosses(_pendingConversionLosses));
+        IsConversionBannerVisible = true;
+    }
+
+    private string DescribeLosses(IReadOnlyList<RichTextLoss> losses)
+    {
+        return string.Join(
+            Localizer.GetString("Diary.Editor.Conversion.LossSeparator"),
+            losses.Select(loss => Localizer.GetFormatString(
+                "Diary.Editor.Conversion.LossItem",
+                Localizer.GetString($"Diary.Editor.Conversion.Loss.{loss.Kind}"),
+                loss.Count)));
+    }
+
+    private string BuildConvertedNoticeText(IReadOnlyList<RichTextLoss> losses)
+    {
+        return losses.Count == 0
+            ? Localizer.GetString("Diary.Editor.Conversion.DoneLossless")
+            : Localizer.GetFormatString(
+                "Diary.Editor.Conversion.DoneLossy", DescribeLosses(losses));
     }
 
     partial void OnMarkdownSourceChanged(string value)
@@ -589,133 +772,172 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     }
 
     /// <summary>
-    /// Asks to switch the open entry's editing mode. Switching is
-    /// never silent: the prompt (with the degradation notice for the
-    /// rich-text → Markdown direction) opens first, and the conversion
-    /// only runs on <see cref="ConfirmModeSwitch"/>.
+    /// Toggles between wysiwyg and source view of a Markdown
+    /// entry. View-only: the hosting view pulls the Vditor page
+    /// (dirty-gated) before showing source and re-applies the
+    /// document when returning, so unedited bytes never change.
+    /// Legacy rich-text entries have no source view — they keep
+    /// their original surface until lazy conversion.
     /// </summary>
-    public void RequestModeSwitch(bool toMarkdown)
+    [RelayCommand]
+    private void ToggleSourceView()
     {
-        if (_entry is null || toMarkdown == IsMarkdownMode || IsModeSwitchPromptOpen)
+        if (_entry is null || !IsMarkdownMode)
         {
             return;
         }
 
-        // Empty-body fast path (mode-model correction, MDLive
-        // fallback): converting an empty document loses nothing in
-        // either direction, so the degradation prompt — whose whole
-        // purpose is warning about loss — must not gate it. A blank
-        // new entry previously demanded the full warning before its
-        // first character could be typed.
-        if (IsCurrentBodyEmpty())
-        {
-            PerformModeSwitch(toMarkdown);
-            return;
-        }
-
-        _pendingSwitchToMarkdown = toMarkdown;
-        ModeSwitchPromptText = Localizer.GetString(
-            toMarkdown ? "Diary.Editor.SwitchToMarkdown.Body" : "Diary.Editor.SwitchToRichText.Body");
-        IsModeSwitchPromptOpen = true;
+        IsSourceView = !IsSourceView;
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>True when the open body carries no text and no embedded media.</summary>
-    private bool IsCurrentBodyEmpty()
-    {
-        if (IsMarkdownMode)
-        {
-            return string.IsNullOrWhiteSpace(MarkdownSource);
-        }
-
-        if (string.IsNullOrWhiteSpace(Content))
-        {
-            return true;
-        }
-
-        if (Content.Contains("<img", StringComparison.OrdinalIgnoreCase)
-            || Content.Contains("<table", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var text = System.Net.WebUtility.HtmlDecode(
-            System.Text.RegularExpressions.Regex.Replace(Content, "<[^>]+>", string.Empty));
-        return string.IsNullOrWhiteSpace(text);
-    }
-
+    /// <summary>Opens the history panel and loads this entry's snapshots.</summary>
     [RelayCommand]
-    private void ConfirmModeSwitch()
-    {
-        if (!IsModeSwitchPromptOpen || _entry is null)
-        {
-            return;
-        }
-
-        IsModeSwitchPromptOpen = false;
-        PerformModeSwitch(_pendingSwitchToMarkdown);
-    }
-
-    private void PerformModeSwitch(bool toMarkdown)
+    private async Task OpenHistoryAsync()
     {
         if (_entry is null)
         {
             return;
         }
 
-        _pendingSwitchToMarkdown = toMarkdown;
-        _suppressDirtyTracking = true;
-        if (toMarkdown)
-        {
-            // Rich text → Markdown: EntryMarkdownExporter.ConvertBody
-            // is the documented conversion (see its degradation list).
-            MarkdownSource = EntryMarkdownExporter.ConvertBody(Content);
-            Content = MarkdownSource;
-            IsMarkdownMode = true;
-        }
-        else
-        {
-            // Markdown → rich text: render the source to HTML and
-            // store that; the Markdown form is not recoverable after
-            // this, which the prompt states.
-            var html = _markdownRenderer?.RenderPreview(MarkdownSource) ?? string.Empty;
-            Content = _documentService.NormalizeStoredHtml(html);
-            EditorHtml = _documentService.ToEditableHtml(Content);
-            IsMarkdownMode = false;
-            MarkdownSource = string.Empty;
-            MarkdownPreviewFragment = string.Empty;
-        }
-
-        _entry.EditorMode = IsMarkdownMode ? EntryEditorMode.Markdown : EntryEditorMode.RichText;
-        RefreshMarkdownPreview();
-        _suppressDirtyTracking = false;
-        EditorModeText = Localizer.GetString(IsMarkdownMode ? "Diary.Editor.Mode.Markdown" : "Diary.Editor.RichText");
-        MarkDirty();
-        StatusChanged?.Invoke(this, EventArgs.Empty);
-        EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+        IsHistoryOpen = true;
+        await RefreshHistoryAsync();
     }
 
     [RelayCommand]
-    private void CancelModeSwitch()
+    private void CloseHistory()
     {
-        IsModeSwitchPromptOpen = false;
+        IsHistoryOpen = false;
+    }
+
+    private async Task RefreshHistoryAsync()
+    {
+        HistoryItems.Clear();
+        HistoryStatusText = string.Empty;
+        if (_entry is null || _snapshotRepository is null)
+        {
+            HistoryStatusText = Localizer.GetString("Diary.History.Empty");
+            return;
+        }
+
+        try
+        {
+            var snapshots = await _snapshotRepository.ListByEntryAsync(_entry.Id);
+            foreach (var snapshot in snapshots)
+            {
+                HistoryItems.Add(new EntrySnapshotItemViewModel(snapshot, Localizer));
+            }
+
+            if (HistoryItems.Count == 0)
+            {
+                HistoryStatusText = Localizer.GetString("Diary.History.Empty");
+            }
+        }
+        catch (Exception)
+        {
+            HistoryStatusText = Localizer.GetString("Diary.History.LoadFailed");
+        }
     }
 
     /// <summary>
-    /// The open entry's content as stored HTML, for "save as template"
-    /// (templates are an HTML-format library): Markdown entries are
-    /// rendered first so the template stays usable in both modes'
-    /// creation flow.
+    /// Restores one snapshot: the current state is snapshotted
+    /// first (so a mistaken restore is itself undoable), then
+    /// title/content/mode are written through the normal save
+    /// path. Attachment rows are never touched. Refused for a
+    /// decryption-failed entry or snapshot — stored ciphertext
+    /// is never overwritten.
+    /// </summary>
+    [RelayCommand]
+    private async Task RestoreSnapshotAsync(EntrySnapshotItemViewModel? item)
+    {
+        if (item is null || _entry is null || IsDecryptionFailed || item.Snapshot.DecryptionFailed)
+        {
+            return;
+        }
+
+        var snapshot = item.Snapshot;
+        if (snapshot.EntryId != _entry.Id)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_snapshotRepository is not null)
+            {
+                var currentContent = IsMarkdownMode
+                    ? MarkdownSource
+                    : _documentService.NormalizeStoredHtml(Content);
+                await _snapshotRepository.CreateAsync(
+                    _entry.Id, EntrySnapshotReason.BeforeRestore,
+                    IsMarkdownMode ? EntryEditorMode.Markdown : EntryEditorMode.RichText,
+                    string.IsNullOrWhiteSpace(Title) ? UiFormat.UntitledSentinel : Title.Trim(),
+                    currentContent);
+            }
+
+            _entry.Title = snapshot.Title;
+            _entry.Content = snapshot.Content;
+            _entry.EditorMode = snapshot.EditorMode;
+            await _diaryRepository.SaveAsync(_entry);
+            var restored = _entry;
+            LoadEntry(restored);
+            IsHistoryOpen = true;
+            ConvertedNoticeText = Localizer.GetString("Diary.History.Restored");
+            IsConvertedNoticeVisible = true;
+            _lastConversionSnapshotId = null;
+            await RefreshHistoryAsync();
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+            if (EntrySaved is not null)
+            {
+                await EntrySaved.Invoke(restored);
+            }
+        }
+        catch (DiaryEncryptionLockedException)
+        {
+            HistoryStatusText = Localizer.GetString("Diary.History.Locked");
+        }
+        catch (DiaryDecryptionFailedException)
+        {
+            HistoryStatusText = Localizer.GetString("Diary.Editor.DecryptionFailed");
+        }
+    }
+
+    /// <summary>Undo of the lazy conversion: restore its pre-conversion snapshot.</summary>
+    [RelayCommand]
+    private async Task UndoConversionAsync()
+    {
+        if (_entry is null || _snapshotRepository is null || _lastConversionSnapshotId is not { } snapshotId)
+        {
+            return;
+        }
+
+        var snapshots = await _snapshotRepository.ListByEntryAsync(_entry.Id);
+        var target = snapshots.FirstOrDefault(snapshot => snapshot.Id == snapshotId);
+        IsConvertedNoticeVisible = false;
+        if (target is not null)
+        {
+            await RestoreSnapshotAsync(new EntrySnapshotItemViewModel(target, Localizer));
+            IsHistoryOpen = false;
+        }
+    }
+
+    [RelayCommand]
+    private void DismissConvertedNotice()
+    {
+        IsConvertedNoticeVisible = false;
+    }
+
+    /// <summary>
+    /// The open entry's content as Markdown, for "save as
+    /// template" (templates are a Markdown library under the
+    /// Markdown-unique model): a legacy rich-text entry converts
+    /// on the way into the template, the entry itself is untouched.
     /// </summary>
     public string GetTemplateContent()
     {
-        if (!IsMarkdownMode)
-        {
-            return Content;
-        }
-
-        var html = _markdownRenderer?.RenderPreview(MarkdownSource) ?? string.Empty;
-        return _documentService.NormalizeStoredHtml(html);
+        return IsMarkdownMode
+            ? MarkdownSource
+            : EntryMarkdownExporter.ConvertBody(Content);
     }
 
     partial void OnTitleChanged(string value)
@@ -1005,11 +1227,12 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
 
         _suppressDirtyTracking = false;
         EditorModeText = Localizer.GetString(IsMarkdownMode ? "Diary.Editor.Mode.Markdown" : "Diary.Editor.RichText");
-        if (IsModeSwitchPromptOpen)
+        if (IsConversionBannerVisible)
         {
-            ModeSwitchPromptText = Localizer.GetString(
-                _pendingSwitchToMarkdown ? "Diary.Editor.SwitchToMarkdown.Body" : "Diary.Editor.SwitchToRichText.Body");
+            NoteLegacyBodyEditState();
         }
+
+        OnPropertyChanged(nameof(SourceViewMenuText));
 
         ShowTagHint(_tagHintKey);
         RefreshEntryChrome();

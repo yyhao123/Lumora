@@ -77,7 +77,7 @@ public sealed record BookUnlockIntent(
     Guid? EntryId = null,
     DateOnly? Date = null,
     string? TemplateContent = null,
-    EntryEditorMode EditorMode = EntryEditorMode.RichText,
+    EntryEditorMode EditorMode = EntryEditorMode.Markdown,
     bool NeedsTemplateChoice = false,
     int? TargetTab = null,
     long Generation = 0)

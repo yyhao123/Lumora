@@ -71,7 +71,7 @@ public sealed class Phase2PackageDTests
     }
 
     [Fact]
-    public async Task Editor_RichToMarkdown_RequiresConfirmation_ThenConverts()
+    public async Task Editor_LegacyRich_BodyEditSave_ConvertsLazily()
     {
         var editor = CreateEditor();
         var entry = new DiaryEntry
@@ -80,65 +80,42 @@ public sealed class Phase2PackageDTests
             Content = "<p>owner 是<strong>所属者</strong></p>",
         };
         editor.LoadEntry(entry);
+        Assert.True(editor.IsLegacyRichText);
+        Assert.False(editor.IsConversionBannerVisible);
+
+        // A real body edit shows the quiet banner (lossless here);
+        // nothing converts until the save.
+        editor.UpdateEditorHtml("<p>owner 是<strong>所属者</strong>，改了一句</p>");
+        Assert.True(editor.IsConversionBannerVisible);
         Assert.False(editor.IsMarkdownMode);
 
-        editor.RequestModeSwitch(toMarkdown: true);
-        Assert.True(editor.IsModeSwitchPromptOpen);
-        Assert.Contains("Markdown", editor.ModeSwitchPromptText);
-        Assert.False(editor.IsMarkdownMode); // nothing converted yet
-
-        editor.ConfirmModeSwitchCommand.Execute(null);
-        Assert.False(editor.IsModeSwitchPromptOpen);
-        Assert.True(editor.IsMarkdownMode);
-        Assert.Contains("owner 是**所属者**", editor.MarkdownSource);
-        // The live preview is populated immediately after the switch.
-        Assert.Contains("<strong>所属者</strong>", editor.MarkdownPreviewFragment);
-
         await editor.SaveAsync();
+        Assert.True(editor.IsMarkdownMode);
+        Assert.False(editor.IsLegacyRichText);
+        Assert.Contains("owner 是**所属者**，改了一句", entry.Content);
         Assert.Equal(EntryEditorMode.Markdown, entry.EditorMode);
-        Assert.Equal(editor.MarkdownSource, entry.Content);
     }
 
     [Fact]
-    public async Task Editor_ModeSwitch_CancelLeavesEverythingUntouched()
+    public async Task Editor_LegacyRich_MetadataOnlySave_DoesNotConvert()
     {
         var editor = CreateEditor();
         var entry = new DiaryEntry { Title = "t", Content = "<p>正文</p>" };
         editor.LoadEntry(entry);
 
-        editor.RequestModeSwitch(toMarkdown: true);
-        editor.CancelModeSwitchCommand.Execute(null);
+        editor.IsPinned = true;
+        // Save-time pull of normalized page HTML is not a body edit.
+        editor.UpdateEditorHtml("<p>正文</p>", fromUserEdit: false);
+        await editor.SaveAsync();
 
-        Assert.False(editor.IsModeSwitchPromptOpen);
         Assert.False(editor.IsMarkdownMode);
+        Assert.True(editor.IsLegacyRichText);
+        Assert.Equal(EntryEditorMode.RichText, entry.EditorMode);
         Assert.Equal("<p>正文</p>", entry.Content);
     }
 
     [Fact]
-    public async Task Editor_MarkdownToRich_RendersHtml()
-    {
-        var editor = CreateEditor();
-        var entry = new DiaryEntry
-        {
-            Title = "t",
-            Content = "正文 **粗体** 与 `code`",
-            EditorMode = EntryEditorMode.Markdown,
-        };
-        editor.LoadEntry(entry);
-
-        editor.RequestModeSwitch(toMarkdown: false);
-        editor.ConfirmModeSwitchCommand.Execute(null);
-
-        Assert.False(editor.IsMarkdownMode);
-        Assert.Contains("<strong>粗体</strong>", editor.Content);
-        Assert.Contains("<code>code</code>", editor.Content);
-
-        await editor.SaveAsync();
-        Assert.Equal(EntryEditorMode.RichText, entry.EditorMode);
-    }
-
-    [Fact]
-    public void Editor_SaveAsTemplate_FromMarkdownEntry_ProducesHtml()
+    public void Editor_SaveAsTemplate_FromMarkdownEntry_ProducesMarkdown()
     {
         var editor = CreateEditor();
         var entry = new DiaryEntry
@@ -149,10 +126,7 @@ public sealed class Phase2PackageDTests
         };
         editor.LoadEntry(entry);
 
-        var templateContent = editor.GetTemplateContent();
-
-        Assert.Contains("<strong>粗体</strong>", templateContent);
-        Assert.DoesNotContain("**", templateContent);
+        Assert.Equal("正文 **粗体**", editor.GetTemplateContent());
     }
 
     // ---- Conversion rules (HTML → Markdown, incl. degradations) ----

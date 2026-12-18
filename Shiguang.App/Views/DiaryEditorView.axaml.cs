@@ -442,7 +442,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         _nativeSurface.ResetHistory();
         SetCaretInTable(false);
         _ = RefreshTableStateAsync();
-        ApplyModeSwitchPromptOverlayState();
+        ApplyDocumentSurfaceState();
         ApplyAutoSaveSettings();
         _ = _richSurface.ApplyDocumentAsync();
         _ = ApplyEditorAppearanceAsync();
@@ -548,9 +548,34 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(DiaryEditorViewModel.IsModeSwitchPromptOpen))
+        if (e.PropertyName is nameof(DiaryEditorViewModel.IsHistoryOpen))
         {
-            ApplyModeSwitchPromptOverlayState();
+            // Same native-occlusion rule the retired mode-switch
+            // prompt needed: hide the WebView panes while the
+            // history panel is open.
+            ApplyDocumentSurfaceState();
+        }
+
+        if (e.PropertyName is nameof(DiaryEditorViewModel.IsSourceView))
+        {
+            if (_currentViewModel is { IsSourceView: true })
+            {
+                // Wysiwyg → source: pull the page first (dirty
+                // gate inside — an unedited document is never
+                // rewritten), then show the native source surface
+                // bound to the same MarkdownSource.
+                await _vditorSurface.PullContentForSaveAsync();
+                ApplyDocumentSurfaceState();
+            }
+            else
+            {
+                // Source → wysiwyg: re-apply the (possibly edited)
+                // source into the page.
+                ApplyDocumentSurfaceState();
+                await _vditorSurface.ApplyDocumentAsync();
+            }
+
+            _ = RefreshTableStateAsync();
         }
 
         if (e.PropertyName is nameof(DiaryEditorViewModel.IsMarkdownMode))
@@ -591,34 +616,6 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         await SaveCurrentAsync();
     }
 
-    private void ModeSwitchButton_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag })
-        {
-            _currentViewModel?.RequestModeSwitch(toMarkdown: tag == "md");
-        }
-    }
-
-    private void ApplyModeSwitchPromptOverlayState()
-    {
-        // While the mode-switch prompt is open, the document surface
-        // is hidden. The WebView inside RichPane is a native
-        // control: on Android the native view is composited above
-        // Avalonia-rendered overlays, so the blank editor page
-        // (plain SgEditorBackground) painted over the prompt card
-        // and only the slivers of the card outside the WebView's
-        // rect stayed visible — the prompt was unreadable and its
-        // buttons unreachable (user report, S23 Ultra, MDLive B1;
-        // the screenshot's occluding slab samples exactly
-        // #2F3335). Hiding the pane drops the native view while
-        // the modal is up; when the pane returns, the adapter is
-        // recreated and the gate re-applies the document — the
-        // same path the entry-info page collapse already exercises.
-        // The visibility decision itself lives in
-        // ApplyDocumentSurfaceState, which also accounts for the
-        // native Markdown surface and its preview WebView.
-        ApplyDocumentSurfaceState();
-    }
 
     /// <summary>
     /// True while Markdown input is happening on the native surface.
@@ -626,11 +623,12 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     /// enabled (both shells set both; the switch decides).
     /// </summary>
     private bool IsNativeMarkdownActive =>
-        !UseVditorMarkdownSurface && UseNativeMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
+        UseNativeMarkdownSurface && _currentViewModel is { IsMarkdownMode: true }
+        && (_currentViewModel.IsSourceView || !UseVditorMarkdownSurface);
 
     /// <summary>True while Markdown input is happening on the Vditor page.</summary>
     private bool IsVditorMarkdownActive =>
-        UseVditorMarkdownSurface && _currentViewModel is { IsMarkdownMode: true };
+        UseVditorMarkdownSurface && _currentViewModel is { IsMarkdownMode: true, IsSourceView: false };
 
     /// <summary>
     /// The merged meta+format row's segment switches. Each segment
@@ -643,20 +641,22 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     private void ApplyMetaBarVisibility() => ApplyChromeVisibility();
 
     /// <summary>
-    /// The format segment drives the WebView rich channel (font
-    /// pickers feed the page appearance, its buttons send exec()
-    /// scripts); on either Markdown surface it has nothing to act
-    /// on — each surface carries its own toolbar — so it hides
-    /// while a Markdown surface is active and the meta segment
-    /// carries the row alone. Hosts that suppress the segment
-    /// entirely (mobile) are unaffected.
+    /// The format segment stays on every surface: its font family /
+    /// size pickers feed the appearance of all three surfaces (rich
+    /// WebView, Vditor wysiwyg, native Markdown), so hiding the
+    /// segment in Markdown mode left the desktop with no way to
+    /// change the writing font. Only the rich-channel format
+    /// buttons hide in Markdown mode (their own IsVisible binding);
+    /// the Vditor page's toolbar carries those operations there.
+    /// Hosts that suppress the segment entirely (mobile, where the
+    /// settings page carries the same pickers) are unaffected.
     /// </summary>
     private void ApplyFormatBarVisibility() => ApplyChromeVisibility();
 
     private void ApplyChromeVisibility()
     {
         MetaBar.IsVisible = ShowMetaBar;
-        FormatBar.IsVisible = ShowFormatBar && !IsNativeMarkdownActive && !IsVditorMarkdownActive;
+        FormatBar.IsVisible = ShowFormatBar;
         MetaFormatBar.IsVisible = MetaBar.IsVisible || FormatBar.IsVisible;
     }
 
@@ -676,7 +676,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         var vditor = IsVditorMarkdownActive;
         var native = IsNativeMarkdownActive;
         var previewOn = _nativeSurface?.IsPreviewOn ?? false;
-        var promptOpen = _currentViewModel is { IsModeSwitchPromptOpen: true };
+        var promptOpen = _currentViewModel is { IsHistoryOpen: true };
         var wasNativeVisible = NativeMdPane.IsVisible;
         ApplyPaperLayout();
         ApplyChromeVisibility();

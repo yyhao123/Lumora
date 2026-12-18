@@ -3490,4 +3490,82 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="VaultSync.Foreign.LocalPassword" xml:space="preserve">
     <value>本机保险库的主密码（销毁前复输确认）</value>
   </data>
+  <data name="Diary.Editor.View.Source" xml:space="preserve">
+    <value>以源码编辑</value>
+  </data>
+  <data name="Diary.Editor.View.Wysiwyg" xml:space="preserve">
+    <value>回到所见即所得</value>
+  </data>
+  <data name="Diary.Editor.Conversion.BannerLossless" xml:space="preserve">
+    <value>保存后这篇将升级为新版编辑格式，本次无损；原稿会保存在「历史版本」中。</value>
+  </data>
+  <data name="Diary.Editor.Conversion.BannerLossy" xml:space="preserve">
+    <value>保存后这篇将升级为新版编辑格式，以下排版会被简化：{0}。原稿会保存在「历史版本」中，可随时恢复。</value>
+  </data>
+  <data name="Diary.Editor.Conversion.DoneLossless" xml:space="preserve">
+    <value>已升级为新版编辑格式，无损。原稿在「历史版本」中。</value>
+  </data>
+  <data name="Diary.Editor.Conversion.DoneLossy" xml:space="preserve">
+    <value>已升级为新版编辑格式，以下排版已简化：{0}。原稿在「历史版本」中。</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Undo" xml:space="preserve">
+    <value>撤销</value>
+  </data>
+  <data name="Diary.Editor.Conversion.LossSeparator" xml:space="preserve">
+    <value>、</value>
+  </data>
+  <data name="Diary.Editor.Conversion.LossItem" xml:space="preserve">
+    <value>{0}×{1}</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.Underline" xml:space="preserve">
+    <value>下划线</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.InlineStyle" xml:space="preserve">
+    <value>文字颜色/字号等样式</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.NestedList" xml:space="preserve">
+    <value>嵌套列表层级</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.TableAlignment" xml:space="preserve">
+    <value>表格对齐</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.TableMergedCells" xml:space="preserve">
+    <value>合并单元格</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.TableForcedHeader" xml:space="preserve">
+    <value>表格首行作表头</value>
+  </data>
+  <data name="Diary.History.Title" xml:space="preserve">
+    <value>历史版本</value>
+  </data>
+  <data name="Diary.History.Note" xml:space="preserve">
+    <value>本机保存的原稿（格式升级前 / 恢复前自动保存）。恢复前会自动再保存当前内容，附件不会被删除。</value>
+  </data>
+  <data name="Diary.History.Empty" xml:space="preserve">
+    <value>暂无历史版本。编辑旧日记并保存时会自动保存原稿。</value>
+  </data>
+  <data name="Diary.History.LoadFailed" xml:space="preserve">
+    <value>历史版本加载失败。</value>
+  </data>
+  <data name="Diary.History.Reason.Conversion" xml:space="preserve">
+    <value>格式升级前</value>
+  </data>
+  <data name="Diary.History.Reason.BeforeRestore" xml:space="preserve">
+    <value>恢复前</value>
+  </data>
+  <data name="Diary.History.Restore" xml:space="preserve">
+    <value>恢复此版本</value>
+  </data>
+  <data name="Diary.History.Restored" xml:space="preserve">
+    <value>已恢复到所选版本。</value>
+  </data>
+  <data name="Diary.History.DecryptionFailed" xml:space="preserve">
+    <value>无法解密，无法恢复。</value>
+  </data>
+  <data name="Diary.History.EmptyBody" xml:space="preserve">
+    <value>（空正文）</value>
+  </data>
+  <data name="Diary.History.Locked" xml:space="preserve">
+    <value>日记已锁定，解锁后重试。</value>
+  </data>
 </root>

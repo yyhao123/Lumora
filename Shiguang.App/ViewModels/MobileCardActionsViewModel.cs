@@ -333,7 +333,7 @@ public sealed partial class MobileCardActionsViewModel : LocalizedViewModelBase
     /// </summary>
     public static string BuildCopyText(DiaryEntry entry)
     {
-        var plain = TextStatistics.ToPlainText(entry.Content);
+        var plain = TextStatistics.ToPlainText(entry.Content, entry.EditorMode);
         var lines = new List<string>();
         foreach (var rawLine in plain.Split('\n'))
         {

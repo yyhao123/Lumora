@@ -40,34 +40,10 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     [ObservableProperty]
     private bool _isTemplateSheetOpen;
 
-    /// <summary>
-    /// The mode a blank new entry will be created in (MDLive
-    /// fallback): chosen in the template sheet, defaulted from the
-    /// persisted last choice, and persisted again whenever it
-    /// changes. Template-picked entries stay rich text (templates
-    /// are an HTML library); this only governs blank creation.
-    /// </summary>
-    [ObservableProperty]
-    private bool _newEntryUsesMarkdown;
-
-    public bool NewEntryUsesRichText => !NewEntryUsesMarkdown;
-
-    partial void OnNewEntryUsesMarkdownChanged(bool value)
-    {
-        OnPropertyChanged(nameof(NewEntryUsesRichText));
-        if (_settingsService is not null)
-        {
-            _ = _settingsService.SetAsync(
-                SettingKeys.NewEntryEditorMode,
-                value ? nameof(EntryEditorMode.Markdown) : nameof(EntryEditorMode.RichText));
-        }
-    }
-
-    [RelayCommand]
-    private void SelectNewEntryRichText() => NewEntryUsesMarkdown = false;
-
-    [RelayCommand]
-    private void SelectNewEntryMarkdown() => NewEntryUsesMarkdown = true;
+    // Markdown-unique model: new entries are always Markdown +
+    // wysiwyg — the template sheet no longer asks the user to
+    // pick a format. (SettingKeys.NewEntryEditorMode remains in
+    // the sync settings list for compatibility; nothing reads it.)
 
     [ObservableProperty]
     private bool _isMetaSheetOpen;
@@ -159,14 +135,19 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// mode a tap will switch TO; the switch itself goes through the
     /// editor's confirmation prompt (with the degradation notice).
     /// </summary>
-    public string ModeChipText => DiaryEditor.IsMarkdownMode
-        ? Localizer.GetString("Diary.Editor.RichText")
-        : Localizer.GetString("Diary.Editor.Mode.Markdown");
+    /// <summary>
+    /// Source/wysiwyg view toggle chip (Markdown entries only):
+    /// shows the TARGET view, a pure view switch over the same
+    /// stored Markdown — never a format conversion.
+    /// </summary>
+    public string ModeChipText => DiaryEditor.IsSourceView
+        ? Localizer.GetString("Diary.Editor.View.Wysiwyg")
+        : Localizer.GetString("Diary.Editor.View.Source");
 
     [RelayCommand]
     private void SwitchEditorMode()
     {
-        DiaryEditor.RequestModeSwitch(toMarkdown: !DiaryEditor.IsMarkdownMode);
+        DiaryEditor.ToggleSourceViewCommand.Execute(null);
     }
 
     private void OnDiaryEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -189,6 +170,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
                 // style class, driven by IsPinned / IsFavorite
                 // bindings in the view.
                 break;
+            case nameof(DiaryEditorViewModel.IsSourceView):
             case nameof(DiaryEditorViewModel.IsMarkdownMode):
                 OnPropertyChanged(nameof(ModeChipText));
                 break;
@@ -307,13 +289,6 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             await _templateLibrary.LoadAsync();
         }
 
-        if (_settingsService is not null)
-        {
-            var saved = await _settingsService.GetAsync(
-                SettingKeys.NewEntryEditorMode, nameof(EntryEditorMode.RichText));
-            NewEntryUsesMarkdown = saved == nameof(EntryEditorMode.Markdown);
-        }
-
         IsTemplateSheetOpen = true;
     }
 
@@ -331,9 +306,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private async Task PickBlankTemplateAsync()
     {
         IsTemplateSheetOpen = false;
-        await CreateEntryForDateAsync(
-            _templateTargetDate, null,
-            NewEntryUsesMarkdown ? EntryEditorMode.Markdown : EntryEditorMode.RichText);
+        await CreateEntryForDateAsync(_templateTargetDate, null, EntryEditorMode.Markdown);
     }
 
     [RelayCommand]
@@ -405,7 +378,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// </summary>
     public async Task CreateEntryForDateAsync(
         DateOnly date, string? templateContent = null,
-        EntryEditorMode editorMode = EntryEditorMode.RichText)
+        EntryEditorMode editorMode = EntryEditorMode.Markdown)
     {
         // C2 R1.2/R2.4: the create gate captures the full parameters
         // BEFORE any state changes — CurrentDate is not touched and

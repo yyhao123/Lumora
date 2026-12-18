@@ -71,7 +71,7 @@ public sealed class DiaryTimelineService : IDiaryTimelineService
             return DiaryEncryptionCopy.EncryptedSnippet;
         }
 
-        var compact = string.Join(" ", TextStatistics.ToPlainText(entry.Content).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var compact = string.Join(" ", TextStatistics.ToPlainText(entry.Content, entry.EditorMode).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         return compact.Length <= SnippetLength ? compact : compact[..SnippetLength] + "…";
     }
 }

@@ -59,7 +59,13 @@ public static partial class EntryMarkdownExporter
         }
 
         builder.Append("\n---\n\n");
-        builder.Append(ConvertBody(entry.Content, text));
+        // Markdown is the canonical format: its body is already
+        // Markdown and is exported verbatim (even when it happens
+        // to start with '<', e.g. an HTML block). Only legacy
+        // rich-text bodies go through conversion.
+        builder.Append(entry.EditorMode == EntryEditorMode.Markdown
+            ? entry.Content.Trim()
+            : ConvertBody(entry.Content, text));
         builder.Append('\n');
         return builder.ToString();
     }
@@ -86,7 +92,8 @@ public static partial class EntryMarkdownExporter
         html = PreBlockRegex().Replace(html, match =>
         {
             var inner = StripTags(match.Groups["body"].Value);
-            preBlocks.Add("```\n" + WebUtility.HtmlDecode(inner).Trim() + "\n```");
+            var language = CodeLanguageRegex().Match(match.Value).Groups["lang"].Value;
+            preBlocks.Add("```" + language + "\n" + WebUtility.HtmlDecode(inner).Trim() + "\n```");
             return $"\n\n{preBlocks.Count - 1}\n\n";
         });
 
@@ -96,7 +103,9 @@ public static partial class EntryMarkdownExporter
             var tag = match.Value;
             var stored = ImageStoredSourceRegex().Match(tag).Groups["src"].Value;
             var source = stored.Length > 0 ? stored : ImageSourceRegex().Match(tag).Groups["src"].Value;
-            return $"\n\n![{text.GetString("Export.Image")}]({source})\n\n";
+            var alt = ImageAltRegex().Match(tag).Groups["alt"].Value;
+            var label = string.IsNullOrWhiteSpace(alt) ? text.GetString("Export.Image") : WebUtility.HtmlDecode(alt);
+            return $"\n\n![{label}]({source})\n\n";
         });
 
         // Attachment cards (Phase 2 package C): degrade to a labelled
@@ -146,7 +155,7 @@ public static partial class EntryMarkdownExporter
         html = HeadingRegex().Replace(html, match =>
         {
             var level = int.Parse(match.Groups["level"].Value);
-            return $"\n\n{new string('#', level)} {StripTags(match.Groups["body"].Value).Trim()}\n\n";
+            return $"\n\n{new string('#', level)} {ConvertInline(match.Groups["body"].Value)}\n\n";
         });
 
         html = LinkRegex().Replace(html, match =>
@@ -158,7 +167,7 @@ public static partial class EntryMarkdownExporter
         html = ListItemRegex().Replace(html, "\n- $1");
         html = DividerRegex().Replace(html, "\n\n---\n\n");
         html = BlockquoteRegex().Replace(html, match =>
-            "\n\n> " + StripTags(match.Groups["body"].Value).Trim().Replace("\n", "\n> ") + "\n\n");
+            "\n\n> " + ConvertInline(match.Groups["body"].Value).Replace("\n", "\n> ") + "\n\n");
         html = LineBreakRegex().Replace(html, "\n");
         html = BlockEndRegex().Replace(html, "\n\n");
 
@@ -172,6 +181,25 @@ public static partial class EntryMarkdownExporter
         }
 
         return decoded;
+    }
+
+    /// <summary>
+    /// Inline formatting inside a heading / quote body: the same
+    /// passes the main flow applies to body text, so **bold** in a
+    /// heading survives instead of being stripped to plain text.
+    /// </summary>
+    private static string ConvertInline(string innerHtml)
+    {
+        var text = innerHtml;
+        text = LinkRegex().Replace(text, match =>
+            $"[{StripTags(match.Groups["text"].Value).Trim()}]({match.Groups["href"].Value})");
+        text = BoldRegex().Replace(text, "**$1**");
+        text = ItalicRegex().Replace(text, "*$1*");
+        text = StrikeRegex().Replace(text, "~~$1~~");
+        text = InlineCodeRegex().Replace(text, "`$1`");
+        text = LineBreakRegex().Replace(text, "\n");
+        text = BlockEndRegex().Replace(text, "\n");
+        return WebUtility.HtmlDecode(StripTags(text)).Trim();
     }
 
     private static string ConvertTable(string tableBody)
@@ -278,10 +306,16 @@ public static partial class EntryMarkdownExporter
     [GeneratedRegex("data-shiguang-src=\"(?<src>[^\"]*)\"", RegexOptions.IgnoreCase)]
     private static partial Regex ImageStoredSourceRegex();
 
+    [GeneratedRegex("alt=\"(?<alt>[^\"]*)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex ImageAltRegex();
+
+    [GeneratedRegex("class=\"[^\"]*language-(?<lang>[A-Za-z0-9#+._-]+)", RegexOptions.IgnoreCase)]
+    private static partial Regex CodeLanguageRegex();
+
     [GeneratedRegex("(?<![-\\w])src=\"(?<src>[^\"]*)\"", RegexOptions.IgnoreCase)]
     private static partial Regex ImageSourceRegex();
 
-    [GeneratedRegex("<h(?<level>[1-3])[^>]*>(?<body>.*?)</h\\k<level>>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    [GeneratedRegex("<h(?<level>[1-6])[^>]*>(?<body>.*?)</h\\k<level>>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex HeadingRegex();
 
     [GeneratedRegex("<(?:strong|b)>(.*?)</(?:strong|b)>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]

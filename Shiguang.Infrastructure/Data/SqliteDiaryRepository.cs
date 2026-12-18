@@ -328,7 +328,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         // WordCount is computed from the in-memory plaintext BEFORE
         // encryption (plan §六.1): it must never be recomputed from
         // the stored column, which holds base64 for encrypted rows.
-        entry.WordCount = TextStatistics.CountWords(entry.Content);
+        entry.WordCount = TextStatistics.CountWords(entry.Content, entry.EditorMode);
 
         // Encryption boundary (plan §二.1, §六.5): the in-memory
         // Content stays plaintext; only the bytes written to disk are

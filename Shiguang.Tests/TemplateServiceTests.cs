@@ -20,7 +20,7 @@ public sealed class TemplateServiceTests
         Assert.Equal(
             ["morning", "evening", "weekly", "monthly", "travel", "reading", "gratitude", "three-things", "daily-review", "heart-questions"],
             templates.Select(template => template.Key).ToArray());
-        Assert.All(templates, template => Assert.Contains("<", template.Content));
+        Assert.All(templates, template => Assert.Contains("##", template.Content));
     }
 
     [Fact]

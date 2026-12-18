@@ -16,8 +16,8 @@ namespace Shiguang.Tests;
 /// instantiate the REAL desktop <see cref="MainView"/> on the
 /// production object graph and assert the editor that comes out of
 /// it is a Vditor host, that a Markdown entry opens on the Vditor
-/// pane (native and rich panes hidden, desktop format bar hidden —
-/// it drives the rich channel only), that the desktop insert
+/// pane (native and rich panes hidden, font pickers still
+/// reachable), that the desktop insert
 /// requests are routed to the Vditor page's queue as Markdown
 /// (never written into the native surface or the hidden rich
 /// page), and that rich-text entries keep the WebView surface
@@ -52,16 +52,25 @@ public sealed class DesktopMarkdownSurfaceTests
             Assert.True(fixture.Shell.DiaryEditor.IsMarkdownMode);
 
             // The Vditor pane is the visible document surface; the
-            // native pane and the WebView RichPane are not, and the
-            // WebView-driven format segment hides (the Vditor page
-            // carries its own toolbar) while the meta segment stays —
-            // rich text and Markdown wear the same merged row.
+            // native pane and the WebView RichPane are not. The
+            // format segment stays: its font family / size pickers
+            // drive the Vditor page appearance too, and hiding them
+            // in Markdown mode left no way to change the writing
+            // font (only the rich-channel buttons hide there).
             Assert.True(FindPane(editorView, "VditorPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "NativeMdPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "RichPane").IsEffectivelyVisible);
             var formatBar = editorView.GetVisualDescendants().OfType<StackPanel>()
                 .Single(panel => panel.Name == "FormatBar");
-            Assert.False(formatBar.IsEffectivelyVisible);
+            Assert.True(formatBar.IsEffectivelyVisible);
+            var fontFamilyPicker = editorView.GetVisualDescendants().OfType<ComboBox>()
+                .Single(box => box.Name == "FontFamilyPicker");
+            var fontSizePicker = editorView.GetVisualDescendants().OfType<ComboBox>()
+                .Single(box => box.Name == "FontSizePicker");
+            Assert.True(fontFamilyPicker.IsEffectivelyVisible);
+            Assert.True(fontSizePicker.IsEffectivelyVisible);
+            Assert.Equal(fixture.Shell.DiaryEditor.SelectedFontFamily, fontFamilyPicker.SelectedItem);
+            Assert.Equal(fixture.Shell.DiaryEditor.SelectedFontSize, fontSizePicker.SelectedItem);
             var metaBar = editorView.GetVisualDescendants().OfType<StackPanel>()
                 .Single(panel => panel.Name == "MetaBar");
             Assert.True(metaBar.IsEffectivelyVisible);
@@ -99,6 +108,61 @@ public sealed class DesktopMarkdownSurfaceTests
             Assert.True(entries.IsEffectivelyVisible);
             var search = view.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "SearchTextBox");
             Assert.True(search.IsFocused);
+
+            window.Close();
+        });
+    }
+
+    /// <summary>
+    /// Meta-row pickers must show their whole value: the Fluent
+    /// template spends ~36px on arrow + padding, and the old fixed
+    /// widths (mood/weather 52, font size 46) clipped "（无）" to
+    /// "（" and "20" to "2" on the user's desktop. Each picker
+    /// carries a MinWidth floor (text + chrome) and no fixed
+    /// Width, and its selection text is laid out unclipped even
+    /// for the longest values (longest font family, two-digit
+    /// size).
+    /// </summary>
+    [HostedFact]
+    public void MetaRowPickers_ShowWholeValue_NotClippedByTemplateChrome()
+    {
+        RunSync(() =>
+        {
+            var fixture = DesktopShellFixture.Create();
+            var (view, window) = ShowShell(fixture);
+            SeedMarkdownEntry(fixture, DateOnly.FromDateTime(DateTime.Today));
+            OpenFirstEntry(fixture);
+            var editor = fixture.Shell.DiaryEditor;
+            editor.SelectedFontFamily = "Microsoft YaHei UI";
+            editor.SelectedFontSize = 20;
+            PumpDispatcher(300);
+
+            var editorView = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
+            foreach (var (name, minWidth) in new[]
+                     {
+                         ("CategoryPicker", 74d),
+                         ("MoodPicker", 74d),
+                         ("WeatherPicker", 74d),
+                         ("FontFamilyPicker", 96d),
+                         ("FontSizePicker", 52d),
+                     })
+            {
+                var picker = editorView.GetVisualDescendants().OfType<ComboBox>()
+                    .Single(box => box.Name == name);
+                Assert.True(double.IsNaN(picker.Width),
+                    $"{name} must not carry a fixed Width (it clips the value)");
+                Assert.True(picker.MinWidth >= minWidth,
+                    $"{name} MinWidth {picker.MinWidth} below floor {minWidth}");
+                Assert.True(picker.Bounds.Width >= picker.MinWidth,
+                    $"{name} laid out at {picker.Bounds.Width}, below its MinWidth");
+                var text = picker.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(block => !string.IsNullOrEmpty(block.Text))
+                    .OrderByDescending(block => block.DesiredSize.Width)
+                    .First();
+                Assert.True(text.Bounds.Width + 0.5 >= text.DesiredSize.Width,
+                    $"{name} value '{text.Text}' clipped: laid out " +
+                    $"{text.Bounds.Width} of desired {text.DesiredSize.Width}");
+            }
 
             window.Close();
         });

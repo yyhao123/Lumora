@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Text;
 
 namespace Shiguang.Infrastructure.Data;
@@ -23,6 +24,29 @@ public static partial class TextStatistics
         }
 
         return WordCounter.Count(ToPlainText(content));
+    }
+
+    /// <summary>
+    /// Word count under the entry's stored format: Markdown
+    /// markers never count as words (the canonical format since
+    /// the Markdown-unique switch), legacy rich text strips HTML.
+    /// </summary>
+    public static int CountWords(string? content, EntryEditorMode editorMode)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return 0;
+        }
+
+        return WordCounter.Count(ToPlainText(content, editorMode));
+    }
+
+    /// <summary>Plain text under the entry's stored format (see <see cref="CountWords(string, EntryEditorMode)"/>).</summary>
+    public static string ToPlainText(string? content, EntryEditorMode editorMode)
+    {
+        return editorMode == EntryEditorMode.Markdown
+            ? MarkdownPlainText.Strip(content)
+            : ToPlainText(content);
     }
 
     /// <summary>

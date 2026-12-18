@@ -26,6 +26,9 @@ public static class VditorBridgeMessages
     /// state). The page posts only on change.
     /// </summary>
     public const string VditorSelectionChanged = "vditor-selection-changed";
+
+    /// <summary>An attachment link (attachments/…) was tapped; payload carries its stored href.</summary>
+    public const string VditorAttachmentOpen = "vditor-attachment-open";
 }
 
 /// <summary>
@@ -159,4 +162,7 @@ public sealed class VditorBridgeMessage
 
     /// <summary>Whether the caret sits inside a table (vditor-selection-changed only).</summary>
     public bool InTable { get; set; }
+
+    /// <summary>Stored attachment href (vditor-attachment-open only).</summary>
+    public string? Href { get; set; }
 }

@@ -3490,4 +3490,82 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="VaultSync.Foreign.LocalPassword" xml:space="preserve">
     <value>This device's vault master password (re-enter to confirm destruction)</value>
   </data>
+  <data name="Diary.Editor.View.Source" xml:space="preserve">
+    <value>Edit as source</value>
+  </data>
+  <data name="Diary.Editor.View.Wysiwyg" xml:space="preserve">
+    <value>Back to rich view</value>
+  </data>
+  <data name="Diary.Editor.Conversion.BannerLossless" xml:space="preserve">
+    <value>On save this entry upgrades to the new editor format, losslessly; the original is kept in History.</value>
+  </data>
+  <data name="Diary.Editor.Conversion.BannerLossy" xml:space="preserve">
+    <value>On save this entry upgrades to the new editor format; these effects will be simplified: {0}. The original is kept in History and can be restored anytime.</value>
+  </data>
+  <data name="Diary.Editor.Conversion.DoneLossless" xml:space="preserve">
+    <value>Upgraded to the new editor format, losslessly. The original is in History.</value>
+  </data>
+  <data name="Diary.Editor.Conversion.DoneLossy" xml:space="preserve">
+    <value>Upgraded to the new editor format; simplified: {0}. The original is in History.</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Undo" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="Diary.Editor.Conversion.LossSeparator" xml:space="preserve">
+    <value>, </value>
+  </data>
+  <data name="Diary.Editor.Conversion.LossItem" xml:space="preserve">
+    <value>{0} ×{1}</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.Underline" xml:space="preserve">
+    <value>underline</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.InlineStyle" xml:space="preserve">
+    <value>text colour/size styles</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.NestedList" xml:space="preserve">
+    <value>nested list levels</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.TableAlignment" xml:space="preserve">
+    <value>table alignment</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.TableMergedCells" xml:space="preserve">
+    <value>merged cells</value>
+  </data>
+  <data name="Diary.Editor.Conversion.Loss.TableForcedHeader" xml:space="preserve">
+    <value>first table row as header</value>
+  </data>
+  <data name="Diary.History.Title" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="Diary.History.Note" xml:space="preserve">
+    <value>Originals kept on this device (saved automatically before format upgrade / restore). Restoring first saves the current content; attachments are never deleted.</value>
+  </data>
+  <data name="Diary.History.Empty" xml:space="preserve">
+    <value>No history yet. Editing and saving an older entry saves its original automatically.</value>
+  </data>
+  <data name="Diary.History.LoadFailed" xml:space="preserve">
+    <value>Could not load history.</value>
+  </data>
+  <data name="Diary.History.Reason.Conversion" xml:space="preserve">
+    <value>Before format upgrade</value>
+  </data>
+  <data name="Diary.History.Reason.BeforeRestore" xml:space="preserve">
+    <value>Before restore</value>
+  </data>
+  <data name="Diary.History.Restore" xml:space="preserve">
+    <value>Restore this version</value>
+  </data>
+  <data name="Diary.History.Restored" xml:space="preserve">
+    <value>Restored to the selected version.</value>
+  </data>
+  <data name="Diary.History.DecryptionFailed" xml:space="preserve">
+    <value>Cannot decrypt; cannot restore.</value>
+  </data>
+  <data name="Diary.History.EmptyBody" xml:space="preserve">
+    <value>(empty body)</value>
+  </data>
+  <data name="Diary.History.Locked" xml:space="preserve">
+    <value>Diary is locked; unlock and retry.</value>
+  </data>
 </root>

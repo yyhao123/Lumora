@@ -99,6 +99,9 @@ namespace Shiguang.Infrastructure.Data;
 ///   VaultSyncConflicts / VaultSyncKv — version metadata and
 ///   conflict copies for the snapshot-shard merge. Holds inner
 ///   ciphertext only, same class as PasswordEntries; add-only.
+/// - v17 (Markdown-unique format): EntrySnapshots — local-only
+///   entry history (pre-conversion / pre-restore), Diary Key
+///   envelope payload, never synced; add-only.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -138,6 +141,7 @@ internal static class DatabaseMigrator
         new(14, MigrateToV14Async),
         new(15, MigrateToV15Async),
         new(16, MigrateToV16Async),
+        new(17, MigrateToV17Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -169,6 +173,7 @@ internal static class DatabaseMigrator
                 await EnsureDiaryEncryptionObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureVaultSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureEntrySnapshotObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -626,6 +631,40 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV16Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureVaultSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v17 step (Markdown-unique format): the local-only entry
+    /// history table; DDL shared with the safety net via
+    /// <see cref="EnsureEntrySnapshotObjectsAsync"/>.
+    /// </summary>
+    private static async Task MigrateToV17Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureEntrySnapshotObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureEntrySnapshotObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // Payload holds the Diary Key envelope (Encryption = 1)
+        // whenever diary encryption exists — never a plaintext
+        // side column beside an encrypted diary. Encryption = 0
+        // only mirrors a plaintext diary, exactly like
+        // DiaryEntries.Content. EditorMode/Reason are structural
+        // bookkeeping; title and body live inside the payload.
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS EntrySnapshots (
+                Id TEXT NOT NULL PRIMARY KEY,
+                EntryId TEXT NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                Reason INTEGER NOT NULL DEFAULT 0,
+                EditorMode INTEGER NOT NULL DEFAULT 0,
+                Encryption INTEGER NOT NULL DEFAULT 0,
+                Payload TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_EntrySnapshots_EntryId_CreatedAt
+                ON EntrySnapshots (EntryId, CreatedAt DESC);
+            """, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task EnsureVaultSyncObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)

@@ -125,7 +125,9 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
         // the pull half lives here, the view runs the save half
         // uniformly for every surface.
         var html = await GetEditorHtmlAsync();
-        viewModel.UpdateEditorHtml(html);
+        // Save-time pull, not a user edit: normalized page HTML
+        // alone must not mark a legacy entry's body as edited.
+        viewModel.UpdateEditorHtml(html, fromUserEdit: false);
     }
 
     public Task ExecuteCommandAsync(string command)
