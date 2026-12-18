@@ -201,6 +201,16 @@
        surface once needed is not carried over — IR's collapse was
        a property of its dual-layer block machinery, which wysiwyg
        does not have (see vditor-init.js). */
+    /* Block popover: hide Vditor's move-up / move-down / remove
+       floating buttons — diary writing does not need block
+       shuffling, and a stray tap on remove deletes a paragraph.
+       Table row/column operations in the same popover stay. */
+    .vditor-wysiwyg > .vditor-panel button[data-type="up"],
+    .vditor-wysiwyg > .vditor-panel button[data-type="down"],
+    .vditor-wysiwyg > .vditor-panel button[data-type="remove"] {
+      display: none !important;
+    }
+
     /* UI chrome (toolbar/panels/hints) uses the bundled Noto Sans SC;
        the writing surface keeps WenKai via --sg-vd-font. */
     .vditor-toolbar, .vditor-panel, .vditor-hint, .vditor-tooltipped::after {

@@ -641,20 +641,22 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     private void ApplyMetaBarVisibility() => ApplyChromeVisibility();
 
     /// <summary>
-    /// The format segment drives the WebView rich channel (font
-    /// pickers feed the page appearance, its buttons send exec()
-    /// scripts); on either Markdown surface it has nothing to act
-    /// on — each surface carries its own toolbar — so it hides
-    /// while a Markdown surface is active and the meta segment
-    /// carries the row alone. Hosts that suppress the segment
-    /// entirely (mobile) are unaffected.
+    /// The format segment stays on every surface: its font family /
+    /// size pickers feed the appearance of all three surfaces (rich
+    /// WebView, Vditor wysiwyg, native Markdown), so hiding the
+    /// segment in Markdown mode left the desktop with no way to
+    /// change the writing font. Only the rich-channel format
+    /// buttons hide in Markdown mode (their own IsVisible binding);
+    /// the Vditor page's toolbar carries those operations there.
+    /// Hosts that suppress the segment entirely (mobile, where the
+    /// settings page carries the same pickers) are unaffected.
     /// </summary>
     private void ApplyFormatBarVisibility() => ApplyChromeVisibility();
 
     private void ApplyChromeVisibility()
     {
         MetaBar.IsVisible = ShowMetaBar;
-        FormatBar.IsVisible = ShowFormatBar && !IsNativeMarkdownActive && !IsVditorMarkdownActive;
+        FormatBar.IsVisible = ShowFormatBar;
         MetaFormatBar.IsVisible = MetaBar.IsVisible || FormatBar.IsVisible;
     }
 

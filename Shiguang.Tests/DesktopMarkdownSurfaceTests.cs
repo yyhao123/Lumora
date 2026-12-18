@@ -16,8 +16,8 @@ namespace Shiguang.Tests;
 /// instantiate the REAL desktop <see cref="MainView"/> on the
 /// production object graph and assert the editor that comes out of
 /// it is a Vditor host, that a Markdown entry opens on the Vditor
-/// pane (native and rich panes hidden, desktop format bar hidden —
-/// it drives the rich channel only), that the desktop insert
+/// pane (native and rich panes hidden, font pickers still
+/// reachable), that the desktop insert
 /// requests are routed to the Vditor page's queue as Markdown
 /// (never written into the native surface or the hidden rich
 /// page), and that rich-text entries keep the WebView surface
@@ -52,16 +52,25 @@ public sealed class DesktopMarkdownSurfaceTests
             Assert.True(fixture.Shell.DiaryEditor.IsMarkdownMode);
 
             // The Vditor pane is the visible document surface; the
-            // native pane and the WebView RichPane are not, and the
-            // WebView-driven format segment hides (the Vditor page
-            // carries its own toolbar) while the meta segment stays —
-            // rich text and Markdown wear the same merged row.
+            // native pane and the WebView RichPane are not. The
+            // format segment stays: its font family / size pickers
+            // drive the Vditor page appearance too, and hiding them
+            // in Markdown mode left no way to change the writing
+            // font (only the rich-channel buttons hide there).
             Assert.True(FindPane(editorView, "VditorPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "NativeMdPane").IsEffectivelyVisible);
             Assert.False(FindPane(editorView, "RichPane").IsEffectivelyVisible);
             var formatBar = editorView.GetVisualDescendants().OfType<StackPanel>()
                 .Single(panel => panel.Name == "FormatBar");
-            Assert.False(formatBar.IsEffectivelyVisible);
+            Assert.True(formatBar.IsEffectivelyVisible);
+            var fontFamilyPicker = editorView.GetVisualDescendants().OfType<ComboBox>()
+                .Single(box => box.Name == "FontFamilyPicker");
+            var fontSizePicker = editorView.GetVisualDescendants().OfType<ComboBox>()
+                .Single(box => box.Name == "FontSizePicker");
+            Assert.True(fontFamilyPicker.IsEffectivelyVisible);
+            Assert.True(fontSizePicker.IsEffectivelyVisible);
+            Assert.Equal(fixture.Shell.DiaryEditor.SelectedFontFamily, fontFamilyPicker.SelectedItem);
+            Assert.Equal(fixture.Shell.DiaryEditor.SelectedFontSize, fontSizePicker.SelectedItem);
             var metaBar = editorView.GetVisualDescendants().OfType<StackPanel>()
                 .Single(panel => panel.Name == "MetaBar");
             Assert.True(metaBar.IsEffectivelyVisible);

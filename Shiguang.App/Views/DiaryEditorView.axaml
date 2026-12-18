@@ -301,11 +301,13 @@
                       Orientation="Horizontal"
                       Spacing="4"
                       VerticalAlignment="Center">
-            <ComboBox Classes="quiet"
+            <ComboBox x:Name="FontFamilyPicker"
+                      Classes="quiet"
                       Width="72"
                       SelectedItem="{Binding SelectedFontFamily, Mode=TwoWay}"
                       ItemsSource="{Binding FontFamilies}" />
-            <ComboBox Classes="quiet"
+            <ComboBox x:Name="FontSizePicker"
+                      Classes="quiet"
                       Width="46"
                       SelectedItem="{Binding SelectedFontSize, Mode=TwoWay}"
                       ItemsSource="{Binding FontSizes}" />
