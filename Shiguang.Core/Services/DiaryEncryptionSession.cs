@@ -42,6 +42,19 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     // disabling / clearing cancels a pending heal.
     private bool _rememberedSelfHealPending;
 
+    // Remembered unlock active (enabled, not suspended, not
+    // corrupt) suppresses idle/background auto-lock entirely: with
+    // one-tap/cold-start entry the auto-lock page protects nothing
+    // beyond the device lock screen and only interrupts (user
+    // ruling 2026-12-18). Manual lock still suspends remembered
+    // unlock and truly locks; disabling remembered unlock restores
+    // the 5-minute idle / 1-minute background auto-lock. Cached
+    // synchronously because the auto-lock checks are synchronous;
+    // refreshed on every custody state transition below and on
+    // initialize / password unlock. Unknown state fails closed
+    // (auto-lock stays armed).
+    private bool _rememberedUnlockActive;
+
     private DiaryEncryptionMetaRecord? _meta;
     private DiaryKeyMaterial? _material;
     private byte[]? _diaryKey;
@@ -139,6 +152,10 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                 // attempt an unlock against it.
                 await ClearOrphanCustodyAsync(cancellationToken).ConfigureAwait(false);
             }
+            else
+            {
+                await RefreshRememberedUnlockActiveAsync(cancellationToken).ConfigureAwait(false);
+            }
             // A corrupt row (meta present, KDF parameter string
             // malformed) keeps _meta so HasEncryption stays true —
             // content operations must refuse rather than silently fall
@@ -206,6 +223,10 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             await SelfHealRememberedUnlockAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        // The password entry lifted any suspension (and may have
+        // self-healed custody): re-read the authoritative state so
+        // auto-lock suppression matches reality.
+        await RefreshRememberedUnlockActiveAsync(cancellationToken).ConfigureAwait(false);
         return DiaryUnlockResult.Success;
     }
 
@@ -325,7 +346,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
     public bool IsAutoLockDue(DateTimeOffset now)
     {
-        if (!IsUnlocked)
+        if (!IsUnlocked || _rememberedUnlockActive)
         {
             return false;
         }
@@ -369,7 +390,8 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
     public bool CheckAutoLock(DateTimeOffset now)
     {
-        if (IsUnlocked && LastActivityAt is { } last && now - last >= AutoLockAfter)
+        if (IsUnlocked && !_rememberedUnlockActive
+            && LastActivityAt is { } last && now - last >= AutoLockAfter)
         {
             Lock();
             return true;
@@ -388,7 +410,8 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
     public bool CheckForegrounded(DateTimeOffset now)
     {
-        if (IsUnlocked && _backgroundedAt is { } since && now - since >= BackgroundLockAfter)
+        if (IsUnlocked && !_rememberedUnlockActive
+            && _backgroundedAt is { } since && now - since >= BackgroundLockAfter)
         {
             Lock();
             return true;
@@ -492,14 +515,36 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
         try
         {
-            return await _custody.GetStateAsync(cancellationToken).ConfigureAwait(false);
+            var state = await _custody.GetStateAsync(cancellationToken).ConfigureAwait(false);
+            _rememberedUnlockActive = state.CanAttemptUnlock;
+            return state;
         }
         catch
         {
+            _rememberedUnlockActive = false;
             // State reads fail closed: report corrupt, never enabled.
             return new DiaryKeyCustodyState(
                 _custody.IsSupported, false, false,
                 DiaryKeyCustodySecurityLevel.Unknown, IsCorrupt: true);
+        }
+    }
+
+    private async Task RefreshRememberedUnlockActiveAsync(CancellationToken cancellationToken)
+    {
+        if (_custody is null || !_custody.IsSupported)
+        {
+            _rememberedUnlockActive = false;
+            return;
+        }
+
+        try
+        {
+            var state = await _custody.GetStateAsync(cancellationToken).ConfigureAwait(false);
+            _rememberedUnlockActive = state.CanAttemptUnlock;
+        }
+        catch
+        {
+            _rememberedUnlockActive = false;
         }
     }
 
@@ -597,12 +642,16 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             switch (retrieved.Outcome)
             {
                 case DiaryKeyCustodyRetrieveOutcome.NotEnabled:
+                    _rememberedUnlockActive = false;
                     return DiaryRememberedUnlockResult.NotEnabled;
                 case DiaryKeyCustodyRetrieveOutcome.Suspended:
+                    _rememberedUnlockActive = false;
                     return DiaryRememberedUnlockResult.Suspended;
                 case DiaryKeyCustodyRetrieveOutcome.NoSecureLockScreen:
+                    _rememberedUnlockActive = false;
                     return DiaryRememberedUnlockResult.NoSecureLockScreen;
                 case DiaryKeyCustodyRetrieveOutcome.Unsupported:
+                    _rememberedUnlockActive = false;
                     return DiaryRememberedUnlockResult.Unsupported;
                 case DiaryKeyCustodyRetrieveOutcome.TransientFailure:
                     // H2: custody was retained; the password entry
@@ -610,6 +659,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                     _rememberedSelfHealPending = true;
                     return DiaryRememberedUnlockResult.TransientFailure;
                 case DiaryKeyCustodyRetrieveOutcome.PermanentlyInvalidated:
+                    _rememberedUnlockActive = false;
                     _rememberedSelfHealPending = false;
                     _rememberedInvalidatedNoticePending = true;
                     return DiaryRememberedUnlockResult.PermanentlyInvalidated;
@@ -627,6 +677,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                 await _custody.ClearAsync(
                     cancellationToken, DiaryKeyCustodyClearReason.VerificationMismatch)
                     .ConfigureAwait(false);
+                _rememberedUnlockActive = false;
                 _rememberedSelfHealPending = false;
                 _rememberedInvalidatedNoticePending = true;
                 return DiaryRememberedUnlockResult.PermanentlyInvalidated;
@@ -653,6 +704,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                 await _custody.ClearAsync(
                     cancellationToken, DiaryKeyCustodyClearReason.VerificationMismatch)
                     .ConfigureAwait(false);
+                _rememberedUnlockActive = false;
                 _rememberedSelfHealPending = false;
                 _rememberedInvalidatedNoticePending = true;
                 return DiaryRememberedUnlockResult.PermanentlyInvalidated;
@@ -671,6 +723,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             // Same entry path as a password unlock; the throttle is
             // neither consulted nor recorded (plan §2.3).
             _rememberedSelfHealPending = false;
+            _rememberedUnlockActive = true;
             SetUnlockedKey(diaryKey);
             diaryKey = null;
             return DiaryRememberedUnlockResult.Success;
@@ -781,6 +834,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             var result = await _custody
                 .StoreAsync(bookId, _meta.KeyVersion, copy, cancellationToken)
                 .ConfigureAwait(false);
+            _rememberedUnlockActive = result == DiaryKeyCustodyStoreResult.Stored;
             return result switch
             {
                 DiaryKeyCustodyStoreResult.Stored => EnableRememberedUnlockResult.Enabled,
@@ -809,6 +863,12 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         // gate, so its late result is discarded (M4).
         Interlocked.Increment(ref _generation);
         _rememberedSelfHealPending = false;
+        _rememberedUnlockActive = false;
+        // Auto-lock re-arms from the disable moment, not from the
+        // last activity before it (which may be long past while
+        // remembered unlock suppressed locking).
+        Touch();
+        _backgroundedAt = null;
         await ClearCustodySerializedAsync(
             DiaryKeyCustodyClearReason.SwitchDisabled, cancellationToken).ConfigureAwait(false);
     }
@@ -819,6 +879,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     {
         Interlocked.Increment(ref _generation);
         _rememberedSelfHealPending = false;
+        _rememberedUnlockActive = false;
         await ClearCustodySerializedAsync(reason, cancellationToken).ConfigureAwait(false);
     }
 
@@ -826,6 +887,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _generation);
+        _rememberedUnlockActive = false;
         // H2 boundary: a manual/M2 suspension cancels any pending
         // self-heal — the password entry that lifts the suspension
         // must not rebuild custody behind the manual lock.
@@ -873,6 +935,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         DiaryKeyCustodyClearReason reason,
         CancellationToken cancellationToken)
     {
+        _rememberedUnlockActive = false;
         if (_custody is null || !_custody.IsSupported)
         {
             return;
@@ -972,6 +1035,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                 .StoreAsync(bookId, _meta.KeyVersion, copy, cancellationToken)
                 .ConfigureAwait(false);
             LogRememberedDiagnostic($"custody: self-heal result={result}");
+            _rememberedUnlockActive = result == DiaryKeyCustodyStoreResult.Stored;
             if (result != DiaryKeyCustodyStoreResult.Stored)
             {
                 // Honest off: no zombie switch.
@@ -982,6 +1046,7 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _rememberedUnlockActive = false;
             LogRememberedDiagnostic(
                 $"custody: self-heal result=TransientFailure exception={ex.GetType().FullName}");
             try

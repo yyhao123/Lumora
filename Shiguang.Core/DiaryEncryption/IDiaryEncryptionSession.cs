@@ -84,10 +84,10 @@ public interface IDiaryEncryptionSession
     /// <summary>Progressive-delay state for failed unlock attempts.</summary>
     UnlockThrottle Throttle { get; }
 
-    /// <summary>Idle time after which <see cref="CheckAutoLock"/> locks the diary.</summary>
+    /// <summary>Idle time after which <see cref="CheckAutoLock"/> locks the diary. Suppressed entirely while remembered unlock is enabled and not suspended (manual lock still truly locks; disabling remembered unlock re-arms this).</summary>
     TimeSpan AutoLockAfter { get; set; }
 
-    /// <summary>Background time after which returning to the app locks the diary.</summary>
+    /// <summary>Background time after which returning to the app locks the diary. Same remembered-unlock suppression as <see cref="AutoLockAfter"/>.</summary>
     TimeSpan BackgroundLockAfter { get; set; }
 
     DateTimeOffset? LastActivityAt { get; }

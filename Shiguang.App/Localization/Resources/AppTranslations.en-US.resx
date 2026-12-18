@@ -2690,19 +2690,19 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Remember unlock — enter automatically on cold start</value>
   </data>
   <data name="Book.Remembered.Disclosure" xml:space="preserve">
-    <value>Once enabled, cold starts enter the diary book automatically without the diary password. If the phone is lost and its lock screen is opened, diary contents can be viewed directly; encryption still prevents diary files or synced data from being read when copied away on their own. Forgetting the password still means encrypted diaries can never be opened. Keep the phone lock screen enabled.</value>
+    <value>Once enabled, cold starts enter the diary book automatically without the diary password, and idle time or backgrounding no longer auto-locks; after a manual lock the password is required once. If the phone is lost and its lock screen is opened, diary contents can be viewed directly; encryption still prevents diary files or synced data from being read when copied away on their own. Forgetting the password still means encrypted diaries can never be opened. Keep the phone lock screen enabled.</value>
   </data>
   <data name="Book.Remembered.DisclosureDesktop" xml:space="preserve">
-    <value>Once enabled, cold starts enter the diary book automatically without the diary password. If the computer is lost and its Windows account is opened, diary contents can be viewed directly; encryption still prevents diary files or synced data from being read when copied away on their own. Forgetting the password still means encrypted diaries can never be opened.</value>
+    <value>Once enabled, cold starts enter the diary book automatically without the diary password, and idle time or backgrounding no longer auto-locks; after a manual lock the password is required once. If the computer is lost and its Windows account is opened, diary contents can be viewed directly; encryption still prevents diary files or synced data from being read when copied away on their own. Forgetting the password still means encrypted diaries can never be opened.</value>
   </data>
   <data name="Book.Remembered.DpapiDisclosure" xml:space="preserve">
     <value>On Windows, remembered unlock keeps the key with DPAPI (current-user scope): any process running as the same Windows user can unwrap it, and the lock screen does not prevent unwrapping. This protection is weaker than Android hardware-backed custody.</value>
   </data>
   <data name="Book.Remembered.StatusOn" xml:space="preserve">
-    <value>Remembered unlock is on: cold starts enter automatically. After a manual lock, the password is required once.</value>
+    <value>Remembered unlock is on: cold starts enter automatically, with no idle/background auto-lock. After a manual lock, the password is required once.</value>
   </data>
   <data name="Book.Remembered.StatusOff" xml:space="preserve">
-    <value>Remembered unlock is off: the password is required on every cold start.</value>
+    <value>Remembered unlock is off: the password is required on every cold start, and 5 minutes idle or 1 minute in the background auto-locks.</value>
   </data>
   <data name="Book.Remembered.StatusSuspended" xml:space="preserve">
     <value>Remembered unlock is on (suspended): enter the password once to restore automatic entry on cold start.</value>
