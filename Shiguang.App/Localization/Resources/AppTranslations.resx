@@ -3775,6 +3775,12 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Accounting.ThisDaySummary" xml:space="preserve">
     <value>支出 {0} · 收入 {1} · {2} 笔</value>
   </data>
+  <data name="Accounting.ThisDayExpense" xml:space="preserve">
+    <value>当日支出</value>
+  </data>
+  <data name="Accounting.ViewLedger" xml:space="preserve">
+    <value>查看流水</value>
+  </data>
   <data name="Accounting.ThisDayEmpty" xml:space="preserve">
     <value>这一天没有记账。</value>
   </data>

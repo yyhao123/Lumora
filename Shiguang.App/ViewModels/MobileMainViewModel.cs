@@ -280,6 +280,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             EntryReading = viewModel;
             IsEntryReadingOpen = true;
+            viewModel.DayCardLedgerRequested += async (_, _) =>
+            {
+                CloseEntryReading();
+                await OpenAccountingAsync();
+            };
+            _ = LoadReadingDayCardAsync(viewModel);
         };
         Vault.ToastRequested += message => _ = ShowToastAsync(message);
         Vault.SshHostEditRequested += OnVaultSshHostEditRequested;
@@ -794,6 +800,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (Accounting is not null)
         {
             AccountingSubtitle = await Accounting.ProfileSubtitleAsync();
+        }
+    }
+
+    private async Task LoadReadingDayCardAsync(ReadingViewModel viewModel)
+    {
+        if (Accounting is not null)
+        {
+            viewModel.SetDayCard(await Accounting.DayCardAsync(viewModel.DiaryDate));
         }
     }
 

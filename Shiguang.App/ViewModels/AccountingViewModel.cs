@@ -23,6 +23,12 @@ public sealed class AccountingTxItemViewModel
     public bool IsRefund { get; init; }
 }
 
+/// <summary>日记阅读页「这一天」消费卡 data; null card = locked or no entries that day.</summary>
+public sealed record AccountingDayCard(
+    string TotalText,
+    bool AmountsHidden,
+    IReadOnlyList<AccountingTxItemViewModel> Items);
+
 public sealed class AccountingDayGroupViewModel
 {
     public required string DateText { get; init; }
@@ -1355,5 +1361,45 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             hide ? hidden : "¥" + AccountingAmount.Format(day.ExpenseMinor),
             hide ? hidden : "¥" + AccountingAmount.Format(day.IncomeMinor),
             day.TransactionCount);
+    }
+
+    /// <summary>
+    /// 阅读页正文底部消费卡 (效果图口径): 当日支出汇总 + 明细.
+    /// Null while locked or when the day has no entries (card hidden).
+    /// Amounts respect the global 隐藏金额 switch.
+    /// </summary>
+    public async Task<AccountingDayCard?> DayCardAsync(DateOnly date)
+    {
+        if (!_service.IsUnlocked)
+        {
+            return null;
+        }
+
+        var snapshot = await _service.LoadAsync();
+        var key = date.ToString("yyyy-MM-dd");
+        var day = _analytics.DaySummary(snapshot, key);
+        if (day.TransactionCount == 0)
+        {
+            return null;
+        }
+
+        // Raw amounts + initial hidden flag: the card's eye toggle
+        // masks locally, starting from the global 隐藏金额 switch.
+        var hidden = await _service.Store.GetKvAsync(AccountingKvKeys.HideAmounts) == "1";
+        var previous = HideAmounts;
+        HideAmounts = false;
+        try
+        {
+            var items = snapshot.Transactions
+                .Where(t => t.Payload.OccurredOn == key)
+                .OrderByDescending(t => t.Envelope.LogicalClock)
+                .Select(t => ToItem(snapshot, t))
+                .ToList();
+            return new AccountingDayCard(Money(day.ExpenseMinor), hidden, items);
+        }
+        finally
+        {
+            HideAmounts = previous;
+        }
     }
 }

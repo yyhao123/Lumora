@@ -1694,7 +1694,21 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             DiaryEditor.SelectedFontFamily,
             DiaryEditor.SelectedFontSize,
             _localizer);
+        viewModel.DayCardLedgerRequested += (_, _) => OpenAccounting();
+        if (Accounting is not null)
+        {
+            _ = LoadReadingDayCardAsync(viewModel);
+        }
+
         EntryReadingRequested?.Invoke(this, viewModel);
+    }
+
+    private async Task LoadReadingDayCardAsync(ReadingViewModel viewModel)
+    {
+        if (Accounting is not null)
+        {
+            viewModel.SetDayCard(await Accounting.DayCardAsync(viewModel.DiaryDate));
+        }
     }
 
     [RelayCommand]

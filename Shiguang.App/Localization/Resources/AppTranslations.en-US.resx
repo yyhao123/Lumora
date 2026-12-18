@@ -3775,6 +3775,12 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Accounting.ThisDaySummary" xml:space="preserve">
     <value>Spent {0} · Income {1} · {2} entries</value>
   </data>
+  <data name="Accounting.ThisDayExpense" xml:space="preserve">
+    <value>Spent this day</value>
+  </data>
+  <data name="Accounting.ViewLedger" xml:space="preserve">
+    <value>View ledger</value>
+  </data>
   <data name="Accounting.ThisDayEmpty" xml:space="preserve">
     <value>No accounting entries this day.</value>
   </data>

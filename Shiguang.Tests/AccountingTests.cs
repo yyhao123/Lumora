@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 using Shiguang.Core.Sync;
@@ -21,6 +22,11 @@ namespace Shiguang.Tests;
 public sealed class AccountingTests
 {
     private const string Password = "correct horse battery staple";
+
+    private sealed class FakeMarkdownRenderer : IMarkdownRenderService
+    {
+        public string RenderPreview(string markdown) => markdown;
+    }
 
     private sealed class MemoryMetaStore : IDiaryEncryptionMetaStore
     {
@@ -1061,6 +1067,49 @@ public sealed class AccountingTests
 
         public Task<bool> ClearAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task DayCard_ReadingPage_TotalItemsHiddenToggle_AndEmptyDayNull()
+    {
+        var (session, _) = await NewSessionAsync();
+        var store = new MemoryAccountingStore();
+        var service = new AccountingService(store, session);
+        await service.LoadAsync();
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        await service.SaveAsync(
+            AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 2_800, date: today.ToString("yyyy-MM-dd"), merchant: "牛肉面"));
+        await service.SaveAsync(
+            AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 2_100, date: today.ToString("yyyy-MM-dd"), merchant: "咖啡"));
+
+        var viewModel = new AccountingViewModel(service);
+        var card = await viewModel.DayCardAsync(today);
+        Assert.NotNull(card);
+        Assert.Equal("¥49.00", card.TotalText);
+        Assert.Equal(2, card.Items.Count);
+        Assert.False(card.AmountsHidden);
+
+        // No entries that day -> no card on the reading page.
+        Assert.Null(await viewModel.DayCardAsync(today.AddDays(-1)));
+
+        // Global hide switch seeds the card masked; eye toggle reveals.
+        await store.SetKvAsync(AccountingKvKeys.HideAmounts, "1");
+        var hiddenCard = await viewModel.DayCardAsync(today);
+        Assert.NotNull(hiddenCard);
+        Assert.True(hiddenCard.AmountsHidden);
+        var reading = ReadingViewModel.Create(
+            new DiaryEntry { DiaryDate = today, Title = "t", Content = "x" },
+            new FakeDocumentService(), new FakeMarkdownRenderer(),
+            Shiguang.App.Theming.EditorPalette.Dark, "LXGW WenKai", 17);
+        reading.SetDayCard(hiddenCard);
+        Assert.True(reading.HasDayCard);
+        Assert.DoesNotContain("49.00", reading.DayCardTotalText);
+        reading.ToggleDayCardAmountsCommand.Execute(null);
+        Assert.Equal("¥49.00", reading.DayCardTotalText);
+        reading.SetDayCard(null);
+        Assert.False(reading.HasDayCard);
     }
 
     [Fact]
