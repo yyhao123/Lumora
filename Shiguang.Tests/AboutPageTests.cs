@@ -7,10 +7,9 @@ namespace Shiguang.Tests;
 
 /// <summary>
 /// About page tests (plan §2/§3): the version must come from the injected
-/// platform service (never a written-down string), the 官网 / 微博
-/// placeholder rows must show the honest "coming soon" message without
-/// touching the link service, the feedback flow must compose a real
-/// email and degrade to the copyable-mailbox fallback when no mail app
+/// platform service (never a written-down string), the 官网 / 微博 rows
+/// must open their real addresses through the link service, the
+/// feedback flow must compose a real email and degrade to the copyable-mailbox fallback when no mail app
 /// exists, and the embedded offline content (changelog / FAQ / licenses)
 /// must actually be in the build with the real data.
 /// </summary>
@@ -87,15 +86,14 @@ public sealed class AboutViewModelTests
     }
 
     [Fact]
-    public async Task OpenWeibo_WhilePlaceholder_ShowsComingSoonAndNeverOpensLink()
+    public async Task OpenWeibo_OpensOfficialAccountAndNeverShowsComingSoon()
     {
         var (viewModel, links, _) = Create();
 
         await viewModel.OpenWeiboCommand.ExecuteAsync(null);
 
-        Assert.True(viewModel.IsMessageOpen);
-        Assert.Equal("官方微博即将上线，敬请期待", viewModel.MessageText);
-        Assert.Empty(links.OpenedUrls);
+        Assert.False(viewModel.IsMessageOpen);
+        Assert.Equal(["https://weibo.com/u/7341924127"], links.OpenedUrls);
     }
 
     [Fact]
@@ -260,7 +258,7 @@ public sealed class AboutContentTests
         Assert.Equal("时光 Shiguang 问题反馈", AboutLinks.FeedbackEmailSubject);
         Assert.Equal("© 2026 Shiguang", AboutLinks.CopyrightLine);
         Assert.Equal("https://shiguang.20250128.top", AboutLinks.OfficialWebsiteUrl);
-        Assert.Null(AboutLinks.OfficialWeiboUrl);
+        Assert.Equal("https://weibo.com/u/7341924127", AboutLinks.OfficialWeiboUrl);
     }
 
     [Fact]

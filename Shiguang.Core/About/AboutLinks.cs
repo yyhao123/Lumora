@@ -2,9 +2,9 @@ namespace Shiguang.Core.About;
 
 /// <summary>
 /// The About page's single-point constants (plan §3): everything a future
-/// edit needs to touch — the official-site / Weibo addresses once they
-/// exist, the support mailbox, the copyright line — lives here and
-/// nowhere else, so filling one in later is a one-line change.
+/// edit needs to touch — the official-site / Weibo addresses, the support
+/// mailbox, the copyright line — lives here and nowhere else, so updating
+/// one later is a one-line change.
 /// </summary>
 public static class AboutLinks
 {
@@ -21,8 +21,11 @@ public static class AboutLinks
     /// </summary>
     public static string? OfficialWebsiteUrl => "https://shiguang.20250128.top";
 
-    /// <summary>Official Weibo URL; same placeholder rule as <see cref="OfficialWebsiteUrl"/>.</summary>
-    public static string? OfficialWeiboUrl => null;
+    /// <summary>
+    /// Official Weibo URL. The account 「时光Shiguang-软件」 (verified, 蓝V)
+    /// opened 2026-12-18, replacing the former "coming soon" placeholder.
+    /// </summary>
+    public static string OfficialWeiboUrl => "https://weibo.com/u/7341924127";
 
     /// <summary>Support mailbox for the feedback dialog (provided by the user 2026-12-06).</summary>
     public const string SupportEmail = "2582182034@qq.com";
