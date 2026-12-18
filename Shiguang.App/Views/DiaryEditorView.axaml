@@ -136,7 +136,7 @@
     </Style>
   </UserControl.Styles>
   <Grid x:Name="EditorLayoutRoot"
-        RowDefinitions="Auto,Auto,Auto,*"
+        RowDefinitions="Auto,Auto,Auto,*,Auto"
         IsEnabled="{Binding HasSelection}">
     <!-- Entry header (redesign): save state dot + date + meta on the
          left; mode segment, pin / favorite toggles and the "⋯" menu
@@ -526,6 +526,47 @@
       </Border>
     </Border>
 
+
+    <!-- 「这一天」消费卡 (editor): below the writing surface, capped
+         height with its own scroll so editing/keyboard space stays. -->
+    <Border Grid.Row="4" IsVisible="{Binding HasDayCard}" MaxWidth="720"
+            HorizontalAlignment="Stretch" Margin="16,6,16,10" Padding="14,10"
+            CornerRadius="14" Background="{DynamicResource SgControlBackground}"
+            BorderBrush="{DynamicResource SgBackground}" BorderThickness="1">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+          <TextBlock Text="{localize:Loc Accounting.ThisDay}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{localize:Loc Accounting.ThisDayExpense}" FontSize="12" Foreground="{DynamicResource SgAccent}" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Content="{localize:Loc Accounting.ViewLedger}" Command="{Binding OpenDayCardLedgerCommand}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource SgAccent}" FontSize="12.5" Padding="6,2" HorizontalAlignment="Right" />
+          <Button Grid.Column="3" Command="{Binding ToggleDayCardAmountsCommand}" Background="Transparent" BorderThickness="0" Padding="6,2" ToolTip.Tip="{localize:Loc Accounting.HideAmounts}">
+            <Path Data="M2,12 C5,5 19,5 22,12 C19,19 5,19 2,12 Z M12,9.5 A2.5,2.5 0 1,0 12,14.5 A2.5,2.5 0 1,0 12,9.5" Width="20" Height="20" Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6" />
+          </Button>
+        </Grid>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{localize:Loc Accounting.ThisDayExpense}" FontSize="12.5" Foreground="{DynamicResource SgTextMuted}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding DayCardTotalText}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource SgAccent}" />
+        </StackPanel>
+        <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding DayCardItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AccountingTxItemViewModel">
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,3">
+                  <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource SgBackground}">
+                    <Path Data="{Binding IconPath}" Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource SgAccent}" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource SgTextMuted}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding AmountText}" FontSize="13" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+    </Border>
+
     <!-- History versions (Markdown-unique model): local snapshots
          taken before lazy conversion / restore. Same layout
          contract as the retired mode-switch prompt: MaxWidth +
@@ -534,7 +575,7 @@
          hides the WebView panes while it is open (native
          composition occlusion on Android). -->
     <Panel Grid.Row="0"
-           Grid.RowSpan="4"
+           Grid.RowSpan="5"
            Background="{DynamicResource SgScrim}"
            IsVisible="{Binding IsHistoryOpen}"
            ZIndex="10">

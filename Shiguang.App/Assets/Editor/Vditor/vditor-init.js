@@ -398,9 +398,10 @@
       const source = decodeBase64Utf8(value);
       if (editor && editor.vditor && editor.vditor.lute) {
         applySource(source);
-      } else {
-        pendingSource = source;
+        return 'applied';
       }
+      pendingSource = source;
+      return 'pending';
     },
     getValue() {
       return editor ? editor.getValue() : '';

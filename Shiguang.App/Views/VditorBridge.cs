@@ -146,6 +146,59 @@ public sealed class VditorDocumentSync
 }
 
 /// <summary>
+/// Verification for one document apply into the Vditor page
+/// (blank-editor incident, 2026-12-18: word count present, body
+/// empty, occasional). The apply used to be fire-and-forget: the
+/// gate's owed-work flag was consumed by the flush even when the
+/// script never landed — a lost <c>vditor-ready</c> message (the
+/// Vditor surface, unlike the rich shell, had no
+/// NavigationCompleted fallback), a JS exception inside
+/// <c>setValue</c>, or <c>window.shiguangVditor</c> not yet defined
+/// all left a loaded toolbar over an empty document with nothing
+/// owed and no retry until the next entry switch.
+///
+/// The page now answers <c>setContentFromBase64</c> with
+/// <c>'applied'</c> (setValue ran) or <c>'pending'</c> (editor not
+/// initialised yet; the source is parked and the ready transition
+/// re-applies). Anything else — null, empty, an exception result —
+/// means the document did not land. After an <c>'applied'</c> the
+/// host also reads the value back: a non-empty source whose page
+/// value is whitespace-only did not land either, whatever the
+/// script claimed. Failures schedule a bounded delayed re-apply
+/// instead of being silently consumed.
+///
+/// Pure logic, no Avalonia types; unit-tested in Shiguang.Tests.
+/// </summary>
+public static class VditorApplyVerification
+{
+    /// <summary>Delayed re-applies allowed per document before giving up (diagnostic line left).</summary>
+    public const int MaxRetries = 5;
+
+    /// <summary>True when the page acknowledged the document ('applied' or parked 'pending').</summary>
+    public static bool IsAccepted(string? scriptResult)
+        => scriptResult is not null &&
+           (scriptResult.Contains("applied", StringComparison.Ordinal) ||
+            scriptResult.Contains("pending", StringComparison.Ordinal));
+
+    /// <summary>True only for the parked answer: read-back verification must wait for ready.</summary>
+    public static bool IsPending(string? scriptResult)
+        => scriptResult is not null && scriptResult.Contains("pending", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A non-empty source must not read back whitespace-only. An
+    /// empty source legitimately reads back empty; a source of
+    /// pure markup that serialises away (e.g. an HTML comment) is
+    /// the accepted false-positive cost — the bounded retry ends
+    /// with a diagnostic line, never a loop.
+    /// </summary>
+    public static bool NeedsRetry(string expectedSource, string? pageValue)
+        => !string.IsNullOrWhiteSpace(expectedSource) && string.IsNullOrWhiteSpace(pageValue);
+
+    /// <summary>Whether failure number <paramref name="failures"/> (1-based) may schedule another re-apply.</summary>
+    public static bool ShouldScheduleRetry(int failures) => failures >= 1 && failures <= MaxRetries;
+}
+
+/// <summary>
 /// Wire shape of one JS → C# message on the Vditor channel
 /// (discriminated by <see cref="Type"/>; see
 /// <see cref="VditorBridgeMessages"/>). Deserialized with the

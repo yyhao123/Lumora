@@ -324,6 +324,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         DiaryEditor.EntrySaved += OnEntrySavedAsync;
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;
         DiaryEditor.StatusChanged += OnEditorStatusChanged;
+        DiaryEditor.DayCardLedgerRequested += async (_, _) => await OpenAccountingAsync();
+        DiaryEditor.DayCardLoadRequested += async (_, _) =>
+        {
+            if (Accounting is not null && DiaryEditor.CurrentEntry is { } e)
+                DiaryEditor.SetDayCard(await Accounting.DayCardAsync(e.DiaryDate));
+        };
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
         Categories.CategoriesChanged += OnCategoriesChanged;
 

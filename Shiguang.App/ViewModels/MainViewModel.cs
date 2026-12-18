@@ -338,6 +338,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         DiaryEditor.EntrySaved += OnEntrySavedAsync;
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;
         DiaryEditor.StatusChanged += OnEditorStatusChanged;
+        DiaryEditor.DayCardLedgerRequested += (_, _) => OpenAccounting();
+        DiaryEditor.DayCardLoadRequested += async (_, _) =>
+        {
+            if (Accounting is not null && DiaryEditor.CurrentEntry is { } e)
+                DiaryEditor.SetDayCard(await Accounting.DayCardAsync(e.DiaryDate));
+        };
         Calendar.DateSelected += OnCalendarDateSelected;
         Categories.FilterChanged += OnCategoryFilterChanged;
         Categories.CategoriesChanged += OnCategoriesChanged;
