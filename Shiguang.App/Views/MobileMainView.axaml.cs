@@ -100,6 +100,14 @@ public partial class MobileMainView : UserControl
     /// </summary>
     private readonly Action _onThisDayDispatch;
 
+    /// <summary>
+    /// The shared VaultView's header back button: closing stays the
+    /// shell's own CloseVaultCommand, so the overlay, the back-key
+    /// chain and the FLAG_SECURE wiring keep exactly one path.
+    /// </summary>
+    private void OnVaultCloseRequested(object? sender, EventArgs e) =>
+        _viewModel?.CloseVaultCommand.Execute(null);
+
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         // Same TopLevel registration as the desktop shell: the file picker

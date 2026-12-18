@@ -16,6 +16,7 @@ public partial class MainView : UserControl
     private Window? _hostWindow;
     private Window? _terminalWindow;
     private Window? _readingWindow;
+    private Window? _vaultWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -63,6 +64,11 @@ public partial class MainView : UserControl
         StorageProviderFilePickerService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelExternalLinkService.TopLevel = TopLevel.GetTopLevel(this);
         TopLevelFileOpenService.TopLevel = TopLevel.GetTopLevel(this);
+        // The vault's copy + 30-second compare-and-clear runs through
+        // this registration on desktop (Android registers its native
+        // sensitive-clipboard implementation instead); without it the
+        // desktop vault's copy buttons would silently do nothing.
+        TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);
 
         // Inactive-window dimming for the merged title-bar row.
         _hostWindow = TopLevel.GetTopLevel(this) as Window;
@@ -166,6 +172,8 @@ public partial class MainView : UserControl
             _viewModel.EntryReadingRequested -= OnEntryReadingRequested;
             _viewModel.ServersRequested -= OnServersRequested;
             _viewModel.ReaderRequested -= OnReaderRequested;
+            _viewModel.VaultRequested -= OnVaultRequested;
+            _viewModel.VaultSshHostEditRequested -= OnVaultSshHostEditRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
             _viewModel.BookLoginRequested -= OnBookLoginRequested;
@@ -190,6 +198,8 @@ public partial class MainView : UserControl
         _viewModel.EntryReadingRequested += OnEntryReadingRequested;
         _viewModel.ServersRequested += OnServersRequested;
         _viewModel.ReaderRequested += OnReaderRequested;
+        _viewModel.VaultRequested += OnVaultRequested;
+        _viewModel.VaultSshHostEditRequested += OnVaultSshHostEditRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
         _viewModel.BookLoginRequested += OnBookLoginRequested;
@@ -668,6 +678,71 @@ public partial class MainView : UserControl
         await open;
     }
 
+    private async void OnVaultRequested(object? sender, VaultViewModel vaultViewModel)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || _vaultWindow is not null)
+        {
+            return;
+        }
+
+        // Same prepare contract as the mobile overlay: the surface
+        // decides create vs. unlock vs. list from the shared vault
+        // session before the window shows.
+        await vaultViewModel.PrepareAsync();
+        var view = new VaultView { DataContext = vaultViewModel };
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Window.Vault"),
+            Content = view,
+            Width = 560,
+            Height = 680,
+            MinWidth = 420,
+            MinHeight = 480,
+            Background = ThemeBrush("SgBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        _vaultWindow = window;
+        view.CloseRequested += (_, _) => window.Close();
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            _vaultWindow = null;
+        }
+    }
+
+    /// <summary>
+    /// 编辑 on an ssh-host row inside the vault: close the vault
+    /// dialog and land on that host's edit form in the servers
+    /// dialog — the desktop twin of the mobile overlay swap.
+    /// </summary>
+    private async void OnVaultSshHostEditRequested(object? sender, Guid hostId)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || _viewModel is null)
+        {
+            return;
+        }
+
+        if (_vaultWindow is { } vaultWindow)
+        {
+            // Wait for the modal vault dialog to fully close before
+            // stacking the servers dialog on the same owner.
+            var closed = new TaskCompletionSource();
+            vaultWindow.Closed += (_, _) => closed.TrySetResult();
+            vaultWindow.Close();
+            await closed.Task;
+        }
+
+        var edited = await ShowServersDialogAsync(owner, _viewModel.Servers, hostId);
+        if (!edited)
+        {
+            _viewModel.StatusMessage =
+                LocalizationService.Instance.GetString("Vault.HostMissing");
+        }
+    }
+
     private async void OnServersRequested(object? sender, SshServersViewModel serversViewModel)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner)
@@ -675,6 +750,17 @@ public partial class MainView : UserControl
             return;
         }
 
+        await ShowServersDialogAsync(owner, serversViewModel);
+    }
+
+    /// <summary>
+    /// The servers dialog, shared by the Tools menu and the vault's
+    /// ssh-host edit jump. Returns whether the requested host's edit
+    /// form was reached (always true when no host was requested).
+    /// </summary>
+    private async Task<bool> ShowServersDialogAsync(
+        Window owner, SshServersViewModel serversViewModel, Guid? editHostId = null)
+    {
         // Same prepare contract as the mobile overlay: the surface
         // decides locked vs. list from the shared vault session.
         await serversViewModel.PrepareAsync();
@@ -702,6 +788,12 @@ public partial class MainView : UserControl
             _viewModel.TerminalRequested += OnTerminalRequested;
         }
 
+        // The vault jump lands on the edit form: resolve it after
+        // Prepare (which would otherwise reset the page to the list)
+        // and before the dialog shows.
+        var edited = editHostId is null
+            || await serversViewModel.EditHostByIdAsync(editHostId.Value);
+
         try
         {
             await window.ShowDialog(owner);
@@ -713,6 +805,8 @@ public partial class MainView : UserControl
                 _viewModel.TerminalRequested -= OnTerminalRequested;
             }
         }
+
+        return edited;
     }
 
     private async Task OpenTerminalAsync(Window owner, SshHostItemViewModel host)
