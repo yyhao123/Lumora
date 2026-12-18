@@ -38,8 +38,13 @@ public static class EditorFont
                 ? "\"Consolas\", \"Courier New\", monospace"
                 : $"\"{selectedFontFamily}\", {SansCssStack}";
 
+    // The single-string uri#family form is required: the two-argument
+    // FontFamily(Uri, name) form does not resolve the bundled subset
+    // and silently falls back to the UI font (user report 2026-12-17,
+    // title placeholder rendered in Noto Sans SC). Same form as the
+    // TitleBox XAML FontFamily, which resolved correctly.
     private static readonly FontFamily WenKaiAvaloniaFamily =
-        new(new Uri("avares://Shiguang.App/Assets/Fonts"), WenKaiFamilyName);
+        new($"avares://Shiguang.App/Assets/Fonts#{WenKaiFamilyName}");
 
     /// <summary>
     /// Avalonia family for the native surfaces (title box, native

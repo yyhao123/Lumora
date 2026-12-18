@@ -124,4 +124,36 @@ public sealed class UiFontHostedTests
             Assert.True(glyphTypeface.CharacterToGlyphMap.TryGetGlyph('A', out glyph) && glyph != 0);
         }, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
     }
+
+    [HostedFact]
+    public void EditorAndUiFamilies_ResolveToBundledSubsets()
+    {
+        using var session = Avalonia.Headless.HeadlessUnitTestSession.StartNew(
+            typeof(UiFontShellAppBuilder));
+        session.Dispatch(() =>
+        {
+            // Regression (2026-12-17 user report): the two-argument
+            // FontFamily(Uri, name) form silently fell back to the UI
+            // font, so the diary title rendered in Noto Sans SC
+            // instead of WenKai. Pin the actual glyph typefaces.
+            foreach (var weight in new[]
+                     {
+                         Avalonia.Media.FontWeight.Normal,
+                         Avalonia.Media.FontWeight.Medium,
+                     })
+            {
+                var title = new Avalonia.Media.Typeface(
+                    EditorFont.AvaloniaFamily("LXGW WenKai"),
+                    Avalonia.Media.FontStyle.Normal, weight);
+                Assert.True(Avalonia.Media.FontManager.Current
+                    .TryGetGlyphTypeface(title, out var titleGlyphs));
+                Assert.Contains("LXGW WenKai", titleGlyphs.FamilyName);
+            }
+
+            var ui = new Avalonia.Media.Typeface(UiFont.AvaloniaFamily);
+            Assert.True(Avalonia.Media.FontManager.Current
+                .TryGetGlyphTypeface(ui, out var uiGlyphs));
+            Assert.Equal("Noto Sans SC", uiGlyphs.FamilyName);
+        }, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+    }
 }
