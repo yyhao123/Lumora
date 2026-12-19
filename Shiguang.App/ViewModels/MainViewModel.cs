@@ -208,12 +208,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _unifiedSync = unifiedSync;
         if (_syncCoordinator is not null)
         {
-            _syncCoordinator.StateChanged += (_, _) =>
+            // Fires off the UI thread after sync chains;
+            // capsule bindings must update on the UI thread.
+            _syncCoordinator.StateChanged += (_, _) => PostToUiThread(() =>
             {
                 OnPropertyChanged(nameof(SyncCapsuleText));
                 OnPropertyChanged(nameof(IsSyncCapsuleOn));
                 OnPropertyChanged(nameof(IsSyncCapsuleSyncing));
-            };
+            });
             _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
         }
 
