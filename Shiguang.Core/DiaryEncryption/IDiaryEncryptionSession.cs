@@ -368,6 +368,41 @@ public interface IDiaryEncryptionSession
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Verify-only arm of adoption: checks the password unwraps
+    /// the library key and the fingerprint matches, WITHOUT
+    /// persisting anything or touching the session. The
+    /// export-clear-join flow runs this BEFORE clearing the
+    /// local book, so a wrong library password can never cost
+    /// the local data. Does not require the local book to be
+    /// unlocked — the local book is being replaced, and the
+    /// library password is the identity check.
+    /// </summary>
+    Task<DiaryKeyAdoptionResult> VerifyRemoteKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    /// <summary>
+    /// Adoption for the export-clear-join flow: the caller has
+    /// exported a backup, verified the library password via
+    /// <see cref="VerifyRemoteKeyMaterialAsync"/>, and cleared
+    /// the local library. Unlike the empty-book arm this does
+    /// NOT require the (discarded) local book to be unlocked —
+    /// requiring that dead-ended the join with "locked" after
+    /// the user had already exported and entered the library
+    /// password (Mac, 2026-12-19).
+    /// </summary>
+    Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialReplacingLocalBookAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        CancellationToken cancellationToken = default) =>
+        AdoptRemoteKeyMaterialAsync(
+            record, password, expectedKeyFingerprint, cancellationToken);
+
+    /// <summary>
     /// Password-changed-elsewhere alignment (freeze 3): verifies
     /// <paramref name="password"/> unwraps the manifest's newer
     /// key material to the SAME Diary Key this session holds,

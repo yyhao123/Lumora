@@ -3094,6 +3094,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Join.Empty.Action" xml:space="preserve">
     <value>加入并同步</value>
   </data>
+  <data name="Sync.Join.LockedLocalBook" xml:space="preserve">
+    <value>本机日记本已上锁。请先解锁本机日记本，再重新加入同步。</value>
+  </data>
   <data name="Sync.Join.Empty.WrongPassword" xml:space="preserve">
     <value>该库口令不正确，两边数据均未改动。</value>
   </data>

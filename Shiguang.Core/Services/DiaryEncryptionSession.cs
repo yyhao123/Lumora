@@ -1130,7 +1130,16 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
 
     // ---- WebDAV sync key-material adoption / alignment (B3, freeze 3) ----
 
-    public async Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialAsync(
+    public Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        CancellationToken cancellationToken = default) =>
+        AdoptRemoteKeyMaterialCoreAsync(
+            record, password, expectedKeyFingerprint,
+            replacingLocalBook: false, cancellationToken);
+
+    public Task<DiaryKeyAdoptionResult> VerifyRemoteKeyMaterialAsync(
         DiaryEncryptionMetaRecord record,
         string password,
         string expectedKeyFingerprint,
@@ -1139,12 +1148,89 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(password);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedKeyFingerprint);
-        if (_meta is not null && _diaryKey is null)
+        var (result, candidateKey) = TryUnwrapLibraryKey(
+            record, password, expectedKeyFingerprint);
+        if (candidateKey is not null)
+        {
+            CryptographicOperations.ZeroMemory(candidateKey);
+        }
+
+        return Task.FromResult(result);
+    }
+
+    public Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialReplacingLocalBookAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        CancellationToken cancellationToken = default) =>
+        AdoptRemoteKeyMaterialCoreAsync(
+            record, password, expectedKeyFingerprint,
+            replacingLocalBook: true, cancellationToken);
+
+    /// <summary>
+    /// Unwraps the library key and checks the marker
+    /// fingerprint. On success the caller owns the key bytes
+    /// and must zero them; on failure they are already zeroed.
+    /// </summary>
+    private (DiaryKeyAdoptionResult Result, byte[]? Key) TryUnwrapLibraryKey(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint)
+    {
+        var material = ValidateAdoptableMaterial(record);
+        if (material is null)
+        {
+            return (DiaryKeyAdoptionResult.InvalidMaterial, null);
+        }
+
+        var candidateKey = DiaryKeyMaterial.Unlock(material, password, UnlockTimingSink);
+        if (candidateKey is null)
+        {
+            return (DiaryKeyAdoptionResult.WrongPassword, null);
+        }
+
+        // The marker's fingerprint is the identity check: the
+        // password may unwrap SOME key, but only the library
+        // key may replace the local meta (freeze 3).
+        var syncKey = Sync.SyncKeyDerivation.DeriveSyncKey(candidateKey);
+        string fingerprint;
+        try
+        {
+            fingerprint = Sync.SyncKeyDerivation.ComputeKeyFingerprint(syncKey);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(syncKey);
+        }
+
+        if (!string.Equals(fingerprint, expectedKeyFingerprint, StringComparison.Ordinal))
+        {
+            CryptographicOperations.ZeroMemory(candidateKey);
+            return (DiaryKeyAdoptionResult.KeyMismatch, null);
+        }
+
+        return (DiaryKeyAdoptionResult.Adopted, candidateKey);
+    }
+
+    private async Task<DiaryKeyAdoptionResult> AdoptRemoteKeyMaterialCoreAsync(
+        DiaryEncryptionMetaRecord record,
+        string password,
+        string expectedKeyFingerprint,
+        bool replacingLocalBook,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(password);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedKeyFingerprint);
+        if (!replacingLocalBook && _meta is not null && _diaryKey is null)
         {
             // Existing book but locked: refuse. No book at all
             // (_meta null, first run) may adopt directly — the
             // password unwraps the library key and creates the
-            // local book meta in one step.
+            // local book meta in one step. The replacing arm
+            // (export-clear-join) skips this: the locked local
+            // book is being discarded after backup export and
+            // library-password verification.
             return DiaryKeyAdoptionResult.NotUnlocked;
         }
 
@@ -1154,33 +1240,15 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             return DiaryKeyAdoptionResult.InvalidMaterial;
         }
 
-        var candidateKey = DiaryKeyMaterial.Unlock(material, password, UnlockTimingSink);
-        if (candidateKey is null)
+        var (unwrapResult, candidateKey) = TryUnwrapLibraryKey(
+            record, password, expectedKeyFingerprint);
+        if (unwrapResult != DiaryKeyAdoptionResult.Adopted || candidateKey is null)
         {
-            return DiaryKeyAdoptionResult.WrongPassword;
+            return unwrapResult;
         }
 
         try
         {
-            // The marker's fingerprint is the identity check: the
-            // password may unwrap SOME key, but only the library
-            // key may replace the local meta (freeze 3).
-            var syncKey = Sync.SyncKeyDerivation.DeriveSyncKey(candidateKey);
-            string fingerprint;
-            try
-            {
-                fingerprint = Sync.SyncKeyDerivation.ComputeKeyFingerprint(syncKey);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(syncKey);
-            }
-
-            if (!string.Equals(fingerprint, expectedKeyFingerprint, StringComparison.Ordinal))
-            {
-                return DiaryKeyAdoptionResult.KeyMismatch;
-            }
-
             await _store.SaveMetaAsync(record, cancellationToken).ConfigureAwait(false);
             _meta = record;
             _material = material;
