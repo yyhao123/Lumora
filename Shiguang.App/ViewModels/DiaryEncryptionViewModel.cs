@@ -440,10 +440,11 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
             StartBulkJobFireAndForget();
         }
 
-        if (_service.RebuildJob.State is DiaryBulkJobState.NotStarted or DiaryBulkJobState.Paused)
-        {
-            _ = _service.RebuildJob.RunAsync();
-        }
+        // Always (re)run: a Completed job from earlier in the
+        // session may predate sync-pulled encrypted rows whose
+        // index rows were removed on arrival. RunAsync is
+        // single-instance and a no-op scan when up to date.
+        _ = _service.RebuildJob.RunAsync();
     }
 
     private void StartBulkJobFireAndForget()

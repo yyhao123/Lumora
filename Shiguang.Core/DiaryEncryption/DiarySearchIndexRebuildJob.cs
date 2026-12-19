@@ -284,6 +284,17 @@ public sealed class DiarySearchIndexRebuildJob
             PublishProgress(remaining);
             return new DiarySearchIndexRebuildResult(finalState, _processed, _failed, remaining);
         }
+        catch (Exception)
+        {
+            // Self-heal: a store fault outside the row loop must not
+            // wedge the job in Running forever (the search notice
+            // would never clear and Resume would never retry).
+            // Paused lets the next unlock / page open resume; the
+            // index rows already written stay written.
+            SetState(DiaryBulkJobState.Paused);
+            PublishProgress();
+            return SnapshotResult();
+        }
         finally
         {
             TaskCompletionSource ended;

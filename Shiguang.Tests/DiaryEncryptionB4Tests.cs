@@ -294,6 +294,32 @@ public sealed class DiaryEncryptionB4Tests
     }
 
     [Fact]
+    public async Task Rebuild_StoreFault_PausesInsteadOfWedgingRunning()
+    {
+        var fixture = await CreateFixtureAsync();
+        await SeedEntryAsync(fixture.Repository, "故障自愈词句", "故障篇");
+        await SetupUnlockedAsync(fixture);
+        var (_, bulk) = await fixture.Job.RunEncryptAsync();
+        Assert.Equal(DiaryBulkJobState.Completed, bulk.FinalState);
+
+        // A fault outside the per-row outcome handling must land in
+        // Paused (retryable on next unlock), never stuck Running —
+        // Running wedges the 「索引重建中」 notice for the session.
+        fixture.RebuildJob.OnRowReadAsync =
+            _ => throw new InvalidOperationException("simulated store fault");
+        var (started, first) = await fixture.RebuildJob.RunAsync();
+        Assert.True(started);
+        Assert.Equal(DiaryBulkJobState.Paused, first.FinalState);
+        Assert.Equal(DiaryBulkJobState.Paused, fixture.RebuildJob.State);
+
+        fixture.RebuildJob.OnRowReadAsync = null;
+        var (resumed, second) = await fixture.RebuildJob.RunAsync();
+        Assert.True(resumed);
+        Assert.Equal(DiaryBulkJobState.Completed, second.FinalState);
+        Assert.True(await fixture.RebuildJob.IsUpToDateAsync());
+    }
+
+    [Fact]
     public async Task Rebuild_LockPausesRun_UnlockResumes()
     {
         var fixture = await CreateFixtureAsync();

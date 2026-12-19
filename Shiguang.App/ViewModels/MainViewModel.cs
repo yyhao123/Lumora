@@ -879,7 +879,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 await RefreshSearchFilterOptionsAsync();
             }
 
-            if (_bookGate.State == BookGateState.Unlocked && _bookGate.Pending is not null)
+            // Cold remembered unlock succeeds with no pending intent;
+            // the success path must still run — it resumes the FTS
+            // index rebuild (lock cleared the plaintext index rows).
+            // Gating on Pending left the job NotStarted and the
+            // 「索引重建中」 notice stuck for the whole session.
+            if (_bookGate.State == BookGateState.Unlocked)
             {
                 await OnBookLoginSucceededAsync();
             }
