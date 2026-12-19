@@ -799,6 +799,17 @@ public sealed class SyncEngineB2Tests
         (allowed, _) = SyncDebouncePolicy.Evaluate(
             SyncTrigger.Manual, now, null, null, now.AddMinutes(5));
         Assert.False(allowed); // nothing crosses backoff
+
+        // Foreground pull crosses the push interval (the
+        // coordinator throttles it); app-open does not, which is
+        // why the coordinator schedules a deferred retry.
+        (allowed, _) = SyncDebouncePolicy.Evaluate(
+            SyncTrigger.Foreground, now, null, now, null);
+        Assert.True(allowed);
+        (allowed, next) = SyncDebouncePolicy.Evaluate(
+            SyncTrigger.AppOpen, now, null, now, null);
+        Assert.False(allowed);
+        Assert.Equal(now.AddMinutes(2), next);
     }
 
     [Fact]

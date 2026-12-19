@@ -405,6 +405,56 @@ public sealed class SyncB3Tests
     }
 
     [Fact]
+    public async Task Foreground_PullsOtherDeviceEdit_Throttled_DeferredRetries()
+    {
+        // 2026-12-19 user report: phone edited a diary, desktop
+        // opened afterwards and never pulled it. No polling
+        // exists, so returning to the foreground must run a
+        // round (throttled), and an app-open round deferred by
+        // the push interval must retry itself instead of being
+        // silently dropped.
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+        await b.ConfigureWizardAsync();
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.Single(await b.Diary.ListAsync());
+
+        // Phone edits + uploads while the desktop sits open.
+        await a.WriteEntryAsync("手机改的", "<p>新正文</p>");
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Single(await b.Diary.ListAsync());
+
+        // Desktop returns to the foreground: pulls it.
+        await b.Coordinator.NotifyForegroundAsync();
+        Assert.Equal(2, (await b.Diary.ListAsync()).Count);
+
+        // Immediate re-activation is throttled: no requests.
+        var requests = server.RequestCount;
+        await b.Coordinator.NotifyForegroundAsync();
+        Assert.Equal(requests, server.RequestCount);
+
+        // App-open deferred by the push interval retries on
+        // its own at the eligible time and pulls the next edit.
+        await a.WriteEntryAsync("又一篇", "<p>三</p>");
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        await b.Store.SetMetaAsync(
+            "lastPushAtUtc",
+            DateTimeOffset.UtcNow.AddSeconds(-118).ToString("O"));
+        var deferred = await b.Coordinator.SyncNowAsync(SyncTrigger.AppOpen);
+        Assert.Equal(SyncOutcome.Deferred, deferred!.Outcome);
+        Assert.Equal(2, (await b.Diary.ListAsync()).Count);
+        for (var i = 0; i < 100 && (await b.Diary.ListAsync()).Count < 3; i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.Equal(3, (await b.Diary.ListAsync()).Count);
+    }
+
+    [Fact]
     public async Task Join_SameKeyMerge_DeviceIdConflictRegenerates()
     {
         var server = new FakeWebDavServer();

@@ -111,6 +111,16 @@ public partial class App : Application
                 };
                 activatableLifetime.Activated += (_, _) =>
                 {
+                    // Back in the foreground: pull whatever the
+                    // other device uploaded meanwhile (throttled
+                    // inside the coordinator; no polling).
+                    var syncCoordinator = _serviceProvider
+                        .GetService<Services.SyncCoordinator>();
+                    if (syncCoordinator is not null)
+                    {
+                        _ = syncCoordinator.NotifyForegroundAsync();
+                    }
+
                     vaultSession.CheckForegrounded(DateTimeOffset.UtcNow);
                     if (diarySession is { IsUnlocked: true }
                         && diaryLockCoordinator is not null
@@ -209,6 +219,21 @@ public partial class App : Application
     /// </summary>
     private void WireDesktopCloseSync(Window mainWindow)
     {
+        // Returning to the desktop window pulls whatever the
+        // phone uploaded while it sat in the background
+        // (throttled inside the coordinator; the startup
+        // activation is a no-op until sync is initialized,
+        // and the app-open round covers that case).
+        mainWindow.Activated += (_, _) =>
+        {
+            var coordinator = _serviceProvider
+                ?.GetService<Services.SyncCoordinator>();
+            if (coordinator is not null)
+            {
+                _ = coordinator.NotifyForegroundAsync();
+            }
+        };
+
         var closeSyncDone = false;
         mainWindow.Closing += (_, e) =>
         {
