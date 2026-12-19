@@ -151,6 +151,86 @@ public sealed class DesktopWritingFirstTests
     }
 
     [Fact]
+    public void ListSurfaces_AreMutuallyExclusive_SearchThenArchive()
+    {
+        // Regression: searching, then clicking 归档 stacked the
+        // archive tree over the search results (both surfaces share
+        // one grid cell and both were visible). Exactly one Show*
+        // flag may be true in every state.
+        var fixture = DesktopShellFixture.Create();
+        var shell = fixture.Shell;
+
+        static int VisibleCount(MainViewModel shell) =>
+            (shell.ShowEntryGroups ? 1 : 0)
+            + (shell.ShowSearchResults ? 1 : 0)
+            + (shell.ShowArchiveTree ? 1 : 0)
+            + (shell.ShowTimelineDays ? 1 : 0);
+
+        Assert.Equal(1, VisibleCount(shell));
+        Assert.True(shell.ShowEntryGroups);
+
+        // A search takes over the list surface.
+        shell.SearchKeyword = "你好";
+        shell.IsSearchActive = true;
+        Assert.Equal(1, VisibleCount(shell));
+        Assert.True(shell.ShowSearchResults);
+
+        // Switching to archive hides the results instead of
+        // overlapping them; the search itself is kept.
+        shell.ShowArchiveModeCommand.Execute(null);
+        Assert.Equal(1, VisibleCount(shell));
+        Assert.True(shell.ShowArchiveTree);
+        Assert.False(shell.ShowSearchResults);
+        Assert.True(shell.IsSearchActive);
+
+        shell.ShowTimelineModeCommand.Execute(null);
+        Assert.Equal(1, VisibleCount(shell));
+        Assert.True(shell.ShowTimelineDays);
+
+        // Returning to the list brings the search results back.
+        shell.ShowEntryListModeCommand.Execute(null);
+        Assert.Equal(1, VisibleCount(shell));
+        Assert.True(shell.ShowSearchResults);
+        Assert.Equal("你好", shell.SearchKeyword);
+    }
+
+    [HostedFact]
+    public void ListSurfaces_ViewShowsExactlyOne_SearchThenArchive()
+    {
+        RunSync(() =>
+        {
+            var fixture = DesktopShellFixture.Create();
+            var view = new MainView { DataContext = fixture.Shell };
+            var window = new Window { Content = view, Width = 1600, Height = 900 };
+            window.Show();
+            PumpDispatcher(300);
+
+            ScrollViewer Surface(string name) => view.GetVisualDescendants()
+                .OfType<ScrollViewer>().Single(s => s.Name == name);
+            int VisibleCount() => new[]
+                {
+                    "EntryGroupsScroll", "SearchResultsScroll",
+                    "TimelineScroll", "ArchiveScroll"
+                }
+                .Count(name => Surface(name).IsVisible);
+
+            fixture.Shell.SearchKeyword = "你好";
+            fixture.Shell.IsSearchActive = true;
+            PumpDispatcher(100);
+            Assert.Equal(1, VisibleCount());
+            Assert.True(Surface("SearchResultsScroll").IsVisible);
+
+            fixture.Shell.ShowArchiveModeCommand.Execute(null);
+            PumpDispatcher(100);
+            Assert.Equal(1, VisibleCount());
+            Assert.True(Surface("ArchiveScroll").IsVisible);
+            Assert.False(Surface("SearchResultsScroll").IsVisible);
+
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void CalendarDay_TodayHidesMarkerAndSelectionRing()
     {
         var today = DateOnly.FromDateTime(DateTime.Now);

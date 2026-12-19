@@ -1045,6 +1045,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             SearchResults.Add(new SearchResultViewModel(result, query.Keyword, Localizer));
         }
 
+        // Search results live in the entry-list mode only (see the
+        // Show* surface flags): searching from the archive tree or
+        // timeline switches the middle column back to the list so
+        // the results are what the user sees. Session-only — the
+        // persisted layout preference is not overwritten.
+        ApplyListMode(SettingKeys.DefaultDesktopListMode);
         IsSearchActive = true;
         SetStatus("Shell.Status.SearchResults", results.Count);
         RefreshRebuildingFlag();
@@ -1875,12 +1881,39 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
     }
 
+    // The four middle-column surfaces share one grid cell, so
+    // their visibility must be mutually exclusive by construction:
+    // exactly one Show* flag is true at any time. Search results
+    // belong to list mode — switching to archive/timeline hides
+    // them (the search itself is kept and reappears on return to
+    // the list) instead of stacking the tree over the results.
     /// <summary>Entry groups show only in list mode while no search is running.</summary>
     public bool ShowEntryGroups => IsEntryListMode && !IsSearchActive;
 
-    partial void OnIsEntryListModeChanged(bool value) => OnPropertyChanged(nameof(ShowEntryGroups));
+    /// <summary>Search results show only in list mode while a search is running.</summary>
+    public bool ShowSearchResults => IsEntryListMode && IsSearchActive;
 
-    partial void OnIsSearchActiveChanged(bool value) => OnPropertyChanged(nameof(ShowEntryGroups));
+    /// <summary>The archive tree shows only in archive mode.</summary>
+    public bool ShowArchiveTree => IsArchiveMode;
+
+    /// <summary>The timeline shows only in timeline mode.</summary>
+    public bool ShowTimelineDays => IsTimelineMode;
+
+    partial void OnIsEntryListModeChanged(bool value) => NotifyListSurfacesChanged();
+
+    partial void OnIsArchiveModeChanged(bool value) => NotifyListSurfacesChanged();
+
+    partial void OnIsTimelineModeChanged(bool value) => NotifyListSurfacesChanged();
+
+    partial void OnIsSearchActiveChanged(bool value) => NotifyListSurfacesChanged();
+
+    private void NotifyListSurfacesChanged()
+    {
+        OnPropertyChanged(nameof(ShowEntryGroups));
+        OnPropertyChanged(nameof(ShowSearchResults));
+        OnPropertyChanged(nameof(ShowArchiveTree));
+        OnPropertyChanged(nameof(ShowTimelineDays));
+    }
 
     private void OnEditorReadingRequested(object? sender, EventArgs e)
     {
