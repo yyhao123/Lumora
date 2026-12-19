@@ -1012,6 +1012,12 @@
   <data name="Mobile.Info.Updated" xml:space="preserve">
     <value>最后修改</value>
   </data>
+  <data name="Mobile.Info.Category" xml:space="preserve">
+    <value>分类 ›</value>
+  </data>
+  <data name="Mobile.Info.Mood" xml:space="preserve">
+    <value>心情 ›</value>
+  </data>
   <data name="Mobile.Info.Weather" xml:space="preserve">
     <value>天气 ›</value>
   </data>

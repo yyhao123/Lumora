@@ -2037,65 +2037,11 @@
                     AutomationProperties.Name="{localize:Loc Desktop.Menu.Redo}"><Path Width="22" Height="22" Stretch="None" Data="M15.5,5 L19.5,9 L15.5,13 M19.5,9 L9,9 C6,9 4,11.2 4,14.5 C4,17.8 6,20 9,20 L13,20" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
             <Button x:Name="EditorMoreButton" Grid.Column="4" Focusable="False"
                     Background="Transparent" BorderThickness="0" MinWidth="40" MinHeight="44" Padding="0"
-                    Click="OnEditorMetaToggleClick"><StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/></StackPanel></Button>
+                    Command="{Binding OpenEntryInfoFromEditorCommand}"><StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/></StackPanel></Button>
             <ToggleButton x:Name="MarkdownToolsToggle" IsVisible="False" Focusable="False"
                           Click="OnMarkdownToolsClick" />
           </Grid>
         </Border>
-        <!-- Mobile meta UI: the editor view's built-in desktop meta bar is
-             hidden on mobile (ShowMetaBar=false); this chip row replaces it,
-             bound to the same DiaryEditorViewModel properties so changes
-             persist through the existing save / auto-save path. -->
-        <!-- Own Auto row (not an overlay on the editor row): the Vditor
-             NativeWebView punches through Avalonia overlays on Android,
-             so an overlaid panel opened invisibly behind the editor. -->
-        <Border x:Name="MetaPanel" Grid.Row="2" IsVisible="False"
-                Background="{DynamicResource SgSurface}" BorderBrush="{DynamicResource SgBorder}" BorderThickness="0,1,0,0" Padding="6">
-        <ScrollViewer x:Name="MetaChipsScroller"
-                      Background="{DynamicResource SgSurfaceAlt}"
-                      VerticalScrollBarVisibility="Disabled"
-                      HorizontalScrollBarVisibility="Auto">
-          <StackPanel Orientation="Horizontal"
-                      Spacing="8"
-                      Margin="10,6">
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.OpenCategorySheetCommand}">
-              <TextBlock Text="{Binding Editor.CategoryChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.OpenMoodSheetCommand}">
-              <TextBlock Text="{Binding Editor.MoodChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.OpenWeatherSheetCommand}">
-              <TextBlock Text="{Binding Editor.WeatherChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Classes.on="{Binding Editor.DiaryEditor.IsPinned}"
-                    Command="{Binding Editor.TogglePinCommand}">
-              <TextBlock Text="{localize:Loc Diary.Editor.Pin}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Classes.on="{Binding Editor.DiaryEditor.IsFavorite}"
-                    Command="{Binding Editor.ToggleFavoriteCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.Favorite}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    IsVisible="{Binding Editor.DiaryEditor.IsMarkdownMode}"
-                    Command="{Binding Editor.SwitchEditorModeCommand}">
-              <TextBlock Text="{Binding Editor.ModeChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.DiaryEditor.OpenHistoryCommand}">
-              <TextBlock Text="{localize:Loc Diary.History.Title}" />
-            </Button>
-                      <Button Classes="meta-chip" Command="{Binding OpenEntryInfoFromEditorCommand}">
-              <TextBlock Text="ℹ" />
-            </Button>
-          </StackPanel>
-        </ScrollViewer>
-        </Border>
-
         <!-- The editor view is created lazily in code-behind the first time
              the editor page opens: DiaryEditorView constructs the platform
              WebView adapter, which must not happen inside this collapsed
@@ -2973,6 +2919,38 @@
                           IsVisible="{Binding EntryInfo.ShowLunar}" />
                   <Button Classes="info-row"
                           Padding="0,14"
+                          Command="{Binding EntryInfo.OpenCategorySheetCommand}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding EntryInfo.CategoryText}"
+                                 FontSize="15"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{localize:Loc Mobile.Info.Category}"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 FontSize="13" />
+                    </Grid>
+                  </Button>
+                  <Border Height="1"
+                          Background="{DynamicResource SgToolbarBackground}"
+                          Opacity="0.55" />
+                  <Button Classes="info-row"
+                          Padding="0,14"
+                          Command="{Binding EntryInfo.OpenMoodSheetCommand}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding EntryInfo.MoodText}"
+                                 FontSize="15"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{localize:Loc Mobile.Info.Mood}"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 FontSize="13" />
+                    </Grid>
+                  </Button>
+                  <Border Height="1"
+                          Background="{DynamicResource SgToolbarBackground}"
+                          Opacity="0.55" />
+                  <Button Classes="info-row"
+                          Padding="0,14"
                           Command="{Binding EntryInfo.OpenWeatherSheetCommand}">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Orientation="Horizontal"
@@ -3196,6 +3174,94 @@
               </Button>
             </StackPanel>
           </ScrollViewer>
+        </Grid>
+
+        <!-- Info category sheet: same options and rows as the editor's
+             weather meta sheet. -->
+        <Grid Background="{DynamicResource SgScrim}"
+              IsVisible="{Binding EntryInfo.IsCategorySheetOpen}"
+              PointerPressed="OnInfoCategorySheetOverlayPointerPressed">
+          <Border VerticalAlignment="Bottom"
+                  Background="{DynamicResource SgEditorBackground}"
+                  CornerRadius="16,16,0,0"
+                  Padding="16,14,16,20">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{localize:Loc Mobile.Editor.ChooseCategory}"
+                           FontWeight="SemiBold"
+                           FontSize="16" />
+                <Button Grid.Column="1"
+                        Content="{localize:Loc Common.Close}"
+                        Command="{Binding EntryInfo.CloseCategorySheetCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding EntryInfo.CategoryOptions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MetaSheetOptionViewModel">
+                    <Button Classes="sheet-row"
+                            Command="{Binding $parent[UserControl].DataContext.EntryInfo.SelectCategoryCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{Binding Text}"
+                                   FontSize="15" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding CheckMark}"
+                                   Foreground="{DynamicResource SgAccent}"
+                                   FontWeight="Bold"
+                                   FontSize="16" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Info mood sheet: same options and rows as the editor's
+             weather meta sheet. -->
+        <Grid Background="{DynamicResource SgScrim}"
+              IsVisible="{Binding EntryInfo.IsMoodSheetOpen}"
+              PointerPressed="OnInfoMoodSheetOverlayPointerPressed">
+          <Border VerticalAlignment="Bottom"
+                  Background="{DynamicResource SgEditorBackground}"
+                  CornerRadius="16,16,0,0"
+                  Padding="16,14,16,20">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{localize:Loc Mobile.Editor.ChooseMood}"
+                           FontWeight="SemiBold"
+                           FontSize="16" />
+                <Button Grid.Column="1"
+                        Content="{localize:Loc Common.Close}"
+                        Command="{Binding EntryInfo.CloseMoodSheetCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding EntryInfo.MoodOptions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MetaSheetOptionViewModel">
+                    <Button Classes="sheet-row"
+                            Command="{Binding $parent[UserControl].DataContext.EntryInfo.SelectMoodCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{Binding Text}"
+                                   FontSize="15" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding CheckMark}"
+                                   Foreground="{DynamicResource SgAccent}"
+                                   FontWeight="Bold"
+                                   FontSize="16" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </Grid>
 
         <!-- Info weather sheet: same options and rows as the editor's

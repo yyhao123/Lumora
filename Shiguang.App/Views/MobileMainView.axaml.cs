@@ -297,9 +297,6 @@ public partial class MobileMainView : UserControl
 
     private void OnMarkdownToolsClick(object? sender, RoutedEventArgs e) => ApplyKeyboardSlimState();
 
-    private void OnEditorMetaToggleClick(object? sender, RoutedEventArgs e)
-        => MetaPanel.IsVisible = !MetaPanel.IsVisible;
-
     private string? _openInsertPanel;
     private void OnInsertPanelClick(object? sender, RoutedEventArgs e)
     {
@@ -455,6 +452,22 @@ public partial class MobileMainView : UserControl
         if (e.Source == sender)
         {
             _viewModel?.AppLock.CancelPadCommand.Execute(null);
+        }
+    }
+
+    private void OnInfoCategorySheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.EntryInfo.CloseCategorySheetCommand.Execute(null);
+        }
+    }
+
+    private void OnInfoMoodSheetOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == sender)
+        {
+            _viewModel?.EntryInfo.CloseMoodSheetCommand.Execute(null);
         }
     }
 

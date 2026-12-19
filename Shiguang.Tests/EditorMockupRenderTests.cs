@@ -62,21 +62,18 @@ public sealed class EditorMockupRenderTests
                 var titleBox = FindNamed<TextBox>(editorView, "TitleBox");
                 Assert.Equal(Avalonia.Media.TextAlignment.Center, titleBox.TextAlignment);
 
-                // ⋮ must actually open the meta panel, visibly: it
-                // lives in its own grid row below the editor (an
-                // overlay on the editor row opened behind the
-                // NativeWebView and looked like no response).
-                var metaPanel = FindNamed<Border>(view, "MetaPanel");
-                Assert.False(metaPanel.IsVisible);
-                FindNamed<Button>(view, "EditorMoreButton")
-                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                Pump(300);
-                Assert.True(metaPanel.IsVisible);
-                Assert.True(metaPanel.Bounds.Height > 0);
-                var panelTop = metaPanel.TranslatePoint(new Avalonia.Point(0, 0), window);
-                Assert.NotNull(panelTop);
-                Assert.True(panelTop.Value.Y > 400 && panelTop.Value.Y < 915,
-                    $"meta panel top at {panelTop.Value.Y}");
+                // ⋮ opens the full entry info page directly (not a
+                // chips panel): category / mood / weather / tags /
+                // favorite / pin / delete all live there.
+                Assert.False(fixture.Shell.IsEntryInfoOpen);
+                var moreButton = FindNamed<Button>(view, "EditorMoreButton");
+                Assert.NotNull(moreButton.Command);
+                moreButton.Command!.Execute(moreButton.CommandParameter);
+                Pump(900);
+                Assert.True(fixture.Shell.IsEntryInfoOpen);
+                Assert.True(fixture.Shell.EntryInfo.HasEntry);
+                Assert.False(string.IsNullOrEmpty(fixture.Shell.EntryInfo.CategoryText));
+                Assert.False(string.IsNullOrEmpty(fixture.Shell.EntryInfo.MoodText));
 
                 var dir = Environment.GetEnvironmentVariable("SHIGUANG_SCREENSHOT_DIR");
                 if (!string.IsNullOrEmpty(dir))
@@ -84,7 +81,7 @@ public sealed class EditorMockupRenderTests
                     Directory.CreateDirectory(dir);
                     using var frame = window.CaptureRenderedFrame();
                     Assert.NotNull(frame);
-                    frame.Save(Path.Combine(dir, "mobile-editor-meta-panel.png"));
+                    frame.Save(Path.Combine(dir, "mobile-editor-info-page.png"));
                 }
 
                 window.Close();

@@ -1012,6 +1012,12 @@
   <data name="Mobile.Info.Updated" xml:space="preserve">
     <value>Last edited</value>
   </data>
+  <data name="Mobile.Info.Category" xml:space="preserve">
+    <value>Category ›</value>
+  </data>
+  <data name="Mobile.Info.Mood" xml:space="preserve">
+    <value>Mood ›</value>
+  </data>
   <data name="Mobile.Info.Weather" xml:space="preserve">
     <value>Weather ›</value>
   </data>

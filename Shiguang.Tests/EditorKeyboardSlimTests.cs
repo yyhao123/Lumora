@@ -48,14 +48,12 @@ public sealed class EditorKeyboardSlimTests
             Assert.True(fixture.Shell.Editor.IsEditorOpen);
             Assert.True(fixture.Shell.Editor.DiaryEditor.IsMarkdownMode);
 
-            var chips = FindNamed<ScrollViewer>(view, "MetaChipsScroller");
             var insertBar = FindNamed<Border>(view, "InsertBarBorder");
             var mergedBar = FindNamed<Border>(view, "MergedBarBorder");
             var editorView = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
             var nativeToolbar = FindNamed<Border>(editorView, "NativeMdToolbar");
 
             // Baseline (keyboard down): everything in its place.
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.True(nativeToolbar.IsEffectivelyVisible);
@@ -66,7 +64,6 @@ public sealed class EditorKeyboardSlimTests
             PumpDispatcher(500);
 
             Assert.True(editorView.KeyboardSlim);
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.False(insertBar.IsEffectivelyVisible);
             Assert.True(mergedBar.IsEffectivelyVisible);
             Assert.False(nativeToolbar.IsEffectivelyVisible);
@@ -135,7 +132,6 @@ public sealed class EditorKeyboardSlimTests
             window.Height = 915;
             PumpDispatcher(500);
             Assert.False(editorView.KeyboardSlim);
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.True(nativeToolbar.IsEffectivelyVisible);
@@ -167,7 +163,6 @@ public sealed class EditorKeyboardSlimTests
             Assert.True(fixture.Shell.Editor.IsEditorOpen);
             Assert.True(fixture.Shell.Editor.DiaryEditor.IsMarkdownMode);
 
-            var chips = FindNamed<ScrollViewer>(view, "MetaChipsScroller");
             var insertBar = FindNamed<Border>(view, "InsertBarBorder");
             var mergedBar = FindNamed<Border>(view, "MergedBarBorder");
             var editorView = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
@@ -184,7 +179,6 @@ public sealed class EditorKeyboardSlimTests
             PumpDispatcher(100);
             Assert.Equal("Markdown title", fixture.Shell.Editor.DiaryEditor.Title);
 
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.False(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.Equal(contentHost.Bounds.Width, vditorPane.Bounds.Width);
@@ -193,16 +187,14 @@ public sealed class EditorKeyboardSlimTests
             Assert.Equal(7, insertBar.GetVisualDescendants().OfType<Button>().Count());
 
             // Keyboard up: icon row rides above keyboard automatically,
-            // meta chips stay in the ⋮ panel.
+            // meta lives on the ⋮ info page.
             window.Height = 520;
             PumpDispatcher(500);
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
 
             window.Height = 915;
             PumpDispatcher(500);
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.False(insertBar.IsEffectivelyVisible);
 
             window.Close();
@@ -228,10 +220,8 @@ public sealed class EditorKeyboardSlimTests
             Assert.True(fixture.Shell.Editor.IsEditorOpen);
             Assert.False(fixture.Shell.Editor.DiaryEditor.IsMarkdownMode);
 
-            var chips = FindNamed<ScrollViewer>(view, "MetaChipsScroller");
             var insertBar = FindNamed<Border>(view, "InsertBarBorder");
             var mergedBar = FindNamed<Border>(view, "MergedBarBorder");
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
 
@@ -241,13 +231,11 @@ public sealed class EditorKeyboardSlimTests
             // Rich text: only the chip row collapses. The insert
             // bar is already a single row and stays put; no merged
             // bar ever appears.
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
 
             window.Height = 915;
             PumpDispatcher(500);
-            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
 
