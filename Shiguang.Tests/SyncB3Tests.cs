@@ -82,6 +82,7 @@ public sealed class SyncB3Tests
         public required DiaryEncryptionSession Session { get; init; }
         public required SqliteSyncStore Store { get; init; }
         public required SyncCoordinator Coordinator { get; init; }
+        public required DiarySearchIndexRebuildJob RebuildJob { get; init; }
         public required SyncSettingsViewModel ViewModel { get; init; }
         public required FakeExport Export { get; init; }
 
@@ -134,10 +135,13 @@ public sealed class SyncB3Tests
         var session = new DiaryEncryptionSession(diary);
         diary.EncryptionSession = session;
         var store = new SqliteSyncStore(storage);
+        var rebuildJob = new DiarySearchIndexRebuildJob(session, diary);
+        diary.SearchIndexRebuildJob = rebuildJob;
         var coordinator = new SyncCoordinator(
             store, session, new FakeCustody(), new WebDavRequestGate(),
             Path.Combine(directory, "no-backup"),
-            (_, _) => server);
+            (_, _) => server,
+            rebuildJob);
         var export = new FakeExport();
         var device = new Device
         {
@@ -150,6 +154,7 @@ public sealed class SyncB3Tests
             Session = session,
             Store = store,
             Coordinator = coordinator,
+            RebuildJob = rebuildJob,
             Export = export,
             ViewModel = new SyncSettingsViewModel(
                 coordinator, session, diary,
@@ -402,6 +407,52 @@ public sealed class SyncB3Tests
         }
 
         Assert.Equal(2, statistics.TotalEntries);
+    }
+
+
+    [Fact]
+    public async Task Join_AndMidSessionPull_TriggerIndexRebuild()
+    {
+        // 2026-12-19 Mac report: joining sync adopts the server
+        // key without the book-login unlock signal, so the FTS
+        // rebuild never started and "索引重建中" stayed up for the
+        // whole session (restart + unlock cleared it). The
+        // coordinator must trigger the rebuild when local data
+        // changes — on join and on every later pull.
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+        Assert.Equal(DiaryBulkJobState.NotStarted, b.RebuildJob.State);
+
+        await b.ConfigureWizardAsync();
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.Single(await b.Diary.ListAsync());
+
+        await WaitForRebuildAsync(b);
+        Assert.True(await b.RebuildJob.IsUpToDateAsync());
+
+        // Mid-session pull of a new encrypted entry: rebuild
+        // re-runs and the new row becomes searchable.
+        await a.WriteEntryAsync("第二篇", "<p>正文二</p>");
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        await b.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+        Assert.Equal(2, (await b.Diary.ListAsync()).Count);
+
+        await WaitForRebuildAsync(b);
+        Assert.True(await b.RebuildJob.IsUpToDateAsync());
+    }
+
+    private static async Task WaitForRebuildAsync(Device device)
+    {
+        for (var i = 0; i < 100
+             && device.RebuildJob.State != DiaryBulkJobState.Completed; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(DiaryBulkJobState.Completed, device.RebuildJob.State);
     }
 
     [Fact]

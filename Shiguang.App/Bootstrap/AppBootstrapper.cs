@@ -135,7 +135,8 @@ public static class AppBootstrapper
                 Path.Combine(dataDirectory, "no-backup"),
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
-                    provider.GetRequiredService<IWebDavRequestGate>())));
+                    provider.GetRequiredService<IWebDavRequestGate>()),
+                provider.GetRequiredService<DiarySearchIndexRebuildJob>()));
         services.AddSingleton<SyncSettingsViewModel>();
 
         services.AddSingleton<IDiaryEncryptionSession>(provider => new DiaryEncryptionSession(
