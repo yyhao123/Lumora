@@ -48,6 +48,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private readonly BookGateCoordinator _bookGate;
 
     private readonly Services.SyncCoordinator? _syncCoordinator;
+    private readonly Services.UnifiedSyncCoordinator? _unifiedSync;
 
     private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
 
@@ -157,7 +158,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         BookLoginViewModel? bookLogin = null,
         SyncSettingsViewModel? syncSettings = null,
         Services.SyncCoordinator? syncCoordinator = null,
-        AccountingViewModel? accounting = null)
+        AccountingViewModel? accounting = null,
+        Services.UnifiedSyncCoordinator? unifiedSync = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -188,6 +190,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Accounting = accounting;
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
+        _unifiedSync = unifiedSync;
         if (_syncCoordinator is not null)
         {
             _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
@@ -289,6 +292,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         };
         Vault.ToastRequested += message => _ = ShowToastAsync(message);
         Vault.SshHostEditRequested += OnVaultSshHostEditRequested;
+        Vault.SyncCenterRequested += (_, _) => OpenSyncCenter();
+        if (Accounting is not null)
+        {
+            Accounting.SyncCenterRequested += (_, _) => OpenSyncCenter();
+        }
         Servers.ToastRequested += message => _ = ShowToastAsync(message);
         Servers.ConnectRequested += OnServersConnectRequested;
         Terminal.CloseRequested += () => IsTerminalOpen = false;
@@ -792,6 +800,28 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
         IsAccountingOpen = true;
         await Accounting.OpenQuickAsync();
+    }
+
+    /// <summary>Accounting/vault panels jump here: close overlays, land on 我 → 同步 (the single entry).</summary>
+    private void OpenSyncCenter()
+    {
+        IsAccountingOpen = false;
+        IsVaultOpen = false;
+        SelectedTab = ProfileTabIndex;
+        Profile.OpenSyncCenter();
+    }
+
+    private async Task InitializeSyncAsync()
+    {
+        if (_unifiedSync is not null)
+        {
+            await _unifiedSync.InitializeAsync();
+        }
+
+        if (_syncCoordinator is not null)
+        {
+            await _syncCoordinator.InitializeAsync();
+        }
     }
 
     [RelayCommand]
@@ -1643,12 +1673,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 await CompleteColdAttemptPresentationAsync();
             }
 
-            // WebDAV sync (B3): load enabled/credentials and run
-            // the app-open round when enabled + unlocked.
-            if (_syncCoordinator is not null)
-            {
-                _ = _syncCoordinator.InitializeAsync();
-            }
+            // Unified sync first (migration reconciles line flags),
+            // then the diary coordinator's app-open round.
+            _ = InitializeSyncAsync();
 
             EditorStatus.Update(DiaryEditor.GetStatus());
             // A platform capability that degraded at bootstrap (review

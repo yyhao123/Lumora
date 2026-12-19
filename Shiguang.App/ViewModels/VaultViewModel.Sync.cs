@@ -33,6 +33,26 @@ public sealed partial class VaultViewModel
     [ObservableProperty]
     private bool _syncConfigured;
 
+    /// <summary>Master switch on and unified disclosure satisfied for the vault line.</summary>
+    [ObservableProperty]
+    private bool _vaultLineAllowed;
+
+    [ObservableProperty]
+    private bool _masterSyncOn;
+
+    /// <summary>
+    /// First vault join under the master switch still needs
+    /// master-password identity verification — that button is
+    /// verification, not a per-line switch.
+    /// </summary>
+    public bool ShowVerifyJoinButton => !SyncEnabled && VaultLineAllowed;
+
+    partial void OnSyncEnabledChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowVerifyJoinButton));
+
+    partial void OnVaultLineAllowedChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowVerifyJoinButton));
+
     [ObservableProperty]
     private string _syncStatusText = string.Empty;
 
@@ -152,6 +172,18 @@ public sealed partial class VaultViewModel
         try
         {
             SyncConfigured = await _syncCoordinator.IsConfiguredAsync();
+            if (_unifiedSync is not null)
+            {
+                var unified = await _unifiedSync.RefreshAsync();
+                MasterSyncOn = unified.MasterEnabled;
+                VaultLineAllowed = unified.IsLineAllowed(
+                    Shiguang.Core.Sync.SyncLine.Vault);
+            }
+            else
+            {
+                MasterSyncOn = true;
+                VaultLineAllowed = true;
+            }
             var state = await _syncCoordinator.LoadStateAsync();
             SyncEnabled = state.Enabled;
             MetaConflictVisible =
@@ -195,7 +227,7 @@ public sealed partial class VaultViewModel
 
             OnPropertyChanged(nameof(HasSyncConflicts));
 
-            if (!_session.HasVault && SyncConfigured)
+            if (!_session.HasVault && SyncConfigured && VaultLineAllowed)
             {
                 var assessment = await _syncCoordinator.AssessServerAsync();
                 JoinAvailable = assessment.HasServerVault;
@@ -229,7 +261,12 @@ public sealed partial class VaultViewModel
 
         if (!SyncEnabled)
         {
-            return Localizer.GetString("VaultSync.Status.Disabled");
+            return Localizer.GetString(
+                !MasterSyncOn
+                    ? "VaultSync.Status.MasterOff"
+                    : !VaultLineAllowed
+                        ? "VaultSync.Status.DisclosurePending"
+                        : "VaultSync.Status.VerifyNeeded");
         }
 
         if (_syncCoordinator?.IsSyncing == true)
@@ -441,17 +478,8 @@ public sealed partial class VaultViewModel
     }
 
     [RelayCommand]
-    private async Task DisableSyncAsync()
-    {
-        if (_syncCoordinator is null)
-        {
-            return;
-        }
-
-        await _syncCoordinator.DisableAsync();
-        await RefreshSyncStateAsync();
-        ToastRequested?.Invoke(Localizer.GetString("VaultSync.DisabledDone"));
-    }
+    private void OpenSyncCenter() =>
+        SyncCenterRequested?.Invoke(this, EventArgs.Empty);
 
     [RelayCommand]
     private async Task SyncNowManualAsync()

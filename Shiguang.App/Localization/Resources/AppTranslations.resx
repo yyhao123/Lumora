@@ -1867,7 +1867,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>SSH 凭据。服务器的密码与私钥只保存在保险库的密文中，连接时才在内存中临时解密、使用后抹除；服务器的主机指纹保存在本机，仅用于连接时的身份比对。</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>同步。WebDAV 同步为可选功能，同步到你自己的服务器：日记与模板正文以密文同步，标题、日期、心情、分类/标签名、附件原文件等为明文，开启前有逐项披露清单。保险库、小说与 SSH 凭据不同步。备份导出由你手动完成、手动保管。</value>
+    <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签名、附件原文件等为明文，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>尚未创建保险库 · 凭据加密保存</value>
@@ -2801,13 +2801,13 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>更换服务器</value>
   </data>
   <data name="Sync.Status.Enable" xml:space="preserve">
-    <value>开启同步</value>
+    <value>开启同步（三条线一起）</value>
   </data>
   <data name="Sync.Status.Disable" xml:space="preserve">
     <value>关闭同步</value>
   </data>
   <data name="Sync.Status.DisableConfirm" xml:space="preserve">
-    <value>关闭后不再自动同步，本机与服务端数据都保留。确认关闭？</value>
+    <value>关闭总开关后，日记、记账、保险库三条线全部停止同步；本机与服务器数据都保留。重新开启时保险库须再次输入主密码验证。确认关闭？</value>
   </data>
   <data name="Sync.Status.DisableYes" xml:space="preserve">
     <value>确认关闭</value>
@@ -3042,9 +3042,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Sync.Disclosure.ServerResidue" xml:space="preserve">
     <value>删除的残留：彻底删除会清除服务端当前副本，但服务端历史版本、回收站与备份中的残留不受时光控制。</value>
-  </data>
-  <data name="Sync.Disclosure.VaultExcluded" xml:space="preserve">
-    <value>保险库不同步：密码保险库、小说书架与 SSH 凭据不在同步范围。</value>
   </data>
   <data name="Sync.Disclosure.Acknowledge" xml:space="preserve">
     <value>我已逐项阅读，理解上述明文范围与风险</value>
@@ -3298,12 +3295,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="VaultSync.Title" xml:space="preserve">
     <value>保险库同步（WebDAV）</value>
   </data>
-  <data name="VaultSync.Enable" xml:space="preserve">
-    <value>开启保险库同步</value>
-  </data>
-  <data name="VaultSync.Disable" xml:space="preserve">
-    <value>关闭保险库同步</value>
-  </data>
   <data name="VaultSync.SyncNow" xml:space="preserve">
     <value>立即同步</value>
   </data>
@@ -3314,16 +3305,13 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>取消</value>
   </data>
   <data name="VaultSync.EnableHint" xml:space="preserve">
-    <value>开启前请读完下面的说明。保险库同步是独立开关，默认关闭；日记同步的同意不覆盖保险库。</value>
+    <value>同步总开关已开启。输入主密码验证身份后，保险库将加入同步；服务器上已有别的保险库时会被拒绝，不会合并。</value>
   </data>
   <data name="VaultSync.WeakWarning" xml:space="preserve">
     <value>警告：这个主密码偏弱。服务器上的副本只靠主密码强度保护，弱主密码意味着整库可能被离线猜出。强烈建议先改一个更强的主密码再开启同步。</value>
   </data>
   <data name="VaultSync.Done" xml:space="preserve">
     <value>保险库同步完成</value>
-  </data>
-  <data name="VaultSync.DisabledDone" xml:space="preserve">
-    <value>保险库同步已关闭（服务器副本仍保留）</value>
   </data>
   <data name="VaultSync.MetaAdopted" xml:space="preserve">
     <value>已采用其他设备的新主密码，下次解锁请用新主密码</value>
@@ -3332,7 +3320,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>尚未配置 WebDAV 服务器。保险库同步与日记同步共用同一服务器配置，请先在日记同步设置中完成配置。</value>
   </data>
   <data name="VaultSync.Status.Disabled" xml:space="preserve">
-    <value>保险库同步未开启。开启后，解锁保险库时会自动与服务器合并。</value>
+    <value>保险库同步未加入。</value>
   </data>
   <data name="VaultSync.Status.Enabled" xml:space="preserve">
     <value>保险库同步已开启</value>
@@ -3709,17 +3697,11 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Accounting.Sync" xml:space="preserve">
     <value>记账同步</value>
   </data>
-  <data name="Accounting.SyncEnable" xml:space="preserve">
-    <value>开启记账同步</value>
-  </data>
-  <data name="Accounting.SyncDisable" xml:space="preserve">
-    <value>关闭记账同步</value>
-  </data>
   <data name="Accounting.SyncNow" xml:space="preserve">
     <value>立即同步</value>
   </data>
   <data name="Accounting.SyncDisclosure" xml:space="preserve">
-    <value>独立开关，与日记/保险库同步互不影响。复用已配置的 WebDAV；服务器上只有加密后的账本分片，看不到金额、分类、商户与日期；但服务器能看到分片数量与大小（可推测记录条数的大致规模），以及你同步的时间。</value>
+    <value>记账随同步总开关一起同步，账本整体加密。</value>
   </data>
   <data name="Accounting.SyncNotConfigured" xml:space="preserve">
     <value>尚未配置 WebDAV，先在同步设置里配置。</value>
@@ -3924,5 +3906,77 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Search.YearFormat" xml:space="preserve">
     <value>yyyy年</value>
+  </data>
+  <data name="Sync.Unified.OpenCenter" xml:space="preserve">
+    <value>去同步中心</value>
+  </data>
+  <data name="Sync.Unified.SummaryOn" xml:space="preserve">
+    <value>同步已开启：日记、记账、保险库共用这一个开关与同一 WebDAV 配置。</value>
+  </data>
+  <data name="Sync.Unified.SummaryOff" xml:space="preserve">
+    <value>同步已关闭：日记、记账、保险库三条线都不会同步。开启后三条线一起开启。</value>
+  </data>
+  <data name="Sync.Unified.ThirdLineHint" xml:space="preserve">
+    <value>保险库首次加入仍须在保险库页输入主密码验证身份（不是另一个开关）；服务器上已有别的保险库时会被拒绝，不会合并。</value>
+  </data>
+  <data name="Sync.Unified.DisclosurePending" xml:space="preserve">
+    <value>你之前只开启了部分同步。确认下面的统一说明后，其余线会自动开启；已开启的线不受影响。</value>
+  </data>
+  <data name="Sync.Unified.ReviewDisclosure" xml:space="preserve">
+    <value>查看并确认说明</value>
+  </data>
+  <data name="Sync.Unified.EnabledAll" xml:space="preserve">
+    <value>同步已开启，日记、记账、保险库将一起同步。</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.AccountingTitle" xml:space="preserve">
+    <value>记账同步</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.AccountingCiphertext" xml:space="preserve">
+    <value>账本整体加密：金额、分类、账户、商户、日期都在密文里，服务器看不到。</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.AccountingVisible" xml:space="preserve">
+    <value>服务器能看到分片数量与大小（可推测记录条数的大致规模），以及你同步的时间。</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdTitle" xml:space="preserve">
+    <value>保险库同步</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdMeta" xml:space="preserve">
+    <value>服务器将保存一份保险库副本，其保护强度只取决于主密码：拿到副本的人可以离线逐个猜测主密码（meta 上云可离线爆破），没有第二道防线。</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdWeak" xml:space="preserve">
+    <value>主密码越弱，服务器副本越危险：弱主密码 = 整库可能被猜出。请使用足够长、只用于保险库的主密码。</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdForgotten" xml:space="preserve">
+    <value>忘记主密码将无法找回保险库，同步不会产生任何恢复通道——服务器上的副本同样解不开。</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdUnlockOnly" xml:space="preserve">
+    <value>保险库只在解锁期间同步；首次加入须输入主密码验证身份，服务器上已有别的保险库时会被拒绝（保留本地或销毁本地改用服务器库，二选一）。</value>
+  </data>
+  <data name="Sync.Disclosure.AccountingIncluded" xml:space="preserve">
+    <value>记账随同步一起开启：账本整体密文，服务器只见分片数量/大小与同步时间（详见下方记账一节）。</value>
+  </data>
+  <data name="Sync.Disclosure.VaultIncluded" xml:space="preserve">
+    <value>保险库随同步一起开启：服务器保存可离线猜测主密码的副本（详见下方保险库一节）。小说书架与 SSH 凭据本身不同步（SSH 主机条目在保险库内，随保险库同步）。</value>
+  </data>
+  <data name="Accounting.SyncOn" xml:space="preserve">
+    <value>记账同步已开启（随同步总开关）。</value>
+  </data>
+  <data name="Accounting.SyncMasterOff" xml:space="preserve">
+    <value>同步总开关已关闭，记账不会同步。</value>
+  </data>
+  <data name="Accounting.SyncDisclosurePending" xml:space="preserve">
+    <value>待确认统一同步说明后，记账将自动开启同步。</value>
+  </data>
+  <data name="VaultSync.VerifyJoin" xml:space="preserve">
+    <value>输入主密码验证并加入同步</value>
+  </data>
+  <data name="VaultSync.Status.MasterOff" xml:space="preserve">
+    <value>同步总开关已关闭，保险库不会同步。</value>
+  </data>
+  <data name="VaultSync.Status.DisclosurePending" xml:space="preserve">
+    <value>待在同步中心确认统一说明后，保险库同步将可加入。</value>
+  </data>
+  <data name="VaultSync.Status.VerifyNeeded" xml:space="preserve">
+    <value>同步已开启。输入主密码验证身份后，保险库将加入同步。</value>
   </data>
 </root>

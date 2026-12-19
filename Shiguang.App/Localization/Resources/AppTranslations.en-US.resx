@@ -1867,7 +1867,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>SSH credentials. Server passwords and private keys are stored only as ciphertext in the vault. They are decrypted in memory for a connection and wiped afterward. Host fingerprints are stored on this device and used only to check identity when connecting.</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>Sync. WebDAV sync is optional and goes to your own server: diary and template bodies sync as ciphertext, while titles, dates, mood, category/tag names and attachment originals are plaintext — an itemized disclosure is shown before enabling. The vault, novels and SSH credentials never sync. Backup export is manual and kept by you.</value>
+    <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood, category/tag names and attachment originals are plaintext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>No vault yet · credentials are stored encrypted</value>
@@ -2801,13 +2801,13 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Change server</value>
   </data>
   <data name="Sync.Status.Enable" xml:space="preserve">
-    <value>Turn on sync</value>
+    <value>Turn on sync (all three lines)</value>
   </data>
   <data name="Sync.Status.Disable" xml:space="preserve">
     <value>Turn off sync</value>
   </data>
   <data name="Sync.Status.DisableConfirm" xml:space="preserve">
-    <value>Turning off stops automatic sync; local and server data are kept. Turn off?</value>
+    <value>Turning off the master switch stops diary, accounting and vault sync; local and server data are kept. The vault will need master-password verification again when re-enabled. Turn off?</value>
   </data>
   <data name="Sync.Status.DisableYes" xml:space="preserve">
     <value>Turn off</value>
@@ -3042,9 +3042,6 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Sync.Disclosure.ServerResidue" xml:space="preserve">
     <value>Deletion residue: permanent deletion clears the server's current copy, but residue in server history, recycle bins and backups is outside Shiguang's control.</value>
-  </data>
-  <data name="Sync.Disclosure.VaultExcluded" xml:space="preserve">
-    <value>Vault excluded: the password vault, novel shelf and SSH credentials are not synced.</value>
   </data>
   <data name="Sync.Disclosure.Acknowledge" xml:space="preserve">
     <value>I have read each item and understand the plaintext scope and risks</value>
@@ -3298,12 +3295,6 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="VaultSync.Title" xml:space="preserve">
     <value>Vault sync (WebDAV)</value>
   </data>
-  <data name="VaultSync.Enable" xml:space="preserve">
-    <value>Turn on vault sync</value>
-  </data>
-  <data name="VaultSync.Disable" xml:space="preserve">
-    <value>Turn off vault sync</value>
-  </data>
   <data name="VaultSync.SyncNow" xml:space="preserve">
     <value>Sync now</value>
   </data>
@@ -3314,16 +3305,13 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Cancel</value>
   </data>
   <data name="VaultSync.EnableHint" xml:space="preserve">
-    <value>Read the notes below before turning this on. Vault sync is a separate opt-in, off by default; consenting to diary sync does not cover the vault.</value>
+    <value>The master sync switch is on. Verify your master password and the vault joins sync; a different vault already on the server is refused, never merged.</value>
   </data>
   <data name="VaultSync.WeakWarning" xml:space="preserve">
     <value>Warning: this master password is weak. The server copy is protected only by master-password strength, so a weak password can mean the whole vault is guessed offline. Strongly consider a stronger master password first.</value>
   </data>
   <data name="VaultSync.Done" xml:space="preserve">
     <value>Vault sync complete</value>
-  </data>
-  <data name="VaultSync.DisabledDone" xml:space="preserve">
-    <value>Vault sync turned off (server copy remains)</value>
   </data>
   <data name="VaultSync.MetaAdopted" xml:space="preserve">
     <value>Adopted the new master password from another device; use it at next unlock</value>
@@ -3332,7 +3320,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>No WebDAV server configured yet. Vault sync shares the diary-sync server configuration; set it up in diary sync settings first.</value>
   </data>
   <data name="VaultSync.Status.Disabled" xml:space="preserve">
-    <value>Vault sync is off. When on, unlocking the vault merges with the server automatically.</value>
+    <value>Vault sync not joined yet.</value>
   </data>
   <data name="VaultSync.Status.Enabled" xml:space="preserve">
     <value>Vault sync is on</value>
@@ -3709,17 +3697,11 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Accounting.Sync" xml:space="preserve">
     <value>Accounting sync</value>
   </data>
-  <data name="Accounting.SyncEnable" xml:space="preserve">
-    <value>Turn on accounting sync</value>
-  </data>
-  <data name="Accounting.SyncDisable" xml:space="preserve">
-    <value>Turn off accounting sync</value>
-  </data>
   <data name="Accounting.SyncNow" xml:space="preserve">
     <value>Sync now</value>
   </data>
   <data name="Accounting.SyncDisclosure" xml:space="preserve">
-    <value>A separate switch, independent of diary/vault sync. Reuses your WebDAV setup; the server only holds encrypted shards — no amounts, categories, merchants or dates. It can still see shard count and sizes (roughly how many records you have) and when you sync.</value>
+    <value>Accounting syncs with the master switch; the ledger is wholly encrypted.</value>
   </data>
   <data name="Accounting.SyncNotConfigured" xml:space="preserve">
     <value>WebDAV is not configured yet — set it up in sync settings first.</value>
@@ -3924,5 +3906,77 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Search.YearFormat" xml:space="preserve">
     <value>yyyy</value>
+  </data>
+  <data name="Sync.Unified.OpenCenter" xml:space="preserve">
+    <value>Open sync center</value>
+  </data>
+  <data name="Sync.Unified.SummaryOn" xml:space="preserve">
+    <value>Sync is on: diary, accounting and vault share this one switch and WebDAV setup.</value>
+  </data>
+  <data name="Sync.Unified.SummaryOff" xml:space="preserve">
+    <value>Sync is off: diary, accounting and vault will not sync. Turning it on enables all three.</value>
+  </data>
+  <data name="Sync.Unified.ThirdLineHint" xml:space="preserve">
+    <value>The vault still needs master-password verification on the vault page for its first join (not another switch); a different vault already on the server is refused, never merged.</value>
+  </data>
+  <data name="Sync.Unified.DisclosurePending" xml:space="preserve">
+    <value>You previously enabled only some sync lines. Confirm the unified notes and the rest turn on automatically; lines already on are unaffected.</value>
+  </data>
+  <data name="Sync.Unified.ReviewDisclosure" xml:space="preserve">
+    <value>Review and confirm</value>
+  </data>
+  <data name="Sync.Unified.EnabledAll" xml:space="preserve">
+    <value>Sync is on — diary, accounting and vault will sync together.</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.AccountingTitle" xml:space="preserve">
+    <value>Accounting sync</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.AccountingCiphertext" xml:space="preserve">
+    <value>The ledger is encrypted as a whole: amounts, categories, accounts, merchants and dates are ciphertext the server cannot read.</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.AccountingVisible" xml:space="preserve">
+    <value>The server can see shard count and sizes (roughly how many records you have) and when you sync.</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdTitle" xml:space="preserve">
+    <value>Vault sync</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdMeta" xml:space="preserve">
+    <value>The server will hold a vault copy protected only by your master password: anyone with the copy can guess the master password offline (the meta on the server enables offline guessing). There is no second line of defense.</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdWeak" xml:space="preserve">
+    <value>The weaker the master password, the more dangerous the server copy: a weak master password can mean the whole vault is guessed. Use a long password used only for the vault.</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdForgotten" xml:space="preserve">
+    <value>Forgetting the master password makes the vault unrecoverable; sync creates no recovery path — the server copy cannot be opened either.</value>
+  </data>
+  <data name="Sync.Unified.Disclosure.ThirdUnlockOnly" xml:space="preserve">
+    <value>The vault syncs only while unlocked; first join requires master-password verification, and a different vault already on the server is refused (keep local, or destroy local and adopt the server vault).</value>
+  </data>
+  <data name="Sync.Disclosure.AccountingIncluded" xml:space="preserve">
+    <value>Accounting turns on with sync: the ledger is wholly ciphertext; the server sees only shard count/size and sync times (see the accounting section below).</value>
+  </data>
+  <data name="Sync.Disclosure.VaultIncluded" xml:space="preserve">
+    <value>The vault turns on with sync: the server holds a copy that allows offline master-password guessing (see the vault section below). The novel shelf and SSH credentials themselves do not sync (SSH host entries live in the vault and sync with it).</value>
+  </data>
+  <data name="Accounting.SyncOn" xml:space="preserve">
+    <value>Accounting sync is on (with the master switch).</value>
+  </data>
+  <data name="Accounting.SyncMasterOff" xml:space="preserve">
+    <value>The master sync switch is off; accounting will not sync.</value>
+  </data>
+  <data name="Accounting.SyncDisclosurePending" xml:space="preserve">
+    <value>Accounting sync turns on automatically once the unified disclosure is confirmed.</value>
+  </data>
+  <data name="VaultSync.VerifyJoin" xml:space="preserve">
+    <value>Verify master password and join sync</value>
+  </data>
+  <data name="VaultSync.Status.MasterOff" xml:space="preserve">
+    <value>The master sync switch is off; the vault will not sync.</value>
+  </data>
+  <data name="VaultSync.Status.DisclosurePending" xml:space="preserve">
+    <value>Confirm the unified disclosure in the sync center, then the vault can join sync.</value>
+  </data>
+  <data name="VaultSync.Status.VerifyNeeded" xml:space="preserve">
+    <value>Sync is on. Verify your master password and the vault will join sync.</value>
   </data>
 </root>

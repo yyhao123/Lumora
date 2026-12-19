@@ -689,10 +689,14 @@ public sealed class SyncB4GateTests
         {
             foreach (var line in File.ReadLines(file))
             {
-                // The disclosure line naming the exclusion is the
-                // one sanctioned mention.
+                // Sanctioned mentions only: the unified-disclosure
+                // line naming the vault line, and UnifiedSyncState
+                // (the single-switch state model — coordination
+                // vocabulary, no vault data or engine participation;
+                // the diary engine paths themselves stay zero).
                 if (line.Contains("Vault", StringComparison.Ordinal)
-                    && !line.Contains("VaultExcluded", StringComparison.Ordinal))
+                    && !line.Contains("VaultIncluded", StringComparison.Ordinal)
+                    && !file.EndsWith("UnifiedSyncState.cs", StringComparison.Ordinal))
                 {
                     hits.Add($"{Path.GetRelativePath(root, file)}: {line.Trim()}");
                 }

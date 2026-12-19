@@ -59,6 +59,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
     private readonly IPasswordVaultRepository _repository;
     private readonly ISecureClipboardService _clipboard;
     private readonly VaultSyncCoordinator? _syncCoordinator;
+    private readonly UnifiedSyncCoordinator? _unifiedSync;
     private readonly SynchronizationContext? _uiContext = SynchronizationContext.Current;
 
     private readonly List<VaultEntryItemViewModel> _allEntries = [];
@@ -187,13 +188,15 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
         IPasswordVaultRepository repository,
         ISecureClipboardService clipboard,
         IFuXLocalizer? localizer = null,
-        VaultSyncCoordinator? syncCoordinator = null)
+        VaultSyncCoordinator? syncCoordinator = null,
+        UnifiedSyncCoordinator? unifiedSync = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _session = session;
         _repository = repository;
         _clipboard = clipboard;
         _syncCoordinator = syncCoordinator;
+        _unifiedSync = unifiedSync;
         _session.StateChanged += OnSessionStateChanged;
         if (_syncCoordinator is not null)
         {
@@ -237,6 +240,9 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
     /// place connections will start, in B3).
     /// </summary>
     public event Action<Guid>? SshHostEditRequested;
+
+    /// <summary>Jump to the single sync center (settings page) — the vault panel has no switch of its own.</summary>
+    public event EventHandler? SyncCenterRequested;
 
     public ObservableCollection<VaultEntryItemViewModel> Entries { get; } = [];
 
