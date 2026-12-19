@@ -297,7 +297,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             Math.Abs((int)Math.Round(skew.TotalMinutes)))
         : string.Empty;
 
-    public bool ShowDpapiRow => OperatingSystem.IsWindows();
+    public bool ShowDpapiRow => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+    public string CredentialCustodyText => Localizer.GetString(
+        OperatingSystem.IsMacOS()
+            ? "Sync.Capability.Keychain"
+            : "Sync.Capability.Dpapi");
 
     public bool PasswordChangedElsewhere =>
         _status?.PasswordChangedElsewhere == true && _status?.KeyMaterialConflict != true;

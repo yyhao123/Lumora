@@ -10,7 +10,7 @@ public enum WebDavCredentialStoreResult
 {
     Stored,
 
-    /// <summary>No platform secure storage (macOS/Linux/iOS): sync is unavailable, stated plainly. Plaintext storage is forbidden.</summary>
+    /// <summary>No platform secure storage (Linux/iOS): sync is unavailable, stated plainly. Plaintext storage is forbidden.</summary>
     Unsupported,
 
     /// <summary>Android without a secure lock screen: refused, mirroring remembered-unlock custody (M2 pattern).</summary>
@@ -63,6 +63,9 @@ public enum WebDavCredentialSecurityLevel
 
     /// <summary>Windows DPAPI CurrentUser — the weaker desktop tier, disclosed in the UI (M8 pattern).</summary>
     DpapiCurrentUser = 5,
+
+    /// <summary>macOS login Keychain wrapping key; comparable desktop tier, disclosed in the UI.</summary>
+    MacKeychain = 6,
 }
 
 /// <summary>

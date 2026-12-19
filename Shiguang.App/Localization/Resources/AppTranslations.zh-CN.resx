@@ -2690,10 +2690,13 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令，闲置或切到后台也不会自动锁定；手动上锁后须输一次口令。手机丢失且锁屏被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。须保持手机锁屏。</value>
   </data>
   <data name="Book.Remembered.DisclosureDesktop" xml:space="preserve">
-    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令，闲置或切到后台也不会自动锁定；手动上锁后须输一次口令。电脑丢失且 Windows 账户被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。</value>
+    <value>开启后，冷启动将自动进入日记本，不再要求输入日记口令，闲置或切到后台也不会自动锁定；手动上锁后须输一次口令。电脑丢失且电脑账户被打开时，日记内容可被直接查看；加密仍可防止日记文件或同步数据被单独拷走后读取。忘记口令仍将永久无法打开已加密日记。</value>
   </data>
   <data name="Book.Remembered.DpapiDisclosure" xml:space="preserve">
     <value>Windows 记住解锁使用 DPAPI（当前用户作用域）保管密钥：同一 Windows 用户下的任意进程都可解开，锁屏不会阻止解开，其保护弱于 Android 的硬件保管。</value>
+  </data>
+  <data name="Book.Remembered.KeychainDisclosure" xml:space="preserve">
+    <value>macOS 记住解锁使用登录钥匙串保管密钥：同一 macOS 用户下经钥匙串授权的进程可解开，其保护弱于 Android 的硬件保管。</value>
   </data>
   <data name="Book.Remembered.StatusOn" xml:space="preserve">
     <value>记住解锁已开启：冷启动自动进入，闲置/后台不自动锁定。手动上锁后须输一次口令。</value>
@@ -2750,7 +2753,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>此平台暂不支持同步</value>
   </data>
   <data name="Sync.Unsupported.Body" xml:space="preserve">
-    <value>同步凭据需要平台安全存储（Android Keystore / Windows DPAPI）保管，本平台没有可用的安全存储，因此不提供同步——时光不会把服务器密码明文存放在本机。</value>
+    <value>同步凭据需要平台安全存储（Android Keystore / Windows DPAPI / macOS 钥匙串）保管，本平台没有可用的安全存储，因此不提供同步——时光不会把服务器密码明文存放在本机。</value>
   </data>
   <data name="Sync.Locked.Body" xml:space="preserve">
     <value>日记本已上锁。同步只在解锁后进行；解锁后会自动补一轮。</value>
@@ -2877,6 +2880,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Sync.Capability.Dpapi" xml:space="preserve">
     <value>凭据由 Windows DPAPI 保护（弱于 Android Keystore）。</value>
+  </data>
+  <data name="Sync.Capability.Keychain" xml:space="preserve">
+    <value>凭据由 macOS 登录钥匙串保护（弱于 Android Keystore）。</value>
   </data>
   <data name="Sync.Backoff.Banner" xml:space="preserve">
     <value>被服务端限流，约 {0} 分钟后自动继续。写作不受影响，待同步内容不会丢。</value>

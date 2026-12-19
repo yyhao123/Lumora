@@ -113,6 +113,9 @@ public enum DiaryKeyCustodySecurityLevel
     /// level it does not have.
     /// </summary>
     DpapiCurrentUser = 5,
+
+    /// <summary>macOS login Keychain: wrapping key readable by same-user processes the item ACL admits; weaker than Android hardware custody, disclosed in the UI.</summary>
+    MacKeychain = 6,
 }
 
 /// <summary>

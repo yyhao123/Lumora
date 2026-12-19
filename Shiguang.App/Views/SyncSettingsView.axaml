@@ -303,7 +303,7 @@
                     <TextBlock Classes="sync-note" Text="{Binding ClockSkewText}" />
                   </StackPanel>
                   <TextBlock Classes="sync-note"
-                             Text="{localize:Loc Sync.Capability.Dpapi}"
+                             Text="{Binding CredentialCustodyText}"
                              IsVisible="{Binding ShowDpapiRow}" />
                 </StackPanel>
               </Border>
