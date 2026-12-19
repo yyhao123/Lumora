@@ -367,6 +367,17 @@ public sealed class BookPasswordFlowC1Tests
             var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
             Assert.True(wizardView.IsEffectivelyVisible);
+            // First screen is the choice (2026-12-19): create vs
+            // join existing sync library.
+            Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
+            var chooseTexts = wizardView.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsEffectivelyVisible)
+                .Select(block => block.Text)
+                .ToList();
+            Assert.Contains("新建日记本", chooseTexts);
+            wizard.ChooseCreateCommand.Execute(null);
+            PumpDispatcher(200);
+            Assert.Equal(BookSetupWizardStep.Create, wizard.Step);
             // Mandatory password: disclosure / tick resident from the
             // start, create disabled until password + confirmation +
             // tick all hold.
@@ -452,6 +463,8 @@ public sealed class BookPasswordFlowC1Tests
             PumpUntil(() => fixture.Shell.IsBookSetupWizardOpen, "the wizard overlay to open");
             var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
+            wizard.ChooseCreateCommand.Execute(null);
+            PumpDispatcher(200);
 
             wizard.Password = "correct horse battery";
             wizard.PasswordConfirm = "correct horse battery";

@@ -2680,6 +2680,39 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Book.Wizard.PasswordBadge" xml:space="preserve">
     <value>Password protected</value>
   </data>
+  <data name="Book.Wizard.ChooseTitle" xml:space="preserve">
+    <value>Get started</value>
+  </data>
+  <data name="Book.Wizard.JoinTitle" xml:space="preserve">
+    <value>Join an existing sync library</value>
+  </data>
+  <data name="Book.Wizard.ChooseHeading" xml:space="preserve">
+    <value>How do you want to start?</value>
+  </data>
+  <data name="Book.Wizard.ChooseSubtitle" xml:space="preserve">
+    <value>New to Shiguang, or already using it on another device — start here either way.</value>
+  </data>
+  <data name="Book.Wizard.CreateOptionTitle" xml:space="preserve">
+    <value>Create a new diary book</value>
+  </data>
+  <data name="Book.Wizard.CreateOptionBody" xml:space="preserve">
+    <value>Start fresh on this device and set a diary password.</value>
+  </data>
+  <data name="Book.Wizard.JoinOptionTitle" xml:space="preserve">
+    <value>Join an existing sync library</value>
+  </data>
+  <data name="Book.Wizard.JoinOptionBody" xml:space="preserve">
+    <value>Another device already has the library: enter the WebDAV server and that device's diary password to sync everything over — no new password first.</value>
+  </data>
+  <data name="Book.Wizard.ChooseNote" xml:space="preserve">
+    <value>After joining, diary and accounting sync together; the vault joins only after you verify with its master password.</value>
+  </data>
+  <data name="Book.Wizard.BackToChoice" xml:space="preserve">
+    <value>Back to the choice</value>
+  </data>
+  <data name="Book.Wizard.Joined" xml:space="preserve">
+    <value>Joined the sync library; your data is here.</value>
+  </data>
   <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
     <value>Before you set a password</value>
   </data>
@@ -3107,7 +3140,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Enter that library's diary password</value>
   </data>
   <data name="Sync.Join.Empty.Body" xml:space="preserve">
-    <value>The server already has a sync library. Enter the diary password from the device that created it — the same password text is not the same key, and the password you just set here may differ.</value>
+    <value>The server already has a sync library. Enter the diary password from the device that created it; once verified, your data syncs to this device.</value>
   </data>
   <data name="Sync.Join.Empty.Password" xml:space="preserve">
     <value>That library's diary password</value>
@@ -3326,7 +3359,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>No diary book on this device yet: choose Continue joining and enter the diary password from your other device to fetch the encrypted book from the server.</value>
   </data>
   <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
-    <value>The server has no sync library yet and this device has no diary book: create a book and set a password in Settings → Diary book management first, then initialize sync.</value>
+    <value>The server has no sync library yet and this device has no diary book. Check the server address and folder; if no other device has created a library yet, create a diary book first, then turn on sync.</value>
   </data>
   <data name="VaultSync.Title" xml:space="preserve">
     <value>Vault sync (WebDAV)</value>

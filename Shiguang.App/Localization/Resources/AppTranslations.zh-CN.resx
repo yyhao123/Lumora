@@ -2680,6 +2680,39 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Book.Wizard.PasswordBadge" xml:space="preserve">
     <value>口令保护</value>
   </data>
+  <data name="Book.Wizard.ChooseTitle" xml:space="preserve">
+    <value>开始使用</value>
+  </data>
+  <data name="Book.Wizard.JoinTitle" xml:space="preserve">
+    <value>加入已有同步库</value>
+  </data>
+  <data name="Book.Wizard.ChooseHeading" xml:space="preserve">
+    <value>你想怎么开始？</value>
+  </data>
+  <data name="Book.Wizard.ChooseSubtitle" xml:space="preserve">
+    <value>第一次使用，或者已经在其他设备上用过时光，都从这里开始。</value>
+  </data>
+  <data name="Book.Wizard.CreateOptionTitle" xml:space="preserve">
+    <value>新建日记本</value>
+  </data>
+  <data name="Book.Wizard.CreateOptionBody" xml:space="preserve">
+    <value>在这台设备上从头开始，设置日记口令。</value>
+  </data>
+  <data name="Book.Wizard.JoinOptionTitle" xml:space="preserve">
+    <value>加入已有同步库</value>
+  </data>
+  <data name="Book.Wizard.JoinOptionBody" xml:space="preserve">
+    <value>其他设备已经建好库：填 WebDAV 和那台设备的日记口令，把数据同步过来，不用先建新口令。</value>
+  </data>
+  <data name="Book.Wizard.ChooseNote" xml:space="preserve">
+    <value>加入后，日记和记账一起同步；保险库需要再输入主密码验证后才会加入。</value>
+  </data>
+  <data name="Book.Wizard.BackToChoice" xml:space="preserve">
+    <value>返回重新选择</value>
+  </data>
+  <data name="Book.Wizard.Joined" xml:space="preserve">
+    <value>已加入同步库，数据已同步过来。</value>
+  </data>
   <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
     <value>设置口令前请确认</value>
   </data>
@@ -3107,7 +3140,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>输入该库的日记口令</value>
   </data>
   <data name="Sync.Join.Empty.Body" xml:space="preserve">
-    <value>服务端已有同步库。请输入当初建库那台设备的日记口令——同口令不等于同一把钥匙，本机刚设的口令不一定相同。</value>
+    <value>服务端已有同步库。请输入当初建库那台设备的日记口令，验证通过后数据会同步到这台设备。</value>
   </data>
   <data name="Sync.Join.Empty.Password" xml:space="preserve">
     <value>该库的日记口令</value>
@@ -3326,7 +3359,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>本机还没有日记本：点「继续加入同步库」，输入另一台设备的日记口令，即可获取服务器上的加密日记本。</value>
   </data>
   <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
-    <value>服务器上还没有同步库，本机也没有日记本：先到「设置 → 日记本管理」创建日记本并设置口令，再回来初始化同步。</value>
+    <value>服务器上还没有同步库，本机也没有日记本。检查服务器地址和目录是否填对；如果还没有其他设备建过库，请先新建日记本，再开启同步。</value>
   </data>
   <data name="VaultSync.Title" xml:space="preserve">
     <value>保险库同步（WebDAV）</value>

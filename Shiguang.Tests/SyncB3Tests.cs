@@ -355,6 +355,113 @@ public sealed class SyncB3Tests
         Assert.Equal("<p>正文一</p>", pulled.Content);
     }
 
+    private static BookSetupWizardViewModel CreateWizard(Device device) =>
+        new(
+            device.Diary,
+            device.Settings,
+            device.Session,
+            new StubDiaryEncryptionService(new StubDiaryEncryptionSession()),
+            categories: device.Categories,
+            tags: device.Tags,
+            sync: device.ViewModel);
+
+    [Fact]
+    public async Task FirstRunWizard_ChooseJoin_JoinsExistingLibraryWithoutCreatingBook()
+    {
+        // 2026-12-19 user ruling: first entry must offer
+        // 「加入已有同步库」up front — a new phone joins with the
+        // other device's diary password instead of setting a
+        // fresh password first and syncing afterwards.
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+        var wizard = CreateWizard(b);
+        var completed = 0;
+        wizard.Completed += (_, _) => completed++;
+
+        Assert.True(await wizard.TryOpenAsync());
+        Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
+        Assert.True(wizard.ShowJoinOption);
+
+        // Join arm lands on the WebDAV configure form.
+        await wizard.ChooseJoinCommand.ExecuteAsync(null);
+        Assert.Equal(BookSetupWizardStep.Join, wizard.Step);
+        Assert.Equal(SyncPage.Configure, b.ViewModel.Page);
+
+        // Configure + one-time disclosure routes by assessment:
+        // server library exists, no local book -> password page.
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+
+        // Wrong diary password: honest error, wizard stays open
+        // on the join step, nothing created locally.
+        b.ViewModel.LibraryPassword = "wrong password entirely";
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.True(b.ViewModel.HasError);
+        Assert.True(wizard.IsOpen);
+        Assert.Equal(BookSetupWizardStep.Join, wizard.Step);
+        Assert.False(b.Session.HasEncryption);
+        Assert.Empty(await b.Diary.ListAsync());
+        Assert.Equal(0, completed);
+
+        // Right password: key adopted, entries pulled, wizard
+        // completes into the main shell.
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        for (var i = 0; i < 100 && wizard.IsOpen; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.False(wizard.IsOpen);
+        Assert.Equal(1, completed);
+        Assert.True(await b.Settings.GetAsync(
+            SettingKeys.BookSetupWizardCompleted, false));
+        Assert.True(b.Session.HasEncryption);
+        Assert.True(b.Session.IsUnlocked);
+        Assert.True(b.ViewModel.IsJoined);
+        var pulled = Assert.Single(await b.Diary.ListAsync());
+        Assert.Equal("第一篇", pulled.Title);
+    }
+
+    [Fact]
+    public async Task FirstRunWizard_JoinEmptyServer_ReportsAndReturnsToChoice()
+    {
+        // Server has no library and this device has no book:
+        // say so plainly, create nothing, and let the user go
+        // back to the choice and create a book instead.
+        var server = new FakeWebDavServer();
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+        var wizard = CreateWizard(b);
+
+        Assert.True(await wizard.TryOpenAsync());
+        await wizard.ChooseJoinCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Configure, b.ViewModel.Page);
+
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.True(b.ViewModel.HasError);
+        Assert.False(b.Session.HasEncryption);
+        Assert.True(wizard.IsOpen);
+
+        wizard.BackToChoiceCommand.Execute(null);
+        Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
+
+        wizard.ChooseCreateCommand.Execute(null);
+        Assert.Equal(BookSetupWizardStep.Create, wizard.Step);
+
+        // Header back steps back inside the wizard; only the
+        // choice step dismisses (session-only, flag unset).
+        wizard.WizardBackCommand.Execute(null);
+        Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
+        Assert.True(wizard.IsOpen);
+        wizard.WizardBackCommand.Execute(null);
+        Assert.False(wizard.IsOpen);
+        Assert.False(await b.Settings.GetAsync(
+            SettingKeys.BookSetupWizardCompleted, false));
+    }
+
     [Fact]
     public async Task Join_Pull_RaisesLocalDataChanged_StatisticsRefreshFromZero()
     {

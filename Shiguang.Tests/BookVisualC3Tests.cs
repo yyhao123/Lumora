@@ -144,6 +144,11 @@ public sealed class BookVisualC3Tests
             PumpUntil(() => fixture.Shell.IsBookSetupWizardOpen, "the wizard overlay to open");
             var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
+            // Choice first (2026-12-19), then the create form.
+            Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
+            Assert.Contains("新建日记本", VisibleTexts(wizardView));
+            wizard.ChooseCreateCommand.Execute(null);
+            PumpDispatcher(200);
 
             // Preview follows the name; mandatory password (2026-12-13
             // ruling): meter / disclosure / tick resident from the

@@ -10,13 +10,37 @@ using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
+/// <summary>First-run wizard steps: choose first, then create or join.</summary>
+public enum BookSetupWizardStep
+{
+    /// <summary>「新建日记本」/「加入已有同步库」二选一 (the first screen).</summary>
+    Choose,
+
+    /// <summary>Name + mandatory password, the original C1 form.</summary>
+    Create,
+
+    /// <summary>WebDAV configure → disclosure → diary-password join (hosted sync center).</summary>
+    Join,
+}
+
 /// <summary>
-/// The first-use book-creation wizard (C1, eDiary-style alignment plan
-/// §2.1 entry A): a new user names the diary book and sets its
-/// password in the same step — the password is mandatory (user ruling
+/// The first-use wizard (C1, eDiary-style alignment plan
+/// §2.1 entry A): step one is a plain choice — create a new
+/// diary book here, or join the sync library another device
+/// already created (user ruling 2026-12-19: a new phone must
+/// not be forced to set a fresh password before it may sync).
+/// The create arm names the book and sets its password in the
+/// same step — the password is mandatory (user ruling
 /// 2026-12-13: no plaintext book, so synced data is always
 /// ciphertext); creation requires a long-enough password, a matching
-/// confirmation and the forget acknowledgement. One view-model for
+/// confirmation and the forget acknowledgement. The join arm
+/// hosts the shared sync-center view-model, so configure /
+/// disclosure / join assessment stay single-sourced: an
+/// existing server library routes straight to entering that
+/// library's diary password (no local book first), accounting
+/// follows the single master switch automatically, and the
+/// vault still joins only via master-password verification in
+/// the vault panel. One view-model for
 /// both shells (mobile
 /// full-screen overlay, desktop dialog); the shells only host it and
 /// react to <see cref="Completed"/>.
@@ -60,10 +84,14 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     private readonly IDiaryCategoryRepository? _categories;
     private readonly IDiaryTagRepository? _tags;
     private readonly IReaderRepository? _readerBooks;
+    private readonly SyncSettingsViewModel? _sync;
     private Guid _bookId;
 
     [ObservableProperty]
     private bool _isOpen;
+
+    [ObservableProperty]
+    private BookSetupWizardStep _step = BookSetupWizardStep.Choose;
 
     [ObservableProperty]
     private string _bookName = string.Empty;
@@ -118,7 +146,8 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         IDiaryCategoryRepository? categories = null,
         IDiaryTagRepository? tags = null,
         IReaderRepository? readerBooks = null,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        SyncSettingsViewModel? sync = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _repository = repository;
@@ -129,10 +158,25 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         _categories = categories;
         _tags = tags;
         _readerBooks = readerBooks;
+        _sync = sync;
+        if (_sync is not null)
+        {
+            _sync.JoinCompleted += OnSyncJoinCompleted;
+        }
+
         _bookName = Localizer.GetString("Book.Wizard.DefaultName");
     }
 
-    /// <summary>Raised after the book was created (always encrypted); the shell closes the wizard and refreshes.</summary>
+    /// <summary>The hosted sync center for the join arm (null only in bare unit fixtures).</summary>
+    public SyncSettingsViewModel? Sync => _sync;
+
+    public bool ShowJoinOption => _sync is not null;
+
+    public bool IsChooseStep => Step == BookSetupWizardStep.Choose;
+    public bool IsCreateStep => Step == BookSetupWizardStep.Create;
+    public bool IsJoinStep => Step == BookSetupWizardStep.Join;
+
+    /// <summary>Raised after the book was created or the sync library joined; the shell closes the wizard and refreshes.</summary>
     public event EventHandler? Completed;
 
     /// <summary>Short-lived confirmations, surfaced by the shell as a toast / status line.</summary>
@@ -225,8 +269,114 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
         ShowPassword = false;
         SetError(string.Empty);
+        Step = BookSetupWizardStep.Choose;
         IsOpen = true;
         return true;
+    }
+
+    /// <summary>「新建日记本」: the original name + password form.</summary>
+    [RelayCommand]
+    private void ChooseCreate()
+    {
+        SetError(string.Empty);
+        Step = BookSetupWizardStep.Create;
+    }
+
+    /// <summary>
+    /// 「加入已有同步库」: hand over to the sync center, which
+    /// lands on WebDAV configure (or resumes an interrupted
+    /// join) and routes by server assessment. Failure paths
+    /// (empty server, wrong diary password) stay inside that
+    /// flow with their own copy; the wizard's back button
+    /// returns to the choice without creating anything.
+    /// </summary>
+    [RelayCommand]
+    private async Task ChooseJoinAsync()
+    {
+        if (_sync is null || IsBusy)
+        {
+            return;
+        }
+
+        SetError(string.Empty);
+        Step = BookSetupWizardStep.Join;
+        IsBusy = true;
+        try
+        {
+            await _sync.PrepareFirstRunJoinAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("BookSetupWizardViewModel.ChooseJoinAsync", ex);
+            SetError(ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Back to the two-way choice; nothing is created or discarded.</summary>
+    [RelayCommand]
+    private void BackToChoice()
+    {
+        Password = string.Empty;
+        PasswordConfirm = string.Empty;
+        ForgetAcknowledged = false;
+        ShowPassword = false;
+        SetError(string.Empty);
+        Step = BookSetupWizardStep.Choose;
+    }
+
+    /// <summary>Header back: step back inside the wizard, dismiss only from the choice.</summary>
+    [RelayCommand]
+    private void WizardBack()
+    {
+        if (Step == BookSetupWizardStep.Choose)
+        {
+            Dismiss();
+        }
+        else
+        {
+            BackToChoice();
+        }
+    }
+
+    private void OnSyncJoinCompleted(object? sender, EventArgs e)
+    {
+        // The sync center is a singleton also used from
+        // settings: only a join finished inside this wizard
+        // (open, on the join step) completes first-run setup.
+        if (!IsOpen || Step != BookSetupWizardStep.Join)
+        {
+            return;
+        }
+
+        _ = CompleteJoinAsync();
+    }
+
+    private async Task CompleteJoinAsync()
+    {
+        try
+        {
+            await _settings.SetAsync(SettingKeys.BookSetupWizardCompleted, true)
+                .ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // HasEncryption suppresses the wizard on the next
+            // launch anyway; never strand a joined user here.
+            CrashLog.WriteCrash("BookSetupWizardViewModel.CompleteJoinAsync", ex);
+        }
+
+        Password = string.Empty;
+        PasswordConfirm = string.Empty;
+        ForgetAcknowledged = false;
+        ShowPassword = false;
+        Step = BookSetupWizardStep.Choose;
+        IsOpen = false;
+        ToastRequested?.Invoke(Localizer.GetString("Book.Wizard.Joined"));
+        Completed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -416,6 +566,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
             ForgetAcknowledged = false;
             RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
             ShowPassword = false;
+            Step = BookSetupWizardStep.Choose;
             IsOpen = false;
             var createdToast = Localizer.GetString("Book.Wizard.CreatedEncrypted");
             ToastRequested?.Invoke(
@@ -448,6 +599,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         ForgetAcknowledged = false;
         RememberUnlock = RememberUnlockDefaults.DefaultCheckedForNewBook;
         ShowPassword = false;
+        Step = BookSetupWizardStep.Choose;
         IsOpen = false;
     }
 
@@ -477,6 +629,13 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
 
     [RelayCommand]
     private void ToggleShowPassword() => ShowPassword = !ShowPassword;
+
+    partial void OnStepChanged(BookSetupWizardStep value)
+    {
+        OnPropertyChanged(nameof(IsChooseStep));
+        OnPropertyChanged(nameof(IsCreateStep));
+        OnPropertyChanged(nameof(IsJoinStep));
+    }
 
     partial void OnBookNameChanged(string value) => OnPropertyChanged(nameof(CoverMark));
 

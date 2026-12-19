@@ -156,6 +156,18 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     public event Action<string>? ToastRequested;
 
+    /// <summary>
+    /// Raised once a join has bound this device to the library
+    /// (diary key adopted, first round attempted). The first-run
+    /// wizard hosts this view-model and closes into the main
+    /// shell on this signal; the settings page ignores it.
+    /// A first round that merely deferred (backoff/rate limit)
+    /// still counts: the book exists locally and sync retries
+    /// on its own — stranding the user on the join page would
+    /// re-route them into a same-key merge instead.
+    /// </summary>
+    public event EventHandler? JoinCompleted;
+
     public ObservableCollection<SyncExpiredItemViewModel> ExpiredItems { get; } = [];
 
     /// <summary>Book exists but is locked. No-book first run is NOT locked — see HasNoBook.</summary>
@@ -447,6 +459,33 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
 
         OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary>
+    /// First-run wizard entry ("加入已有同步库"): land directly
+    /// on the WebDAV configure form, or resume an interrupted
+    /// join when a server is already configured (credentials in
+    /// custody, disclosure gate still applies). No local book
+    /// is created first — assessment routes a server library
+    /// straight to the diary-password join page, and an empty
+    /// server reports honestly on the status page.
+    /// </summary>
+    public async Task PrepareFirstRunJoinAsync()
+    {
+        await OnShownAsync().ConfigureAwait(true);
+        if (IsJoined)
+        {
+            JoinCompleted?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        if (IsConfigured)
+        {
+            await ResumeJoinAsync().ConfigureAwait(true);
+            return;
+        }
+
+        OpenConfigure();
     }
 
     /// <summary>Entry point when the page is shown.</summary>
@@ -891,6 +930,10 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             Page = SyncPage.Status;
             await RefreshStatusAsync().ConfigureAwait(true);
             await HandleResultAsync(_coordinator.LastResult).ConfigureAwait(true);
+            if (IsJoined)
+            {
+                JoinCompleted?.Invoke(this, EventArgs.Empty);
+            }
         }).ConfigureAwait(true);
     }
 
@@ -986,6 +1029,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             Page = SyncPage.Status;
             StatusMessage = OutcomeText(result);
             ToastRequested?.Invoke(StatusMessage);
+            JoinCompleted?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -997,6 +1041,23 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
 
         ErrorMessage = result is null ? string.Empty : OutcomeText(result);
+        if (IsJoined)
+        {
+            // Bound to the library but the first round deferred
+            // (backoff / rate limit / transient failure): the
+            // join itself is done, sync retries by itself. The
+            // master switch still turns on so accounting follows
+            // the single entry without another tap.
+            if (_unified is not null)
+            {
+                await _unified.OnDiaryJoinedAsync(
+                    _disclosureConfirmedInWizard
+                    || _unified.DisclosureAcknowledged).ConfigureAwait(true);
+                await RefreshStatusAsync().ConfigureAwait(true);
+            }
+
+            JoinCompleted?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private async Task HandleResultAsync(SyncResult? result)
