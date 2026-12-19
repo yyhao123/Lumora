@@ -541,6 +541,42 @@ public sealed class AccountingTests
     }
 
     [Fact]
+    public async Task Sync_DeviceDirectoriesHiddenAsFiles_StillConverges()
+    {
+        // Regression 2026-12-19: on 坚果云 the device directories
+        // listed as non-collections, so each device filtered the
+        // other out and reported a successful 0 up / 0 down
+        // round while the ledgers never met (PC ¥18, phone ¥10).
+        var server = new FakeWebDavServer { HideCollectionFlag = true, OmitGetETag = true };
+        var (sessionA, meta) = await NewSessionAsync();
+        var sessionB = await JoinSessionAsync(meta);
+        var serviceA = new AccountingService(new MemoryAccountingStore(), sessionA);
+        var serviceB = new AccountingService(new MemoryAccountingStore(), sessionB);
+        var engineA = new AccountingSyncEngine(server, serviceA);
+        var engineB = new AccountingSyncEngine(server, serviceB);
+        var analytics = new AccountingAnalyticsService();
+
+        await serviceA.LoadAsync();
+        await serviceA.SaveAsync(AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 1_800, note: "pc"));
+        await serviceB.LoadAsync();
+        await serviceB.SaveAsync(AccountingRecordKind.Transaction, null,
+            Tx(AccountingTxType.Expense, 1_000, note: "phone"));
+
+        var upA = await engineA.SyncAsync();
+        Assert.True(upA.UploadedBuckets > 0);
+        var downB = await engineB.SyncAsync();
+        Assert.True(downB.DownloadedBuckets > 0);
+        var downA = await engineA.SyncAsync();
+        Assert.True(downA.DownloadedBuckets > 0);
+
+        var snapshotA = await serviceA.LoadAsync();
+        var snapshotB = await serviceB.LoadAsync();
+        Assert.Equal(2_800, analytics.MonthSummary(snapshotA, "2026-12").ExpenseMinor);
+        Assert.Equal(2_800, analytics.MonthSummary(snapshotB, "2026-12").ExpenseMinor);
+    }
+
+    [Fact]
     public async Task Sync_SchemaGate_StopsAccountingLineOnly()
     {
         var server = new FakeWebDavServer();

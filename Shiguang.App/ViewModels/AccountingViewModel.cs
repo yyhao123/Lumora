@@ -1280,10 +1280,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             SyncStatusText = result is null
                 ? Localizer.GetString("Accounting.SyncNotConfigured")
                 : Localizer.GetFormatString(
-                    "Accounting.SyncDone",
-                    result.UploadedBuckets,
-                    result.DownloadedBuckets,
-                    result.UnresolvedConflicts);
+                      "Accounting.SyncDone",
+                      result.UploadedBuckets,
+                      result.DownloadedBuckets,
+                      result.UnresolvedConflicts)
+                  + (result.SkippedRemoteRecords > 0
+                      ? Localizer.GetFormatString(
+                          "Accounting.SyncSkipped", result.SkippedRemoteRecords)
+                      : string.Empty);
             await ReloadAsync();
         }
         catch (AccountingSyncSchemaException)

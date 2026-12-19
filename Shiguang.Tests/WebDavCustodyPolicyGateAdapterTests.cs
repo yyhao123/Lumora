@@ -493,6 +493,45 @@ public sealed class WebDavCustodyPolicyGateAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task Adapter_CollectionHrefWithoutTrailingSlash_StillCollection()
+    {
+        // Regression 2026-12-19: collection detection relied on
+        // the href trailing slash alone; a server that omits it
+        // made accounting device directories look like files and
+        // dual-device ledger sync silently downloaded nothing.
+        // DAV:resourcetype is the authoritative signal.
+        const string xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <d:multistatus xmlns:d="DAV:">
+              <d:response>
+                <d:href>/dav/shiguang-sync/accounting/v1/devices/</d:href>
+                <d:propstat><d:prop>
+                  <d:resourcetype><d:collection/></d:resourcetype>
+                </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+              </d:response>
+              <d:response>
+                <d:href>/dav/shiguang-sync/accounting/v1/devices/0123456789abcdef0123456789abcdef</d:href>
+                <d:propstat><d:prop>
+                  <d:resourcetype><d:collection/></d:resourcetype>
+                </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+              </d:response>
+            </d:multistatus>
+            """;
+        var handler = new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.MultiStatus)
+        {
+            Content = new StringContent(xml, Encoding.UTF8, "application/xml"),
+        });
+        using var adapter = new WebDavClientAdapter(
+            Credentials, gate: new WebDavRequestGate(), handlerOverride: handler);
+
+        var children = await adapter.ListAsync("shiguang-sync/accounting/v1/devices");
+
+        var child = Assert.Single(children);
+        Assert.Equal("0123456789abcdef0123456789abcdef", child.Name);
+        Assert.True(child.IsCollection);
+    }
+
+    [Fact]
     public async Task Adapter_SubpathBase_JoinsLayoutWithoutDoubleSlash()
     {
         // 坚果云 shape: endpoint points INTO a user folder

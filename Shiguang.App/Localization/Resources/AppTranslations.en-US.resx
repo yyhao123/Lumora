@@ -3979,4 +3979,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="VaultSync.Status.VerifyNeeded" xml:space="preserve">
     <value>Sync is on. Verify your master password and the vault will join sync.</value>
   </data>
+  <data name="Accounting.SyncSkipped" xml:space="preserve">
+    <value>{0} remote records could not be read and were skipped; the next sync will retry.</value>
+  </data>
 </root>

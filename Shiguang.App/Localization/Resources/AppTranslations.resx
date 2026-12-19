@@ -3979,4 +3979,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="VaultSync.Status.VerifyNeeded" xml:space="preserve">
     <value>同步已开启。输入主密码验证身份后，保险库将加入同步。</value>
   </data>
+  <data name="Accounting.SyncSkipped" xml:space="preserve">
+    <value>有 {0} 条远端记录无法读取，已跳过，下次同步会重试。</value>
+  </data>
 </root>

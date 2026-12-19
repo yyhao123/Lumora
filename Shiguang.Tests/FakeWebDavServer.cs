@@ -43,6 +43,15 @@ internal sealed class FakeWebDavServer : IWebDavClient
     /// </summary>
     public bool ReadOnlyRoot { get; set; }
 
+    /// <summary>
+    /// PROPFIND listings report every child as a non-collection
+    /// (collection hrefs without trailing slash and no readable
+    /// resourcetype — the shape that hid accounting device
+    /// directories on 坚果云， 2026-12-19). Internal structure is
+    /// unaffected; only the listing flag lies.
+    /// </summary>
+    public bool HideCollectionFlag { get; set; }
+
     /// <summary>Pre-creates a collection, as if the user made it in the drive UI.</summary>
     public void SeedCollection(string path)
     {
@@ -185,7 +194,7 @@ internal sealed class FakeWebDavServer : IWebDavClient
                            && !HiddenFromListing.Contains(pair.Key))
             .Select(pair => new WebDavResourceEntry(
                 pair.Key[prefix.Length..],
-                pair.Value.IsCollection,
+                pair.Value.IsCollection && !HideCollectionFlag,
                 OmitAllETags ? null : pair.Value.ETag,
                 pair.Value.IsCollection ? null : pair.Value.Content.Length))
             .ToList();
