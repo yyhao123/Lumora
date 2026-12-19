@@ -373,6 +373,10 @@ internal sealed class FakeDocumentService : IEditorDocumentService
     {
         return editorHtml;
     }
+
+    public string ToDisplayMarkdown(string storedMarkdown) => storedMarkdown;
+
+    public string FromDisplayMarkdown(string displayMarkdown) => displayMarkdown;
 }
 
 internal sealed class FakeAttachmentStorageService : IAttachmentStorageService

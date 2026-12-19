@@ -162,9 +162,20 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     {
         if (IsMarkdownMode)
         {
-            MarkdownSource = source;
+            // The wysiwyg surface holds display form (attachment
+            // images as data URIs); the stored source keeps the
+            // relative attachments/… reference.
+            MarkdownSource = _documentService.FromDisplayMarkdown(source);
         }
     }
+
+    /// <summary>
+    /// The Markdown source in the form the wysiwyg surface must
+    /// receive: stored attachment image references resolved to
+    /// data URIs (a WebView page cannot resolve the relative
+    /// stored path, so synced images rendered broken).
+    /// </summary>
+    public string DisplayMarkdownSource => _documentService.ToDisplayMarkdown(MarkdownSource);
 
     /// <summary>
     /// True while the open entry is a legacy rich-text entry not
@@ -702,6 +713,27 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         var attachments = await _attachmentRepository.ListByEntryAsync(_entry.Id, cancellationToken);
         var match = attachments.FirstOrDefault(attachment =>
             attachment.LocalPath.Replace('\\', '/').EndsWith(normalized, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+        {
+            // Entries synced before the landing-name alignment hold
+            // the file under a fresh random stored name; match the
+            // single row sharing the referenced {base}_…{ext} shape.
+            var referencedName = normalized[(normalized.LastIndexOf('/') + 1)..];
+            var extension = Path.GetExtension(referencedName);
+            var stem = extension.Length > 0 ? referencedName[..^extension.Length] : referencedName;
+            var underscore = stem.LastIndexOf('_');
+            if (underscore > 0)
+            {
+                var baseName = stem[..underscore];
+                var candidates = attachments.Where(attachment =>
+                {
+                    var name = Path.GetFileName(attachment.LocalPath);
+                    return name.StartsWith(baseName + "_", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase);
+                }).ToList();
+                match = candidates.Count == 1 ? candidates[0] : null;
+            }
+        }
         return match is not null
             && await _fileOpenService.OpenFileAsync(match.LocalPath, match.ContentType, cancellationToken);
     }
@@ -794,7 +826,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private void RefreshMarkdownPreview()
     {
         MarkdownPreviewFragment = IsMarkdownMode && _markdownRenderer is not null
-            ? _markdownRenderer.RenderPreview(MarkdownSource)
+            ? _markdownRenderer.RenderPreview(_documentService.ToDisplayMarkdown(MarkdownSource))
             : string.Empty;
     }
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.Attachments;
 using Shiguang.Core.DiaryEncryption;
@@ -36,7 +37,7 @@ namespace Shiguang.Infrastructure.Data;
 /// object whose cheap metadata fingerprint is unchanged
 /// keeps its journal/baseline hash without decrypting.
 /// </summary>
-public sealed class SqliteSyncStore : ISyncLocalStore
+public sealed partial class SqliteSyncStore : ISyncLocalStore
 {
     private const int BaselineBatchSize = 50;
 
@@ -362,7 +363,8 @@ public sealed class SqliteSyncStore : ISyncLocalStore
         {
             command.CommandText = """
                 SELECT Id, FileName, LocalPath, ContentType, Kind, SizeBytes, ContentHash
-                FROM DiaryAttachments WHERE DiaryEntryId = $id;
+                FROM DiaryAttachments WHERE DiaryEntryId = $id
+                ORDER BY CreatedAt, Id;
                 """;
             command.Parameters.AddWithValue("$id", entryId.ToString());
             await using var reader = await command.ExecuteReaderAsync(cancellationToken)
@@ -1184,7 +1186,7 @@ public sealed class SqliteSyncStore : ISyncLocalStore
                 await ApplyEntryAsync(connection, descriptor,
                     versionFileBytes ?? throw new InvalidOperationException(
                         "Entry pull without version-file bytes."),
-                    attachmentBlobs, stateOverride, cancellationToken).ConfigureAwait(false);
+                    attachmentBlobs, session, stateOverride, cancellationToken).ConfigureAwait(false);
                 break;
             case SyncObjectType.Template:
                 await ApplyTemplateAsync(connection, descriptor,
@@ -1213,6 +1215,7 @@ public sealed class SqliteSyncStore : ISyncLocalStore
     private async Task ApplyEntryAsync(
         SqliteConnection connection, SyncObjectDescriptor descriptor, byte[] bytes,
         IReadOnlyDictionary<string, byte[]> blobs,
+        IDiaryEncryptionSession session,
         (string? Baseline, string? Parent)? stateOverride,
         CancellationToken cancellationToken)
     {
@@ -1248,10 +1251,61 @@ public sealed class SqliteSyncStore : ISyncLocalStore
             }
         }
 
+        // The body references attachments by their stored relative
+        // path (attachments/<entry>/<base>_<guid><ext>), but the
+        // payload ref carries only the display name. Landing the
+        // blob under a fresh random name (the old behaviour) left
+        // every reference dangling on the receiving device: bytes
+        // present, image broken. Recover the referenced names from
+        // the decrypted body and land each blob at the exact path
+        // the body points at, matched by the {base}_…{ext} shape
+        // in body order.
+        var referencedNames = new List<string>();
+        try
+        {
+            var plaintext = session.DecryptContent(entryId, payload.ContentEnvelope);
+            foreach (Match match in AttachmentReferenceRegex().Matches(plaintext))
+            {
+                var name = Path.GetFileName(match.Groups["path"].Value);
+                if (name.Length > 0 && !referencedNames.Contains(name))
+                {
+                    referencedNames.Add(name);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException
+                                       or FormatException)
+        {
+            // Alignment is best-effort; the engine already verified
+            // this payload before apply.
+        }
+
+        string? TakeReferencedName(string displayName)
+        {
+            var extension = Path.GetExtension(displayName);
+            var baseName = extension.Length > 0
+                ? displayName[..^extension.Length]
+                : displayName;
+            for (var i = 0; i < referencedNames.Count; i++)
+            {
+                var candidate = referencedNames[i];
+                if (string.Equals(candidate, displayName, StringComparison.OrdinalIgnoreCase)
+                    || (candidate.StartsWith(baseName + "_", StringComparison.OrdinalIgnoreCase)
+                        && candidate.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+                {
+                    referencedNames.RemoveAt(i);
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
         var unmatched = existingRows.ToList();
         var planned = new List<(Guid RowId, string LocalPath, SyncAttachmentRef Ref, bool IsNew)>();
         foreach (var attachment in payload.Attachments)
         {
+            var referencedName = TakeReferencedName(attachment.FileName);
             var matchIndex = unmatched.FindIndex(row =>
                 string.Equals(row.Hash, attachment.ContentHash, StringComparison.Ordinal)
                 && string.Equals(row.FileName, attachment.FileName, StringComparison.Ordinal));
@@ -1259,15 +1313,24 @@ public sealed class SqliteSyncStore : ISyncLocalStore
             {
                 var row = unmatched[matchIndex];
                 unmatched.RemoveAt(matchIndex);
-                planned.Add((row.Id, row.LocalPath, attachment, false));
-                // Restore a locally-missing file from the blob.
-                if (!File.Exists(row.LocalPath)
+                var alignedPath = referencedName is null
+                    ? row.LocalPath
+                    : Path.Combine(AttachmentsRoot, entryId.ToString("N"), referencedName);
+                planned.Add((row.Id, alignedPath, attachment, false));
+                // Restore a locally-missing file from the blob, at
+                // the path the body references.
+                if (!File.Exists(alignedPath)
                     && attachment.ContentHash is not null
                     && blobs.TryGetValue(attachment.ContentHash, out var blob))
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(row.LocalPath)!);
-                    await File.WriteAllBytesAsync(row.LocalPath, blob, cancellationToken)
+                    Directory.CreateDirectory(Path.GetDirectoryName(alignedPath)!);
+                    await File.WriteAllBytesAsync(alignedPath, blob, cancellationToken)
                         .ConfigureAwait(false);
+                }
+                else if (!File.Exists(alignedPath) && File.Exists(row.LocalPath))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(alignedPath)!);
+                    File.Copy(row.LocalPath, alignedPath);
                 }
             }
             else
@@ -1277,7 +1340,7 @@ public sealed class SqliteSyncStore : ISyncLocalStore
                 var displayName = AttachmentFileName.Sanitize(attachment.FileName);
                 var extension = Path.GetExtension(displayName);
                 var baseName = extension.Length > 0 ? displayName[..^extension.Length] : displayName;
-                var storedName = $"{baseName}_{Guid.NewGuid():N}{extension}";
+                var storedName = referencedName ?? $"{baseName}_{Guid.NewGuid():N}{extension}";
                 var localPath = Path.Combine(folder, storedName);
                 if (attachment.ContentHash is not null
                     && blobs.TryGetValue(attachment.ContentHash, out var blob))
@@ -1405,15 +1468,15 @@ public sealed class SqliteSyncStore : ISyncLocalStore
                   """
                 : """
                   UPDATE DiaryAttachments SET
-                      FileName = $fileName, ContentType = $contentType, Kind = $kind,
-                      SizeBytes = $sizeBytes, ContentHash = $contentHash
+                      FileName = $fileName, LocalPath = $localPath, ContentType = $contentType,
+                      Kind = $kind, SizeBytes = $sizeBytes, ContentHash = $contentHash
                   WHERE Id = $id;
                   """;
             command.Parameters.AddWithValue("$id", rowId.ToString());
+            command.Parameters.AddWithValue("$localPath", localPath);
             if (isNew)
             {
                 command.Parameters.AddWithValue("$entryId", entryId.ToString());
-                command.Parameters.AddWithValue("$localPath", localPath);
                 command.Parameters.AddWithValue("$createdAt", DateTimeOffset.UtcNow.ToString("O"));
             }
 
@@ -2407,4 +2470,7 @@ public sealed class SqliteSyncStore : ISyncLocalStore
             // Best-effort cleanup.
         }
     }
+
+    [GeneratedRegex(@"\]\((?<path>attachments/[^)\s]+)\)", RegexOptions.IgnoreCase)]
+    private static partial Regex AttachmentReferenceRegex();
 }

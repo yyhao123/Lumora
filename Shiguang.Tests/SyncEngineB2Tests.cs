@@ -306,6 +306,50 @@ public sealed class SyncEngineB2Tests
     }
 
     [Fact]
+    public async Task AttachmentImage_BodyReferenceResolvesOnReceivingDevice()
+    {
+        // Regression (2026-12-19): PC entry with an image synced to
+        // the phone, entry visible, image broken. The blob landed
+        // under a fresh random stored name while the body kept
+        // referencing the source device's stored path.
+        var server = new FakeWebDavServer();
+        var (a, b) = await CreatePairAsync(server);
+        using var _a = a;
+        using var _b = b;
+
+        var entry = await a.WriteEntryAsync("带图", "占位");
+        var storedName = $"photo_{Guid.NewGuid():N}.png";
+        var relative = $"attachments/{entry.Id:N}/{storedName}";
+        entry.Content = $"正文\n\n![image]({relative})";
+        await a.Diary.SaveAsync(entry);
+
+        var folder = Path.Combine(a.DirectoryPath, "attachments", entry.Id.ToString("N"));
+        Directory.CreateDirectory(folder);
+        var sourcePath = Path.Combine(folder, storedName);
+        await File.WriteAllBytesAsync(sourcePath, [9, 8, 7, 6]);
+        await a.Attachments.SaveAsync(new DiaryAttachment
+        {
+            DiaryEntryId = entry.Id,
+            FileName = "photo.png",
+            LocalPath = sourcePath,
+            ContentType = "image/png",
+            Kind = "image",
+            SizeBytes = 4,
+        });
+
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+        Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
+
+        var bEntry = Assert.Single(await b.Diary.ListAsync());
+        Assert.Contains(relative, bEntry.Content);
+        var landed = Path.Combine(b.DirectoryPath, "attachments", entry.Id.ToString("N"), storedName);
+        Assert.True(File.Exists(landed), "blob must land at the path the body references");
+        Assert.Equal(new byte[] { 9, 8, 7, 6 }, await File.ReadAllBytesAsync(landed));
+        var bAttachment = Assert.Single(await b.Attachments.ListByEntryAsync(entry.Id));
+        Assert.Equal(landed, bAttachment.LocalPath);
+    }
+
+    [Fact]
     public async Task WritePaths_SoftDeleteRestoreAttachmentRenameDeleteCategoryRename_Sync()
     {
         var server = new FakeWebDavServer();

@@ -175,7 +175,10 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
     public Task InsertTextAsync(string text) => ExecuteScriptAsync(VditorScript.InsertValue(text));
 
     public Task InsertImageAsync(EditorImageInsertResult result) =>
-        ExecuteScriptAsync(VditorScript.InsertValue($"![image]({result.StoredSource})"));
+        // Display form (data URI): the page cannot resolve the
+        // stored relative path. The pull path maps it back to
+        // result.StoredSource by byte identity before saving.
+        ExecuteScriptAsync(VditorScript.InsertValue($"![image]({result.DisplaySource})"));
 
     public Task InsertAttachmentAsync(EditorAttachmentInsertResult result) =>
         ExecuteScriptAsync(VditorScript.InsertValue(DocumentSurfaceText.AttachmentMarkdown(result)));
@@ -382,7 +385,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                 _sync.BeginApply();
                 try
                 {
-                    var source = viewModel.MarkdownSource;
+                    var source = viewModel.DisplayMarkdownSource;
                     if (OperatingSystem.IsWindows())
                     {
                         // Recover pasted Mermaid in the editor without dirtying the saved entry.

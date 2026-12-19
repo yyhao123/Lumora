@@ -231,6 +231,41 @@ public sealed class AttachmentFeatureTests
     }
 
     [Fact]
+    public void DisplayMarkdown_ResolvesStoredImageAndRoundTrips()
+    {
+        var databasePath = NewDatabasePath();
+        var dataDirectory = Path.GetDirectoryName(databasePath)!;
+        var entryFolder = Path.Combine(dataDirectory, "attachments", "abc123");
+        Directory.CreateDirectory(entryFolder);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(entryFolder, "photo_deadbeef.png"), png);
+
+        var service = new EditorDocumentService(new StorageOptions(databasePath));
+        var stored = "正文\n\n![image](attachments/abc123/photo_deadbeef.png)";
+        var display = service.ToDisplayMarkdown(stored);
+        Assert.Contains("![image](data:image/png;base64,", display);
+        Assert.Equal(stored, service.FromDisplayMarkdown(display));
+    }
+
+    [Fact]
+    public void DisplayMarkdown_RenamedSyncedFileStillResolves()
+    {
+        // Entries synced before the landing-name alignment hold the
+        // file under a different random stored name than the body
+        // references; a single same-shape candidate still resolves.
+        var databasePath = NewDatabasePath();
+        var dataDirectory = Path.GetDirectoryName(databasePath)!;
+        var entryFolder = Path.Combine(dataDirectory, "attachments", "abc123");
+        Directory.CreateDirectory(entryFolder);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(entryFolder, "photo_cafef00d.png"), png);
+
+        var service = new EditorDocumentService(new StorageOptions(databasePath));
+        var display = service.ToDisplayMarkdown("![image](attachments/abc123/photo_deadbeef.png)");
+        Assert.Contains("data:image/png;base64,", display);
+    }
+
+    [Fact]
     public void Pipelines_DoNotCountTheCardAsBodyText()
     {
         // ToPlainText does not trim (existing contract); what matters
