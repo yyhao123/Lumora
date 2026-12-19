@@ -656,6 +656,12 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     }
 
     [RelayCommand]
+    private void Format(string? command)
+    {
+        if (!string.IsNullOrEmpty(command)) DiaryEditor.RequestEditorCommand(command);
+    }
+
+    [RelayCommand]
     private void InsertDivider()
     {
         DiaryEditor.RequestEditorCommand(EditorCommands.Divider);

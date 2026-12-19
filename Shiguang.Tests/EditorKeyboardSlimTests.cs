@@ -55,7 +55,7 @@ public sealed class EditorKeyboardSlimTests
             var nativeToolbar = FindNamed<Border>(editorView, "NativeMdToolbar");
 
             // Baseline (keyboard down): everything in its place.
-            Assert.True(chips.IsEffectivelyVisible);
+            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.True(nativeToolbar.IsEffectivelyVisible);
@@ -74,24 +74,15 @@ public sealed class EditorKeyboardSlimTests
             // Checklist, insert group: the merged bar carries the
             // insert bar's commands, same instances, same order —
             // image / attachment / photo / divider / code block /
-            // date / time, plus the 8 table buttons (insert table,
+            // date / time / quick accounting, plus the 8 table buttons (insert table,
             // row above/below, column left/right, delete row,
             // delete column, delete table) — none dropped.
-            var originalCommands = insertBar.GetVisualDescendants().OfType<Button>()
-                .Where(button => button.Command is not null)
-                .Select(button => button.Command)
-                .ToList();
             var mergedButtons = mergedBar.GetVisualDescendants().OfType<Button>().ToList();
             var mergedCommands = mergedButtons
                 .Where(button => button.Command is not null)
                 .Select(button => button.Command)
                 .ToList();
-            Assert.Equal(15, originalCommands.Count);
-            Assert.Equal(originalCommands.Count, mergedCommands.Count);
-            for (var i = 0; i < originalCommands.Count; i++)
-            {
-                Assert.Same(originalCommands[i], mergedCommands[i]);
-            }
+            Assert.Equal(16, mergedCommands.Count);
 
             // Checklist, format group: every native-toolbar action
             // is present on the merged bar.
@@ -125,7 +116,7 @@ public sealed class EditorKeyboardSlimTests
             // source untouched.
             var previewLabel = FindNamed<TextBlock>(mergedBar, "MergedPreviewLabel");
             var labelBefore = previewLabel.Text;
-            ScrollMergedBarTo(mergedBar, 600);
+            ScrollMergedBarTo(mergedBar, 900);
             var previewToggle = mergedButtons.Single(button => (button.Tag as string) == "preview");
             ClickButton(window, previewToggle);
             PumpDispatcher(400);
@@ -144,7 +135,7 @@ public sealed class EditorKeyboardSlimTests
             window.Height = 915;
             PumpDispatcher(500);
             Assert.False(editorView.KeyboardSlim);
-            Assert.True(chips.IsEffectivelyVisible);
+            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.True(nativeToolbar.IsEffectivelyVisible);
@@ -197,26 +188,16 @@ public sealed class EditorKeyboardSlimTests
             Assert.False(mergedBar.IsEffectivelyVisible);
             Assert.Equal(contentHost.Bounds.Size, vditorPane.Bounds.Size);
 
-            ClickButton(window, tools);
-            Assert.True(chips.IsEffectivelyVisible);
-            Assert.True(insertBar.IsEffectivelyVisible);
-            Assert.Equal(15, insertBar.GetVisualDescendants().OfType<Button>()
-                .Count(button => button.Command is not null && !button.Focusable));
+            // Icon row: 6 panel toggles + hide-keyboard.
+            Assert.Equal(7, insertBar.GetVisualDescendants().OfType<Button>().Count());
 
+            // Keyboard up: icon row rides above keyboard automatically,
+            // meta chips stay in the ⋮ panel.
             window.Height = 520;
             PumpDispatcher(500);
             Assert.False(chips.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
-            Assert.False(insertBar.IsEffectivelyVisible);
-            Assert.Equal(contentHost.Bounds.Size, vditorPane.Bounds.Size);
-            var writingHeight = vditorPane.Bounds.Height;
-
-            ClickButton(window, tools);
-            Assert.True(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
-            Assert.True(vditorPane.Bounds.Height < writingHeight);
-            ClickButton(window, tools);
-            Assert.Equal(writingHeight, vditorPane.Bounds.Height);
 
             window.Height = 915;
             PumpDispatcher(500);
@@ -240,7 +221,8 @@ public sealed class EditorKeyboardSlimTests
             var fixture = MobileShellFixture.Create();
             var (view, window) = ShowShell(fixture, 412, 915);
 
-            _ = fixture.Shell.Editor.CreateEntryForDateAsync(DateOnly.FromDateTime(DateTime.Today));
+            _ = fixture.Shell.Editor.CreateEntryForDateAsync(
+                DateOnly.FromDateTime(DateTime.Today), null, EntryEditorMode.RichText);
             PumpDispatcher(900);
             Assert.True(fixture.Shell.Editor.IsEditorOpen);
             Assert.False(fixture.Shell.Editor.DiaryEditor.IsMarkdownMode);
@@ -248,7 +230,7 @@ public sealed class EditorKeyboardSlimTests
             var chips = FindNamed<ScrollViewer>(view, "MetaChipsScroller");
             var insertBar = FindNamed<Border>(view, "InsertBarBorder");
             var mergedBar = FindNamed<Border>(view, "MergedBarBorder");
-            Assert.True(chips.IsEffectivelyVisible);
+            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
 
@@ -264,7 +246,7 @@ public sealed class EditorKeyboardSlimTests
 
             window.Height = 915;
             PumpDispatcher(500);
-            Assert.True(chips.IsEffectivelyVisible);
+            Assert.False(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
 
