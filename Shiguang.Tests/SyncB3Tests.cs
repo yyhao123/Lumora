@@ -594,14 +594,16 @@ public sealed class SyncB3Tests
         await b.Coordinator.NotifyForegroundAsync();
         Assert.Equal(requests, server.RequestCount);
 
-        // App-open deferred by the push interval retries on
-        // its own at the eligible time and pulls the next edit.
+        // A debounced round deferred by the push interval
+        // retries on its own at the eligible time and pulls
+        // the next edit (app-open itself now crosses the
+        // interval, so it can no longer be the deferred one).
         await a.WriteEntryAsync("又一篇", "<p>三</p>");
         await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
         await b.Store.SetMetaAsync(
             "lastPushAtUtc",
-            DateTimeOffset.UtcNow.AddSeconds(-118).ToString("O"));
-        var deferred = await b.Coordinator.SyncNowAsync(SyncTrigger.AppOpen);
+            DateTimeOffset.UtcNow.AddSeconds(-28).ToString("O"));
+        var deferred = await b.Coordinator.SyncNowAsync(SyncTrigger.DebouncedEdit);
         Assert.Equal(SyncOutcome.Deferred, deferred!.Outcome);
         Assert.Equal(2, (await b.Diary.ListAsync()).Count);
         for (var i = 0; i < 100 && (await b.Diary.ListAsync()).Count < 3; i++)

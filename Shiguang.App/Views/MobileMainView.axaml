@@ -253,7 +253,7 @@
       <Setter Property="Padding" Value="4,4" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- Blue top bar icon buttons (tag / search / more). -->
+    <!-- Blue top bar icon buttons (sync / tag / search / more). -->
     <Style Selector="Button.top-icon">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -262,6 +262,35 @@
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Sync button, first in the right-hand top-bar icon group
+         （同步 / 标签 / 搜索 / ⋮, scheme A 2026-12-19): a double-arc
+         symbol redrawn to the tag/search icons' optical size
+         (22px box, 1.8 stroke, ~16-unit geometry bounds) so the
+         group reads as one set. States: synced = regular white
+         like its neighbours; pending = amber stroke plus the
+         count badge (99+ cap in SyncButtonPolicy); syncing =
+         spinning, tap disabled via CanTap. Arcs are cubic
+         Beziers — arc (A) commands deform in Avalonia icon
+         paths (2026-12-18 tab-icon lesson). -->
+    <Style Selector="Path.sync-refresh-icon">
+      <Setter Property="Stroke" Value="White" />
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    </Style>
+    <Style Selector="Path.sync-refresh-icon.pending">
+      <Setter Property="Stroke" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Path.sync-refresh-icon.syncing">
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="INFINITE">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
     </Style>
     <!-- Month rows on the 目录 page. -->
     <Style Selector="Button.archive-row">
@@ -460,7 +489,46 @@
             <StackPanel Grid.Column="2"
                         Orientation="Horizontal"
                         VerticalAlignment="Center">
-              <Button Classes="top-icon"
+              <Button x:Name="SyncNowButton"
+                      Classes="top-icon"
+                      Command="{Binding SyncButton.TapCommand}"
+                      IsEnabled="{Binding SyncButton.CanTap}"
+                      ToolTip.Tip="{localize:Loc Sync.Status.SyncNow}">
+                <Grid Width="42" Height="42">
+                  <Path Classes="sync-refresh-icon"
+                        Classes.syncing="{Binding SyncButton.IsSyncing}"
+                        Classes.pending="{Binding SyncButton.HasPendingBadge}"
+                        Data="M4.08,12 C4.08,7.63 7.63,4.08 12,4.08 C15.34,4.17 16.93,4.96 17.93,6.49 L19.92,8.48 M19.92,4.08 L19.92,8.48 L15.52,8.48 M19.92,12 C19.92,16.37 16.37,19.92 12,19.92 C8.66,19.83 7.07,19.04 6.07,17.51 L4.08,15.52 M4.08,19.92 L4.08,15.52 L8.48,15.52"
+                        Width="22"
+                        Height="22"
+                        Stretch="Uniform"
+                        StrokeThickness="1.8"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <Path.RenderTransform>
+                      <RotateTransform />
+                    </Path.RenderTransform>
+                  </Path>
+                  <Border Background="{DynamicResource SgAccent}"
+                          CornerRadius="8"
+                          Padding="4,1"
+                          MinWidth="16"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Top"
+                          Margin="0,2,1,0"
+                          IsVisible="{Binding SyncButton.HasPendingBadge}">
+                    <TextBlock Text="{Binding SyncButton.PendingBadgeText}"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource SgOnAccent}"
+                               HorizontalAlignment="Center" />
+                  </Border>
+                </Grid>
+              </Button>
+              <Button x:Name="TagButton"
+                      Classes="top-icon"
                       Command="{Binding Diary.OpenTagSheetCommand}">
                 <Path Data="M4,4 L11,4 L20,13 L13,20 L4,11 Z"
                       Width="22"
@@ -470,7 +538,8 @@
                       StrokeThickness="1.8"
                       StrokeJoin="Round" />
               </Button>
-              <Button Classes="top-icon"
+              <Button x:Name="SearchButton"
+                      Classes="top-icon"
                       Command="{Binding ShowSearchTabCommand}">
                 <Path Data="M10.5,4 C14.09,4 17,6.91 17,10.5 C17,14.09 14.09,17 10.5,17 C6.91,17 4,14.09 4,10.5 C4,6.91 6.91,4 10.5,4 Z M15.5,15.5 L20.5,20.5"
                       Width="22"
@@ -480,7 +549,8 @@
                       StrokeThickness="1.8"
                       StrokeLineCap="Round" />
               </Button>
-              <Button Classes="top-icon"
+              <Button x:Name="MoreButton"
+                      Classes="top-icon"
                       Command="{Binding OpenMoreSheetCommand}">
                 <TextBlock Text="⋮"
                            FontSize="22"

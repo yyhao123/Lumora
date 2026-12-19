@@ -16,8 +16,8 @@ public sealed record SyncConfigureResult(
 /// Owns the WebDAV sync engine's lifecycle in the app (B3):
 /// builds the transport from custody credentials, runs the
 /// capability probe during configuration, and wires the
-/// triggers — app open/close, debounced edits (60 s quiet /
-/// 2 min interval, enforced by the engine), manual, and
+/// triggers — app open/close, debounced edits (5 s quiet /
+/// 30 s interval, enforced by the engine), manual, and
 /// unlock-resume (M14: manual lock pauses, unlock补一轮）.
 /// Sync runs only in an unlocked session and only when the
 /// user enabled it; there is no polling of the server (the
@@ -132,10 +132,12 @@ public sealed class SyncCoordinator : IDisposable
     /// There is no server polling, so without this a phone edit
     /// uploaded while the desktop sat open in the background
     /// stayed invisible until a manual sync or a restart
-    /// (2026-12-19 user report). Throttled to one round a
-    /// minute across all triggers so alt-tabbing cannot spend
-    /// the 坚果云 request budget; locked/disabled/uninitialized
-    /// is a no-op (unlock-resume and app-open cover those).
+    /// (2026-12-19 user report). Throttled to one round per
+    /// 20 s across all triggers so alt-tabbing cannot spend
+    /// the 坚果云 request budget, while switching back after
+    /// editing on the phone still pulls promptly;
+    /// locked/disabled/uninitialized is a no-op
+    /// (unlock-resume and app-open cover those).
     /// </summary>
     public async Task NotifyForegroundAsync(
         CancellationToken cancellationToken = default)
@@ -147,7 +149,7 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         if (_lastRoundStartedAt is { } last
-            && DateTimeOffset.UtcNow - last < TimeSpan.FromMinutes(1))
+            && DateTimeOffset.UtcNow - last < TimeSpan.FromSeconds(20))
         {
             return;
         }
@@ -687,9 +689,12 @@ public sealed class SyncCoordinator : IDisposable
 
     private void StartDebounceTimer()
     {
+        // 5 s tick: the engine's quiet period is 5 s, so a
+        // coarser tick would dominate the edit-to-sync latency
+        // (the tick itself is a local pending-count read only).
         _debounceTimer ??= new Timer(
             _ => _ = DebounceTickAsync(), null,
-            TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+            TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
     private async Task DebounceTickAsync()
@@ -702,8 +707,9 @@ public sealed class SyncCoordinator : IDisposable
             }
 
             // Local check only — no server polling. The engine
-            // applies the 60 s quiet / 2 min interval policy and
-            // defers when it is too early.
+            // applies the 5 s quiet / 30 s interval policy and
+            // defers when it is too early (the deferred result
+            // schedules its own retry at the eligible time).
             var pending = await _store.PendingCountAsync().ConfigureAwait(false);
             if (pending > 0)
             {

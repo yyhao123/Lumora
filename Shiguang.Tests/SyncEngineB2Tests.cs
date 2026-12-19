@@ -909,15 +909,25 @@ public sealed class SyncEngineB2Tests
     [Fact]
     public void DebouncePolicy_DoubleParameter()
     {
+        // Retuned 2026-12-19: 5 s quiet / 30 s interval (was
+        // 60 s / 2 min, which read as "sync is broken").
+        Assert.Equal(TimeSpan.FromSeconds(5), SyncDebouncePolicy.EditQuietPeriod);
+        Assert.Equal(TimeSpan.FromSeconds(30), SyncDebouncePolicy.MinimumPushInterval);
+
         var now = DateTimeOffset.UtcNow;
         var (allowed, next) = SyncDebouncePolicy.Evaluate(
-            SyncTrigger.DebouncedEdit, now, now.AddSeconds(-30), null, null);
+            SyncTrigger.DebouncedEdit, now, now.AddSeconds(-2), null, null);
         Assert.False(allowed);
-        Assert.Equal(now.AddSeconds(30), next);
+        Assert.Equal(now.AddSeconds(3), next);
+
+        (allowed, next) = SyncDebouncePolicy.Evaluate(
+            SyncTrigger.DebouncedEdit, now, now.AddSeconds(-6), now.AddSeconds(-10), null);
+        Assert.False(allowed); // minimum interval
+        Assert.Equal(now.AddSeconds(20), next);
 
         (allowed, _) = SyncDebouncePolicy.Evaluate(
-            SyncTrigger.DebouncedEdit, now, now.AddSeconds(-61), now.AddMinutes(-1), null);
-        Assert.False(allowed); // minimum interval
+            SyncTrigger.DebouncedEdit, now, now.AddSeconds(-6), now.AddSeconds(-31), null);
+        Assert.True(allowed); // quiet + interval both met
 
         (allowed, _) = SyncDebouncePolicy.Evaluate(
             SyncTrigger.Manual, now, now, now, null);
@@ -927,16 +937,19 @@ public sealed class SyncEngineB2Tests
             SyncTrigger.Manual, now, null, null, now.AddMinutes(5));
         Assert.False(allowed); // nothing crosses backoff
 
-        // Foreground pull crosses the push interval (the
-        // coordinator throttles it); app-open does not, which is
-        // why the coordinator schedules a deferred retry.
+        // Foreground and app-open pulls cross the push
+        // interval (the coordinator throttles foreground):
+        // opening the app must always pull the other device's
+        // edit, never defer it behind the last push.
         (allowed, _) = SyncDebouncePolicy.Evaluate(
             SyncTrigger.Foreground, now, null, now, null);
         Assert.True(allowed);
-        (allowed, next) = SyncDebouncePolicy.Evaluate(
+        (allowed, _) = SyncDebouncePolicy.Evaluate(
             SyncTrigger.AppOpen, now, null, now, null);
-        Assert.False(allowed);
-        Assert.Equal(now.AddMinutes(2), next);
+        Assert.True(allowed);
+        (allowed, _) = SyncDebouncePolicy.Evaluate(
+            SyncTrigger.AppOpen, now, null, null, now.AddMinutes(5));
+        Assert.False(allowed); // backoff still binds app-open
     }
 
     [Fact]

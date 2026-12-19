@@ -2836,6 +2836,24 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Status.Pending" xml:space="preserve">
     <value>待同步 {0} 项</value>
   </data>
+  <data name="Sync.Status.PendingHeadline" xml:space="preserve">
+    <value>待同步</value>
+  </data>
+  <data name="Sync.Status.BackoffHeadline" xml:space="preserve">
+    <value>退避等待</value>
+  </data>
+  <data name="Sync.Status.PendingAutoInSeconds" xml:space="preserve">
+    <value>待同步 {0} 项，约 {1} 秒后自动同步，或点「立即同步」。</value>
+  </data>
+  <data name="Sync.Status.PendingAutoSoon" xml:space="preserve">
+    <value>待同步 {0} 项，即将自动同步，或点「立即同步」。</value>
+  </data>
+  <data name="Sync.Status.PendingBackoff" xml:space="preserve">
+    <value>待同步 {0} 项，被服务端限流，约 {1} 分钟后自动继续；退避结束前手动同步也须等待。</value>
+  </data>
+  <data name="Sync.Status.SyncingPending" xml:space="preserve">
+    <value>待同步 {0} 项，正在同步…</value>
+  </data>
   <data name="Sync.Status.LastSync" xml:space="preserve">
     <value>上次同步 {0}</value>
   </data>
