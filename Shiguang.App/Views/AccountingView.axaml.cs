@@ -54,9 +54,6 @@ public partial class AccountingView : UserControl
         var wide = e.NewSize.Width >= 900;
         LeftPanel.IsVisible = wide;
         RightPanel.IsVisible = wide;
-        // The sync toggle lives in the left panel; on narrow shells
-        // the center-column strip carries it instead.
-        NarrowSyncPanel.IsVisible = !wide;
         BodyGrid.ColumnDefinitions = wide
             ? new ColumnDefinitions("220,*,300")
             : new ColumnDefinitions("0,*,0");

@@ -165,22 +165,6 @@
                     Command="{Binding SetBudgetCommand}" />
           </StackPanel>
 
-          <StackPanel Spacing="6">
-            <TextBlock Text="{localize:Loc Accounting.Sync}" FontWeight="SemiBold" Opacity="0.75" />
-            <TextBlock Text="{localize:Loc Accounting.SyncDisclosure}"
-                       TextWrapping="Wrap" Opacity="0.7" FontSize="12" />
-            <Button Content="{localize:Loc Accounting.SyncEnable}"
-                    Command="{Binding ToggleSyncCommand}"
-                    IsVisible="{Binding !IsSyncEnabled}" />
-            <Button Content="{localize:Loc Accounting.SyncDisable}"
-                    Command="{Binding ToggleSyncCommand}"
-                    IsVisible="{Binding IsSyncEnabled}" />
-            <Button Content="{localize:Loc Accounting.SyncNow}"
-                    Command="{Binding SyncNowCommand}"
-                    IsVisible="{Binding IsSyncEnabled}" />
-            <TextBlock Text="{Binding SyncStatusText}" TextWrapping="Wrap"
-                       FontSize="12" Opacity="0.8" />
-          </StackPanel>
         </StackPanel>
       </ScrollViewer>
 
@@ -212,27 +196,23 @@
                          IsVisible="{Binding HasBudget}" />
             <TextBlock Text="{Binding BudgetText}" FontSize="12.5" Opacity="0.8"
                        TextWrapping="Wrap" />
-            <!-- Narrow (mobile) sync entry: the left panel holding the
-                 sync toggle is collapsed below 900px, so without this
-                 strip a phone could never enable accounting sync. -->
-            <StackPanel x:Name="NarrowSyncPanel" Spacing="6">
-              <TextBlock Text="{localize:Loc Accounting.Sync}" FontWeight="SemiBold" Opacity="0.75" />
-              <TextBlock Text="{localize:Loc Accounting.SyncDisclosure}"
-                         TextWrapping="Wrap" Opacity="0.7" FontSize="12" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="{localize:Loc Accounting.SyncEnable}"
-                        Command="{Binding ToggleSyncCommand}"
-                        IsVisible="{Binding !IsSyncEnabled}" />
-                <Button Content="{localize:Loc Accounting.SyncDisable}"
-                        Command="{Binding ToggleSyncCommand}"
-                        IsVisible="{Binding IsSyncEnabled}" />
-                <Button Content="{localize:Loc Accounting.SyncNow}"
-                        Command="{Binding SyncNowCommand}"
-                        IsVisible="{Binding IsSyncEnabled}" />
-              </StackPanel>
+            <!-- Unified sync status + jump to the single sync center.
+                 Inside the summary card so it stays reachable at
+                 phone widths (the left column collapses there);
+                 accounting has no switch of its own. -->
+            <Grid x:Name="SyncStatusRow" ColumnDefinitions="*,Auto,Auto">
               <TextBlock Text="{Binding SyncStatusText}" TextWrapping="Wrap"
-                         FontSize="12" Opacity="0.8" />
-            </StackPanel>
+                         FontSize="12" Opacity="0.8" VerticalAlignment="Center" />
+              <Button x:Name="SyncNowButton" Grid.Column="1"
+                      Content="{localize:Loc Accounting.SyncNow}"
+                      Command="{Binding SyncNowCommand}"
+                      IsVisible="{Binding IsSyncEnabled}"
+                      Background="Transparent" Padding="8,4" FontSize="12" />
+              <Button x:Name="SyncCenterButton" Grid.Column="2"
+                      Content="{localize:Loc Sync.Unified.OpenCenter}"
+                      Command="{Binding OpenSyncCenterCommand}"
+                      Background="Transparent" Padding="8,4" FontSize="12" />
+            </Grid>
           </StackPanel>
         </Border>
 

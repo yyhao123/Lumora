@@ -410,9 +410,14 @@
                              FontSize="12" TextWrapping="Wrap"
                              Foreground="{DynamicResource SgDanger}" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="{localize:Loc VaultSync.Enable}"
+                    <Button Content="{localize:Loc VaultSync.VerifyJoin}"
                             Command="{Binding OpenEnableSyncCommand}"
-                            IsVisible="{Binding !SyncEnabled}"
+                            IsVisible="{Binding ShowVerifyJoinButton}"
+                            Background="{DynamicResource SgControlBackground}"
+                            Foreground="{DynamicResource SgTextPrimary}"
+                            CornerRadius="999" Padding="14,6" />
+                    <Button Content="{localize:Loc Sync.Unified.OpenCenter}"
+                            Command="{Binding OpenSyncCenterCommand}"
                             Background="{DynamicResource SgControlBackground}"
                             Foreground="{DynamicResource SgTextPrimary}"
                             CornerRadius="999" Padding="14,6" />
@@ -421,12 +426,6 @@
                             IsVisible="{Binding SyncEnabled}"
                             Background="{DynamicResource SgControlBackground}"
                             Foreground="{DynamicResource SgTextPrimary}"
-                            CornerRadius="999" Padding="14,6" />
-                    <Button Content="{localize:Loc VaultSync.Disable}"
-                            Command="{Binding DisableSyncCommand}"
-                            IsVisible="{Binding SyncEnabled}"
-                            Background="{DynamicResource SgControlBackground}"
-                            Foreground="{DynamicResource SgTextMuted}"
                             CornerRadius="999" Padding="14,6" />
                   </StackPanel>
 
@@ -438,15 +437,6 @@
                       <TextBlock Text="{localize:Loc VaultSync.EnableHint}"
                                  FontSize="12" TextWrapping="Wrap"
                                  Foreground="{DynamicResource SgTextPrimary}" />
-                      <ItemsControl ItemsSource="{Binding SyncDisclosureLines}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="x:String">
-                            <TextBlock Text="{Binding}" FontSize="12"
-                                       TextWrapping="Wrap" Margin="0,0,0,6"
-                                       Foreground="{DynamicResource SgTextMuted}" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
                       <Grid ColumnDefinitions="*,Auto">
                         <TextBox Text="{Binding EnableSyncPassword}"
                                  PasswordChar="●"

@@ -199,6 +199,24 @@
 
           <TextBlock Classes="sync-note"
                      Text="{localize:Loc Sync.PublishOrder.Note}" />
+          <!-- One switch, three lines -->
+          <Border Classes="sync-card">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="sync-body" Text="{Binding UnifiedSummaryText}" />
+              <TextBlock Classes="sync-note"
+                         Text="{localize:Loc Sync.Unified.ThirdLineHint}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding DisclosurePending}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="sync-body"
+                         Text="{localize:Loc Sync.Unified.DisclosurePending}" />
+              <Button Classes="sync-secondary"
+                      Content="{localize:Loc Sync.Unified.ReviewDisclosure}"
+                      Command="{Binding OpenDisclosureCommand}" />
+            </StackPanel>
+          </Border>
 
           <WrapPanel>
             <StackPanel Width="340" Margin="0,0,16,0" Spacing="8">
@@ -435,6 +453,32 @@
               <TextBlock FontWeight="SemiBold"
                          Text="{localize:Loc Sync.Disclosure.RisksTitle}" />
               <ItemsControl ItemsSource="{Binding RiskLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SyncDisclosureLine">
+                    <TextBlock Classes="sync-body" Margin="0,3" Text="{Binding Text}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-card">
+            <StackPanel Spacing="6">
+              <TextBlock FontWeight="SemiBold"
+                         Text="{localize:Loc Sync.Unified.Disclosure.AccountingTitle}" />
+              <ItemsControl ItemsSource="{Binding AccountingLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SyncDisclosureLine">
+                    <TextBlock Classes="sync-body" Margin="0,3" Text="{Binding Text}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Classes="sync-card">
+            <StackPanel Spacing="6">
+              <TextBlock FontWeight="SemiBold"
+                         Text="{localize:Loc Sync.Unified.Disclosure.ThirdTitle}" />
+              <ItemsControl ItemsSource="{Binding ThirdLineLines}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:SyncDisclosureLine">
                     <TextBlock Classes="sync-body" Margin="0,3" Text="{Binding Text}" />
