@@ -3895,4 +3895,34 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Window.Accounting" xml:space="preserve">
     <value>Shiguang Accounting</value>
   </data>
+  <data name="Search.DateAll" xml:space="preserve">
+    <value>All time</value>
+  </data>
+  <data name="Search.DateThisMonth" xml:space="preserve">
+    <value>This month</value>
+  </data>
+  <data name="Search.DateLast30" xml:space="preserve">
+    <value>Last 30 days</value>
+  </data>
+  <data name="Search.DateThisYear" xml:space="preserve">
+    <value>This year</value>
+  </data>
+  <data name="Search.ApplyFilter" xml:space="preserve">
+    <value>Apply filters</value>
+  </data>
+  <data name="Search.WillShowFormat" xml:space="preserve">
+    <value>{0} entries will show</value>
+  </data>
+  <data name="Search.DateRange" xml:space="preserve">
+    <value>Date</value>
+  </data>
+  <data name="Search.DayFormat" xml:space="preserve">
+    <value>dd</value>
+  </data>
+  <data name="Search.MonthFormat" xml:space="preserve">
+    <value>MM</value>
+  </data>
+  <data name="Search.YearFormat" xml:space="preserve">
+    <value>yyyy</value>
+  </data>
 </root>

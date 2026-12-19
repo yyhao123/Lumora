@@ -3895,4 +3895,34 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Window.Accounting" xml:space="preserve">
     <value>时光记账</value>
   </data>
+  <data name="Search.DateAll" xml:space="preserve">
+    <value>全部时间</value>
+  </data>
+  <data name="Search.DateThisMonth" xml:space="preserve">
+    <value>本月</value>
+  </data>
+  <data name="Search.DateLast30" xml:space="preserve">
+    <value>近30天</value>
+  </data>
+  <data name="Search.DateThisYear" xml:space="preserve">
+    <value>今年</value>
+  </data>
+  <data name="Search.ApplyFilter" xml:space="preserve">
+    <value>应用筛选</value>
+  </data>
+  <data name="Search.WillShowFormat" xml:space="preserve">
+    <value>将显示 {0} 篇</value>
+  </data>
+  <data name="Search.DateRange" xml:space="preserve">
+    <value>日期</value>
+  </data>
+  <data name="Search.DayFormat" xml:space="preserve">
+    <value>dd日</value>
+  </data>
+  <data name="Search.MonthFormat" xml:space="preserve">
+    <value>MM月</value>
+  </data>
+  <data name="Search.YearFormat" xml:space="preserve">
+    <value>yyyy年</value>
+  </data>
 </root>

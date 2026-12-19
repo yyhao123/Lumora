@@ -465,6 +465,23 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     public ObservableCollection<TagChoice> SearchTagOptions { get; } = [];
 
+    // Filter flyout chips (沈清和 redesign): category/mood single-select,
+    // tags multi-select. Rebuilt whenever the option lists refresh.
+    public ObservableCollection<FilterChipViewModel> CategoryFilterChips { get; } = [];
+
+    public ObservableCollection<FilterChipViewModel> TagFilterChips { get; } = [];
+
+    public ObservableCollection<FilterChipViewModel> MoodFilterChips { get; } = [];
+
+    public ObservableCollection<FilterChipViewModel> DatePresetChips { get; } = [];
+
+    private readonly HashSet<Guid> _selectedTagIds = [];
+
+    private string _selectedDatePreset = "all";
+
+    [ObservableProperty]
+    private string _filterPreviewText = string.Empty;
+
     public IReadOnlyList<EntryMetaOption> SearchMoodOptions { get; private set; } = [];
 
     /// <summary>View should move keyboard focus to the search box (View menu / Ctrl+F).</summary>
@@ -994,12 +1011,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             Keyword: SearchKeyword.Trim(),
             CategoryId: SelectedSearchCategory?.IsUncategorized == true ? null : SelectedSearchCategory?.CategoryId,
             UncategorizedOnly: SelectedSearchCategory?.IsUncategorized ?? false,
-            TagId: SelectedSearchTag?.TagId,
+            TagIds: _selectedTagIds.Count > 0 ? _selectedTagIds.ToList() : null,
             Mood: SelectedSearchMood?.Value,
             DateFrom: SearchFromDate is { } from ? DateOnly.FromDateTime(from.DateTime) : null,
             DateTo: SearchToDate is { } to ? DateOnly.FromDateTime(to.DateTime) : null);
 
-        var hasFilters = query.UncategorizedOnly || query.CategoryId is not null || query.TagId is not null
+        var hasFilters = query.UncategorizedOnly || query.CategoryId is not null || query.TagIds is { Count: > 0 }
             || query.Mood is not null || query.DateFrom is not null || query.DateTo is not null;
         if (query.Keyword.Length == 0 && !hasFilters)
         {
@@ -1175,9 +1192,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     public string CategoryFilterText => SelectedSearchCategory?.Name ?? string.Empty;
 
-    public bool HasTagFilter => SelectedSearchTag?.TagId is not null;
+    public bool HasTagFilter => _selectedTagIds.Count > 0;
 
-    public string TagFilterText => SelectedSearchTag?.Name ?? string.Empty;
+    public string TagFilterText => string.Join("、",
+        SearchTagOptions.Where(o => o.TagId is { } id && _selectedTagIds.Contains(id)).Select(o => o.Name));
 
     public bool HasMoodFilter => SelectedSearchMood?.Value is not null;
 
@@ -1197,6 +1215,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     public bool HasAnyFilter => HasCategoryFilter || HasTagFilter || HasMoodFilter || HasDateFilter;
 
+    /// <summary>Badge on the filter button: active condition count.</summary>
+    public int ActiveFilterCount =>
+        (HasCategoryFilter ? 1 : 0) + _selectedTagIds.Count
+        + (HasMoodFilter ? 1 : 0) + (HasDateFilter ? 1 : 0);
+
+    public bool HasActiveFilterBadge => ActiveFilterCount > 0;
+
+    public string ActiveFilterBadgeText => ActiveFilterCount.ToString();
+
     private void RefreshFilterChips()
     {
         OnPropertyChanged(nameof(HasCategoryFilter));
@@ -1208,6 +1235,165 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(HasDateFilter));
         OnPropertyChanged(nameof(DateFilterText));
         OnPropertyChanged(nameof(HasAnyFilter));
+        OnPropertyChanged(nameof(ActiveFilterCount));
+        OnPropertyChanged(nameof(HasActiveFilterBadge));
+        OnPropertyChanged(nameof(ActiveFilterBadgeText));
+        SyncFilterChipStates();
+        _ = UpdateFilterPreviewAsync();
+    }
+
+    private void SyncFilterChipStates()
+    {
+        foreach (var chip in CategoryFilterChips)
+        {
+            chip.IsSelected = Equals(chip.Choice, SelectedSearchCategory);
+        }
+
+        foreach (var chip in TagFilterChips)
+        {
+            chip.IsSelected = chip.Choice is TagChoice { TagId: { } id }
+                ? _selectedTagIds.Contains(id)
+                : _selectedTagIds.Count == 0;
+        }
+
+        foreach (var chip in MoodFilterChips)
+        {
+            chip.IsSelected = Equals(chip.Choice, SelectedSearchMood);
+        }
+
+        foreach (var chip in DatePresetChips)
+        {
+            chip.IsSelected = chip.Choice is string preset && preset == _selectedDatePreset;
+        }
+    }
+
+    private void RebuildFilterChips()
+    {
+        CategoryFilterChips.Clear();
+        foreach (var option in SearchCategoryOptions)
+        {
+            CategoryFilterChips.Add(new FilterChipViewModel(option, option.Name));
+        }
+
+        TagFilterChips.Clear();
+        foreach (var option in SearchTagOptions)
+        {
+            TagFilterChips.Add(new FilterChipViewModel(option, option.Name));
+        }
+
+        MoodFilterChips.Clear();
+        foreach (var option in SearchMoodOptions)
+        {
+            MoodFilterChips.Add(new FilterChipViewModel(option, option.Display));
+        }
+
+        if (DatePresetChips.Count == 0)
+        {
+            DatePresetChips.Add(new FilterChipViewModel("all", Localizer.GetString("Search.DateAll")));
+            DatePresetChips.Add(new FilterChipViewModel("month", Localizer.GetString("Search.DateThisMonth")));
+            DatePresetChips.Add(new FilterChipViewModel("30d", Localizer.GetString("Search.DateLast30")));
+            DatePresetChips.Add(new FilterChipViewModel("year", Localizer.GetString("Search.DateThisYear")));
+        }
+
+        SyncFilterChipStates();
+    }
+
+    [RelayCommand]
+    private void SelectCategoryChip(FilterChipViewModel? chip)
+    {
+        if (chip is not null)
+        {
+            SelectedSearchCategory = chip.Choice as CategoryChoice;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleTagChip(FilterChipViewModel? chip)
+    {
+        if (chip is null)
+        {
+            return;
+        }
+
+        if (chip.Choice is TagChoice { TagId: { } id })
+        {
+            if (!_selectedTagIds.Remove(id))
+            {
+                _selectedTagIds.Add(id);
+            }
+        }
+        else
+        {
+            _selectedTagIds.Clear();
+        }
+
+        RefreshFilterChips();
+    }
+
+    [RelayCommand]
+    private void SelectMoodChip(FilterChipViewModel? chip)
+    {
+        if (chip is not null)
+        {
+            SelectedSearchMood = chip.Choice as EntryMetaOption;
+        }
+    }
+
+    [RelayCommand]
+    private void SelectDatePreset(FilterChipViewModel? chip)
+    {
+        if (chip is null)
+        {
+            return;
+        }
+
+        _selectedDatePreset = chip.Choice as string ?? "all";
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        (SearchFromDate, SearchToDate) = _selectedDatePreset switch
+        {
+            "month" => (ToOffset(new DateOnly(today.Year, today.Month, 1)), ToOffset(today)),
+            "30d" => (ToOffset(today.AddDays(-29)), ToOffset(today)),
+            "year" => (ToOffset(new DateOnly(today.Year, 1, 1)), ToOffset(today)),
+            _ => ((DateTimeOffset?)null, (DateTimeOffset?)null),
+        };
+        RefreshFilterChips();
+
+        static DateTimeOffset ToOffset(DateOnly date) =>
+            new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+    }
+
+    /// <summary>Live count in the flyout footer: will-show N entries.</summary>
+    private async Task UpdateFilterPreviewAsync()
+    {
+        if (!CanLoadBookSurfaces)
+        {
+            FilterPreviewText = string.Empty;
+            return;
+        }
+
+        try
+        {
+            var query = new DiarySearchQuery(
+                Keyword: SearchKeyword.Trim(),
+                CategoryId: SelectedSearchCategory?.IsUncategorized == true ? null : SelectedSearchCategory?.CategoryId,
+                UncategorizedOnly: SelectedSearchCategory?.IsUncategorized ?? false,
+                TagIds: _selectedTagIds.Count > 0 ? _selectedTagIds.ToList() : null,
+                Mood: SelectedSearchMood?.Value,
+                DateFrom: SearchFromDate is { } from ? DateOnly.FromDateTime(from.DateTime) : null,
+                DateTo: SearchToDate is { } to ? DateOnly.FromDateTime(to.DateTime) : null);
+            if (query.Keyword.Length == 0 && !HasAnyFilter)
+            {
+                FilterPreviewText = Localizer.GetFormatString("Search.WillShowFormat", DiaryList.Entries.Count);
+                return;
+            }
+
+            var results = await _searchService.SearchAsync(query);
+            FilterPreviewText = Localizer.GetFormatString("Search.WillShowFormat", results.Count);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.UpdateFilterPreviewAsync", ex);
+        }
     }
 
     partial void OnSelectedSearchCategoryChanged(CategoryChoice? value) => RefreshFilterChips();
@@ -1242,7 +1428,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ClearTagFilterAsync()
     {
-        SelectedSearchTag = SearchTagOptions.FirstOrDefault();
+        _selectedTagIds.Clear();
+        RefreshFilterChips();
         await ReapplySearchAsync();
     }
 
@@ -1256,6 +1443,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ClearDateFilterAsync()
     {
+        _selectedDatePreset = "all";
         SearchFromDate = null;
         SearchToDate = null;
         await ReapplySearchAsync();
@@ -1265,10 +1453,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private async Task ClearAllFiltersAsync()
     {
         SelectedSearchCategory = SearchCategoryOptions.FirstOrDefault();
-        SelectedSearchTag = SearchTagOptions.FirstOrDefault();
+        _selectedTagIds.Clear();
         SelectedSearchMood = SearchMoodOptions.FirstOrDefault();
+        _selectedDatePreset = "all";
         SearchFromDate = null;
         SearchToDate = null;
+        RefreshFilterChips();
         await ClearSearchAsync();
     }
 
@@ -1950,7 +2140,6 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             : SearchCategoryOptions.FirstOrDefault(option => !option.IsUncategorized && option.CategoryId == selectedCategoryId)
                 ?? SearchCategoryOptions[0];
 
-        var selectedTagId = SelectedSearchTag?.TagId;
         SearchTagOptions.Clear();
         SearchTagOptions.Add(new TagChoice(null, Localizer.GetString("Search.AllTags")));
         foreach (var item in Tags.Tags.Skip(1))
@@ -1958,8 +2147,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             SearchTagOptions.Add(new TagChoice(item.Id, item.Name));
         }
 
-        SelectedSearchTag = SearchTagOptions.FirstOrDefault(option => option.TagId == selectedTagId)
-            ?? SearchTagOptions[0];
+        _selectedTagIds.RemoveWhere(id => SearchTagOptions.All(option => option.TagId != id));
+        RebuildFilterChips();
+        RefreshFilterChips();
     }
 
     private async void OnCalendarDateSelected(object? sender, DateOnly date)
@@ -2032,6 +2222,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         RebuildEntryGroups();
         RefreshFilterChips();
 
+        DatePresetChips.Clear();
         RebuildSearchMoodOptions();
         foreach (var result in SearchResults)
         {
@@ -2059,5 +2250,6 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         ];
         OnPropertyChanged(nameof(SearchMoodOptions));
         SelectedSearchMood = SearchMoodOptions.FirstOrDefault(option => option.Value == selected) ?? SearchMoodOptions[0];
+        RebuildFilterChips();
     }
 }

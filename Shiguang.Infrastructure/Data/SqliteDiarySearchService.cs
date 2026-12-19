@@ -58,7 +58,7 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
     {
         ArgumentNullException.ThrowIfNull(query);
         var keyword = query.Keyword.Trim();
-        var hasFilters = query.CategoryId is not null || query.UncategorizedOnly || query.TagId is not null
+        var hasFilters = query.CategoryId is not null || query.UncategorizedOnly || (query.TagId is not null || query.TagIds is { Count: > 0 })
             || !string.IsNullOrWhiteSpace(query.Mood) || query.DateFrom is not null || query.DateTo is not null;
         if (keyword.Length == 0 && !hasFilters)
         {
@@ -189,10 +189,15 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
             command.Parameters.AddWithValue("$categoryId", categoryId.ToString());
         }
 
-        if (query.TagId is { } tagId)
+        // Multi-tag filter (desktop filter redesign): every selected
+        // tag must be present (AND), matching the chips' semantics.
+        var tagIds = query.TagIds is { Count: > 0 } ids
+            ? ids
+            : query.TagId is { } single ? [single] : [];
+        for (var i = 0; i < tagIds.Count; i++)
         {
-            conditions.Add("EXISTS (SELECT 1 FROM DiaryEntryTags et WHERE et.EntryId = e.Id AND et.TagId = $tagId)");
-            command.Parameters.AddWithValue("$tagId", tagId.ToString());
+            conditions.Add($"EXISTS (SELECT 1 FROM DiaryEntryTags et WHERE et.EntryId = e.Id AND et.TagId = $tagId{i})");
+            command.Parameters.AddWithValue($"$tagId{i}", tagIds[i].ToString());
         }
 
         if (!string.IsNullOrWhiteSpace(query.Mood))
