@@ -165,7 +165,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             // The wysiwyg surface holds display form (attachment
             // images as data URIs); the stored source keeps the
             // relative attachments/… reference.
-            MarkdownSource = _documentService.FromDisplayMarkdown(source);
+            MarkdownSource = _documentService.FromDisplayMarkdown(source, CurrentEntryId);
         }
     }
 

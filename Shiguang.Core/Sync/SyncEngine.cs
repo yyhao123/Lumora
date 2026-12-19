@@ -1018,6 +1018,11 @@ public sealed partial class SyncEngine
             }
         }
 
+        // File presence is not part of the semantic hash. Re-fetch an
+        // unchanged entry when an earlier sync left a referenced file absent.
+        var repairEntries = prepared.MissingAttachments
+            .Where(a => a.ContentHash is not null)
+            .Select(a => a.EntryId.ToString("D")).ToHashSet(StringComparer.Ordinal);
         var allKeys = localObjects.Keys
             .Union(remoteDescriptors.Keys)
             .Union(allTombstones.Keys).ToList();
@@ -1076,7 +1081,11 @@ public sealed partial class SyncEngine
             switch (classification)
             {
                 case MergeClassification.NoChange:
-                    if (local.Dirty)
+                    if (local.ObjectType == SyncObjectType.Entry && repairEntries.Contains(local.ObjectId))
+                    {
+                        pulls.Add(remoteDescriptor);
+                    }
+                    else if (local.Dirty)
                     {
                         // Dirty but hash-identical to baseline:
                         // semantic suppression, align only.
@@ -1771,7 +1780,7 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
             if (blob is null)
             {
-                continue; // missing file: annotated in payload
+                throw new SyncIntegrityException("本地附件在上传前丢失，已停止同步。");
             }
 
             await EnsureCollectionAsync(SyncLayout.AttachmentsDirectory, cancellationToken)
@@ -1859,9 +1868,13 @@ public sealed partial class SyncEngine
             var attachmentHashes = VerifyDownloadedPayload(descriptor, versionBytes);
             foreach (var hash in attachmentHashes)
             {
-                if (await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
-                        .ConfigureAwait(false) is not null)
+                // Deduplicate network transfers, but each entry still needs
+                // the bytes at its own stored path.
+                var localBlob = await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
+                    .ConfigureAwait(false);
+                if (localBlob is not null)
                 {
+                    blobs[hash] = localBlob;
                     continue;
                 }
 
@@ -1882,8 +1895,8 @@ public sealed partial class SyncEngine
                 }
                 catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
                 {
-                    // Annotated missing on the source device;
-                    // the reference applies without bytes.
+                    // VerifyDownloadedPayload already excluded source-marked missing files.
+                    throw new SyncIntegrityException("WebDAV 上缺少笔记引用的附件，请恢复附件后重试。");
                 }
             }
         }

@@ -35,5 +35,5 @@ public interface IEditorDocumentService
     /// reference again, so saving never bloats the body with base64
     /// or churns the sync hash. Unmatched data URIs pass through.
     /// </summary>
-    string FromDisplayMarkdown(string displayMarkdown);
+    string FromDisplayMarkdown(string displayMarkdown, Guid? entryId = null);
 }

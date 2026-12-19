@@ -1305,7 +1305,14 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         var planned = new List<(Guid RowId, string LocalPath, SyncAttachmentRef Ref, bool IsNew)>();
         foreach (var attachment in payload.Attachments)
         {
+            // SaveImageAsync already uses the unique stored name as FileName,
+            // including for rich-text <img> references.
             var referencedName = TakeReferencedName(attachment.FileName);
+            if (referencedName is null && attachment.Kind == AttachmentKind.Image
+                && StoredImageNameRegex().IsMatch(attachment.FileName))
+            {
+                referencedName = attachment.FileName;
+            }
             var matchIndex = unmatched.FindIndex(row =>
                 string.Equals(row.Hash, attachment.ContentHash, StringComparison.Ordinal)
                 && string.Equals(row.FileName, attachment.FileName, StringComparison.Ordinal));
@@ -1520,7 +1527,10 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             .ConfigureAwait(false);
         foreach (var row in unmatched)
         {
-            TryDeleteFile(row.LocalPath);
+            if (!planned.Any(item => item.LocalPath == row.LocalPath))
+            {
+                TryDeleteFile(row.LocalPath);
+            }
         }
     }
 
@@ -2024,15 +2034,24 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         string contentHash, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
-        var path = await SyncJournal.ScalarAsync(connection, null,
-            "SELECT LocalPath FROM DiaryAttachments WHERE ContentHash = $hash LIMIT 1;",
-            cancellationToken, ("$hash", contentHash)).ConfigureAwait(false) as string;
-        if (path is null || !File.Exists(path))
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT LocalPath FROM DiaryAttachments WHERE ContentHash = $hash;";
+        command.Parameters.AddWithValue("$hash", contentHash);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            return null;
+            var path = reader.GetString(0);
+            if (File.Exists(path))
+            {
+                var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                if (SyncKeyDerivation.Sha256Hex(bytes) == contentHash)
+                {
+                    return bytes;
+                }
+            }
         }
 
-        return await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        return null;
     }
 
     public async Task ResolveExpiredObjectsAsync(
@@ -2470,6 +2489,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             // Best-effort cleanup.
         }
     }
+
+    [GeneratedRegex(@"\A[0-9]{8}_[0-9]{6}_[a-f0-9]{32}\.png\z")]
+    private static partial Regex StoredImageNameRegex();
 
     [GeneratedRegex(@"\]\((?<path>attachments/[^)\s]+)\)", RegexOptions.IgnoreCase)]
     private static partial Regex AttachmentReferenceRegex();

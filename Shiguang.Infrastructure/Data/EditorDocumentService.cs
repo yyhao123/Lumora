@@ -272,7 +272,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
     private readonly Dictionary<string, string> _displayToStoredCache = new(StringComparer.Ordinal);
 
-    public string FromDisplayMarkdown(string displayMarkdown)
+    public string FromDisplayMarkdown(string displayMarkdown, Guid? entryId = null)
     {
         if (string.IsNullOrEmpty(displayMarkdown)
             || !displayMarkdown.Contains("](data:", StringComparison.OrdinalIgnoreCase))
@@ -288,7 +288,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
                 return match.Value;
             }
 
-            var stored = ResolveStoredReference(source);
+            var stored = ResolveStoredReference(source, entryId);
             return stored is null
                 ? match.Value
                 : $"![{match.Groups["alt"].Value}]({stored})";
@@ -301,7 +301,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     /// disk. Cached by content hash: the wysiwyg surface reports
     /// the full source on every keystroke.
     /// </summary>
-    private string? ResolveStoredReference(string dataUri)
+    private string? ResolveStoredReference(string dataUri, Guid? entryId)
     {
         var comma = dataUri.IndexOf(',', StringComparison.Ordinal);
         if (comma < 0)
@@ -320,12 +320,20 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
 
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
-        if (_displayToStoredCache.TryGetValue(hash, out var cached))
+        // Identical bytes in two notes must map to each note's own file.
+        var cacheKey = $"{entryId:N}:{hash}";
+        if (_displayToStoredCache.TryGetValue(cacheKey, out var cached)
+            && File.Exists(Path.Combine(_dataDirectory, cached)))
         {
             return cached;
         }
 
         var attachmentsRoot = Path.Combine(_dataDirectory, "attachments");
+        if (entryId is { } id)
+        {
+            attachmentsRoot = Path.Combine(attachmentsRoot, id.ToString("N"));
+        }
+
         if (!Directory.Exists(attachmentsRoot))
         {
             return null;
@@ -349,7 +357,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
             var relative = Path.GetRelativePath(_dataDirectory, file)
                 .Replace('\\', '/');
-            _displayToStoredCache[hash] = relative;
+            _displayToStoredCache[cacheKey] = relative;
             return relative;
         }
 
@@ -369,8 +377,14 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     /// </summary>
     private string? ResolveAttachmentFile(string storedSource)
     {
-        var absolutePath = Path.Combine(
-            _dataDirectory, storedSource.Replace('/', Path.DirectorySeparatorChar));
+        var parts = storedSource.Split('/');
+        if (parts.Length != 3 || parts.Any(part => part is "" or "." or ".."
+            || part.IndexOfAny(['\\', ':', '\0']) >= 0))
+        {
+            return null;
+        }
+
+        var absolutePath = Path.Combine(_dataDirectory, parts[0], parts[1], parts[2]);
         if (File.Exists(absolutePath))
         {
             LogDiagnostic(

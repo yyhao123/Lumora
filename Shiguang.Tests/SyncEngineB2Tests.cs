@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Shiguang.App.Theming;
+using Shiguang.App.ViewModels;
 using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Services;
@@ -303,6 +305,87 @@ public sealed class SyncEngineB2Tests
         var again = await b.SyncAsync();
         Assert.Equal(SyncOutcome.NoChange, again.Outcome);
         Assert.Equal(putsBefore, server.RequestLog.Count(r => r.StartsWith("PUT")));
+    }
+
+    private static async Task<DiaryEntry> WriteImageEntryAsync(Device device, string title, byte[] bytes)
+    {
+        var entry = await device.WriteEntryAsync(title, "正文");
+        var storage = new AttachmentStorageService(device.Storage, device.Attachments);
+        using var stream = new MemoryStream(bytes);
+        var image = await storage.SaveImageAsync(entry.Id, stream);
+        entry.EditorMode = EntryEditorMode.Markdown;
+        entry.Content = $"正文\n\n![image]({image.RelativePath})";
+        await device.Diary.SaveAsync(entry);
+        return entry;
+    }
+
+    [Fact]
+    public async Task SyncedImage_ReadingPageEmbedsLocalBytes()
+    {
+        var (a, b) = await CreatePairAsync(new FakeWebDavServer());
+        using var _a = a;
+        using var _b = b;
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+        var original = await WriteImageEntryAsync(a, "带图", Convert.FromBase64String(png));
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+        Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
+        var entry = Assert.Single(await b.Diary.ListAsync());
+        var page = ReadingViewModel.Create(entry, new EditorDocumentService(b.Storage),
+            new MarkdownRenderService(), EditorPalette.Light, "Default", 16);
+        Assert.Contains($"src=\"data:image/png;base64,{png}\"", page.DocumentHtml);
+        Assert.Equal(original.Content, entry.Content);
+        var attachment = Assert.Single(await b.Attachments.ListByEntryAsync(entry.Id));
+        File.Delete(attachment.LocalPath);
+        Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
+        Assert.Equal(png, Convert.ToBase64String(await File.ReadAllBytesAsync(attachment.LocalPath)));
+        Assert.Equal(SyncOutcome.NoChange, (await b.SyncAsync()).Outcome);
+    }
+
+    [Fact]
+    public async Task SyncedImage_ReusedAcrossEntriesLandsInBothFoldersAndRepairsOldMissingCopy()
+    {
+        var server = new FakeWebDavServer();
+        var (a, b) = await CreatePairAsync(server);
+        using var _a = a;
+        using var _b = b;
+        byte[] bytes = [1, 2, 3];
+        var first = await WriteImageEntryAsync(a, "第一篇", bytes);
+        var second = await WriteImageEntryAsync(a, "第二篇", bytes);
+        var editor = new EditorDocumentService(a.Storage);
+        foreach (var note in new[] { first, second })
+        {
+            var display = editor.ToDisplayMarkdown(note.Content);
+            Assert.Equal(note.Content, editor.FromDisplayMarkdown(display, note.Id));
+        }
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+        Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
+        var one = Assert.Single(await b.Attachments.ListByEntryAsync(first.Id));
+        var two = Assert.Single(await b.Attachments.ListByEntryAsync(second.Id));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(one.LocalPath));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(two.LocalPath));
+        File.Delete(one.LocalPath);
+        await b.SyncAsync();
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(one.LocalPath));
+        Assert.Empty(await b.Store.GetMissingAttachmentsAsync());
+    }
+
+    [Fact]
+    public async Task SyncedImage_MissingRemoteBlobDoesNotCommitBrokenEntry()
+    {
+        var server = new FakeWebDavServer();
+        var (a, b) = await CreatePairAsync(server);
+        using var _a = a;
+        using var _b = b;
+        byte[] bytes = [1, 2, 3];
+        await WriteImageEntryAsync(a, "带图", bytes);
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+        var path = SyncLayout.AttachmentPath(SyncKeyDerivation.Sha256Hex(bytes));
+        await server.DeleteAsync(path);
+        Assert.Equal(SyncOutcome.IntegrityStopped, (await b.SyncAsync()).Outcome);
+        Assert.Empty(await b.Diary.ListAsync());
+        server.SeedFile(path, bytes);
+        Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
+        Assert.Empty(await b.Store.GetMissingAttachmentsAsync());
     }
 
     [Fact]

@@ -111,7 +111,7 @@ public sealed partial class ReadingViewModel : LocalizedViewModelBase
     {
         var l = localizer ?? LocalizationService.Instance;
         var fragment = entry.EditorMode == EntryEditorMode.Markdown
-            ? markdownRenderer.RenderPreview(entry.Content)
+            ? markdownRenderer.RenderPreview(documentService.ToDisplayMarkdown(entry.Content))
             : documentService.ToEditableHtml(entry.Content);
         var document = HtmlDocumentBuilder.BuildReadingDocument(fragment, palette, fontFamily, fontSize);
         var title = UiFormat.Title(l, entry.Title);
