@@ -507,6 +507,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         null or { IsConfigured: false } =>
             Localizer.GetString("Shell.WebDav.NotConfigured"),
         { IsEnabled: false } => Localizer.GetString("Sync.Status.Disabled"),
+        { IsSyncing: true } => Localizer.GetString("Sync.Status.Syncing"),
+        // A deferred/backoff round is waiting for its automatic
+        // retry; showing plain "已开启" hid that state.
+        { LastResult.Outcome: Shiguang.Core.Sync.SyncOutcome.Deferred
+            or Shiguang.Core.Sync.SyncOutcome.Backoff
+            or Shiguang.Core.Sync.SyncOutcome.RateLimited } =>
+            Localizer.GetString("Sync.Status.Waiting"),
         _ => Localizer.GetString("Shell.WebDav.On"),
     };
 

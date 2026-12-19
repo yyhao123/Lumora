@@ -12,6 +12,7 @@ public enum SyncTrigger
     AppClose,
     DebouncedEdit,
     UnlockResume,
+    Foreground,
 }
 
 public enum SyncOutcome
@@ -128,10 +129,16 @@ public static class SyncDebouncePolicy
             }
         }
 
-        // Manual, app-close, and unlock-resume (M14: 解锁后自动
-        // 补一轮） cross the interval; backoff binds everyone.
+        // Manual, app-close, unlock-resume (M14: 解锁后自动
+        // 补一轮）, and foreground (the user just came back to
+        // this device; the coordinator throttles it to once a
+        // minute) cross the interval; backoff binds everyone.
+        // The interval exists to coalesce pushes, and applying
+        // it to a foreground pull meant a phone edit made just
+        // after this device's last push stayed invisible until
+        // a manual sync (2026-12-19 user report).
         if (trigger is not (SyncTrigger.Manual or SyncTrigger.AppClose
-                or SyncTrigger.UnlockResume)
+                or SyncTrigger.UnlockResume or SyncTrigger.Foreground)
             && lastPushAt is { } push)
         {
             var eligible = push + MinimumPushInterval;

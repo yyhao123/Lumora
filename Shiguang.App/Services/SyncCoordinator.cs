@@ -36,6 +36,8 @@ public sealed class SyncCoordinator : IDisposable
     private WebDavCredentials? _credentials;
     private bool _allowInsecureHttp;
     private Timer? _debounceTimer;
+    private Timer? _retryTimer;
+    private DateTimeOffset? _lastRoundStartedAt;
     private bool _initialized;
     private bool _disposed;
 
@@ -121,6 +123,36 @@ public sealed class SyncCoordinator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Foreground trigger: the user just came back to this
+    /// device (desktop window activated / mobile app resumed).
+    /// There is no server polling, so without this a phone edit
+    /// uploaded while the desktop sat open in the background
+    /// stayed invisible until a manual sync or a restart
+    /// (2026-12-19 user report). Throttled to one round a
+    /// minute across all triggers so alt-tabbing cannot spend
+    /// the 坚果云 request budget; locked/disabled/uninitialized
+    /// is a no-op (unlock-resume and app-open cover those).
+    /// </summary>
+    public async Task NotifyForegroundAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed || !_initialized || !IsEnabled
+            || !_session.IsUnlocked || IsSyncing)
+        {
+            return;
+        }
+
+        if (_lastRoundStartedAt is { } last
+            && DateTimeOffset.UtcNow - last < TimeSpan.FromMinutes(1))
+        {
+            return;
+        }
+
+        await SyncNowAsync(SyncTrigger.Foreground, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>App-close / backgrounding trigger (best effort, unlocked only).</summary>
     public async Task NotifyAppCloseAsync(CancellationToken cancellationToken = default)
     {
@@ -142,12 +174,14 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         IsSyncing = true;
+        _lastRoundStartedAt = DateTimeOffset.UtcNow;
         Notify();
         try
         {
             var result = await engine.SyncAsync(trigger, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             LastResult = result;
+            ScheduleRetryIfDeferred(result);
             if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
             {
                 _ = engine.MeasureClockSkewAsync(CancellationToken.None);
@@ -481,6 +515,7 @@ public sealed class SyncCoordinator : IDisposable
         _disposed = true;
         _session.StateChanged -= OnSessionStateChanged;
         _debounceTimer?.Dispose();
+        _retryTimer?.Dispose();
         DisposeClient(_engineClient);
     }
 
@@ -629,6 +664,51 @@ public sealed class SyncCoordinator : IDisposable
         {
             CrashLog.WriteCrash("SyncCoordinator.DebounceTickAsync", ex);
         }
+    }
+
+    /// <summary>
+    /// A deferred/backoff round must not be silently dropped:
+    /// the debounce timer only fires on local pending changes,
+    /// so an app-open pull deferred by the push interval (or a
+    /// rate-limit backoff) previously never retried and the
+    /// other device's edit stayed invisible. Schedule one
+    /// retry at the eligible time; a still-deferred retry
+    /// reschedules itself the same way. Locked/disabled at
+    /// fire time drops it — unlock-resume covers that path.
+    /// </summary>
+    private void ScheduleRetryIfDeferred(SyncResult result)
+    {
+        if (result.Outcome is not (SyncOutcome.Deferred
+                or SyncOutcome.Backoff or SyncOutcome.RateLimited))
+        {
+            return;
+        }
+
+        var eligible = result.NextEligibleAt
+            ?? DateTimeOffset.UtcNow + SyncDebouncePolicy.MinimumPushInterval;
+        var delay = eligible - DateTimeOffset.UtcNow
+            + TimeSpan.FromSeconds(1);
+        if (delay < TimeSpan.FromSeconds(1))
+        {
+            delay = TimeSpan.FromSeconds(1);
+        }
+
+        if (delay > TimeSpan.FromMinutes(35))
+        {
+            delay = TimeSpan.FromMinutes(35);
+        }
+
+        _retryTimer?.Dispose();
+        _retryTimer = new Timer(
+            _ =>
+            {
+                if (!_disposed && IsEnabled && _session.IsUnlocked
+                    && !IsSyncing)
+                {
+                    _ = SyncNowAsync(SyncTrigger.Foreground);
+                }
+            },
+            null, delay, Timeout.InfiniteTimeSpan);
     }
 
     private void Notify() => StateChanged?.Invoke(this, EventArgs.Empty);
