@@ -46,6 +46,36 @@ public static class VditorScript
     public static string SetContentFromBase64(string base64Payload)
         => $"window.shiguangVditor.setContentFromBase64({Json(base64Payload)});";
 
+    /// <summary>
+    /// Chunked variant for large documents (an inlined image makes
+    /// the display source megabytes): a single multi-megabyte
+    /// InvokeScript string can fail silently in the platform
+    /// WebView, leaving a blank editor. Parts accumulate in a page
+    /// variable; the final script applies the joined payload and
+    /// answers exactly like <see cref="SetContentFromBase64"/>.
+    /// </summary>
+    public static IReadOnlyList<string> SetContentFromBase64Chunked(string base64Payload)
+    {
+        const int chunkSize = 128 * 1024;
+        if (base64Payload.Length <= chunkSize)
+        {
+            return [SetContentFromBase64(base64Payload)];
+        }
+
+        var scripts = new List<string> { "window.__shiguangContentParts = [];" };
+        for (var offset = 0; offset < base64Payload.Length; offset += chunkSize)
+        {
+            var length = Math.Min(chunkSize, base64Payload.Length - offset);
+            scripts.Add(
+                $"window.__shiguangContentParts.push({Json(base64Payload.Substring(offset, length))});");
+        }
+
+        scripts.Add(
+            "(function(){var r=window.shiguangVditor.setContentFromBase64(" +
+            "window.__shiguangContentParts.join(''));window.__shiguangContentParts=[];return r;})();");
+        return scripts;
+    }
+
     public static string SetTheme(Theming.EditorPalette palette)
         => $"window.shiguangVditor.setTheme({JsonSerializer.Serialize(palette, EditorJsonContext.Default.EditorPalette)});";
 

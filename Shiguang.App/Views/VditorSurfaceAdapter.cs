@@ -393,7 +393,20 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     }
 
                     var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
-                    var result = await _webView.InvokeScript(VditorScript.SetContentFromBase64(payload));
+                    // Shape-only diagnostic (lengths/counts, never
+                    // content): distinguishes an unresolved
+                    // attachment reference from a data-URI document
+                    // whose apply never landed.
+                    CrashLog.Step(
+                        $"vditor-apply: sourceLength={source.Length} " +
+                        $"dataImages={CountOccurrences(source, "](data:")} " +
+                        $"attachmentRefs={CountOccurrences(source, "attachments/")} " +
+                        $"htmlImages={CountOccurrences(source, "<img")}");
+                    string? result = null;
+                    foreach (var script in VditorScript.SetContentFromBase64Chunked(payload))
+                    {
+                        result = await _webView.InvokeScript(script);
+                    }
                     if (!VditorApplyVerification.IsAccepted(result))
                     {
                         // The script did not land (JS exception, or
@@ -541,5 +554,18 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         {
             return raw;
         }
+    }
+
+    private static int CountOccurrences(string text, string needle)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(needle, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+
+        return count;
     }
 }
