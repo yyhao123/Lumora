@@ -31,6 +31,7 @@ public sealed class SyncCoordinator : IDisposable
     private readonly IWebDavRequestGate _gate;
     private readonly string _noBackupDirectory;
     private readonly Func<WebDavCredentials, bool, IWebDavClient> _clientFactory;
+    private readonly DiarySearchIndexRebuildJob? _rebuildJob;
     private readonly SemaphoreSlim _engineLock = new(1, 1);
     private SyncEngine? _engine;
     private WebDavCredentials? _credentials;
@@ -47,7 +48,8 @@ public sealed class SyncCoordinator : IDisposable
         IWebDavCredentialCustodyService custody,
         IWebDavRequestGate gate,
         string noBackupDirectory,
-        Func<WebDavCredentials, bool, IWebDavClient> clientFactory)
+        Func<WebDavCredentials, bool, IWebDavClient> clientFactory,
+        DiarySearchIndexRebuildJob? rebuildJob = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -57,6 +59,7 @@ public sealed class SyncCoordinator : IDisposable
             ?? throw new ArgumentNullException(nameof(noBackupDirectory));
         _clientFactory = clientFactory
             ?? throw new ArgumentNullException(nameof(clientFactory));
+        _rebuildJob = rebuildJob;
         _session.StateChanged += OnSessionStateChanged;
     }
 
@@ -189,7 +192,7 @@ public sealed class SyncCoordinator : IDisposable
 
             if (result.Outcome == SyncOutcome.Completed)
             {
-                LocalDataChanged?.Invoke(this, EventArgs.Empty);
+                RaiseLocalDataChanged();
             }
 
             return result;
@@ -496,7 +499,7 @@ public sealed class SyncCoordinator : IDisposable
         await engine.ResolveExpiredAsync(keep, discard, cancellationToken)
             .ConfigureAwait(false);
         Notify();
-        LocalDataChanged?.Invoke(this, EventArgs.Empty);
+        RaiseLocalDataChanged();
         await SyncNowAsync(SyncTrigger.Manual, cancellationToken).ConfigureAwait(false);
     }
 
@@ -619,10 +622,57 @@ public sealed class SyncCoordinator : IDisposable
         Notify();
         if (result.Outcome == SyncOutcome.Completed)
         {
-            LocalDataChanged?.Invoke(this, EventArgs.Empty);
+            RaiseLocalDataChanged();
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Local diary data just changed under the shells (sync round /
+    /// join / expired resolution). Pulled encrypted rows land
+    /// without FTS index rows, so the rebuild must (re)run here —
+    /// the join path adopts the server key without going through
+    /// the book-login unlock signal, and a mid-session pull
+    /// postdates any completed rebuild, so unlock-only triggers
+    /// left the "index rebuilding" notice up for the whole session
+    /// (2026-12-19 Mac join report; same symptom as PR #61, a
+    /// different missed trigger). Single-instance idempotent; a
+    /// no-op scan when the index is already whole.
+    /// </summary>
+    private void RaiseLocalDataChanged()
+    {
+        LocalDataChanged?.Invoke(this, EventArgs.Empty);
+        if (_rebuildJob is not null && _session.IsUnlocked)
+        {
+            _ = RunRebuildWithRetryAsync();
+        }
+    }
+
+    private async Task RunRebuildWithRetryAsync()
+    {
+        try
+        {
+            while (_rebuildJob is not null && _session.IsUnlocked)
+            {
+                var (started, _) = await _rebuildJob.RunAsync()
+                    .ConfigureAwait(false);
+                if (started)
+                {
+                    return;
+                }
+
+                // A rebuild was already running when these rows
+                // landed; it may have passed its final scan, so
+                // wait for it and run once more.
+                await _rebuildJob.WaitForCurrentRunAsync()
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.RunRebuildWithRetryAsync", ex);
+        }
     }
 
     private void OnSessionStateChanged(object? sender, EventArgs e)
