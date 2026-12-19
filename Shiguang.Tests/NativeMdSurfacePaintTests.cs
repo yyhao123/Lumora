@@ -31,7 +31,7 @@ public sealed class NativeMdSurfacePaintTests
         HeadlessUnitTestSession.StartNew(typeof(LongPressShellAppBuilder));
 
     [HostedFact]
-    public void NativeMdTextBox_StaysOnPaper_FocusFrameIsAmber()
+    public void NativeMdTextBox_StaysOnPaper_BorderlessOnFocus()
     {
         RunSync(() =>
         {
@@ -72,21 +72,15 @@ public sealed class NativeMdSurfacePaintTests
             Assert.Equal(paper, SolidOf(frame.Background));
             AssertPixelNear(window, Center(textBox, window), paper, 6);
 
-            // Focused: fill still the paper (never #000000), the
-            // frame is the amber accent at one pixel, and the
-            // rendered edge pixel is the accent.
+            // Focused: fill still the paper (never #000000) and
+            // borderless — the mockup定版 editor is one flat ground,
+            // no focus frame box around the writing surface.
             textBox.Focus();
             PumpDispatcher(300);
             Assert.True(textBox.IsFocused);
             Assert.Equal(paper, SolidOf(frame.Background));
-            Assert.Equal(accent, SolidOf(frame.BorderBrush));
-            Assert.Equal(new Thickness(1), frame.BorderThickness);
+            Assert.Equal(new Thickness(0), frame.BorderThickness);
             AssertPixelNear(window, Center(textBox, window), paper, 6);
-            var topLeft = textBox.TranslatePoint(new Point(0, 0), window)!.Value;
-            AssertPixelNear(
-                window,
-                new Point(topLeft.X + textBox.Bounds.Width / 2, topLeft.Y),
-                accent, 24);
 
             window.Close();
             }

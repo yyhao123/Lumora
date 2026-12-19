@@ -71,6 +71,13 @@
       border-bottom-color: transparent;
     }
 
+    /* Mobile editor (mockup定版): no Vditor toolbar row — format
+       actions live in the keyboard icon row's Aa/list/paragraph
+       panels, which click these hidden buttons via execToolbar. */
+    :root:not(.sg-desktop) .vditor-toolbar {
+      display: none !important;
+    }
+
     .vditor-toolbar__item .vditor-tooltipped {
       color: var(--sg-vd-muted);
     }

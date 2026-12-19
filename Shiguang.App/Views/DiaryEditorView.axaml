@@ -96,13 +96,13 @@
     </Style>
     <Style Selector="TextBox#NativeMdTextBox:focus /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgTextWeak}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="TextBox#NativeMdTextBox:focus-within /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="{DynamicResource SgEditorBackground}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgTextWeak}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Grid#EditorLayoutRoot">
       <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
@@ -511,7 +511,8 @@
                        TextWrapping="Wrap"
                        BorderThickness="0"
                        Background="{DynamicResource SgEditorBackground}"
-                       Padding="12,10"
+                       Padding="18,10"
+                       LineHeight="32"
                        FontFamily="avares://Shiguang.App/Assets/Fonts#LXGW WenKai"
                        FontSize="{Binding SelectedFontSize}"
                        PlaceholderText="{localize:Loc Diary.Editor.Markdown.Placeholder}"
