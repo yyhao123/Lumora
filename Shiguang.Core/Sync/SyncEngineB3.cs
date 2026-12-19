@@ -170,6 +170,34 @@ public sealed partial class SyncEngine
             return new SyncResult(OutcomeFor(assessment.Case), Detail: assessment.Detail);
         }
 
+        var (marker, material, record, failure) =
+            await ReadLibraryMaterialAsync(cancellationToken).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var adopted = await _session.AdoptRemoteKeyMaterialAsync(
+            record!, libraryPassword, marker!.KeyFingerprint, cancellationToken)
+            .ConfigureAwait(false);
+        if (adopted != DiaryKeyAdoptionResult.Adopted)
+        {
+            return AdoptionFailure(adopted);
+        }
+
+        return await FinishJoinAsync(
+            marker, material!, serverBindingFingerprint, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Reads marker + key material for a join; failure carries the honest stop.</summary>
+    private async Task<(
+        SyncLibraryMarker? Marker,
+        SyncKeyMaterial? Material,
+        DiaryEncryptionMetaRecord? Record,
+        SyncResult? Failure)> ReadLibraryMaterialAsync(
+        CancellationToken cancellationToken)
+    {
         var marker = await _transport.ReadLibraryMarkerAsync(cancellationToken)
             .ConfigureAwait(false);
         SyncKeyMaterial? material = null;
@@ -184,31 +212,43 @@ public sealed partial class SyncEngine
 
         if (marker is null || material is null)
         {
-            return new SyncResult(SyncOutcome.LibraryInconsistent,
-                Detail: "服务端同步库缺少密钥材料，无法加入。");
+            return (null, null, null, new SyncResult(
+                SyncOutcome.LibraryInconsistent,
+                Detail: "服务端同步库缺少密钥材料，无法加入。"));
         }
 
         var record = MetaRecordFrom(material);
         if (record is null)
         {
-            return new SyncResult(SyncOutcome.LibraryInconsistent,
-                Detail: "服务端密钥材料格式不受支持。");
+            return (null, null, null, new SyncResult(
+                SyncOutcome.LibraryInconsistent,
+                Detail: "服务端密钥材料格式不受支持。"));
         }
 
-        var adopted = await _session.AdoptRemoteKeyMaterialAsync(
-            record, libraryPassword, marker.KeyFingerprint, cancellationToken)
-            .ConfigureAwait(false);
-        if (adopted != DiaryKeyAdoptionResult.Adopted)
+        return (marker, material, record, null);
+    }
+
+    private static SyncResult AdoptionFailure(DiaryKeyAdoptionResult adopted) =>
+        adopted switch
         {
-            return new SyncResult(
-                adopted == DiaryKeyAdoptionResult.WrongPassword
-                    ? SyncOutcome.WrongLibraryPassword
-                    : SyncOutcome.KeyMismatch,
-                Detail: adopted == DiaryKeyAdoptionResult.WrongPassword
-                    ? "该库口令不正确，两边数据均未改动。"
-                    : "密钥材料与同步库标记不一致，已停止加入。");
-        }
+            DiaryKeyAdoptionResult.WrongPassword => new SyncResult(
+                SyncOutcome.WrongLibraryPassword,
+                Detail: "该库口令不正确，两边数据均未改动。"),
+            DiaryKeyAdoptionResult.NotUnlocked => new SyncResult(
+                SyncOutcome.LockedPaused,
+                Detail: "本机日记本已上锁，请先解锁本机日记本再加入同步。"),
+            _ => new SyncResult(
+                SyncOutcome.KeyMismatch,
+                Detail: "密钥材料与同步库标记不一致，已停止加入。"),
+        };
 
+    /// <summary>Bind + generation bookkeeping + first round, shared by both join arms.</summary>
+    private async Task<SyncResult> FinishJoinAsync(
+        SyncLibraryMarker marker,
+        SyncKeyMaterial material,
+        string? serverBindingFingerprint,
+        CancellationToken cancellationToken)
+    {
         await BindAsync(marker, serverBindingFingerprint, cancellationToken)
             .ConfigureAwait(false);
         await _store.SetMetaAsync(SyncMetaKeys.WrappedKeyGeneration,
@@ -248,22 +288,48 @@ public sealed partial class SyncEngine
 
     /// <summary>
     /// 异钥三选一「导出后清空本地加入」的后半步 (the caller
-    /// exports first): clear every syncable local object, then
-    /// join as an empty book.
+    /// exports first): verify the library password FIRST (a
+    /// wrong password must never cost the local book), then
+    /// clear every syncable local object and adopt the library
+    /// key. The local book does NOT need to be unlocked — it
+    /// is being discarded, and requiring its unlock dead-ended
+    /// this flow with a bare "locked" after export + password
+    /// entry (Mac, 2026-12-19: local book present but locked,
+    /// e.g. auto-locked while the wizard was open).
     /// </summary>
     public async Task<SyncResult> ClearLocalAndJoinAsync(
         string libraryPassword,
         string? serverBindingFingerprint = null,
         CancellationToken cancellationToken = default)
     {
-        if (!_session.IsUnlocked)
+        ArgumentNullException.ThrowIfNull(libraryPassword);
+        var (marker, material, record, failure) =
+            await ReadLibraryMaterialAsync(cancellationToken).ConfigureAwait(false);
+        if (failure is not null)
         {
-            return new SyncResult(SyncOutcome.LockedPaused);
+            return failure;
+        }
+
+        var verified = await _session.VerifyRemoteKeyMaterialAsync(
+            record!, libraryPassword, marker!.KeyFingerprint, cancellationToken)
+            .ConfigureAwait(false);
+        if (verified != DiaryKeyAdoptionResult.Adopted)
+        {
+            return AdoptionFailure(verified);
         }
 
         await _store.ClearLocalLibraryAsync(cancellationToken).ConfigureAwait(false);
-        return await JoinEmptyBookAsync(
-            libraryPassword, serverBindingFingerprint, cancellationToken)
+        var adopted = await _session
+            .AdoptRemoteKeyMaterialReplacingLocalBookAsync(
+                record!, libraryPassword, marker.KeyFingerprint, cancellationToken)
+            .ConfigureAwait(false);
+        if (adopted != DiaryKeyAdoptionResult.Adopted)
+        {
+            return AdoptionFailure(adopted);
+        }
+
+        return await FinishJoinAsync(
+            marker, material!, serverBindingFingerprint, cancellationToken)
             .ConfigureAwait(false);
     }
 

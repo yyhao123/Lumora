@@ -774,6 +774,15 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 return;
             }
 
+            if (result?.Outcome == SyncOutcome.LockedPaused)
+            {
+                // Join context: the generic "sync paused, N
+                // pending" line gives no way forward. Name the
+                // actual next step.
+                ErrorMessage = Localizer.GetString("Sync.Join.LockedLocalBook");
+                return;
+            }
+
             _exportedForClearJoin = false;
             LibraryPassword = string.Empty;
             await HandleJoinResultAsync(result).ConfigureAwait(true);

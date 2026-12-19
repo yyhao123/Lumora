@@ -507,6 +507,48 @@ public sealed class SyncB3Tests
     }
 
     [Fact]
+    public async Task Join_DifferentKey_LockedLocalBook_ExportClearJoin()
+    {
+        // Mac 2026-12-19: local book present but locked (e.g.
+        // auto-locked while the wizard was open) dead-ended
+        // export-clear-join with a bare "locked, sync paused".
+        // The discarded local book must not need unlocking;
+        // the library password is verified BEFORE clearing, so
+        // a wrong password keeps the local book intact.
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+
+        using var b = await CreateDeviceAsync(server, PasswordB);
+        await b.WriteEntryAsync("B 本地篇", "<p>将被导出后清空</p>");
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinDifferent, b.ViewModel.Page);
+
+        b.ViewModel.DifferentKeyChoice = 1;
+        await b.ViewModel.DifferentKeyContinueCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.Contains("B 本地篇", b.Export.LastContent);
+
+        b.Session.Lock();
+        Assert.False(b.Session.IsUnlocked);
+
+        b.ViewModel.LibraryPassword = "wrong library password";
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.NotEqual(string.Empty, b.ViewModel.ErrorMessage);
+        var kept = await b.Diary.ListAsync();
+        Assert.Single(kept);
+        Assert.Equal("B 本地篇", kept[0].Title);
+
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.True(b.Session.IsUnlocked);
+        var entries = await b.Diary.ListAsync();
+        Assert.Single(entries);
+        Assert.Equal("第一篇", entries[0].Title);
+    }
+
+    [Fact]
     public async Task Join_DifferentKey_WipeServerNeedsExactPhrase()
     {
         var server = new FakeWebDavServer();

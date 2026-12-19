@@ -3094,6 +3094,9 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Sync.Join.Empty.Action" xml:space="preserve">
     <value>Join and sync</value>
   </data>
+  <data name="Sync.Join.LockedLocalBook" xml:space="preserve">
+    <value>This device’s diary is locked. Unlock it first, then join sync again.</value>
+  </data>
   <data name="Sync.Join.Empty.WrongPassword" xml:space="preserve">
     <value>That library password is incorrect; nothing changed on either side.</value>
   </data>
