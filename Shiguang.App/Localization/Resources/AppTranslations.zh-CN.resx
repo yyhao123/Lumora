@@ -4051,4 +4051,25 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Accounting.SyncSkipped" xml:space="preserve">
     <value>有 {0} 条远端记录无法读取，已跳过，下次同步会重试。</value>
   </data>
+  <data name="Sync.Progress.Joining" xml:space="preserve">
+    <value>正在加入同步库，拉取数据…</value>
+  </data>
+  <data name="Sync.Progress.PullingEntries" xml:space="preserve">
+    <value>服务端共有 {0} 篇日记，正在同步到这台设备</value>
+  </data>
+  <data name="Sync.Progress.Syncing" xml:space="preserve">
+    <value>正在同步…</value>
+  </data>
+  <data name="Sync.Progress.Assessing" xml:space="preserve">
+    <value>正在检测服务端同步库…</value>
+  </data>
+  <data name="Sync.Progress.Exporting" xml:space="preserve">
+    <value>正在导出本地备份…</value>
+  </data>
+  <data name="Sync.Progress.Working" xml:space="preserve">
+    <value>正在处理…</value>
+  </data>
+  <data name="Sync.Progress.WaitNote" xml:space="preserve">
+    <value>请不要关闭应用，完成后会自动进入。</value>
+  </data>
 </root>

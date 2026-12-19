@@ -4051,4 +4051,25 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Accounting.SyncSkipped" xml:space="preserve">
     <value>{0} remote records could not be read and were skipped; the next sync will retry.</value>
   </data>
+  <data name="Sync.Progress.Joining" xml:space="preserve">
+    <value>Joining the sync library and pulling data…</value>
+  </data>
+  <data name="Sync.Progress.PullingEntries" xml:space="preserve">
+    <value>{0} diary entries on the server, syncing to this device</value>
+  </data>
+  <data name="Sync.Progress.Syncing" xml:space="preserve">
+    <value>Syncing…</value>
+  </data>
+  <data name="Sync.Progress.Assessing" xml:space="preserve">
+    <value>Checking the sync library on the server…</value>
+  </data>
+  <data name="Sync.Progress.Exporting" xml:space="preserve">
+    <value>Exporting local backup…</value>
+  </data>
+  <data name="Sync.Progress.Working" xml:space="preserve">
+    <value>Working…</value>
+  </data>
+  <data name="Sync.Progress.WaitNote" xml:space="preserve">
+    <value>Please keep the app open; it will continue automatically when done.</value>
+  </data>
 </root>
