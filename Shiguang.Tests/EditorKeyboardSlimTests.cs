@@ -74,7 +74,7 @@ public sealed class EditorKeyboardSlimTests
             // Checklist, insert group: the merged bar carries the
             // insert bar's commands, same instances, same order —
             // image / attachment / photo / divider / code block /
-            // date / time, plus the 8 table buttons (insert table,
+            // date / time / quick accounting, plus the 8 table buttons (insert table,
             // row above/below, column left/right, delete row,
             // delete column, delete table) — none dropped.
             var originalCommands = insertBar.GetVisualDescendants().OfType<Button>()
@@ -86,7 +86,7 @@ public sealed class EditorKeyboardSlimTests
                 .Where(button => button.Command is not null)
                 .Select(button => button.Command)
                 .ToList();
-            Assert.Equal(15, originalCommands.Count);
+            Assert.Equal(16, originalCommands.Count);
             Assert.Equal(originalCommands.Count, mergedCommands.Count);
             for (var i = 0; i < originalCommands.Count; i++)
             {
@@ -125,7 +125,7 @@ public sealed class EditorKeyboardSlimTests
             // source untouched.
             var previewLabel = FindNamed<TextBlock>(mergedBar, "MergedPreviewLabel");
             var labelBefore = previewLabel.Text;
-            ScrollMergedBarTo(mergedBar, 600);
+            ScrollMergedBarTo(mergedBar, 900);
             var previewToggle = mergedButtons.Single(button => (button.Tag as string) == "preview");
             ClickButton(window, previewToggle);
             PumpDispatcher(400);
@@ -200,22 +200,29 @@ public sealed class EditorKeyboardSlimTests
             ClickButton(window, tools);
             Assert.True(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
-            Assert.Equal(15, insertBar.GetVisualDescendants().OfType<Button>()
+            Assert.Equal(16, insertBar.GetVisualDescendants().OfType<Button>()
                 .Count(button => button.Command is not null && !button.Focusable));
 
+            // Keyboard up (adjustResize shrink): the insert row rides
+            // above the keyboard automatically — no "+" tap needed —
+            // while the meta chip row stays behind "+".
             window.Height = 520;
             PumpDispatcher(500);
             Assert.False(chips.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
-            Assert.False(insertBar.IsEffectivelyVisible);
-            Assert.Equal(contentHost.Bounds.Size, vditorPane.Bounds.Size);
+            Assert.True(insertBar.IsEffectivelyVisible);
             var writingHeight = vditorPane.Bounds.Height;
 
+            // "+" now only adds the meta chip row on top; closing it
+            // again must not take the insert row away while the
+            // keyboard is still up.
             ClickButton(window, tools);
             Assert.True(chips.IsEffectivelyVisible);
             Assert.True(insertBar.IsEffectivelyVisible);
             Assert.True(vditorPane.Bounds.Height < writingHeight);
             ClickButton(window, tools);
+            Assert.False(chips.IsEffectivelyVisible);
+            Assert.True(insertBar.IsEffectivelyVisible);
             Assert.Equal(writingHeight, vditorPane.Bounds.Height);
 
             window.Height = 915;
@@ -240,7 +247,8 @@ public sealed class EditorKeyboardSlimTests
             var fixture = MobileShellFixture.Create();
             var (view, window) = ShowShell(fixture, 412, 915);
 
-            _ = fixture.Shell.Editor.CreateEntryForDateAsync(DateOnly.FromDateTime(DateTime.Today));
+            _ = fixture.Shell.Editor.CreateEntryForDateAsync(
+                DateOnly.FromDateTime(DateTime.Today), null, EntryEditorMode.RichText);
             PumpDispatcher(900);
             Assert.True(fixture.Shell.Editor.IsEditorOpen);
             Assert.False(fixture.Shell.Editor.DiaryEditor.IsMarkdownMode);

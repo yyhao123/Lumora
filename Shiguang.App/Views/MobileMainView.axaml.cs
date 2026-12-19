@@ -268,7 +268,11 @@ public partial class MobileMainView : UserControl
     }
 
     /// <summary>
-    /// Vditor keeps both accessory rows behind the tools button at any height.
+    /// Vditor keeps the meta chip row behind the tools button, but the
+    /// insert bar (image / attachment / photo / …) rides above the soft
+    /// keyboard automatically: whenever the keyboard is up (slim), the
+    /// insert row shows without tapping "+". With the keyboard down the
+    /// writing page stays clean and both rows are on demand via "+".
     /// Native Markdown merges its action bars when the window is short.
     /// </summary>
     private void ApplyKeyboardSlimState()
@@ -283,9 +287,9 @@ public partial class MobileMainView : UserControl
         EditorDateAndStatus.IsVisible = !vditor;
         MarkdownToolsToggle.IsVisible = vditor;
         MarkdownToolsToggle.Content = toolsOpen ? "−" : "+";
-        MetaChipsScroller.IsVisible = vditor ? toolsOpen : !slim;
+        // meta chips live in the ⋮ bottom panel now, never a permanent row
         InsertBarBorder.Classes.Set("markdown-insert-tools", vditor);
-        InsertBarBorder.IsVisible = vditor ? toolsOpen : !slim || !markdown;
+        InsertBarBorder.IsVisible = vditor ? toolsOpen || slim : !slim || !markdown;
         MergedBarBorder.IsVisible = slim && markdown && !vditor;
         if (editorView is not null)
         {
@@ -295,6 +299,29 @@ public partial class MobileMainView : UserControl
     }
 
     private void OnMarkdownToolsClick(object? sender, RoutedEventArgs e) => ApplyKeyboardSlimState();
+
+    private void OnEditorMetaToggleClick(object? sender, RoutedEventArgs e)
+        => MetaPanel.IsVisible = !MetaPanel.IsVisible;
+
+    private string? _openInsertPanel;
+    private void OnInsertPanelClick(object? sender, RoutedEventArgs e)
+    {
+        var tag = (sender as Control)?.Tag as string;
+        _openInsertPanel = _openInsertPanel == tag ? null : tag;
+        PanelPlus.IsVisible = _openInsertPanel == "plus";
+        PanelAa.IsVisible = _openInsertPanel == "aa";
+        PanelImage.IsVisible = _openInsertPanel == "image";
+        PanelList.IsVisible = _openInsertPanel == "list";
+        PanelPara.IsVisible = _openInsertPanel == "para";
+        PanelTable.IsVisible = _openInsertPanel == "table";
+        InsertPanelBorder.IsVisible = _openInsertPanel is not null;
+    }
+
+    private void OnHideKeyboardClick(object? sender, RoutedEventArgs e)
+    {
+        _openInsertPanel = null;
+        InsertPanelBorder.IsVisible = false;
+    }
 
     private void SyncMergedPreviewLabel(DiaryEditorView editorView)
     {
