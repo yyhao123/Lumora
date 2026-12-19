@@ -6,6 +6,9 @@
              x:DataType="vm:SettingsViewModel">
   <Border Background="{DynamicResource SgPanelBackground}"
           Padding="20">
+    <ScrollViewer MaxHeight="760"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="14"
                 Width="340">
       <TextBlock Text="{localize:Loc Settings.Title}"
@@ -155,6 +158,57 @@
                      VerticalAlignment="Center" />
         </StackPanel>
       </Button>
+
+      <!-- Danger zone: factory reset (local erase only; the server
+           sync library is untouched and reconnecting pulls it back). -->
+      <Border Height="1"
+              Background="{DynamicResource SgControlHover}"
+              Margin="0,4,0,0"
+              IsVisible="{Binding IsFactoryResetAvailable}" />
+      <StackPanel Spacing="6"
+                  IsVisible="{Binding IsFactoryResetAvailable}">
+        <TextBlock Text="{localize:Loc Settings.FactoryReset.Title}"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource SgDanger}" />
+        <TextBlock Text="{localize:Loc Settings.FactoryReset.Hint}"
+                   Opacity="0.8"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+        <Button Content="{localize:Loc Settings.FactoryReset.Title}"
+                Command="{Binding BeginFactoryResetCommand}"
+                Foreground="{DynamicResource SgDanger}"
+                IsVisible="{Binding !IsFactoryResetConfirming}" />
+        <StackPanel Spacing="8"
+                    IsVisible="{Binding IsFactoryResetConfirming}">
+          <Border Background="{DynamicResource SgDangerSurface}"
+                  CornerRadius="8"
+                  Padding="10">
+            <TextBlock Text="{localize:Loc Settings.FactoryReset.Warning}"
+                       Foreground="{DynamicResource SgDangerOnSurface}"
+                       FontSize="12"
+                       TextWrapping="Wrap" />
+          </Border>
+          <CheckBox Content="{localize:Loc Settings.FactoryReset.Acknowledge}"
+                    IsChecked="{Binding FactoryResetAcknowledged, Mode=TwoWay}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="{localize:Loc Common.Cancel}"
+                    MinWidth="76"
+                    Command="{Binding CancelFactoryResetCommand}" />
+            <Button Content="{localize:Loc Settings.FactoryReset.Confirm}"
+                    MinWidth="96"
+                    Background="{DynamicResource SgDangerSurface}"
+                    Foreground="{DynamicResource SgDangerOnSurface}"
+                    Command="{Binding ConfirmFactoryResetCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Text="{Binding FactoryResetStatus}"
+                   Opacity="0.8"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+      </StackPanel>
     </StackPanel>
+    </ScrollViewer>
   </Border>
 </UserControl>

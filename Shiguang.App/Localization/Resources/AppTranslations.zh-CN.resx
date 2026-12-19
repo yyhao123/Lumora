@@ -538,6 +538,33 @@
   <data name="Settings.EditorFontSize" xml:space="preserve">
     <value>字体大小</value>
   </data>
+  <data name="Settings.FactoryReset.Title" xml:space="preserve">
+    <value>恢复出厂设置</value>
+  </data>
+  <data name="Settings.FactoryReset.Hint" xml:space="preserve">
+    <value>清空本机的日记、记账、密码保险库、小说和全部设置，回到首次运行状态。</value>
+  </data>
+  <data name="Settings.FactoryReset.Warning" xml:space="preserve">
+    <value>本机日记、记账、密码保险库、小说、附件和全部设置将被清除，不可恢复。服务器上的同步库不会删除，重新连接同一 WebDAV 账号会把数据同步回来。清除后应用将关闭，重新打开回到首次运行。</value>
+  </data>
+  <data name="Settings.FactoryReset.Acknowledge" xml:space="preserve">
+    <value>我理解，本机数据将被清除且不可恢复</value>
+  </data>
+  <data name="Settings.FactoryReset.Confirm" xml:space="preserve">
+    <value>确认清除</value>
+  </data>
+  <data name="Settings.FactoryReset.Working" xml:space="preserve">
+    <value>正在清除…</value>
+  </data>
+  <data name="Settings.FactoryReset.Done" xml:space="preserve">
+    <value>已清除，应用即将关闭…</value>
+  </data>
+  <data name="Settings.FactoryReset.DonePending" xml:space="preserve">
+    <value>已清除，剩余文件将在下次打开时清除，应用即将关闭…</value>
+  </data>
+  <data name="Settings.FactoryReset.Failed" xml:space="preserve">
+    <value>清除失败，请重试。</value>
+  </data>
   <data name="Shell.Status.EntryNotFound" xml:space="preserve">
     <value>找不到这篇日记</value>
   </data>

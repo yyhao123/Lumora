@@ -538,6 +538,33 @@
   <data name="Settings.EditorFontSize" xml:space="preserve">
     <value>Editor font size</value>
   </data>
+  <data name="Settings.FactoryReset.Title" xml:space="preserve">
+    <value>Factory reset</value>
+  </data>
+  <data name="Settings.FactoryReset.Hint" xml:space="preserve">
+    <value>Erase this device's diary, accounting, password vault, books and all settings, back to first run.</value>
+  </data>
+  <data name="Settings.FactoryReset.Warning" xml:space="preserve">
+    <value>This device's diary, accounting, password vault, books, attachments and all settings will be erased and cannot be recovered. The sync library on your server is not deleted; reconnecting the same WebDAV account will sync it back. The app will close after erasing; reopening returns to first run.</value>
+  </data>
+  <data name="Settings.FactoryReset.Acknowledge" xml:space="preserve">
+    <value>I understand this device's data will be erased and cannot be recovered</value>
+  </data>
+  <data name="Settings.FactoryReset.Confirm" xml:space="preserve">
+    <value>Erase everything</value>
+  </data>
+  <data name="Settings.FactoryReset.Working" xml:space="preserve">
+    <value>Erasing…</value>
+  </data>
+  <data name="Settings.FactoryReset.Done" xml:space="preserve">
+    <value>Erased. The app will close…</value>
+  </data>
+  <data name="Settings.FactoryReset.DonePending" xml:space="preserve">
+    <value>Erased. Remaining files will be removed on next launch. The app will close…</value>
+  </data>
+  <data name="Settings.FactoryReset.Failed" xml:space="preserve">
+    <value>Erase failed. Please retry.</value>
+  </data>
   <data name="Shell.Status.EntryNotFound" xml:space="preserve">
     <value>Entry not found</value>
   </data>

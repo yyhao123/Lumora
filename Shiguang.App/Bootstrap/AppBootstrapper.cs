@@ -37,6 +37,16 @@ public static class AppBootstrapper
         var storage = CreateStorageOptions();
         var dataDirectory = Path.GetDirectoryName(storage.DatabasePath)
             ?? throw new InvalidOperationException("The Shiguang data directory could not be resolved.");
+
+        // Factory reset resume: a wipe that could not finish in the
+        // previous process (locked files) left its marker behind.
+        // Finish erasing before localization reads language.json or
+        // anything opens the database, so this launch is a clean
+        // first run.
+        if (Services.FactoryResetService.WipePendingIfAny(dataDirectory))
+        {
+            CrashLog.Step("factory-reset: pending wipe completed at boot");
+        }
         services.AddFuXLocalization<App>(options =>
         {
             options.Source = "Shiguang.App.Localization.Resources";
@@ -186,6 +196,14 @@ public static class AppBootstrapper
             provider => provider.GetRequiredService<SqliteEntrySnapshotRepository>());
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<ISettingsService, SqliteSettingsService>();
+        // Factory reset: erases the whole data directory plus platform
+        // custody (remembered unlock / WebDAV credentials).
+        services.AddSingleton<Services.IFactoryResetService>(provider =>
+            new Services.FactoryResetService(
+                storage,
+                provider.GetRequiredService<IDiaryKeyCustodyService>(),
+                provider.GetRequiredService<IWebDavCredentialCustodyService>(),
+                provider.GetService<INotificationService>()));
 
         // Password vault: the repository only stores ciphertext; the
         // session is the single owner of the in-memory vault key.

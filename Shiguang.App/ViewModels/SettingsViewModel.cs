@@ -20,6 +20,8 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 {
     private readonly ISettingsService _settingsService;
     private readonly Theming.AppThemeService? _themeService;
+    private readonly Services.IFactoryResetService? _factoryReset;
+    private readonly Action? _exitApplication;
     private bool _isLoaded;
     private bool _applyingThemeSelection;
     private LanguageOption _selectedLanguageOption = null!;
@@ -40,11 +42,18 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
-    public SettingsViewModel(ISettingsService settingsService, IFuXLocalizer localizer, Theming.AppThemeService? themeService = null)
+    public SettingsViewModel(
+        ISettingsService settingsService,
+        IFuXLocalizer localizer,
+        Theming.AppThemeService? themeService = null,
+        Services.IFactoryResetService? factoryReset = null,
+        Action? exitApplication = null)
         : base(localizer)
     {
         _settingsService = settingsService;
         _themeService = themeService;
+        _factoryReset = factoryReset;
+        _exitApplication = exitApplication;
         ThemeOptions = BuildThemeOptions();
         _selectedThemeOption = ThemeOptions.First(option => option.Choice == (themeService?.Choice ?? Theming.AppThemeChoice.Dark));
         LanguageOptions =
@@ -212,6 +221,90 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     private void Cancel()
     {
         RequestClose?.Invoke(this, EventArgs.Empty);
+    }
+
+    // ---- Factory reset (danger zone, both shells) ----
+
+    /// <summary>False in fixtures without the service; the danger zone hides then.</summary>
+    public bool IsFactoryResetAvailable => _factoryReset is not null;
+
+    [ObservableProperty]
+    private bool _isFactoryResetConfirming;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmFactoryResetCommand))]
+    private bool _factoryResetAcknowledged;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmFactoryResetCommand))]
+    private bool _isFactoryResetting;
+
+    [ObservableProperty]
+    private string _factoryResetStatus = string.Empty;
+
+    [RelayCommand]
+    private void BeginFactoryReset()
+    {
+        FactoryResetAcknowledged = false;
+        FactoryResetStatus = string.Empty;
+        IsFactoryResetConfirming = true;
+    }
+
+    [RelayCommand]
+    private void CancelFactoryReset()
+    {
+        IsFactoryResetConfirming = false;
+        FactoryResetAcknowledged = false;
+    }
+
+    private bool CanConfirmFactoryReset() =>
+        _factoryReset is not null && FactoryResetAcknowledged && !IsFactoryResetting;
+
+    [RelayCommand(CanExecute = nameof(CanConfirmFactoryReset))]
+    private async Task ConfirmFactoryResetAsync()
+    {
+        if (_factoryReset is null)
+        {
+            return;
+        }
+
+        IsFactoryResetting = true;
+        FactoryResetStatus = Localizer.GetString("Settings.FactoryReset.Working");
+        try
+        {
+            var result = await _factoryReset.ResetAsync();
+            // Whatever remains (locked files) is wiped by the pending
+            // marker on next launch; either way this process must not
+            // keep running against a half-erased install, so exit and
+            // let the next launch land on the first-run wizard.
+            FactoryResetStatus = Localizer.GetString(
+                result.PendingNextLaunch
+                    ? "Settings.FactoryReset.DonePending"
+                    : "Settings.FactoryReset.Done");
+            (_exitApplication ?? ExitApplication)();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SettingsViewModel.ConfirmFactoryReset", ex);
+            FactoryResetStatus = Localizer.GetString("Settings.FactoryReset.Failed");
+            IsFactoryResetting = false;
+        }
+    }
+
+    private static void ExitApplication()
+    {
+        if (Avalonia.Application.Current?.ApplicationLifetime
+            is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
+        }
+        else
+        {
+            // Single-view (Android/iOS): there is no graceful lifetime
+            // shutdown; ending the process is the factory-reset exit,
+            // and the next launch starts from the wiped directory.
+            Environment.Exit(0);
+        }
     }
 
     /// <summary>
