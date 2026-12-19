@@ -219,12 +219,23 @@ public sealed class AccountingSyncEngine
         var skippedRemote = 0;
         var devices = await ListDevicesAsync(deviceId, cancellationToken)
             .ConfigureAwait(false);
-        foreach (var device in devices.Where(d => d.IsCollection && d.Name != deviceId))
+        // Device directories are recognized by name shape as
+        // well as the collection flag: a server whose PROPFIND
+        // hrefs omit the trailing slash (and whose resourcetype
+        // the adapter could not read) must not make every other
+        // device invisible — that failure mode reports a clean
+        // 0/0 round while the ledgers never converge
+        // (2026-12-19). The devices/ tree contains nothing but
+        // device directories, so a 32-hex name IS a device.
+        foreach (var device in devices.Where(d =>
+                     d.Name != deviceId
+                     && (d.IsCollection || IsDeviceDirectoryName(d.Name))))
         {
             var buckets = await ListOrEmptyAsync(
                 AccountingSyncLayout.DeviceDirectory(device.Name), cancellationToken)
                 .ConfigureAwait(false);
-            foreach (var bucketFile in buckets.Where(b => !b.IsCollection))
+            foreach (var bucketFile in buckets.Where(b =>
+                         !b.IsCollection || IsBucketFileName(b.Name)))
             {
                 var path = $"{AccountingSyncLayout.DeviceDirectory(device.Name)}/{bucketFile.Name}";
                 var ackKey = AccountingKvKeys.SyncAckEtagPrefix + path;
@@ -251,13 +262,20 @@ public sealed class AccountingSyncEngine
                 skippedRemote += skipped;
                 // 坚果云 GET carries no ETag; the PROPFIND getetag
                 // is the ack token (device-proven diary behaviour).
+                // Ack only a cleanly parsed bucket: acking a
+                // bucket whose records were skipped (undecryptable
+                // / malformed) would suppress every future
+                // download of it and strand those records forever
+                // behind a successful-looking 0/0 round.
                 var etag = got.ETag ?? bucketFile.ETag;
-                if (etag is not null)
+                if (etag is not null && skipped == 0)
                 {
                     pendingAcks.Add((ackKey, etag));
                 }
             }
         }
+
+        var skippedBeforeMerge = skippedRemote;
 
         // 3. Merge local + remote under the shared service gate:
         //    merge-persist is mutually exclusive with local writes
@@ -400,9 +418,16 @@ public sealed class AccountingSyncEngine
         }
 
         // Merge is durable — only now ack the downloaded ETags.
-        foreach (var (key, etag) in pendingAcks)
+        // If any remote record was skipped during merge
+        // (undecryptable), ack nothing: the next round must
+        // re-download rather than strand those records behind
+        // an acked ETag.
+        if (skippedRemote == skippedBeforeMerge)
         {
-            await store.SetKvAsync(key, etag, cancellationToken).ConfigureAwait(false);
+            foreach (var (key, etag) in pendingAcks)
+            {
+                await store.SetKvAsync(key, etag, cancellationToken).ConfigureAwait(false);
+            }
         }
         } // shared gate released; publish below is network-only
 
@@ -743,7 +768,9 @@ public sealed class AccountingSyncEngine
             var entries = await _client.ListAsync(
                 AccountingSyncLayout.DeviceDirectory(deviceId), cancellationToken)
                 .ConfigureAwait(false);
-            return entries.Where(e => !e.IsCollection).Select(e => e.Name)
+            return entries
+                .Where(e => !e.IsCollection || IsBucketFileName(e.Name))
+                .Select(e => e.Name)
                 .ToHashSet(StringComparer.Ordinal);
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
@@ -766,4 +793,15 @@ public sealed class AccountingSyncEngine
             return [];
         }
     }
+
+    /// <summary>Device ids are Guid "N" format: 32 hex chars.</summary>
+    internal static bool IsDeviceDirectoryName(string name) =>
+        name.Length == 32 && name.All(Uri.IsHexDigit);
+
+    internal static bool IsBucketFileName(string name) =>
+        name.Length == 14
+        && name.StartsWith("bucket-", StringComparison.Ordinal)
+        && char.IsAsciiDigit(name[7])
+        && char.IsAsciiDigit(name[8])
+        && name.EndsWith(".json", StringComparison.Ordinal);
 }

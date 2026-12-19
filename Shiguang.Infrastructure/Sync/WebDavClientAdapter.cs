@@ -245,7 +245,24 @@ public sealed class WebDavClientAdapter : IWebDavClient, IDisposable
                 }
 
                 var href = resource.Hrefs[0];
-                var isCollection = href.EndsWith('/');
+                // Collection detection must not rely on the href
+                // trailing slash alone: servers are not required
+                // to slash-terminate collection hrefs in
+                // multistatus responses, and 坚果云's shape left
+                // accounting device directories looking like
+                // files — the engine filtered every other device
+                // out and reported a successful 0-download round
+                // forever (device-proven 2026-12-19, dual-end
+                // ledger never converged). The authoritative
+                // signal is DAV:resourcetype; the slash stays
+                // as a fallback hint.
+                var isCollection = href.EndsWith('/')
+                    || DavProperties.ResourceTypes.Read(resource)
+                        .Any(decoded => decoded.HasValue
+                            && decoded.Value is not null
+                            && decoded.Value.Any(type =>
+                                type.LocalName == "collection"
+                                && type.Namespace == "DAV:"));
                 var name = Uri.UnescapeDataString(
                     href.TrimEnd('/').Split('/')[^1]);
                 // Skip the addressed collection itself: Depth-1
