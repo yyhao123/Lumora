@@ -114,6 +114,20 @@
     <StackPanel Margin="20,16,20,28" Spacing="10" MaxWidth="760"
                 HorizontalAlignment="Center">
 
+      <!-- Progress: stage + bar while any sync operation runs -->
+      <Border Classes="sync-card" IsVisible="{Binding IsBusy}" MaxWidth="560">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                     Text="{Binding BusyStageText}" />
+          <TextBlock Classes="sync-note" Text="{Binding BusyDetailText}"
+                     IsVisible="{Binding HasBusyDetail}" />
+          <ProgressBar IsIndeterminate="True" Height="6"
+                       Foreground="{DynamicResource SgAccent}" />
+          <TextBlock Classes="sync-note"
+                     Text="{localize:Loc Sync.Progress.WaitNote}" />
+        </StackPanel>
+      </Border>
+
       <!-- Unsupported platform (M13: no plaintext fallback) -->
       <StackPanel Spacing="10" IsVisible="{Binding IsUnsupported}">
         <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Unsupported.Title}" />
@@ -394,15 +408,6 @@
                     IsVisible="{Binding IsHttpUrl}">
             <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Configure.HttpAck}" />
           </CheckBox>
-          <Border Classes="sync-card" IsVisible="{Binding IsBusy}">
-            <StackPanel Spacing="5">
-              <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                         Text="{localize:Loc Sync.Configure.Probing}" />
-              <TextBlock Classes="sync-note"
-                         Text="{localize:Loc Sync.Configure.ProbingBody}" />
-              <ProgressBar IsIndeterminate="True" Foreground="{DynamicResource SgAccent}" />
-            </StackPanel>
-          </Border>
           <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
                      Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
           <Button Classes="sync-primary" Content="{localize:Loc Sync.Configure.Probe}"

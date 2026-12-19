@@ -1003,6 +1003,9 @@ public sealed class RememberedUnlockF2Tests
             var window = new Window { Content = view, Width = 440, Height = 900 };
             window.Show();
             PumpDispatcher(300);
+            // Choice first (2026-12-19), then the create form.
+            wizard.ChooseCreateCommand.Execute(null);
+            PumpDispatcher(200);
 
             var rememberBox = view.GetVisualDescendants().OfType<CheckBox>()
                 .First(c => (c.Content as string)?.Contains("记住解锁") == true);

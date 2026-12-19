@@ -534,9 +534,9 @@ public partial class MainView : UserControl
 
         var window = new Window
         {
-            Title = LocalizationService.Instance.GetString("Book.Wizard.Title"),
+            Title = LocalizationService.Instance.GetString("Book.Wizard.FirstSetup"),
             Content = new BookSetupWizardView { DataContext = wizard },
-            Width = 470,
+            Width = 500,
             Height = 820,
             CanResize = false,
             Background = ThemeBrush("SgBackground"),

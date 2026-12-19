@@ -75,6 +75,19 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _isBusy;
 
+    /// <summary>Stage line shown with the progress bar while busy.</summary>
+    [ObservableProperty]
+    private string _busyStageText = string.Empty;
+
+    /// <summary>Detail line under the stage (e.g. remote entry count).</summary>
+    [ObservableProperty]
+    private string _busyDetailText = string.Empty;
+
+    public bool HasBusyDetail => BusyDetailText.Length > 0;
+
+    partial void OnBusyDetailTextChanged(string value) =>
+        OnPropertyChanged(nameof(HasBusyDetail));
+
     [ObservableProperty]
     private string _errorMessage = string.Empty;
 
@@ -155,6 +168,18 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     }
 
     public event Action<string>? ToastRequested;
+
+    /// <summary>
+    /// Raised once a join has bound this device to the library
+    /// (diary key adopted, first round attempted). The first-run
+    /// wizard hosts this view-model and closes into the main
+    /// shell on this signal; the settings page ignores it.
+    /// A first round that merely deferred (backoff/rate limit)
+    /// still counts: the book exists locally and sync retries
+    /// on its own — stranding the user on the join page would
+    /// re-route them into a same-key merge instead.
+    /// </summary>
+    public event EventHandler? JoinCompleted;
 
     public ObservableCollection<SyncExpiredItemViewModel> ExpiredItems { get; } = [];
 
@@ -449,6 +474,33 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         OnPropertyChanged(string.Empty);
     }
 
+    /// <summary>
+    /// First-run wizard entry ("加入已有同步库"): land directly
+    /// on the WebDAV configure form, or resume an interrupted
+    /// join when a server is already configured (credentials in
+    /// custody, disclosure gate still applies). No local book
+    /// is created first — assessment routes a server library
+    /// straight to the diary-password join page, and an empty
+    /// server reports honestly on the status page.
+    /// </summary>
+    public async Task PrepareFirstRunJoinAsync()
+    {
+        await OnShownAsync().ConfigureAwait(true);
+        if (IsJoined)
+        {
+            JoinCompleted?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        if (IsConfigured)
+        {
+            await ResumeJoinAsync().ConfigureAwait(true);
+            return;
+        }
+
+        OpenConfigure();
+    }
+
     /// <summary>Entry point when the page is shown.</summary>
     public async Task OnShownAsync()
     {
@@ -480,6 +532,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Syncing");
             if (_unified is not null)
             {
                 // One tap, one round per line that can run now.
@@ -612,6 +665,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Configure.Probing");
             var credentials = new WebDavCredentials(
                 ServerUrl.Trim(), Username.Trim(), AppPassword);
             var result = await _coordinator.ConfigureAsync(
@@ -694,8 +748,13 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             return;
         }
 
-        _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
-        RouteJoinAssessment();
+        await RunBusyAsync(async () =>
+        {
+            BusyStageText = Localizer.GetString("Sync.Progress.Assessing");
+            _assessment = await _coordinator.AssessJoinAsync()
+                .ConfigureAwait(true);
+            RouteJoinAssessment();
+        }).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -719,6 +778,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Assessing");
             _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
             RouteJoinAssessment();
         }).ConfigureAwait(true);
@@ -752,6 +812,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Joining");
             var result = await _coordinator.InitializeLibraryAsync()
                 .ConfigureAwait(true);
             await HandleJoinResultAsync(result).ConfigureAwait(true);
@@ -763,6 +824,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Joining");
             var result = _exportedForClearJoin
                 ? await _coordinator.ClearLocalAndJoinAsync(LibraryPassword)
                     .ConfigureAwait(true)
@@ -794,6 +856,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Joining");
             var result = await _coordinator.MergeSameKeyAsync().ConfigureAwait(true);
             await HandleJoinResultAsync(result).ConfigureAwait(true);
         }).ConfigureAwait(true);
@@ -810,7 +873,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             case 1: // 导出 → 清空 → 输口令
                 await RunBusyAsync(async () =>
                 {
-                    var exported = await ExportLocalBackupAsync().ConfigureAwait(true);
+                    BusyStageText = Localizer.GetString("Sync.Progress.Exporting");
+            var exported = await ExportLocalBackupAsync().ConfigureAwait(true);
                     if (exported is null)
                     {
                         ErrorMessage = Localizer.GetString("Sync.Join.Export.Failed");
@@ -840,6 +904,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Joining");
             var result = await _coordinator.WipeServerAndInitializeAsync()
                 .ConfigureAwait(true);
             WipePhrase = string.Empty;
@@ -882,6 +947,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Syncing");
             var keep = ExpiredItems.Where(i => !i.ToRecycleBin)
                 .Select(i => (i.ObjectType, i.ObjectId)).ToList();
             var discard = ExpiredItems.Where(i => i.ToRecycleBin)
@@ -891,6 +957,10 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             Page = SyncPage.Status;
             await RefreshStatusAsync().ConfigureAwait(true);
             await HandleResultAsync(_coordinator.LastResult).ConfigureAwait(true);
+            if (IsJoined)
+            {
+                JoinCompleted?.Invoke(this, EventArgs.Empty);
+            }
         }).ConfigureAwait(true);
     }
 
@@ -919,6 +989,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            BusyStageText = Localizer.GetString("Sync.Progress.Working");
             var result = await _coordinator.AlignPasswordAsync(LibraryPassword)
                 .ConfigureAwait(true);
             if (result?.Outcome == SyncOutcome.WrongLibraryPassword)
@@ -986,6 +1057,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             Page = SyncPage.Status;
             StatusMessage = OutcomeText(result);
             ToastRequested?.Invoke(StatusMessage);
+            JoinCompleted?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -997,6 +1069,23 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
 
         ErrorMessage = result is null ? string.Empty : OutcomeText(result);
+        if (IsJoined)
+        {
+            // Bound to the library but the first round deferred
+            // (backoff / rate limit / transient failure): the
+            // join itself is done, sync retries by itself. The
+            // master switch still turns on so accounting follows
+            // the single entry without another tap.
+            if (_unified is not null)
+            {
+                await _unified.OnDiaryJoinedAsync(
+                    _disclosureConfirmedInWizard
+                    || _unified.DisclosureAcknowledged).ConfigureAwait(true);
+                await RefreshStatusAsync().ConfigureAwait(true);
+            }
+
+            JoinCompleted?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private async Task HandleResultAsync(SyncResult? result)
@@ -1094,7 +1183,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task RunBusyAsync(Func<Task> action)
+    private async Task RunBusyAsync(
+        Func<Task> action, string stageKey = "Sync.Progress.Working")
     {
         if (IsBusy)
         {
@@ -1102,6 +1192,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
 
         IsBusy = true;
+        BusyStageText = Localizer.GetString(stageKey);
+        BusyDetailText = (_assessment?.RemoteEntryCount ?? 0) > 0
+            ? Localizer.GetFormatString(
+                "Sync.Progress.PullingEntries",
+                _assessment!.RemoteEntryCount)
+            : string.Empty;
         ErrorMessage = string.Empty;
         try
         {
@@ -1116,6 +1212,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         finally
         {
             IsBusy = false;
+            BusyStageText = string.Empty;
+            BusyDetailText = string.Empty;
         }
     }
 }
