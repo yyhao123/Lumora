@@ -680,11 +680,9 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         var wasNativeVisible = NativeMdPane.IsVisible;
         ApplyPaperLayout();
         ApplyChromeVisibility();
-        // Desktop shows the title above every surface (rich and
-        // Markdown alike); mobile keeps its own title box in the
-        // shell, so the in-view title stays hidden on its Vditor
-        // surface exactly as before.
-        TitleBorder.IsVisible = !vditor || UsePaperLayout;
+        // Title lives in the body on every surface/shell (mockup:
+        // top bar is only check + date/time + undo/redo + menu).
+        TitleBorder.IsVisible = true;
         VditorPane.IsVisible = vditor && !promptOpen;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !vditor && !native && !promptOpen;

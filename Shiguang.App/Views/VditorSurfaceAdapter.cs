@@ -166,6 +166,17 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
             case EditorCommands.TableColumnDelete:
                 await ExecuteScriptAsync(VditorScript.TableOp("delete-column"));
                 break;
+            case EditorCommands.Undo:
+            case EditorCommands.Redo:
+            case EditorCommands.Heading:
+            case EditorCommands.Bold:
+            case EditorCommands.Italic:
+            case EditorCommands.Strike:
+            case EditorCommands.Bullet:
+            case EditorCommands.Numbered:
+            case EditorCommands.Quote:
+                await ExecuteScriptAsync(VditorScript.ExecToolbar(command));
+                break;
             case EditorCommands.TableDelete:
                 await ExecuteScriptAsync(VditorScript.TableOp("delete-table"));
                 break;

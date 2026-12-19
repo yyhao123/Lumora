@@ -505,6 +505,25 @@
       }
       postMessage({ type: BridgeMessage.VditorContentChanged, source: editor.getValue() });
     },
+    execToolbar(name) {
+      // Mobile hides the toolbar row; keyboard-panel actions click
+      // the same buttons programmatically so behaviour is identical.
+      const map = { bullet: 'list', numbered: 'ordered-list' };
+      const type = map[name] || name;
+      if (type === 'heading') {
+        const headings = document.querySelector('.vditor-toolbar [data-type="headings"]');
+        if (headings) {
+          headings.click();
+          const h2 = document.querySelector('.vditor-toolbar [data-tag="h2"]');
+          if (h2) { h2.click(); return; }
+        }
+        return;
+      }
+      const button = document.querySelector(`.vditor-toolbar [data-type="${type}"]`);
+      if (button) {
+        button.click();
+      }
+    },
     insertValue(value) {
       if (editor) {
         editor.insertValue(value);

@@ -174,11 +174,12 @@ public sealed class EditorKeyboardSlimTests
             Assert.True(editorView.UseVditorMarkdownSurface);
             var vditorPane = FindNamed<Border>(editorView, "VditorPane");
             var tools = FindNamed<Button>(view, "MarkdownToolsToggle");
-            var title = FindNamed<TextBox>(view, "MarkdownPageTitle");
+            var title = FindNamed<TextBox>(editorView, "TitleBox");
             var contentHost = FindNamed<ContentControl>(view, "EditorHost");
             Assert.True(vditorPane.IsEffectivelyVisible);
             Assert.True(title.IsEffectivelyVisible);
-            Assert.False(FindNamed<Border>(editorView, "TitleBorder").IsEffectivelyVisible);
+            Assert.True(FindNamed<Border>(editorView, "TitleBorder").IsEffectivelyVisible);
+            Assert.True(FindNamed<TextBlock>(view, "EditorTopDate").IsEffectivelyVisible);
             title.Text = "Markdown title";
             PumpDispatcher(100);
             Assert.Equal("Markdown title", fixture.Shell.Editor.DiaryEditor.Title);
@@ -186,7 +187,7 @@ public sealed class EditorKeyboardSlimTests
             Assert.False(chips.IsEffectivelyVisible);
             Assert.False(insertBar.IsEffectivelyVisible);
             Assert.False(mergedBar.IsEffectivelyVisible);
-            Assert.Equal(contentHost.Bounds.Size, vditorPane.Bounds.Size);
+            Assert.Equal(contentHost.Bounds.Width, vditorPane.Bounds.Width);
 
             // Icon row: 6 panel toggles + hide-keyboard.
             Assert.Equal(7, insertBar.GetVisualDescendants().OfType<Button>().Count());

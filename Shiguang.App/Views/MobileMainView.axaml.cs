@@ -282,10 +282,7 @@ public partial class MobileMainView : UserControl
         var editorView = EditorHost.Content as DiaryEditorView;
         var vditor = markdown && editorView is { UseVditorMarkdownSurface: true };
         var toolsOpen = MarkdownToolsToggle.IsChecked == true;
-        MarkdownPageTitle.IsVisible = vditor;
-        MarkdownSaveStatus.IsVisible = vditor;
-        EditorDateAndStatus.IsVisible = !vditor;
-        MarkdownToolsToggle.IsVisible = vditor;
+        MarkdownToolsToggle.IsVisible = false;
         MarkdownToolsToggle.Content = toolsOpen ? "−" : "+";
         // meta chips live in the ⋮ bottom panel now, never a permanent row
         InsertBarBorder.Classes.Set("markdown-insert-tools", vditor);

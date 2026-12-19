@@ -117,6 +117,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private string _headerDateText = string.Empty;
 
     [ObservableProperty]
+    private string _headerDateTimeText = string.Empty;
+
+    [ObservableProperty]
     private string _headerMetaText = string.Empty;
 
     [ObservableProperty]
@@ -1322,11 +1325,13 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         if (_entry is null)
         {
             HeaderDateText = string.Empty;
+            HeaderDateTimeText = string.Empty;
             HeaderMetaText = string.Empty;
             return;
         }
 
         HeaderDateText = UiFormat.DateWithWeekday(Localizer, _entry.DiaryDate);
+        HeaderDateTimeText = $"{HeaderDateText}  {_entry.UpdatedAt.LocalDateTime:HH:mm}";
         var state = IsDirty
             ? Localizer.GetString("Diary.Editor.Draft")
             : Localizer.GetString("Diary.Editor.Saved");
