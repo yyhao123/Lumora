@@ -151,10 +151,19 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
     /// </summary>
     public event EventHandler? BookManagementRequested;
 
+    /// <summary>Raised by the sync row: the single sync entry (one master switch, three lines).</summary>
+    public event EventHandler? SyncRequested;
+
     [RelayCommand]
     private void OpenAbout()
     {
         AboutRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void OpenSync()
+    {
+        SyncRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]

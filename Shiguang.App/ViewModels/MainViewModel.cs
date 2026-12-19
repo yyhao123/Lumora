@@ -193,7 +193,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         SyncSettingsViewModel? syncSettings = null,
         Services.SyncCoordinator? syncCoordinator = null,
         VaultViewModel? vault = null,
-        AccountingViewModel? accounting = null)
+        AccountingViewModel? accounting = null,
+        Services.UnifiedSyncCoordinator? unifiedSync = null)
         : base(localizer)
     {
         _documentService = documentService;
@@ -204,6 +205,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _exportFileService = exportFileService;
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
+        _unifiedSync = unifiedSync;
         if (_syncCoordinator is not null)
         {
             _syncCoordinator.StateChanged += (_, _) =>
@@ -497,6 +499,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     public SyncSettingsViewModel? SyncSettings { get; }
 
     private readonly Services.SyncCoordinator? _syncCoordinator;
+    private readonly Services.UnifiedSyncCoordinator? _unifiedSync;
 
     /// <summary>Title-bar WebDAV capsule line: live coordinator state.</summary>
     public string SyncCapsuleText => _syncCoordinator switch
@@ -847,6 +850,19 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// <summary>View should close the host window.</summary>
     public event EventHandler? ExitRequested;
 
+    private async Task InitializeSyncAsync()
+    {
+        if (_unifiedSync is not null)
+        {
+            await _unifiedSync.InitializeAsync();
+        }
+
+        if (_syncCoordinator is not null)
+        {
+            await _syncCoordinator.InitializeAsync();
+        }
+    }
+
     private async Task InitializeAsync()
     {
         // Fire-and-forget from the constructor: a failure here (e.g. the
@@ -911,11 +927,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             }
 
             EditorStatus.Update(DiaryEditor.GetStatus());
-            // WebDAV sync (B3): app-open trigger when enabled.
-            if (_syncCoordinator is not null)
-            {
-                _ = _syncCoordinator.InitializeAsync();
-            }
+            // Unified sync first (migration reconciles line flags),
+            // then the diary coordinator's app-open round.
+            _ = InitializeSyncAsync();
 
             // C1 first-use wizard: fail-safe check — existing users are
             // never intercepted; a genuine new user gets the dialog.

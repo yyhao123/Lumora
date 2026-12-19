@@ -1,0 +1,320 @@
+using Shiguang.App.Diagnostics;
+using Shiguang.Core.Sync;
+using Shiguang.Core.VaultSync;
+
+namespace Shiguang.App.Services;
+
+/// <summary>
+/// The single sync entry's coordinator (user ruling 2026-12-19):
+/// diary, accounting and vault sync share ONE WebDAV configuration
+/// and ONE master switch, managed only from the sync center
+/// (settings page). There are no per-line opt-in switches anymore;
+/// the accounting/vault panels show status and jump here.
+///
+/// Semantics (see <see cref="UnifiedSyncState"/>):
+/// - Migration: any legacy line on => master on, those lines keep
+///   running, credentials/data untouched; lines that were off stay
+///   held until the one-time unified disclosure is confirmed, then
+///   turn on automatically. All three legacy on => disclosure not
+///   owed again.
+/// - Enable (after disclosure): accounting turns on and syncs,
+///   diary turns on once joined (join keeps its existing password
+///   flow), vault runs only if already joined — first vault join
+///   still requires master-password identity verification in the
+///   vault panel (that is identity, not a switch), and a foreign
+///   vault on the server is still hard-refused there.
+/// - Disable: all three lines stop. Server copies are kept;
+///   re-enabling later does not repeat the disclosure, but the
+///   vault line needs master-password verification again because
+///   disabling clears its joined flag.
+/// </summary>
+public sealed class UnifiedSyncCoordinator
+{
+    private readonly ISyncLocalStore _store;
+    private readonly SyncCoordinator _diary;
+    private readonly AccountingSyncCoordinator _accounting;
+    private readonly VaultSyncCoordinator _vault;
+    private readonly SemaphoreSlim _lock = new(1, 1);
+    private UnifiedSyncState? _state;
+
+    public UnifiedSyncCoordinator(
+        ISyncLocalStore store,
+        SyncCoordinator diary,
+        AccountingSyncCoordinator accounting,
+        VaultSyncCoordinator vault)
+    {
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _diary = diary ?? throw new ArgumentNullException(nameof(diary));
+        _accounting = accounting ?? throw new ArgumentNullException(nameof(accounting));
+        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
+    }
+
+    /// <summary>Raised when master/disclosure state may have changed.</summary>
+    public event EventHandler? StateChanged;
+
+    public bool MasterEnabled => _state?.MasterEnabled == true;
+
+    public bool DisclosureAcknowledged => _state?.DisclosureAcknowledged == true;
+
+    public bool DisclosurePending => _state?.DisclosurePending == true;
+
+    /// <summary>Master on + disclosure satisfied for this line (vault also needs its joined flag).</summary>
+    public bool IsLineAllowed(SyncLine line) => _state?.IsLineAllowed(line) == true;
+
+    /// <summary>
+    /// Loads (and if needed migrates) the unified state, then
+    /// reconciles the per-line flags with it. Idempotent; safe to
+    /// call from both shells and the sync center. When the master
+    /// switch is on and lines were just un-held by migration, the
+    /// accounting line runs a round so a second device that
+    /// configured the same WebDAV pulls without further switches
+    /// (diary/vault keep their own unlock triggers).
+    /// </summary>
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var firstLoad = _state is null;
+            _state = await LoadStateAsync(cancellationToken).ConfigureAwait(false);
+            if (_state.NeedsMigrationPersist)
+            {
+                await PersistAsync(_state, cancellationToken).ConfigureAwait(false);
+            }
+
+            await ApplyLineFlagsAsync(cancellationToken).ConfigureAwait(false);
+            Notify();
+            if (firstLoad && IsLineAllowed(SyncLine.Accounting))
+            {
+                _ = RunAccountingRoundAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("UnifiedSyncCoordinator.InitializeAsync", ex);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    /// <summary>Fresh read of the resolved state (sync center / panels).</summary>
+    public async Task<UnifiedSyncState> RefreshAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await InitializeAsync(cancellationToken).ConfigureAwait(false);
+        return _state!;
+    }
+
+    /// <summary>
+    /// Turn the master switch on. Callers must have shown the
+    /// one-time unified disclosure first unless it was already
+    /// acknowledged (<see cref="DisclosureAcknowledged"/>); passing
+    /// <paramref name="disclosureConfirmed"/> records that
+    /// acknowledgement permanently. Runs one round per line that
+    /// can run now (vault only when joined + unlocked; locked or
+    /// unjoined vault waits for its unlock/verification).
+    /// </summary>
+    public async Task EnableAllAsync(
+        bool disclosureConfirmed, CancellationToken cancellationToken = default)
+    {
+        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var current = _state ?? await LoadStateAsync(cancellationToken)
+                .ConfigureAwait(false);
+            _state = current with
+            {
+                MasterEnabled = true,
+                DisclosureAcknowledged =
+                    current.DisclosureAcknowledged || disclosureConfirmed,
+                NeedsMigrationPersist = false,
+            };
+            await PersistAsync(_state, cancellationToken).ConfigureAwait(false);
+            await ApplyLineFlagsAsync(cancellationToken).ConfigureAwait(false);
+            Notify();
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        await SyncAllAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Confirm the one-time disclosure for a migrated device and un-hold the remaining lines.</summary>
+    public Task ConfirmDisclosureAsync(CancellationToken cancellationToken = default) =>
+        EnableAllAsync(disclosureConfirmed: true, cancellationToken);
+
+    /// <summary>Master switch off: diary, accounting and vault sync all stop; server copies kept.</summary>
+    public async Task DisableAllAsync(CancellationToken cancellationToken = default)
+    {
+        await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var current = _state ?? await LoadStateAsync(cancellationToken)
+                .ConfigureAwait(false);
+            _state = current with
+            {
+                MasterEnabled = false,
+                NeedsMigrationPersist = false,
+            };
+            await PersistAsync(_state, cancellationToken).ConfigureAwait(false);
+            await ApplyLineFlagsAsync(cancellationToken).ConfigureAwait(false);
+            Notify();
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Diary join just completed (existing password flow): if the
+    /// master switch is on — or this join is the enable act itself
+    /// after disclosure — turn everything on and run one round per
+    /// line. Called by the sync center after a successful join.
+    /// </summary>
+    public async Task OnDiaryJoinedAsync(
+        bool disclosureConfirmed, CancellationToken cancellationToken = default)
+    {
+        await EnableAllAsync(disclosureConfirmed, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>One round per line that is allowed and able to run now; failures stay per-line.</summary>
+    public async Task SyncAllAsync(CancellationToken cancellationToken = default)
+    {
+        if (_state is null)
+        {
+            await InitializeAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (IsLineAllowed(SyncLine.Diary) && _diary.IsEnabled)
+        {
+            await _diary.SyncNowAsync(SyncTrigger.Manual, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (IsLineAllowed(SyncLine.Accounting))
+        {
+            await RunAccountingRoundAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (IsLineAllowed(SyncLine.Vault)
+            && await _vault.IsEnabledAsync(cancellationToken).ConfigureAwait(false))
+        {
+            try
+            {
+                await _vault.SyncNowAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (VaultSyncException ex)
+            {
+                // Locked vault / foreign vault etc. surface in the
+                // vault panel; the other lines already ran.
+                CrashLog.Step($"unified-sync: vault round skipped ({ex.Kind})");
+            }
+        }
+
+        Notify();
+    }
+
+    private async Task RunAccountingRoundAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _accounting.SyncNowAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Schema/fingerprint gates stop the accounting line
+            // alone and surface in the accounting panel.
+            CrashLog.Step(
+                $"unified-sync: accounting round skipped ({ex.GetType().Name})");
+        }
+    }
+
+    private async Task<UnifiedSyncState> LoadStateAsync(
+        CancellationToken cancellationToken)
+    {
+        var unified = await _store.GetMetaAsync(
+            SyncMetaKeys.UnifiedEnabled, cancellationToken).ConfigureAwait(false);
+        var ack = await _store.GetMetaAsync(
+            SyncMetaKeys.UnifiedDisclosureAcknowledged, cancellationToken)
+            .ConfigureAwait(false);
+        var legacy = await _store.GetMetaAsync(
+            SyncMetaKeys.UnifiedLegacyLines, cancellationToken).ConfigureAwait(false);
+        var diaryEnabled = await _store.GetMetaAsync(
+            SyncMetaKeys.Enabled, cancellationToken).ConfigureAwait(false) == "1";
+        var accountingEnabled = await _accounting.IsEnabledAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var vaultEnabled = await _vault.IsEnabledAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return UnifiedSyncState.Resolve(
+            unified, ack, legacy, diaryEnabled, accountingEnabled, vaultEnabled);
+    }
+
+    private async Task PersistAsync(
+        UnifiedSyncState state, CancellationToken cancellationToken)
+    {
+        await _store.SetMetaAsync(SyncMetaKeys.UnifiedEnabled,
+            state.MasterEnabled ? "1" : "0", cancellationToken).ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.UnifiedDisclosureAcknowledged,
+            state.DisclosureAcknowledged ? "1" : null, cancellationToken)
+            .ConfigureAwait(false);
+        await _store.SetMetaAsync(SyncMetaKeys.UnifiedLegacyLines,
+            state.LegacyEnabledLines.Count > 0
+                ? UnifiedSyncState.FormatLegacyLines(state.LegacyEnabledLines)
+                : null,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reconcile per-line flags with the master state. Diary flag
+    /// only turns on once joined (a library binding exists);
+    /// accounting flag follows the gate directly; vault joined
+    /// flag is cleared when the gate closes but never set here —
+    /// setting it requires master-password verification.
+    /// </summary>
+    private async Task ApplyLineFlagsAsync(CancellationToken cancellationToken)
+    {
+        var state = _state!;
+        var diaryAllowed = state.IsLineAllowed(SyncLine.Diary);
+        var joined = await _store.GetMetaAsync(
+            SyncMetaKeys.LibraryId, cancellationToken).ConfigureAwait(false) is not null;
+        if (diaryAllowed && joined && !_diary.IsEnabled)
+        {
+            await _diary.SetEnabledAsync(true, cancellationToken).ConfigureAwait(false);
+        }
+        else if (!diaryAllowed && _diary.IsEnabled)
+        {
+            await _diary.SetEnabledAsync(false, cancellationToken).ConfigureAwait(false);
+        }
+        else if (!diaryAllowed)
+        {
+            // Diary coordinator may not have loaded its flag yet
+            // (shell init order); clear the persisted flag too so
+            // its Initialize cannot resurrect a held line.
+            await _store.SetMetaAsync(SyncMetaKeys.Enabled, null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var accountingAllowed = state.IsLineAllowed(SyncLine.Accounting);
+        if (await _accounting.IsEnabledAsync(cancellationToken).ConfigureAwait(false)
+            != accountingAllowed)
+        {
+            await _accounting.SetEnabledAsync(accountingAllowed, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (!state.IsLineAllowed(SyncLine.Vault)
+            && await _vault.IsEnabledAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await _vault.DisableAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void Notify() => StateChanged?.Invoke(this, EventArgs.Empty);
+}

@@ -63,6 +63,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     private readonly IDiaryRepository _diaryRepository;
     private readonly IDiaryTagRepository _tagRepository;
     private readonly IExportFileService _exportFileService;
+    private readonly UnifiedSyncCoordinator? _unified;
+    private bool _disclosureConfirmedInWizard;
     private SyncJoinAssessment? _assessment;
     private SyncStatus? _status;
     private bool _exportedForClearJoin;
@@ -128,7 +130,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         IDiaryRepository diaryRepository,
         IDiaryTagRepository tagRepository,
         IExportFileService exportFileService,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        UnifiedSyncCoordinator? unifiedSync = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _coordinator = coordinator;
@@ -136,6 +139,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         _diaryRepository = diaryRepository;
         _tagRepository = tagRepository;
         _exportFileService = exportFileService;
+        _unified = unifiedSync;
+        if (_unified is not null)
+        {
+            _unified.StateChanged += (_, _) => OnPropertyChanged(string.Empty);
+        }
         _coordinator.StateChanged += (_, _) => _ = RefreshStatusAsync();
         _session.StateChanged += (_, _) => OnPropertyChanged(string.Empty);
     }
@@ -175,7 +183,14 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     // ---- status projection ----
 
     public bool IsConfigured => _coordinator.IsConfigured;
-    public bool IsEnabled => _coordinator.IsEnabled;
+
+    /// <summary>The single master switch (all three lines) when unified sync is wired.</summary>
+    public bool IsEnabled => _unified?.MasterEnabled ?? _coordinator.IsEnabled;
+
+    public bool DisclosurePending => _unified?.DisclosurePending == true;
+
+    public bool UnifiedDisclosureAcknowledged =>
+        _unified?.DisclosureAcknowledged == true || _disclosureConfirmedInWizard;
 
     /// <summary>
     /// 「启用」only while joined-but-disabled: enabling an
@@ -183,6 +198,10 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     /// dead 「已同步/已上锁」 status page.
     /// </summary>
     public bool ShowEnableButton => IsConfigured && IsJoined && !IsEnabled;
+
+    /// <summary>Three-line summary shown on the status page (one switch, three lines).</summary>
+    public string UnifiedSummaryText => Localizer.GetString(
+        IsEnabled ? "Sync.Unified.SummaryOn" : "Sync.Unified.SummaryOff");
     public bool IsSyncing => _coordinator.IsSyncing;
     public string? ServerUrlText => _coordinator.ServerUrl;
     public string? UsernameText => _coordinator.Username;
@@ -318,6 +337,22 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public IReadOnlyList<SyncDisclosureLine> RiskLines => LinesFor(
         SyncDisclosureSection.Risks);
 
+    /// <summary>Accounting line boundary, same one-time disclosure page.</summary>
+    public IReadOnlyList<SyncDisclosureLine> AccountingLines =>
+    [
+        new(Localizer.GetString("Sync.Unified.Disclosure.AccountingCiphertext")),
+        new(Localizer.GetString("Sync.Unified.Disclosure.AccountingVisible")),
+    ];
+
+    /// <summary>Third line boundary, same one-time disclosure page.</summary>
+    public IReadOnlyList<SyncDisclosureLine> ThirdLineLines =>
+    [
+        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdMeta")),
+        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdWeak")),
+        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdForgotten")),
+        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdUnlockOnly")),
+    ];
+
     private IReadOnlyList<SyncDisclosureLine> LinesFor(SyncDisclosureSection section) =>
         SyncDisclosure.Items
             .Where(item => item.Section == section)
@@ -406,6 +441,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     /// <summary>Entry point when the page is shown.</summary>
     public async Task OnShownAsync()
     {
+        if (_unified is not null)
+        {
+            await _unified.InitializeAsync().ConfigureAwait(true);
+        }
+
         await _coordinator.InitializeAsync().ConfigureAwait(true);
         await RefreshStatusAsync().ConfigureAwait(true);
         if (Page == SyncPage.Status && ShowExpiredBanner)
@@ -429,6 +469,15 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     {
         await RunBusyAsync(async () =>
         {
+            if (_unified is not null)
+            {
+                // One tap, one round per line that can run now.
+                await _unified.SyncAllAsync().ConfigureAwait(true);
+                await HandleResultAsync(_coordinator.LastResult)
+                    .ConfigureAwait(true);
+                return;
+            }
+
             var result = await _coordinator.SyncNowAsync(SyncTrigger.Manual)
                 .ConfigureAwait(true);
             await HandleResultAsync(result).ConfigureAwait(true);
@@ -438,9 +487,32 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task EnableAsync()
     {
+        if (_unified is not null && !_unified.DisclosureAcknowledged)
+        {
+            // The one-time three-line disclosure cannot be skipped.
+            DisclosureAcknowledged = false;
+            Page = SyncPage.Disclosure;
+            return;
+        }
+
+        if (_unified is not null)
+        {
+            await _unified.EnableAllAsync(disclosureConfirmed: false)
+                .ConfigureAwait(true);
+            await RefreshStatusAsync().ConfigureAwait(true);
+            return;
+        }
+
         await _coordinator.SetEnabledAsync(true).ConfigureAwait(true);
         await RefreshStatusAsync().ConfigureAwait(true);
         await SyncNowAsync().ConfigureAwait(true);
+    }
+
+    [RelayCommand]
+    private void OpenDisclosure()
+    {
+        DisclosureAcknowledged = false;
+        Page = SyncPage.Disclosure;
     }
 
     [RelayCommand]
@@ -453,7 +525,16 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     private async Task ConfirmDisableAsync()
     {
         ConfirmingDisable = false;
-        await _coordinator.SetEnabledAsync(false).ConfigureAwait(true);
+        if (_unified is not null)
+        {
+            // Master switch off stops all three lines.
+            await _unified.DisableAllAsync().ConfigureAwait(true);
+        }
+        else
+        {
+            await _coordinator.SetEnabledAsync(false).ConfigureAwait(true);
+        }
+
         await RefreshStatusAsync().ConfigureAwait(true);
     }
 
@@ -467,6 +548,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     private async Task ConfirmForgetAsync()
     {
         ConfirmingForget = false;
+        if (_unified is not null)
+        {
+            await _unified.DisableAllAsync().ConfigureAwait(true);
+        }
+
         await _coordinator.ForgetServerAsync().ConfigureAwait(true);
         _assessment = null;
         await RefreshStatusAsync().ConfigureAwait(true);
@@ -572,6 +658,31 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             return;
         }
 
+        _disclosureConfirmedInWizard = true;
+        if (_unified is not null && _unified.MasterEnabled)
+        {
+            // Migrated device: confirming un-holds the remaining
+            // lines immediately; diary join routing follows if the
+            // diary line itself never joined.
+            await _unified.ConfirmDisclosureAsync().ConfigureAwait(true);
+            await RefreshStatusAsync().ConfigureAwait(true);
+            if (IsJoined)
+            {
+                Page = SyncPage.Status;
+                StatusMessage = Localizer.GetString("Sync.Unified.EnabledAll");
+                return;
+            }
+        }
+        else if (_unified is not null && IsConfigured && IsJoined)
+        {
+            await _unified.EnableAllAsync(disclosureConfirmed: true)
+                .ConfigureAwait(true);
+            await RefreshStatusAsync().ConfigureAwait(true);
+            Page = SyncPage.Status;
+            StatusMessage = Localizer.GetString("Sync.Unified.EnabledAll");
+            return;
+        }
+
         _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
         RouteJoinAssessment();
     }
@@ -587,6 +698,14 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ResumeJoinAsync()
     {
+        if (_unified is not null && !_unified.DisclosureAcknowledged
+            && !_disclosureConfirmedInWizard)
+        {
+            DisclosureAcknowledged = false;
+            Page = SyncPage.Disclosure;
+            return;
+        }
+
         await RunBusyAsync(async () =>
         {
             _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
@@ -833,6 +952,17 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         await RefreshStatusAsync().ConfigureAwait(true);
         if (result?.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
         {
+            if (_unified is not null)
+            {
+                // Joining is the enable act: all three lines turn
+                // on and run one round (third line only if already
+                // identity-verified + unlocked).
+                await _unified.OnDiaryJoinedAsync(
+                    _disclosureConfirmedInWizard
+                    || _unified.DisclosureAcknowledged).ConfigureAwait(true);
+                await RefreshStatusAsync().ConfigureAwait(true);
+            }
+
             Page = SyncPage.Status;
             StatusMessage = OutcomeText(result);
             ToastRequested?.Invoke(StatusMessage);

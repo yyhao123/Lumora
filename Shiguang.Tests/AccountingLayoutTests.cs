@@ -83,6 +83,20 @@ public sealed class AccountingLayoutTests
                         $"{name} overflows at {width}px: x={origin.X} w={bounds.Width}");
                 }
 
+                // Unified sync status + jump to the single sync
+                // center must stay reachable at phone widths (the
+                // left column with the old per-line switch is gone).
+                foreach (var name in new[] { "SyncStatusRow", "SyncCenterButton" })
+                {
+                    var control = view.GetVisualDescendants().OfType<Control>()
+                        .Single(b => b.Name == name);
+                    Assert.True(control.IsVisible, $"{name} hidden at {width}px");
+                    var origin = control.TranslatePoint(new Point(0, 0), view)!.Value;
+                    Assert.True(origin.X >= -0.5
+                                && origin.X + control.Bounds.Width <= width + 0.5,
+                        $"{name} overflows at {width}px: x={origin.X} w={control.Bounds.Width}");
+                }
+
                 viewModel.OpenQuickCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(viewModel.IsQuickOpen);

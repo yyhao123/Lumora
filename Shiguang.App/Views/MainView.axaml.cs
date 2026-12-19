@@ -416,8 +416,17 @@ public partial class MainView : UserControl
             _ = ShowBookManagementDialogAsync(window);
         }
 
+        void OnSettingsSyncRequested(object? _, EventArgs __)
+        {
+            if (_viewModel?.SyncSettings is { } syncSettings)
+            {
+                OnSyncRequested(this, syncSettings);
+            }
+        }
+
         settingsViewModel.AboutRequested += OnSettingsAboutRequested;
         settingsViewModel.BookManagementRequested += OnSettingsBookManagementRequested;
+        settingsViewModel.SyncRequested += OnSettingsSyncRequested;
         try
         {
             await window.ShowDialog(owner);
@@ -426,6 +435,7 @@ public partial class MainView : UserControl
         {
             settingsViewModel.AboutRequested -= OnSettingsAboutRequested;
             settingsViewModel.BookManagementRequested -= OnSettingsBookManagementRequested;
+            settingsViewModel.SyncRequested -= OnSettingsSyncRequested;
             settingsViewModel.Dispose();
         }
     }
@@ -703,12 +713,23 @@ public partial class MainView : UserControl
         };
         _accountingWindow = window;
         view.CloseRequested += (_, _) => window.Close();
+        void OnAccountingSyncCenter(object? _, EventArgs __)
+        {
+            window.Close();
+            if (_viewModel?.SyncSettings is { } syncSettings)
+            {
+                OnSyncRequested(this, syncSettings);
+            }
+        }
+
+        accountingViewModel.SyncCenterRequested += OnAccountingSyncCenter;
         try
         {
             await window.ShowDialog(owner);
         }
         finally
         {
+            accountingViewModel.SyncCenterRequested -= OnAccountingSyncCenter;
             _accountingWindow = null;
         }
     }
@@ -738,12 +759,23 @@ public partial class MainView : UserControl
         };
         _vaultWindow = window;
         view.CloseRequested += (_, _) => window.Close();
+        void OnVaultSyncCenter(object? _, EventArgs __)
+        {
+            window.Close();
+            if (_viewModel?.SyncSettings is { } syncSettings)
+            {
+                OnSyncRequested(this, syncSettings);
+            }
+        }
+
+        vaultViewModel.SyncCenterRequested += OnVaultSyncCenter;
         try
         {
             await window.ShowDialog(owner);
         }
         finally
         {
+            vaultViewModel.SyncCenterRequested -= OnVaultSyncCenter;
             _vaultWindow = null;
         }
     }

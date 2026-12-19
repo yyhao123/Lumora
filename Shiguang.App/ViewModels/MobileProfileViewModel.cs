@@ -49,6 +49,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     private readonly IExportFileService _exportFileService;
     private readonly IDiaryEncryptionSession? _encryptionSession;
     private readonly SyncCoordinator? _syncCoordinator;
+    private readonly UnifiedSyncCoordinator? _unifiedSync;
     private string _syncStatusText = string.Empty;
     private int? _companionDays;
     private DateTimeOffset? _bookCreatedAt;
@@ -89,7 +90,8 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         IExportFileService exportFileService,
         IFuXLocalizer? localizer = null,
         IDiaryEncryptionSession? encryptionSession = null,
-        SyncCoordinator? syncCoordinator = null)
+        SyncCoordinator? syncCoordinator = null,
+        UnifiedSyncCoordinator? unifiedSync = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -98,6 +100,11 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         _exportFileService = exportFileService;
         _encryptionSession = encryptionSession;
         _syncCoordinator = syncCoordinator;
+        _unifiedSync = unifiedSync;
+        if (_unifiedSync is not null)
+        {
+            _unifiedSync.StateChanged += (_, _) => _ = RefreshSyncStatusAsync();
+        }
         if (_syncCoordinator is not null)
         {
             _syncCoordinator.StateChanged += (_, _) => _ = RefreshSyncStatusAsync();
@@ -124,7 +131,12 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
                 _syncStatusText = Localizer.GetString(
                     "Mobile.Profile.WebDavStatus.NotConfigured");
             }
-            else if (!_syncCoordinator.IsEnabled)
+            else if (_unifiedSync is not null
+                     && !(await _unifiedSync.RefreshAsync()).MasterEnabled)
+            {
+                _syncStatusText = Localizer.GetString("Mobile.Profile.WebDavStatus.Off");
+            }
+            else if (_unifiedSync is null && !_syncCoordinator.IsEnabled)
             {
                 _syncStatusText = Localizer.GetString("Mobile.Profile.WebDavStatus.Off");
             }
@@ -402,6 +414,9 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     {
         CurrentPage = MobileProfilePage.SyncInfo;
     }
+
+    /// <summary>Jump target for accounting/vault panels: the single sync center.</summary>
+    public void OpenSyncCenter() => CurrentPage = MobileProfilePage.SyncInfo;
 
     [RelayCommand]
     private void OpenEditNickname()

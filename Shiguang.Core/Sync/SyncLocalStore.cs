@@ -56,6 +56,16 @@ public static class SyncMetaKeys
     // custody, never here — M13).
     public const string Enabled = "syncEnabled";
     public const string InsecureHttpAcknowledged = "insecureHttpAcknowledged";
+
+    // Unified single-entry sync (2026-12-19): one master switch for
+    // diary + accounting + vault. "1"/"0" once written; absent =
+    // pre-upgrade device, derive from the legacy per-line switches
+    // (see UnifiedSyncState.Resolve). LegacyLines snapshots which
+    // lines were on at migration so they keep running while the
+    // one-time unified disclosure is still owed for the rest.
+    public const string UnifiedEnabled = "unifiedSyncEnabled";
+    public const string UnifiedDisclosureAcknowledged = "unifiedSyncDisclosureAck";
+    public const string UnifiedLegacyLines = "unifiedSyncLegacyLines";
     public const string ClockSkewMinutes = "clockSkewMinutes";
 
     public static string UploadedBytesMonth(string yearMonth) => "uploadedBytes:" + yearMonth;

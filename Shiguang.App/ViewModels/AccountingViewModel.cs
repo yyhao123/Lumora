@@ -83,6 +83,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     private readonly AccountingService _service;
     private readonly IAccountingAnalyticsService _analytics;
     private readonly AccountingSyncCoordinator? _sync;
+    private readonly UnifiedSyncCoordinator? _unifiedSync;
     private readonly IExportFileService? _export;
     private AccountingSnapshot? _snapshot;
     private Guid? _editingId;
@@ -94,12 +95,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         AccountingService service,
         IFuXLocalizer? localizer = null,
         AccountingSyncCoordinator? sync = null,
+        UnifiedSyncCoordinator? unifiedSync = null,
         IExportFileService? export = null,
         IAccountingAnalyticsService? analytics = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _sync = sync;
+        _unifiedSync = unifiedSync;
         _export = export;
         _analytics = analytics ?? new AccountingAnalyticsService();
         var today = DateOnly.FromDateTime(DateTime.Now);
@@ -108,6 +111,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     }
 
     public event EventHandler? CloseRequested;
+
+    /// <summary>Jump to the single sync center (settings page) — accounting has no switch of its own.</summary>
+    public event EventHandler? SyncCenterRequested;
 
     [ObservableProperty]
     private string _month;
@@ -274,9 +280,27 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
         IsLocked = false;
         HideAmounts = await _service.Store.GetKvAsync(AccountingKvKeys.HideAmounts) == "1";
+        if (_unifiedSync is not null)
+        {
+            // Reconcile migration/master state before reading the
+            // line flag so the panel never shows a stale switch.
+            var unified = await _unifiedSync.RefreshAsync();
+            if (!unified.IsLineAllowed(Shiguang.Core.Sync.SyncLine.Accounting))
+            {
+                SyncStatusText = Localizer.GetString(
+                    unified.MasterEnabled
+                        ? "Accounting.SyncDisclosurePending"
+                        : "Accounting.SyncMasterOff");
+            }
+        }
+
         if (_sync is not null)
         {
             IsSyncEnabled = await _sync.IsEnabledAsync();
+            if (IsSyncEnabled && SyncStatusText.Length == 0)
+            {
+                SyncStatusText = Localizer.GetString("Accounting.SyncOn");
+            }
         }
 
         await ReloadAsync();
@@ -1237,27 +1261,8 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private async Task ToggleSyncAsync()
-    {
-        if (_sync is null)
-        {
-            return;
-        }
-
-        var next = !IsSyncEnabled;
-        if (next && !await _sync.IsConfiguredAsync())
-        {
-            SyncStatusText = Localizer.GetString("Accounting.SyncNotConfigured");
-            return;
-        }
-
-        await _sync.SetEnabledAsync(next);
-        IsSyncEnabled = next;
-        if (next)
-        {
-            await SyncNowAsync();
-        }
-    }
+    private void OpenSyncCenter() =>
+        SyncCenterRequested?.Invoke(this, EventArgs.Empty);
 
     [RelayCommand]
     private async Task SyncNowAsync() => await SyncNowCoreAsync();

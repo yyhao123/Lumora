@@ -9,7 +9,7 @@ public enum SyncDisclosureSection
     /// <summary>服务端明文可见 (amber dots, item by item).</summary>
     Plaintext,
 
-    /// <summary>还需知道 (offline guessing, hash confirmability, server-side residue, vault exclusion).</summary>
+    /// <summary>还需知道 (offline guessing, hash confirmability, server-side residue, accounting/vault lines).</summary>
     Risks,
 }
 
@@ -115,8 +115,17 @@ public static class SyncDisclosure
         new("server-residue", SyncDisclosureSection.Risks,
             "Sync.Disclosure.ServerResidue",
             []),
-        new("vault-excluded", SyncDisclosureSection.Risks,
-            "Sync.Disclosure.VaultExcluded",
+        // Unified single-entry sync (2026-12-19): the master switch
+        // covers diary + accounting + vault, so the one-time
+        // disclosure names the other two lines' boundaries too.
+        // (Diary DTO对账 only — accounting/vault wire fields are
+        // covered by their own disclosure catalogues, rendered
+        // alongside on the same page.)
+        new("accounting-included", SyncDisclosureSection.Risks,
+            "Sync.Disclosure.AccountingIncluded",
+            []),
+        new("vault-included", SyncDisclosureSection.Risks,
+            "Sync.Disclosure.VaultIncluded",
             []),
         // Publish-order policy (schema 2): last-sync wins,
         // the other version is overwritten and unrecoverable.

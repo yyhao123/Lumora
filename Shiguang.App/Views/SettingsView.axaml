@@ -84,6 +84,20 @@
                    Opacity="0.8"
                    FontSize="12"
                    TextWrapping="Wrap" />
+        <Button Command="{Binding OpenSyncCommand}"
+                Background="Transparent"
+                BorderThickness="0"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left"
+                Padding="2,6">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{localize:Loc Sync.Unified.OpenCenter}"
+                       FontSize="14" VerticalAlignment="Center" />
+            <TextBlock Text="›" FontSize="15"
+                       Foreground="{DynamicResource SgAccent}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
       </StackPanel>
 
       <StackPanel Orientation="Horizontal"

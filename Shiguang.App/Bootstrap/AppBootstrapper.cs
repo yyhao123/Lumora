@@ -209,9 +209,18 @@ public static class AppBootstrapper
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
                     provider.GetRequiredService<IWebDavRequestGate>())));
+        // Unified single-entry sync: one master switch over the
+        // three lines, managed only from the sync center.
+        services.AddSingleton<Services.UnifiedSyncCoordinator>(provider =>
+            new Services.UnifiedSyncCoordinator(
+                provider.GetRequiredService<ISyncLocalStore>(),
+                provider.GetRequiredService<Services.SyncCoordinator>(),
+                provider.GetRequiredService<Services.AccountingSyncCoordinator>(),
+                provider.GetRequiredService<Services.VaultSyncCoordinator>()));
         services.AddTransient<AccountingViewModel>(provider => new AccountingViewModel(
             provider.GetRequiredService<AccountingService>(),
             sync: provider.GetRequiredService<Services.AccountingSyncCoordinator>(),
+            unifiedSync: provider.GetRequiredService<Services.UnifiedSyncCoordinator>(),
             export: provider.GetRequiredService<IExportFileService>(),
             analytics: provider.GetRequiredService<IAccountingAnalyticsService>()));
 
