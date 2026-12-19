@@ -101,13 +101,16 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
         _encryptionSession = encryptionSession;
         _syncCoordinator = syncCoordinator;
         _unifiedSync = unifiedSync;
+        // Sync events fire off the UI thread; marshal first.
         if (_unifiedSync is not null)
         {
-            _unifiedSync.StateChanged += (_, _) => _ = RefreshSyncStatusAsync();
+            _unifiedSync.StateChanged += (_, _) =>
+                PostToUiThread(() => _ = RefreshSyncStatusAsync());
         }
         if (_syncCoordinator is not null)
         {
-            _syncCoordinator.StateChanged += (_, _) => _ = RefreshSyncStatusAsync();
+            _syncCoordinator.StateChanged += (_, _) =>
+                PostToUiThread(() => _ = RefreshSyncStatusAsync());
             _ = RefreshSyncStatusAsync();
         }
     }

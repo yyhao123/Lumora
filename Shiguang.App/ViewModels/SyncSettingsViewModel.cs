@@ -140,12 +140,18 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         _tagRepository = tagRepository;
         _exportFileService = exportFileService;
         _unified = unifiedSync;
+        // Coordinator/session events fire off the UI thread
+        // (probe/sync chains ConfigureAwait(false)); marshal
+        // before touching bound properties.
         if (_unified is not null)
         {
-            _unified.StateChanged += (_, _) => OnPropertyChanged(string.Empty);
+            _unified.StateChanged += (_, _) =>
+                PostToUiThread(() => OnPropertyChanged(string.Empty));
         }
-        _coordinator.StateChanged += (_, _) => _ = RefreshStatusAsync();
-        _session.StateChanged += (_, _) => OnPropertyChanged(string.Empty);
+        _coordinator.StateChanged += (_, _) =>
+            PostToUiThread(() => _ = RefreshStatusAsync());
+        _session.StateChanged += (_, _) =>
+            PostToUiThread(() => OnPropertyChanged(string.Empty));
     }
 
     public event Action<string>? ToastRequested;

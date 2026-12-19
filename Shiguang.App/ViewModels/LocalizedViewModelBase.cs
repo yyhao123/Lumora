@@ -26,6 +26,30 @@ public abstract class LocalizedViewModelBase : ViewModelBase, IDisposable
     protected IFuXLocalizer Localizer { get; }
 
     /// <summary>
+    /// Runs <paramref name="action"/> on the synchronization
+    /// context captured at construction (the Avalonia UI
+    /// context in the app), posting when called from another
+    /// thread; inline when no context was captured (unit
+    /// tests). Service events such as sync StateChanged fire
+    /// on thread-pool threads after ConfigureAwait(false)
+    /// chains — raising PropertyChanged there touches bound
+    /// Avalonia objects off the UI thread and throws
+    /// thread-affinity errors (macOS configure, 2026-12-19),
+    /// so every such handler must marshal through here.
+    /// </summary>
+    protected void PostToUiThread(Action action)
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => action(), null);
+        }
+        else
+        {
+            action();
+        }
+    }
+
+    /// <summary>
     /// Called on the UI context after the current language changes.
     /// The default raises a property-change with an empty name so every
     /// binding is read again. Override to rebuild cached strings, then call base.
