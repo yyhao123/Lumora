@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -61,13 +62,29 @@ public sealed class EditorMockupRenderTests
                 var titleBox = FindNamed<TextBox>(editorView, "TitleBox");
                 Assert.Equal(Avalonia.Media.TextAlignment.Center, titleBox.TextAlignment);
 
+                // ⋮ must actually open the meta panel, visibly: it
+                // lives in its own grid row below the editor (an
+                // overlay on the editor row opened behind the
+                // NativeWebView and looked like no response).
+                var metaPanel = FindNamed<Border>(view, "MetaPanel");
+                Assert.False(metaPanel.IsVisible);
+                FindNamed<Button>(view, "EditorMoreButton")
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump(300);
+                Assert.True(metaPanel.IsVisible);
+                Assert.True(metaPanel.Bounds.Height > 0);
+                var panelTop = metaPanel.TranslatePoint(new Avalonia.Point(0, 0), window);
+                Assert.NotNull(panelTop);
+                Assert.True(panelTop.Value.Y > 400 && panelTop.Value.Y < 915,
+                    $"meta panel top at {panelTop.Value.Y}");
+
                 var dir = Environment.GetEnvironmentVariable("SHIGUANG_SCREENSHOT_DIR");
                 if (!string.IsNullOrEmpty(dir))
                 {
                     Directory.CreateDirectory(dir);
                     using var frame = window.CaptureRenderedFrame();
                     Assert.NotNull(frame);
-                    frame.Save(Path.Combine(dir, "mobile-editor-actual.png"));
+                    frame.Save(Path.Combine(dir, "mobile-editor-meta-panel.png"));
                 }
 
                 window.Close();
