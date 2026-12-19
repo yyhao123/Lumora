@@ -24,6 +24,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private readonly IEditorDocumentService? _documentService;
     private readonly IMarkdownRenderService? _markdownRenderer;
     private readonly Theming.AppThemeService? _themeService;
+    private readonly Services.IFactoryResetService? _factoryReset;
     private readonly IFuXLocalizer _localizer;
     private readonly IFilePickerService _filePickerService;
     private readonly ITemplateService _templateService;
@@ -194,12 +195,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Services.SyncCoordinator? syncCoordinator = null,
         VaultViewModel? vault = null,
         AccountingViewModel? accounting = null,
-        Services.UnifiedSyncCoordinator? unifiedSync = null)
+        Services.UnifiedSyncCoordinator? unifiedSync = null,
+        Services.IFactoryResetService? factoryReset = null)
         : base(localizer)
     {
         _documentService = documentService;
         _markdownRenderer = markdownRenderer;
         _themeService = themeService;
+        _factoryReset = factoryReset;
         _encryptionSession = encryptionSession;
         _rebuildJob = rebuildJob;
         _exportFileService = exportFileService;
@@ -1877,7 +1880,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void OpenSettings()
     {
-        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer, _themeService));
+        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer, _themeService, _factoryReset));
     }
 
     /// <summary>The title bar's WebDAV capsule opens the sync settings dialog (B3).</summary>
