@@ -160,7 +160,11 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryCalendarService, DiaryCalendarService>();
         services.AddSingleton<IDiaryStatisticsService, DiaryStatisticsService>();
         services.AddSingleton<IDiaryTimelineService, DiaryTimelineService>();
-        services.AddSingleton<IEditorDocumentService, EditorDocumentService>();
+        services.AddSingleton<IEditorDocumentService>(_ =>
+            new EditorDocumentService(storage)
+            {
+                DiagnosticSink = line => CrashLog.Step(line)
+            });
         services.AddSingleton<IMarkdownRenderService, MarkdownRenderService>();
         services.AddSingleton<ITemplateService, SqliteTemplateService>();
         // Local-only entry history snapshots (schema v17).

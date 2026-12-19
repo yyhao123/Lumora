@@ -231,6 +231,90 @@ public sealed class AttachmentFeatureTests
     }
 
     [Fact]
+    public void DisplayMarkdown_ResolvesStoredImageAndRoundTrips()
+    {
+        var databasePath = NewDatabasePath();
+        var dataDirectory = Path.GetDirectoryName(databasePath)!;
+        var entryFolder = Path.Combine(dataDirectory, "attachments", "abc123");
+        Directory.CreateDirectory(entryFolder);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(entryFolder, "photo_deadbeef.png"), png);
+
+        var service = new EditorDocumentService(new StorageOptions(databasePath));
+        var stored = "正文\n\n![image](attachments/abc123/photo_deadbeef.png)";
+        var display = service.ToDisplayMarkdown(stored);
+        Assert.Contains("![image](data:image/png;base64,", display);
+        Assert.Equal(stored, service.FromDisplayMarkdown(display));
+    }
+
+    [Fact]
+    public void DisplayMarkdown_RenamedSyncedFileStillResolves()
+    {
+        // Entries synced before the landing-name alignment hold the
+        // file under a different random stored name than the body
+        // references; a single same-shape candidate still resolves.
+        var databasePath = NewDatabasePath();
+        var dataDirectory = Path.GetDirectoryName(databasePath)!;
+        var entryFolder = Path.Combine(dataDirectory, "attachments", "abc123");
+        Directory.CreateDirectory(entryFolder);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(entryFolder, "photo_cafef00d.png"), png);
+
+        var service = new EditorDocumentService(new StorageOptions(databasePath));
+        var display = service.ToDisplayMarkdown("![image](attachments/abc123/photo_deadbeef.png)");
+        Assert.Contains("data:image/png;base64,", display);
+    }
+
+    [Fact]
+    public void DisplayMarkdown_LandedShapeResolvesDespiteSameSecondSibling()
+    {
+        // The real pre-alignment shape for a pasted/picked image:
+        // body references 20261219_164303_<src-guid>.png, the blob
+        // landed as that stem plus a fresh guid. A second image
+        // saved in the same second must not make it ambiguous.
+        var databasePath = NewDatabasePath();
+        var dataDirectory = Path.GetDirectoryName(databasePath)!;
+        var entryFolder = Path.Combine(dataDirectory, "attachments", "abc123");
+        Directory.CreateDirectory(entryFolder);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(
+            Path.Combine(entryFolder, "20261219_164303_aaaa1111_bbbb2222.png"), png);
+        File.WriteAllBytes(
+            Path.Combine(entryFolder, "20261219_164303_cccc3333_dddd4444.png"), png);
+
+        var lines = new List<string>();
+        var service = new EditorDocumentService(new StorageOptions(databasePath))
+        {
+            DiagnosticSink = lines.Add
+        };
+        var display = service.ToDisplayMarkdown(
+            "![image](attachments/abc123/20261219_164303_aaaa1111.png)");
+        Assert.Contains("data:image/png;base64,", display);
+        Assert.Contains(lines, line => line.Contains("stemCandidates=1"));
+    }
+
+    [Fact]
+    public void DisplayMarkdown_HtmlImageAndTitledReferenceResolve()
+    {
+        var databasePath = NewDatabasePath();
+        var dataDirectory = Path.GetDirectoryName(databasePath)!;
+        var entryFolder = Path.Combine(dataDirectory, "attachments", "abc123");
+        Directory.CreateDirectory(entryFolder);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(entryFolder, "photo_deadbeef.png"), png);
+
+        var service = new EditorDocumentService(new StorageOptions(databasePath));
+        Assert.Contains(
+            "data:image/png;base64,",
+            service.ToDisplayMarkdown(
+                "<p><img src=\"attachments/abc123/photo_deadbeef.png\" alt=\"image\" /></p>"));
+        Assert.Contains(
+            "data:image/png;base64,",
+            service.ToDisplayMarkdown(
+                "![image](attachments/abc123/photo_deadbeef.png \"标题\")"));
+    }
+
+    [Fact]
     public void Pipelines_DoNotCountTheCardAsBodyText()
     {
         // ToPlainText does not trim (existing contract); what matters

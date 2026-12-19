@@ -17,4 +17,23 @@ public interface IEditorDocumentService
     string ToEditableHtml(string storedContent);
 
     string NormalizeStoredHtml(string editorHtml);
+
+    /// <summary>
+    /// Markdown source as the wysiwyg/preview surface must see it:
+    /// image references to stored attachments
+    /// (<c>![image](attachments/…)</c>) become data URIs, because a
+    /// WebView page (NavigateToString on Android, a file page under
+    /// Assets on Windows) cannot resolve the relative stored path.
+    /// The stored source itself is never rewritten.
+    /// </summary>
+    string ToDisplayMarkdown(string storedMarkdown);
+
+    /// <summary>
+    /// Inverse of <see cref="ToDisplayMarkdown"/> for source pulled
+    /// back from the wysiwyg surface: a data-URI image whose bytes
+    /// match a stored attachment file becomes the stored relative
+    /// reference again, so saving never bloats the body with base64
+    /// or churns the sync hash. Unmatched data URIs pass through.
+    /// </summary>
+    string FromDisplayMarkdown(string displayMarkdown);
 }

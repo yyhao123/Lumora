@@ -175,7 +175,10 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
     public Task InsertTextAsync(string text) => ExecuteScriptAsync(VditorScript.InsertValue(text));
 
     public Task InsertImageAsync(EditorImageInsertResult result) =>
-        ExecuteScriptAsync(VditorScript.InsertValue($"![image]({result.StoredSource})"));
+        // Display form (data URI): the page cannot resolve the
+        // stored relative path. The pull path maps it back to
+        // result.StoredSource by byte identity before saving.
+        ExecuteScriptAsync(VditorScript.InsertValue($"![image]({result.DisplaySource})"));
 
     public Task InsertAttachmentAsync(EditorAttachmentInsertResult result) =>
         ExecuteScriptAsync(VditorScript.InsertValue(DocumentSurfaceText.AttachmentMarkdown(result)));
@@ -382,7 +385,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                 _sync.BeginApply();
                 try
                 {
-                    var source = viewModel.MarkdownSource;
+                    var source = viewModel.DisplayMarkdownSource;
                     if (OperatingSystem.IsWindows())
                     {
                         // Recover pasted Mermaid in the editor without dirtying the saved entry.
@@ -390,7 +393,20 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     }
 
                     var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
-                    var result = await _webView.InvokeScript(VditorScript.SetContentFromBase64(payload));
+                    // Shape-only diagnostic (lengths/counts, never
+                    // content): distinguishes an unresolved
+                    // attachment reference from a data-URI document
+                    // whose apply never landed.
+                    CrashLog.Step(
+                        $"vditor-apply: sourceLength={source.Length} " +
+                        $"dataImages={CountOccurrences(source, "](data:")} " +
+                        $"attachmentRefs={CountOccurrences(source, "attachments/")} " +
+                        $"htmlImages={CountOccurrences(source, "<img")}");
+                    string? result = null;
+                    foreach (var script in VditorScript.SetContentFromBase64Chunked(payload))
+                    {
+                        result = await _webView.InvokeScript(script);
+                    }
                     if (!VditorApplyVerification.IsAccepted(result))
                     {
                         // The script did not land (JS exception, or
@@ -538,5 +554,18 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         {
             return raw;
         }
+    }
+
+    private static int CountOccurrences(string text, string needle)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(needle, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+
+        return count;
     }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Shiguang.Core.Entries;
@@ -12,6 +13,26 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 {
     private readonly string _dataDirectory;
     private readonly string _attachmentsRootUriPrefix;
+
+    /// <summary>
+    /// Best-effort diagnostic lines for attachment display
+    /// resolution (shapes/counts/sizes only, never body text or
+    /// file names). Wired to the app log at bootstrap; null in
+    /// tests unless a test captures it.
+    /// </summary>
+    public Action<string>? DiagnosticSink { get; set; }
+
+    private void LogDiagnostic(string line)
+    {
+        try
+        {
+            DiagnosticSink?.Invoke(line);
+        }
+        catch
+        {
+            // Diagnostics never break display.
+        }
+    }
 
     public EditorDocumentService(StorageOptions options)
     {
@@ -182,6 +203,237 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
     }
 
+    public string ToDisplayMarkdown(string storedMarkdown)
+    {
+        if (string.IsNullOrEmpty(storedMarkdown)
+            || !storedMarkdown.Contains("attachments/", StringComparison.OrdinalIgnoreCase))
+        {
+            return storedMarkdown;
+        }
+
+        var converted = MarkdownImageRegex().Replace(storedMarkdown, match =>
+        {
+            var storedSource = NormalizeReference(match.Groups["src"].Value);
+            var display = ToEditableSource(storedSource);
+            return display == storedSource
+                ? match.Value
+                : $"![{match.Groups["alt"].Value}]({display})";
+        });
+
+        // A body that carries the image as an HTML <img> (rich-text
+        // era or a surface normalisation) needs the same rewrite;
+        // the Markdown-image pass above never sees it and the page
+        // renders a broken relative src.
+        return HtmlImageSrcRegex().Replace(converted, match =>
+        {
+            var storedSource = NormalizeReference(match.Groups["src"].Value);
+            if (!storedSource.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
+            {
+                return match.Value;
+            }
+
+            var display = ToEditableSource(storedSource);
+            return display == storedSource
+                ? match.Value
+                : match.Value.Replace(match.Groups["src"].Value, display, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
+    /// A stored reference as written by whichever surface saved it:
+    /// angle-bracket destination, an optional title after the path,
+    /// or percent-encoding all denote the same file.
+    /// </summary>
+    private static string NormalizeReference(string source)
+    {
+        var trimmed = source.Trim();
+        if (trimmed.StartsWith('<') && trimmed.Contains('>'))
+        {
+            trimmed = trimmed[1..trimmed.IndexOf('>')];
+        }
+        else
+        {
+            var space = trimmed.IndexOf(' ');
+            if (space > 0)
+            {
+                trimmed = trimmed[..space];
+            }
+        }
+
+        try
+        {
+            return Uri.UnescapeDataString(trimmed);
+        }
+        catch (UriFormatException)
+        {
+            return trimmed;
+        }
+    }
+
+    private readonly Dictionary<string, string> _displayToStoredCache = new(StringComparer.Ordinal);
+
+    public string FromDisplayMarkdown(string displayMarkdown)
+    {
+        if (string.IsNullOrEmpty(displayMarkdown)
+            || !displayMarkdown.Contains("](data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return displayMarkdown;
+        }
+
+        return MarkdownImageRegex().Replace(displayMarkdown, match =>
+        {
+            var source = match.Groups["src"].Value;
+            if (!source.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                return match.Value;
+            }
+
+            var stored = ResolveStoredReference(source);
+            return stored is null
+                ? match.Value
+                : $"![{match.Groups["alt"].Value}]({stored})";
+        });
+    }
+
+    /// <summary>
+    /// Maps a display data URI back to the stored relative
+    /// reference by byte identity against the attachment files on
+    /// disk. Cached by content hash: the wysiwyg surface reports
+    /// the full source on every keystroke.
+    /// </summary>
+    private string? ResolveStoredReference(string dataUri)
+    {
+        var comma = dataUri.IndexOf(',', StringComparison.Ordinal);
+        if (comma < 0)
+        {
+            return null;
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(dataUri[(comma + 1)..]);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        if (_displayToStoredCache.TryGetValue(hash, out var cached))
+        {
+            return cached;
+        }
+
+        var attachmentsRoot = Path.Combine(_dataDirectory, "attachments");
+        if (!Directory.Exists(attachmentsRoot))
+        {
+            return null;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(
+                     attachmentsRoot, "*", SearchOption.AllDirectories))
+        {
+            var info = new FileInfo(file);
+            if (info.Length != bytes.Length)
+            {
+                continue;
+            }
+
+            if (!string.Equals(
+                    Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))),
+                    hash, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(_dataDirectory, file)
+                .Replace('\\', '/');
+            _displayToStoredCache[hash] = relative;
+            return relative;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves a stored attachment reference to the file on disk.
+    /// Exact path first; then a single-candidate pattern fallback:
+    /// entries synced before the landing-name alignment (2026-12-19)
+    /// hold the file under a fresh random stored name
+    /// (<c>{base}_{guid}{ext}</c>) while the body references the
+    /// source device's name, so an exact lookup misses and the
+    /// image renders broken although the bytes are present.
+    /// Ambiguous (several same-base files) stays unresolved rather
+    /// than showing the wrong image.
+    /// </summary>
+    private string? ResolveAttachmentFile(string storedSource)
+    {
+        var absolutePath = Path.Combine(
+            _dataDirectory, storedSource.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(absolutePath))
+        {
+            LogDiagnostic(
+                $"attach-display: exact=1 bytes={new FileInfo(absolutePath).Length}");
+            return absolutePath;
+        }
+
+        var directory = Path.GetDirectoryName(absolutePath);
+        var fileName = Path.GetFileName(absolutePath);
+        var extension = Path.GetExtension(fileName);
+        var stem = extension.Length > 0 ? fileName[..^extension.Length] : fileName;
+        var underscore = stem.LastIndexOf('_');
+        var dirExists = directory is not null && Directory.Exists(directory);
+        if (directory is null || underscore <= 0)
+        {
+            LogDiagnostic(
+                $"attach-display: exact=0 dirExists={(dirExists ? 1 : 0)} shape=unusable ext={extension}");
+            return null;
+        }
+
+        // The pre-alignment landing renamed the blob to
+        // {referenced-stem}_{fresh-guid}{ext}: a stem-prefix match
+        // is that exact shape, and several such files are copies of
+        // the same blob landed repeatedly — the newest is safe.
+        // The wider {base}_… shape (base = stem before its last
+        // underscore) can also match a different image saved in the
+        // same second, so it still requires a single candidate.
+        // If the entry folder itself is absent (folder-name shape
+        // drift), search the whole attachments root the same way.
+        var searchDirectories = dirExists
+            ? new[] { directory }
+            : Directory.Exists(Path.Combine(_dataDirectory, "attachments"))
+                ? Directory.EnumerateDirectories(
+                    Path.Combine(_dataDirectory, "attachments")).ToArray()
+                : [];
+        var files = searchDirectories
+            .SelectMany(dir => Directory.EnumerateFiles(dir))
+            .Where(file => Path.GetFileName(file)
+                .EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var stemCandidates = files
+            .Where(file => Path.GetFileName(file)
+                .StartsWith(stem + "_", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var baseName = stem[..underscore];
+        var baseCandidates = files
+            .Where(file => Path.GetFileName(file)
+                .StartsWith(baseName + "_", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        string? resolved = stemCandidates.Count > 0
+            ? stemCandidates.OrderByDescending(File.GetLastWriteTimeUtc).First()
+            : baseCandidates.Count == 1
+                ? baseCandidates[0]
+                : null;
+        LogDiagnostic(
+            $"attach-display: exact=0 dirExists={(dirExists ? 1 : 0)} " +
+            $"filesInScope={files.Count} stemCandidates={stemCandidates.Count} " +
+            $"baseCandidates={baseCandidates.Count} resolved={(resolved is null ? 0 : 1)} " +
+            $"bytes={(resolved is null ? 0 : new FileInfo(resolved).Length)} ext={extension}");
+        return resolved;
+    }
+
     private string ToEditableSource(string source)
     {
         if (!source.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
@@ -189,8 +441,8 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             return source;
         }
 
-        var absolutePath = Path.Combine(_dataDirectory, source.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(absolutePath))
+        var absolutePath = ResolveAttachmentFile(source);
+        if (absolutePath is null)
         {
             return source;
         }
@@ -227,6 +479,9 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
     [GeneratedRegex("!\\[(?<alt>[^\\]]*)\\]\\((?<src>[^)]+)\\)")]
     private static partial Regex MarkdownImageRegex();
+
+    [GeneratedRegex("<img\\b[^>]*\\bsrc=\"(?<src>[^\"]+)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex HtmlImageSrcRegex();
 
     [GeneratedRegex("src=\"(?<src>[^\"]+)\"", RegexOptions.IgnoreCase)]
     private static partial Regex SrcRegex();
