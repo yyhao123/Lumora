@@ -63,8 +63,8 @@ public static class AppBootstrapper
         // implementation through the overrides; Windows desktop gets
         // the DPAPI implementation with its state + key files in the
         // (non-roaming) LocalApplicationData data directory, beside
-        // the database but never inside it; macOS/Linux/iOS keep the
-        // unsupported default and offer no switch (plan §2.4). The
+        // the database but never inside it; Linux/iOS keep the
+        // unsupported default; macOS uses Keychain and offer no switch (plan §2.4). The
         // session factory threads custody plus the real default-book
         // id provider for the AAD binding (review M5).
         if (PlatformServiceOverrides.DiaryKeyCustodyService is { } diaryKeyCustodyService)
@@ -77,6 +77,12 @@ public static class AppBootstrapper
                 new WindowsDiaryKeyCustodyService(
                     Path.Combine(dataDirectory, WindowsDiaryKeyCustodyService.StateFileName),
                     Path.Combine(dataDirectory, WindowsDiaryKeyCustodyService.KeyFileName)));
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            services.AddSingleton<IDiaryKeyCustodyService>(
+                new MacDiaryKeyCustodyService(
+                    Path.Combine(dataDirectory, MacDiaryKeyCustodyService.StateFileName)));
         }
         else
         {
@@ -96,6 +102,12 @@ public static class AppBootstrapper
             services.AddSingleton<IWebDavCredentialCustodyService>(
                 new WindowsWebDavCredentialCustodyService(
                     Path.Combine(dataDirectory, WindowsWebDavCredentialCustodyService.StateFileName)));
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            services.AddSingleton<IWebDavCredentialCustodyService>(
+                new MacWebDavCredentialCustodyService(
+                    Path.Combine(dataDirectory, MacWebDavCredentialCustodyService.StateFileName)));
         }
         else
         {

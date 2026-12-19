@@ -106,6 +106,9 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     /// </summary>
     public bool UseWindowsDpapiDisclosure { get; set; } = OperatingSystem.IsWindows();
 
+    /// <summary>macOS Keychain gets the desktop narrative plus its own weaker-tier sentence.</summary>
+    public bool UseMacKeychainDisclosure { get; set; } = OperatingSystem.IsMacOS();
+
     public BookSetupWizardViewModel(
         IDiaryRepository repository,
         ISettingsService settings,
@@ -177,15 +180,18 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
 
     /// <summary>Enable disclosure beside the checkbox (plan §五.1 frozen copy).</summary>
     public string RememberedDisclosureText => Localizer.GetString(
-        UseWindowsDpapiDisclosure
+        UseWindowsDpapiDisclosure || UseMacKeychainDisclosure
             ? "Book.Remembered.DisclosureDesktop"
             : "Book.Remembered.Disclosure");
 
     /// <summary>The separate DPAPI weaker-tier sentence (review M8); desktop only.</summary>
-    public string RememberedDpapiDisclosureText =>
-        Localizer.GetString("Book.Remembered.DpapiDisclosure");
+    public string RememberedDpapiDisclosureText => Localizer.GetString(
+        UseMacKeychainDisclosure
+            ? "Book.Remembered.KeychainDisclosure"
+            : "Book.Remembered.DpapiDisclosure");
 
-    public bool ShowRememberedDpapiDisclosure => UseWindowsDpapiDisclosure;
+    public bool ShowRememberedDpapiDisclosure =>
+        UseWindowsDpapiDisclosure || UseMacKeychainDisclosure;
 
     // Frozen copy (DiaryEncryptionCopy) — the same three forget wordings
     // and scope disclosure the management setup section shows.

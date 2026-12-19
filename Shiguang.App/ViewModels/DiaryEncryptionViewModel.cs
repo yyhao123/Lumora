@@ -196,6 +196,9 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     /// </summary>
     public bool UseWindowsDpapiDisclosure { get; set; } = OperatingSystem.IsWindows();
 
+    /// <summary>macOS Keychain gets the desktop narrative plus its own weaker-tier sentence.</summary>
+    public bool UseMacKeychainDisclosure { get; set; } = OperatingSystem.IsMacOS();
+
     public DiaryEncryptionViewModel(
         IDiaryEncryptionSession session,
         IDiaryEncryptionService service,
@@ -323,15 +326,18 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     /// sentences); the desktop variant replaces the phone narrative.
     /// </summary>
     public string RememberedDisclosureText => Localizer.GetString(
-        UseWindowsDpapiDisclosure
+        UseWindowsDpapiDisclosure || UseMacKeychainDisclosure
             ? "Book.Remembered.DisclosureDesktop"
             : "Book.Remembered.Disclosure");
 
     /// <summary>The separate DPAPI weaker-tier sentence (review M8); desktop only.</summary>
-    public string RememberedDpapiDisclosureText =>
-        Localizer.GetString("Book.Remembered.DpapiDisclosure");
+    public string RememberedDpapiDisclosureText => Localizer.GetString(
+        UseMacKeychainDisclosure
+            ? "Book.Remembered.KeychainDisclosure"
+            : "Book.Remembered.DpapiDisclosure");
 
-    public bool ShowRememberedDpapiDisclosure => UseWindowsDpapiDisclosure;
+    public bool ShowRememberedDpapiDisclosure =>
+        UseWindowsDpapiDisclosure || UseMacKeychainDisclosure;
 
     /// <summary>
     /// The DPAPI sentence under the status line; hidden while the
@@ -339,7 +345,8 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     /// it never shows twice on one screen.
     /// </summary>
     public bool ShowRememberedDpapiStatusDisclosure =>
-        UseWindowsDpapiDisclosure && !ConfirmingRememberedEnable;
+        (UseWindowsDpapiDisclosure || UseMacKeychainDisclosure)
+        && !ConfirmingRememberedEnable;
 
     /// <summary>"Changing the password does not revoke remembered devices" (review M8).</summary>
     public string RememberedChangePasswordNoteText =>

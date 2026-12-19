@@ -2695,6 +2695,9 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Book.Remembered.DpapiDisclosure" xml:space="preserve">
     <value>On Windows, remembered unlock keeps the key with DPAPI (current-user scope): any process running as the same Windows user can unwrap it, and the lock screen does not prevent unwrapping. This protection is weaker than Android hardware-backed custody.</value>
   </data>
+  <data name="Book.Remembered.KeychainDisclosure" xml:space="preserve">
+    <value>On macOS, remembered unlock keeps the key in the login keychain: processes running as the same macOS user that the keychain admits can unwrap it. This protection is weaker than Android hardware-backed custody.</value>
+  </data>
   <data name="Book.Remembered.StatusOn" xml:space="preserve">
     <value>Remembered unlock is on: cold starts enter automatically, with no idle/background auto-lock. After a manual lock, the password is required once.</value>
   </data>
@@ -2750,7 +2753,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Sync is not supported on this platform</value>
   </data>
   <data name="Sync.Unsupported.Body" xml:space="preserve">
-    <value>Sync credentials must be kept in platform secure storage (Android Keystore / Windows DPAPI). This platform has none available, so sync is not offered — Shiguang never stores your server password in plaintext.</value>
+    <value>Sync credentials must be kept in platform secure storage (Android Keystore / Windows DPAPI / macOS 钥匙串). This platform has none available, so sync is not offered — Shiguang never stores your server password in plaintext.</value>
   </data>
   <data name="Sync.Locked.Body" xml:space="preserve">
     <value>The diary is locked. Sync runs only while unlocked and resumes automatically after unlock.</value>
@@ -2877,6 +2880,9 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Sync.Capability.Dpapi" xml:space="preserve">
     <value>Credentials are protected by Windows DPAPI (weaker than Android Keystore).</value>
+  </data>
+  <data name="Sync.Capability.Keychain" xml:space="preserve">
+    <value>Credentials are protected by the macOS login keychain (weaker than Android Keystore).</value>
   </data>
   <data name="Sync.Backoff.Banner" xml:space="preserve">
     <value>Rate-limited by the server; resumes automatically in about {0} minutes. Writing is unaffected and pending changes are safe.</value>
