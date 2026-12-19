@@ -1,4 +1,5 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -311,10 +312,13 @@ public sealed class SyncTriggerUxTests
             .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(target, value);
 
-    // ---- mobile layout: button left of the 日记 segment ----
+    // ---- mobile layout: scheme A (2026-12-19 user pick) ----
+    // Sync button first in the right-hand top-bar icon group
+    // （同步 / 标签 / 搜索 / ⋮), no longer left of the 日记
+    // segment; double-arc icon at the tag/search optical size.
 
     [HostedFact]
-    public void MobileTopBar_SyncButtonLeftOfDiarySegment()
+    public void MobileTopBar_SyncButtonFirstInRightIconGroup()
     {
         RunSync(() =>
         {
@@ -324,21 +328,57 @@ public sealed class SyncTriggerUxTests
             window.Show();
             PumpDispatcher(300);
 
-            var syncButton = view.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "SyncNowButton");
+            Button Named(string name) => view.GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Name == name);
+            var syncButton = Named("SyncNowButton");
+            var tagButton = Named("TagButton");
+            var searchButton = Named("SearchButton");
+            var moreButton = Named("MoreButton");
             var diarySegment = view.GetVisualDescendants().OfType<Button>()
                 .First(button => button.Classes.Contains("segment"));
 
             Assert.True(syncButton.IsVisible);
             Assert.True(syncButton.Bounds.Width >= 40,
                 $"sync button width {syncButton.Bounds.Width}");
-            // Same StackPanel: bounds share a coordinate space.
+            // One icon group, left-to-right: sync, tag, search, more.
+            Assert.Same(syncButton.Parent, tagButton.Parent);
+            Assert.Same(tagButton.Parent, searchButton.Parent);
+            Assert.Same(searchButton.Parent, moreButton.Parent);
+            // Bounds are parent-relative and the segments live in
+            // another panel, so compare in window coordinates.
+            double XInWindow(Control control) =>
+                control.TranslatePoint(new Point(0, 0), window)?.X
+                ?? double.NaN;
+            Assert.True(XInWindow(syncButton) < XInWindow(tagButton),
+                $"sync x {XInWindow(syncButton)} vs tag x {XInWindow(tagButton)}");
+            Assert.True(XInWindow(tagButton) < XInWindow(searchButton));
+            Assert.True(XInWindow(searchButton) < XInWindow(moreButton));
+            // Tight against the tag icon: adjacent 42px slots.
             Assert.True(
-                syncButton.Bounds.X + syncButton.Bounds.Width
-                    <= diarySegment.Bounds.X + 1,
-                $"sync {syncButton.Bounds} vs segment {diarySegment.Bounds}");
+                Math.Abs(XInWindow(tagButton)
+                    - (XInWindow(syncButton) + syncButton.Bounds.Width)) <= 1,
+                $"sync x {XInWindow(syncButton)} w {syncButton.Bounds.Width} vs tag x {XInWindow(tagButton)}");
+            // The group sits right of the 日记/目录/回顾 segments.
+            Assert.True(XInWindow(syncButton) > XInWindow(diarySegment));
             Assert.Same(
                 fixture.Shell.SyncButton.TapCommand, syncButton.Command);
+
+            // Double-arc icon, same 22px box / 1.8 stroke as the
+            // tag and search icons; arcs are Beziers, never the
+            // deforming A command (2026-12-18 tab-icon lesson).
+            var icon = syncButton.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                .Single(path => path.Classes.Contains("sync-refresh-icon"));
+            Assert.Equal(22, icon.Width);
+            Assert.Equal(22, icon.Height);
+            Assert.Equal(1.8, icon.StrokeThickness);
+            // Geometry bounds ~15.8 units square, matching the
+            // tag icon's 16-unit bounds so Stretch=Uniform lands
+            // both at the same optical size (the path text itself
+            // is not recoverable from StreamGeometry; the Bezier-
+            // only rule is documented at the style in the axaml).
+            var bounds = icon.Data!.Bounds;
+            Assert.InRange(bounds.Width, 15, 17);
+            Assert.InRange(bounds.Height, 15, 17);
 
             window.Close();
         });
