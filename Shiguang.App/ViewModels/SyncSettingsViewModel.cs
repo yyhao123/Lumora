@@ -69,6 +69,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     private SyncStatus? _status;
     private bool _exportedForClearJoin;
 
+    // True while StatusMessage is a previous round's
+    // completion line; it must yield to any newer pending /
+    // backoff / syncing state instead of contradicting it.
+    private bool _statusMessageIsCompletion;
+
     [ObservableProperty]
     private SyncPage _page = SyncPage.Status;
 
@@ -209,7 +214,21 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool IsAlignPasswordPage => Page == SyncPage.AlignPassword;
 
     public bool HasError => ErrorMessage.Length > 0;
-    public bool HasStatusMessage => StatusMessage.Length > 0;
+
+    /// <summary>
+    /// The outcome line under the status card. A completion
+    /// line from an earlier round is suppressed while items
+    /// are pending, a backoff is running, or a round is in
+    /// flight — headline, detail and outcome all follow the
+    /// one <see cref="SyncStatusProjection"/> priority
+    /// (syncing &gt; pending &gt; backoff &gt; synced), so
+    /// 「等待继续 / 待同步 2 项 / 同步完成」can no longer
+    /// appear together (2026-12-19 user screenshot). Error
+    /// outcomes still show.
+    /// </summary>
+    public bool HasStatusMessage => StatusMessage.Length > 0
+        && (!_statusMessageIsCompletion
+            || StatusProjection.AllowsCompletionMessage);
 
     // ---- status projection ----
 
@@ -256,19 +275,70 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 return Localizer.GetString("Sync.Status.Disabled");
             }
 
-            if (IsSyncing)
+            return StatusProjection.Kind switch
             {
-                return Localizer.GetString("Sync.Status.Syncing");
-            }
-
-            return InBackoff || (_status?.PendingCount ?? 0) > 0
-                ? Localizer.GetString("Sync.Status.Waiting")
-                : Localizer.GetString("Sync.Status.Synced");
+                SyncStatusKind.Syncing =>
+                    Localizer.GetString("Sync.Status.Syncing"),
+                SyncStatusKind.Pending =>
+                    Localizer.GetString("Sync.Status.PendingHeadline"),
+                SyncStatusKind.Backoff =>
+                    Localizer.GetString("Sync.Status.BackoffHeadline"),
+                _ => Localizer.GetString("Sync.Status.Synced"),
+            };
         }
     }
 
-    public string PendingText => Localizer.GetFormatString(
-        "Sync.Status.Pending", _status?.PendingCount ?? 0);
+    /// <summary>
+    /// The single status conclusion (see
+    /// <see cref="SyncStatusProjection"/>): the deferred
+    /// result's eligible time estimates the auto-sync wait;
+    /// a persisted backoff outranks that estimate.
+    /// </summary>
+    public SyncStatusProjection StatusProjection =>
+        SyncStatusProjection.Resolve(
+            IsSyncing,
+            _status?.PendingCount ?? 0,
+            _status?.BackoffUntil,
+            _coordinator.LastResult?.NextEligibleAt,
+            DateTimeOffset.UtcNow);
+
+    /// <summary>
+    /// Detail line under the headline, same priority: pending
+    /// items always say when they will auto-sync (or that a
+    /// backoff binds manual sync too) and never sit next to a
+    /// stale 「同步完成」.
+    /// </summary>
+    public string PendingText
+    {
+        get
+        {
+            var projection = StatusProjection;
+            return projection.Kind switch
+            {
+                SyncStatusKind.Syncing when projection.PendingCount > 0 =>
+                    Localizer.GetFormatString(
+                        "Sync.Status.SyncingPending", projection.PendingCount),
+                SyncStatusKind.Syncing =>
+                    Localizer.GetString("Sync.Status.Syncing"),
+                SyncStatusKind.Pending when projection.BackoffMinutes is { } minutes =>
+                    Localizer.GetFormatString(
+                        "Sync.Status.PendingBackoff",
+                        projection.PendingCount, minutes),
+                SyncStatusKind.Pending when projection.SecondsUntilAutoSync is { } seconds =>
+                    Localizer.GetFormatString(
+                        "Sync.Status.PendingAutoInSeconds",
+                        projection.PendingCount, seconds),
+                SyncStatusKind.Pending =>
+                    Localizer.GetFormatString(
+                        "Sync.Status.PendingAutoSoon", projection.PendingCount),
+                SyncStatusKind.Backoff =>
+                    Localizer.GetFormatString(
+                        "Sync.Backoff.Banner", projection.BackoffMinutes ?? 1),
+                _ => Localizer.GetFormatString(
+                    "Sync.Status.Pending", projection.PendingCount),
+            };
+        }
+    }
 
     public string LastSyncText => _status?.LastSyncAt is { } last
         ? Localizer.GetFormatString(
@@ -1103,6 +1173,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             return;
         }
 
+        _statusMessageIsCompletion = result.Outcome
+            is SyncOutcome.Completed or SyncOutcome.NoChange;
         StatusMessage = OutcomeText(result);
     }
 

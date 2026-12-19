@@ -191,6 +191,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
         _unifiedSync = unifiedSync;
+        // Refresh-style sync button left of the 日记 segment:
+        // manual three-line round, badge + spin, and the sync
+        // center when sync is not set up / switched off.
+        SyncButton = new SyncButtonViewModel(
+            syncCoordinator,
+            unifiedSync,
+            LocalizationService.Instance,
+            OpenSyncCenter,
+            message => _ = ShowToastAsync(message),
+            PostToUiThread);
         if (_syncCoordinator is not null)
         {
             _syncCoordinator.LocalDataChanged += OnSyncLocalDataChanged;
@@ -425,6 +435,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     /// <summary>WebDAV sync settings/wizard (B3), hosted in the profile tab.</summary>
     public SyncSettingsViewModel? SyncSettings { get; }
+
+    /// <summary>Top-bar sync button (left of 日记）: tap = manual sync now.</summary>
+    public SyncButtonViewModel SyncButton { get; }
 
     /// <summary>
     /// The diary-book management page (C1, replacing the Phase 3 B4
@@ -800,6 +813,24 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
         IsAccountingOpen = true;
         await Accounting.OpenQuickAsync();
+    }
+
+    /// <summary>
+    /// Marshals service-event handlers onto the UI context
+    /// captured at construction (sync events fire off-thread;
+    /// PR #71 pattern). Inline when no context was captured
+    /// (unit tests).
+    /// </summary>
+    private void PostToUiThread(Action action)
+    {
+        if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
+        {
+            _uiContext.Post(_ => action(), null);
+        }
+        else
+        {
+            action();
+        }
     }
 
     /// <summary>Accounting/vault panels jump here: close overlays, land on 我 → 同步 (the single entry).</summary>

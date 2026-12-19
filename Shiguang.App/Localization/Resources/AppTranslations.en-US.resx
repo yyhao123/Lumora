@@ -2836,6 +2836,24 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Sync.Status.Pending" xml:space="preserve">
     <value>{0} pending</value>
   </data>
+  <data name="Sync.Status.PendingHeadline" xml:space="preserve">
+    <value>Pending</value>
+  </data>
+  <data name="Sync.Status.BackoffHeadline" xml:space="preserve">
+    <value>Backing off</value>
+  </data>
+  <data name="Sync.Status.PendingAutoInSeconds" xml:space="preserve">
+    <value>{0} pending; auto-syncs in about {1}s, or tap Sync now.</value>
+  </data>
+  <data name="Sync.Status.PendingAutoSoon" xml:space="preserve">
+    <value>{0} pending; auto-syncing shortly, or tap Sync now.</value>
+  </data>
+  <data name="Sync.Status.PendingBackoff" xml:space="preserve">
+    <value>{0} pending; rate-limited by the server, resumes in about {1} minutes. Manual sync must also wait out the backoff.</value>
+  </data>
+  <data name="Sync.Status.SyncingPending" xml:space="preserve">
+    <value>{0} pending; syncing…</value>
+  </data>
   <data name="Sync.Status.LastSync" xml:space="preserve">
     <value>Last synced {0}</value>
   </data>

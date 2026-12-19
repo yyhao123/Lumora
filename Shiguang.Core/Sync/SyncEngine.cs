@@ -99,15 +99,18 @@ public sealed record SyncEngineOptions
 }
 
 /// <summary>
-/// Debounce double-parameter policy (M12, frozen): push only
-/// after 60 s without edits, and at most one push round per
-/// 2 minutes. Manual sync and app-close may cross the
-/// interval; nothing crosses a persisted rate-limit backoff.
+/// Debounce double-parameter policy: push after 5 s without
+/// edits, and at most one debounced push round per 30 s
+/// (retuned 2026-12-19 — the old 60 s / 2 min pair made a
+/// phone edit invisible on the desktop for minutes, which
+/// read as "sync is broken"). Manual, app-open, app-close,
+/// unlock-resume and foreground rounds cross the interval;
+/// nothing crosses a persisted rate-limit backoff.
 /// </summary>
 public static class SyncDebouncePolicy
 {
-    public static readonly TimeSpan EditQuietPeriod = TimeSpan.FromSeconds(60);
-    public static readonly TimeSpan MinimumPushInterval = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan EditQuietPeriod = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan MinimumPushInterval = TimeSpan.FromSeconds(30);
 
     public static (bool Allowed, DateTimeOffset? NextEligibleAt) Evaluate(
         SyncTrigger trigger, DateTimeOffset now,
@@ -129,16 +132,18 @@ public static class SyncDebouncePolicy
             }
         }
 
-        // Manual, app-close, unlock-resume (M14: 解锁后自动
-        // 补一轮）, and foreground (the user just came back to
-        // this device; the coordinator throttles it to once a
-        // minute) cross the interval; backoff binds everyone.
-        // The interval exists to coalesce pushes, and applying
-        // it to a foreground pull meant a phone edit made just
-        // after this device's last push stayed invisible until
-        // a manual sync (2026-12-19 user report).
-        if (trigger is not (SyncTrigger.Manual or SyncTrigger.AppClose
-                or SyncTrigger.UnlockResume or SyncTrigger.Foreground)
+        // Manual, app-open, app-close, unlock-resume (M14:
+        // 解锁后自动补一轮）, and foreground (the user just came
+        // back to this device; the coordinator throttles it)
+        // cross the interval; backoff binds everyone. The
+        // interval exists to coalesce debounced pushes, and
+        // applying it to an app-open/foreground pull meant a
+        // phone edit made just after this device's last push
+        // stayed invisible until a manual sync (2026-12-19
+        // user report) — opening the app must always pull.
+        if (trigger is not (SyncTrigger.Manual or SyncTrigger.AppOpen
+                or SyncTrigger.AppClose or SyncTrigger.UnlockResume
+                or SyncTrigger.Foreground)
             && lastPushAt is { } push)
         {
             var eligible = push + MinimumPushInterval;

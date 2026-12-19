@@ -411,9 +411,9 @@ public sealed class SyncB4GateTests
             $"init: {init.Outcome} {init.Detail}");
 
         // 30 minutes of writing in six 5-minute bursts: edits
-        // during the burst, then a >60 s pause lets the
-        // debounced trigger push (60 s quiet / 2 min interval,
-        // M12). Count every request the session spends.
+        // during the burst, then a pause lets the debounced
+        // trigger push (5 s quiet / 30 s interval). Count
+        // every request the session spends.
         var requestsBefore = server.RequestCount;
         for (var burst = 0; burst < 6; burst++)
         {
@@ -431,7 +431,7 @@ public sealed class SyncB4GateTests
                 Assert.Equal(SyncOutcome.Deferred, deferred.Outcome);
             }
 
-            // Pause: 61 s of quiet, burst total 5 min ≥ interval.
+            // Pause: 61 s of quiet (≥ 5 s), burst total ≥ interval.
             clock.Advance(TimeSpan.FromSeconds(61));
             var pushed = await a.Engine.SyncAsync(SyncTrigger.DebouncedEdit);
             Assert.True(

@@ -209,6 +209,18 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
         _unifiedSync = unifiedSync;
+        // Refresh-style sync button left of the title-bar
+        // capsule: manual three-line round, badge + spin, and
+        // the sync settings dialog when sync is not set up /
+        // switched off. Outcomes the icon cannot explain
+        // (backoff, failure) land on the status line.
+        SyncButton = new SyncButtonViewModel(
+            syncCoordinator,
+            unifiedSync,
+            localizer,
+            OpenSync,
+            message => StatusMessage = message,
+            PostToUiThread);
         if (_syncCoordinator is not null)
         {
             // Fires off the UI thread after sync chains;
@@ -502,6 +514,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>The sync settings/wizard view-model (singleton, shared with mobile shell).</summary>
     public SyncSettingsViewModel? SyncSettings { get; }
+
+    /// <summary>Title-bar sync button (left of the capsule): click = manual sync now.</summary>
+    public SyncButtonViewModel SyncButton { get; }
 
     private readonly Services.SyncCoordinator? _syncCoordinator;
     private readonly Services.UnifiedSyncCoordinator? _unifiedSync;

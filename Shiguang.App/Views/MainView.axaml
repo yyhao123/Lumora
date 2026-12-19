@@ -318,6 +318,50 @@
     <Style Selector="Border.sync-dot.syncing">
       <Setter Property="Background" Value="{DynamicResource SgAccent}" />
     </Style>
+    <!-- Refresh-style sync button left of the capsule (same
+         affordance as the mobile top bar): circular-arrow
+         icon spins while a round runs, pending count badges
+         its top-right. Arc drawn with cubic Beziers — arc
+         (A) commands deform in Avalonia icon paths. -->
+    <Style Selector="Button.sync-refresh">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.sync-refresh:pointerover /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgChipBorder}" />
+    </Style>
+    <Style Selector="Button.sync-refresh:pressed /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+    </Style>
+    <Style Selector="Button.sync-refresh:focus-visible /template/ Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Path.sync-refresh-icon">
+      <Setter Property="Stroke" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    </Style>
+    <Style Selector="Path.sync-refresh-icon.syncing">
+      <Setter Property="Stroke" Value="{DynamicResource SgAccent}" />
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="INFINITE">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
     <!-- Inactive window: the row dims as one (system-title-bar
          semantics the merged row must supply itself). -->
     <Style Selector="Border.titlebar.inactive Image.brand-tile">
@@ -356,7 +400,7 @@
             Background="{DynamicResource SgChromeBackground}"
             BorderBrush="{DynamicResource SgHairline}"
             BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto">
         <StackPanel Grid.Column="0"
                     Margin="12,0,0,0"
                     Orientation="Horizontal"
@@ -499,7 +543,50 @@
         </Menu>
         <!-- Elastic drag area (Grid column 3) is intentionally
              empty: it is part of the TitleBar element role. -->
+        <!-- Sync-now button: interactive, so ElementRole=User
+             like every title-bar control or Windows swallows
+             its clicks as caption. -->
         <Button Grid.Column="4"
+                x:Name="SyncNowButton"
+                Classes="sync-refresh"
+                chrome:WindowDecorationProperties.ElementRole="User"
+                Margin="0,0,8,0"
+                Command="{Binding SyncButton.TapCommand}"
+                IsEnabled="{Binding SyncButton.CanTap}"
+                ToolTip.Tip="{localize:Loc Sync.Status.SyncNow}">
+          <Grid Width="34" Height="26">
+            <Path Classes="sync-refresh-icon"
+                  Classes.syncing="{Binding SyncButton.IsSyncing}"
+                  Data="M12,4 C16.42,4 20,7.58 20,12 C20,16.42 16.42,20 12,20 C7.58,20 4,16.42 4,12 C4,9.88 4.84,7.84 6.34,6.34 M2.84,6.34 L6.34,6.34 L6.34,2.84"
+                  Width="15"
+                  Height="15"
+                  Stretch="Uniform"
+                  StrokeThickness="2"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+              <Path.RenderTransform>
+                <RotateTransform />
+              </Path.RenderTransform>
+            </Path>
+            <Border Background="{DynamicResource SgAccent}"
+                    CornerRadius="7"
+                    Padding="3,0"
+                    MinWidth="14"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,0,1,0"
+                    IsVisible="{Binding SyncButton.HasPendingBadge}">
+              <TextBlock Text="{Binding SyncButton.PendingBadgeText}"
+                         FontSize="9"
+                         FontWeight="Bold"
+                         Foreground="{DynamicResource SgOnAccent}"
+                         HorizontalAlignment="Center" />
+            </Border>
+          </Grid>
+        </Button>
+        <Button Grid.Column="5"
                 x:Name="SyncCapsule"
                 Classes="sync-capsule"
                 chrome:WindowDecorationProperties.ElementRole="User"
@@ -528,7 +615,7 @@
         </Button>
         <!-- Reserved for the drawn caption buttons on Windows
              (138px, set in code-behind); zero elsewhere. -->
-        <Border Grid.Column="5"
+        <Border Grid.Column="6"
                 x:Name="CaptionSpacer"
                 Width="0" />
       </Grid>

@@ -89,9 +89,10 @@ public sealed class DesktopTitleBarTests
         // marked User, otherwise the Windows chrome hit-test
         // treats the whole row as caption and swallows their
         // clicks (device-proven 2026-12-17: all menus dead).
-        // Exactly three: sidebar toggle, menu, sync capsule.
+        // Exactly four: sidebar toggle, menu, sync-now
+        // button, sync capsule.
         Assert.Equal(
-            3, CountOccurrences(
+            4, CountOccurrences(
                 axaml,
                 "chrome:WindowDecorationProperties.ElementRole=\"User\""));
         Assert.Contains("x:Name=\"CaptionSpacer\"", axaml);
@@ -138,6 +139,8 @@ public sealed class DesktopTitleBarTests
 
             var capsule = view.GetVisualDescendants().OfType<Button>()
                 .Single(button => button.Name == "SyncCapsule");
+            var syncNow = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "SyncNowButton");
             var sidebar = view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
                 .Single(toggle => toggle.Name == "WorkspaceSidebar");
 
@@ -148,7 +151,7 @@ public sealed class DesktopTitleBarTests
                 Avalonia.Controls.Chrome.WindowDecorationProperties
                     .GetElementRole(titleBar));
             foreach (var interactive in new Avalonia.Visual[]
-                     { sidebar, menu, capsule })
+                     { sidebar, menu, syncNow, capsule })
             {
                 Assert.Equal(
                     Avalonia.Input.WindowDecorationsElementRole.User,
@@ -156,9 +159,12 @@ public sealed class DesktopTitleBarTests
                         .GetElementRole(interactive));
             }
 
-            // Left → right in one row: sidebar toggle, menu, capsule.
+            // Left → right in one row: sidebar toggle, menu,
+            // sync-now button, capsule (button left of capsule).
             Assert.True(sidebar.Bounds.X < menu.Bounds.X);
-            Assert.True(menu.Bounds.X + menu.Bounds.Width < capsule.Bounds.X);
+            Assert.True(menu.Bounds.X + menu.Bounds.Width < syncNow.Bounds.X);
+            Assert.True(syncNow.Bounds.X + syncNow.Bounds.Width <= capsule.Bounds.X);
+            Assert.True(syncNow.Bounds.Y < 40);
             Assert.True(capsule.Bounds.Y < 40);
 
             // Full-width: capsule label shown, menu not compact.
