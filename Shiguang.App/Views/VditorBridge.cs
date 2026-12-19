@@ -91,6 +91,10 @@ public static class VditorScript
     public static string SetDesktopChrome(bool desktop)
         => $"window.shiguangVditor.setDesktopChrome({(desktop ? "true" : "false")});";
 
+    /// <summary>Run a Vditor toolbar action by name (mobile keyboard panels; toolbar row hidden).</summary>
+    public static string ExecToolbar(string name)
+        => $"window.shiguangVditor.execToolbar({Json(name)});";
+
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";

@@ -400,7 +400,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="MinHeight" Value="52" />
+      <Setter Property="MinHeight" Value="48" />
       <Setter Property="Padding" Value="0,6" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -1329,7 +1329,7 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button Content="{localize:Loc Mobile.Nav.Back}"
+              <Button Content="✓" FontSize="18"
                       Command="{Binding Profile.BackCommand}" />
               <TextBlock Grid.Column="1"
                          Text="{localize:Loc Settings.Title}"
@@ -2008,250 +2008,67 @@
            punch through the info overlay; it reappears on info close only
            if the editor session is still open. -->
       <Grid x:Name="EditorPageGrid"
-            RowDefinitions="Auto,Auto,*,Auto"
-            Background="{DynamicResource SgPanelBackground}"
+            RowDefinitions="Auto,*,Auto,Auto,Auto"
+            Background="{DynamicResource SgEditorBackground}"
             IsVisible="{Binding ShowEditorPage}">
-        <Border Padding="8,6"
-                Background="{DynamicResource SgControlBackground}"
-                BorderBrush="{DynamicResource SgBackground}"
-                BorderThickness="0,0,0,1">
+        <Border Height="48" Padding="4,0"
+                Background="{DynamicResource SgEditorBackground}">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
-            <Button Content="{localize:Loc Mobile.Nav.Back}"
-                    Command="{Binding Editor.BackCommand}" />
-            <StackPanel x:Name="EditorDateAndStatus"
-                        Grid.Column="1"
-                        Margin="10,0,0,0"
-                        VerticalAlignment="Center">
-              <TextBlock Text="{Binding Editor.DiaryEditor.HeaderDateText}"
-                         FontWeight="SemiBold"
-                         TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding EditorStatus.SaveState}"
-                         FontSize="11"
-                         Opacity="0.7" />
+            <Button Focusable="False"
+                    Background="Transparent" BorderThickness="0" MinWidth="44" MinHeight="44" Padding="0"
+                    Command="{Binding Editor.BackCommand}"
+                    AutomationProperties.Name="{localize:Loc Mobile.Nav.Back}"><Path Width="22" Height="22" Stretch="None" Data="M4,12.5 L9.5,18 L20,6" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="4,0,0,0" VerticalAlignment="Center">
+              <TextBlock x:Name="EditorTopDate"
+                         VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis"
+                         Text="{Binding Editor.DiaryEditor.HeaderDateOnlyText}" />
+              <TextBlock Margin="8,3,0,0" VerticalAlignment="Center" FontSize="13"
+                         Foreground="{DynamicResource SgTextMuted}"
+                         Text="{Binding Editor.DiaryEditor.HeaderTimeWeekdayText}" />
             </StackPanel>
-            <TextBox x:Name="MarkdownPageTitle"
-                     Grid.Column="1"
-                     Margin="6,0"
-                     Padding="6,4"
-                     VerticalAlignment="Center"
-                     FontWeight="SemiBold"
-                     Background="Transparent"
-                     BorderThickness="0"
-                     PlaceholderText="{localize:Loc Diary.Editor.Title}"
-                     Text="{Binding Editor.DiaryEditor.Title, Mode=TwoWay}"
-                     IsVisible="False" />
-            <StackPanel Grid.Column="2" VerticalAlignment="Center" Opacity="0.7">
-              <TextBlock Text="{Binding EditorStatus.MobileWordCountText}"
-                         HorizontalAlignment="Right" />
-              <TextBlock x:Name="MarkdownSaveStatus"
-                         Text="{Binding EditorStatus.SaveState}"
-                         FontSize="11"
-                         HorizontalAlignment="Right"
-                         IsVisible="False" />
-            </StackPanel>
-            <ToggleButton x:Name="MarkdownToolsToggle"
-                          Grid.Column="3"
-                          Margin="6,0,0,0"
-                          Content="+"
-                          FontSize="18"
-                          Focusable="False"
-                          IsVisible="False"
-                          AutomationProperties.Name="{localize:Loc Menu.Tools}"
-                          ToolTip.Tip="{localize:Loc Menu.Tools}"
+            <Button Grid.Column="2" Focusable="False"
+                    Background="Transparent" BorderThickness="0" MinWidth="44" MinHeight="44" Padding="0"
+                    Command="{Binding Editor.FormatCommand}" CommandParameter="undo"
+                    AutomationProperties.Name="{localize:Loc Desktop.Menu.Undo}"><Path Width="22" Height="22" Stretch="None" Data="M8.5,5 L4.5,9 L8.5,13 M4.5,9 L15,9 C18,9 20,11.2 20,14.5 C20,17.8 18,20 15,20 L11,20" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <Button Grid.Column="3" Focusable="False"
+                    Background="Transparent" BorderThickness="0" MinWidth="44" MinHeight="44" Padding="0"
+                    Command="{Binding Editor.FormatCommand}" CommandParameter="redo"
+                    AutomationProperties.Name="{localize:Loc Desktop.Menu.Redo}"><Path Width="22" Height="22" Stretch="None" Data="M15.5,5 L19.5,9 L15.5,13 M19.5,9 L9,9 C6,9 4,11.2 4,14.5 C4,17.8 6,20 9,20 L13,20" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <Button x:Name="EditorMoreButton" Grid.Column="4" Focusable="False"
+                    Background="Transparent" BorderThickness="0" MinWidth="40" MinHeight="44" Padding="0"
+                    Command="{Binding OpenEntryInfoFromEditorCommand}"><StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="4" Height="4" Fill="{DynamicResource SgTextPrimary}"/></StackPanel></Button>
+            <ToggleButton x:Name="MarkdownToolsToggle" IsVisible="False" Focusable="False"
                           Click="OnMarkdownToolsClick" />
-            <Button Grid.Column="4"
-                    Content="⋮"
-                    FontSize="18"
-                    Margin="8,0,0,0"
-                    Command="{Binding OpenEntryInfoFromEditorCommand}" />
           </Grid>
         </Border>
-        <!-- Mobile meta UI: the editor view's built-in desktop meta bar is
-             hidden on mobile (ShowMetaBar=false); this chip row replaces it,
-             bound to the same DiaryEditorViewModel properties so changes
-             persist through the existing save / auto-save path. -->
-        <ScrollViewer x:Name="MetaChipsScroller"
-                      Grid.Row="1"
-                      Background="{DynamicResource SgSurfaceAlt}"
-                      VerticalScrollBarVisibility="Disabled"
-                      HorizontalScrollBarVisibility="Auto">
-          <StackPanel Orientation="Horizontal"
-                      Spacing="8"
-                      Margin="10,6">
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.OpenCategorySheetCommand}">
-              <TextBlock Text="{Binding Editor.CategoryChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.OpenMoodSheetCommand}">
-              <TextBlock Text="{Binding Editor.MoodChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.OpenWeatherSheetCommand}">
-              <TextBlock Text="{Binding Editor.WeatherChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Classes.on="{Binding Editor.DiaryEditor.IsPinned}"
-                    Command="{Binding Editor.TogglePinCommand}">
-              <TextBlock Text="{localize:Loc Diary.Editor.Pin}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Classes.on="{Binding Editor.DiaryEditor.IsFavorite}"
-                    Command="{Binding Editor.ToggleFavoriteCommand}">
-              <TextBlock Text="{localize:Loc Mobile.Editor.Favorite}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    IsVisible="{Binding Editor.DiaryEditor.IsMarkdownMode}"
-                    Command="{Binding Editor.SwitchEditorModeCommand}">
-              <TextBlock Text="{Binding Editor.ModeChipText}" />
-            </Button>
-            <Button Classes="meta-chip"
-                    Command="{Binding Editor.DiaryEditor.OpenHistoryCommand}">
-              <TextBlock Text="{localize:Loc Diary.History.Title}" />
-            </Button>
-          </StackPanel>
-        </ScrollViewer>
-
         <!-- The editor view is created lazily in code-behind the first time
              the editor page opens: DiaryEditorView constructs the platform
              WebView adapter, which must not happen inside this collapsed
              (IsVisible=false) overlay during the first frame. -->
         <ContentControl x:Name="EditorHost"
-                        Grid.Row="2" />
+                        Grid.Row="1" />
 
-        <!-- The writing page shows these insert actions on demand in Vditor. -->
-        <Border x:Name="InsertBarBorder"
-                Grid.Row="3"
-                Background="{DynamicResource SgBackground}"
-                BorderBrush="{DynamicResource SgBorder}"
-                BorderThickness="0,1,0,0">
-          <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                        VerticalScrollBarVisibility="Disabled">
-            <StackPanel Orientation="Horizontal">
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertImageCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.Image}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertAttachmentCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.Attachment}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.CanCapturePhoto}"
-                      Command="{Binding Editor.InsertPhotoCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.Photo}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertDividerCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.Divider}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertCodeBlockCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.Code}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertDateCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.InsertDate}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertTimeCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <!-- 情境入口 (记账 MVP): editor insert-bar chip opens quick accounting;
-                   the ledger stays a separate entity, nothing enters the body. -->
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding OpenAccountingQuickCommand}">
-                <TextBlock Text="{localize:Loc Accounting.QuickAdd}"
-                           HorizontalAlignment="Center"
-                           FontSize="14"
-                           Foreground="{DynamicResource SgAccent}" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      Command="{Binding Editor.InsertTableCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.Table}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.InsertTableRowAboveCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowAbove}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.InsertTableRowBelowCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowBelow}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.InsertTableColumnLeftCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnLeft}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.InsertTableColumnRightCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnRight}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.DeleteTableRowCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableRowDelete}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.DeleteTableColumnCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableColumnDelete}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-              <Button Classes="insert-tool"
-                      MinWidth="76"
-                      IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}"
-                      Command="{Binding Editor.DeleteTableCommand}">
-                <TextBlock Text="{localize:Loc Mobile.Editor.TableDelete}"
-                           HorizontalAlignment="Center"
-                           FontSize="14" />
-              </Button>
-            </StackPanel>
+        <!-- Insert actions: in Vditor they ride above the soft keyboard
+             automatically (keyboard up = row visible, no "+" tap needed);
+             with the keyboard down they are on demand via "+".
+             Visibility is driven from code-behind (ApplyKeyboardSlimState). -->
+        <Border x:Name="InsertBarBorder" Grid.Row="3" Background="{DynamicResource SgEditorBackground}" BorderBrush="{DynamicResource SgBorder}" BorderThickness="0,1,0,0">
+          <Grid ColumnDefinitions="*,*,*,*,*,*,*">
+            <Button Grid.Column="0" Classes="insert-tool" Focusable="False" Tag="plus" Click="OnInsertPanelClick" AutomationProperties.Name="+"><Path Width="24" Height="24" Stretch="None" Data="M12,5 L12,19 M5,12 L19,12" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <Button Grid.Column="1" Classes="insert-tool" Focusable="False" Tag="aa" Click="OnInsertPanelClick" AutomationProperties.Name="Aa"><TextBlock Text="Aa" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <Button Grid.Column="2" Classes="insert-tool" Focusable="False" Tag="image" Click="OnInsertPanelClick" AutomationProperties.Name="Image"><Grid Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"><Path Width="24" Height="24" Stretch="None" Data="M4,5 L20,5 L20,19 L4,19 Z M4,17 L10,11 L14,15 L16.5,12.5 L20,16" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/><Ellipse Width="3.4" Height="3.4" Margin="0,0,7,6" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.6"/></Grid></Button>
+            <Button Grid.Column="3" Classes="insert-tool" Focusable="False" Tag="list" Click="OnInsertPanelClick" AutomationProperties.Name="List"><Grid Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"><Path Width="24" Height="24" Stretch="None" Data="M9.5,6 L20,6 M9.5,12 L20,12 M9.5,18 L20,18" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/><Ellipse Width="3" Height="3" Margin="-15,-12,0,0" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="3" Height="3" Margin="-15,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{DynamicResource SgTextPrimary}"/><Ellipse Width="3" Height="3" Margin="-15,12,0,0" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{DynamicResource SgTextPrimary}"/></Grid></Button>
+            <Button Grid.Column="4" Classes="insert-tool" Focusable="False" Tag="para" Click="OnInsertPanelClick" AutomationProperties.Name="Paragraph"><Path Width="24" Height="24" Stretch="None" Data="M12.5,5 L19,5 L19,19 L5,19 L5,11.5 M15.5,3.5 L20.5,8.5 L12,17 L7,17 L7,12 Z" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <Button Grid.Column="5" Classes="insert-tool" Focusable="False" Tag="table" Click="OnInsertPanelClick" AutomationProperties.Name="Table"><Path Width="24" Height="24" Stretch="None" Data="M4,5 L20,5 L20,19 L4,19 Z M4,9.7 L20,9.7 M4,14.3 L20,14.3 M9.3,5 L9.3,19 M14.7,5 L14.7,19" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+            <Button Grid.Column="6" Classes="insert-tool" Focusable="False" Click="OnHideKeyboardClick" Command="{Binding HideEditorKeyboardCommand}" AutomationProperties.Name="HideKeyboard"><Path Width="24" Height="24" Stretch="None" Data="M3,5.5 L21,5.5 L21,15 L3,15 Z M6,9 L7.2,9 M10,9 L11.2,9 M14,9 L15.2,9 M17.5,9 L18.7,9 M7,12.5 L17,12.5 M9,17.8 L12,20.8 L15,17.8" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/></Button>
+          </Grid>
+        </Border>
+        <Border x:Name="InsertPanelBorder" Grid.Row="4" IsVisible="False" Background="{DynamicResource SgSurfaceAlt}" BorderBrush="{DynamicResource SgBorder}" BorderThickness="0,1,0,0">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <Grid>
+            <StackPanel x:Name="PanelPlus" Orientation="Horizontal" IsVisible="False"><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertDividerCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.Divider}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertCodeBlockCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.Code}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertDateCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.InsertDate}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertTimeCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding OpenAccountingQuickCommand}"><TextBlock Text="{localize:Loc Accounting.QuickAdd}" HorizontalAlignment="Center" FontSize="14"/></Button></StackPanel><StackPanel x:Name="PanelAa" Orientation="Horizontal" IsVisible="False"><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="bold"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Bold}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="italic"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Italic}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="strike"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Strike}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.SwitchEditorModeCommand}"><TextBlock Text="{Binding Editor.ModeChipText}" HorizontalAlignment="Center" FontSize="14"/></Button></StackPanel><StackPanel x:Name="PanelImage" Orientation="Horizontal" IsVisible="False"><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertImageCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.Image}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.CanCapturePhoto}" Command="{Binding Editor.InsertPhotoCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.Photo}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertAttachmentCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.Attachment}" HorizontalAlignment="Center" FontSize="14"/></Button></StackPanel><StackPanel x:Name="PanelList" Orientation="Horizontal" IsVisible="False"><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="bullet"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Bullet}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="numbered"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Numbered}" HorizontalAlignment="Center" FontSize="14"/></Button></StackPanel><StackPanel x:Name="PanelPara" Orientation="Horizontal" IsVisible="False"><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="heading"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Heading}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" Command="{Binding Editor.FormatCommand}" CommandParameter="quote"><TextBlock Text="{localize:Loc Diary.Editor.Tool.Quote}" HorizontalAlignment="Center" FontSize="14"/></Button></StackPanel><StackPanel x:Name="PanelTable" Orientation="Horizontal" IsVisible="False"><Button Classes="insert-tool" Focusable="False" MinWidth="76"  Command="{Binding Editor.InsertTableCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.Table}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.InsertTableRowAboveCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableRowAbove}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.InsertTableRowBelowCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableRowBelow}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.InsertTableColumnLeftCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableColumnLeft}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.InsertTableColumnRightCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableColumnRight}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.DeleteTableRowCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableRowDelete}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.DeleteTableColumnCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableColumnDelete}" HorizontalAlignment="Center" FontSize="14"/></Button><Button Classes="insert-tool" Focusable="False" MinWidth="76" IsVisible="{Binding Editor.DiaryEditor.IsCaretInTable}" Command="{Binding Editor.DeleteTableCommand}"><TextBlock Text="{localize:Loc Mobile.Editor.TableDelete}" HorizontalAlignment="Center" FontSize="14"/></Button></StackPanel>
+            </Grid>
           </ScrollViewer>
         </Border>
 
@@ -2335,6 +2152,17 @@
                 <TextBlock Text="{localize:Loc Mobile.Editor.InsertTime}"
                            HorizontalAlignment="Center"
                            FontSize="14" />
+              </Button>
+              <!-- Same 情境入口 as the insert bar: quick accounting must
+                   not vanish in keyboard-slim mode. -->
+              <Button Classes="insert-tool"
+                      Focusable="False"
+                      MinWidth="76"
+                      Command="{Binding OpenAccountingQuickCommand}">
+                <TextBlock Text="{localize:Loc Accounting.QuickAdd}"
+                           HorizontalAlignment="Center"
+                           FontSize="14"
+                           Foreground="{DynamicResource SgAccent}" />
               </Button>
               <Button Classes="insert-tool"
                       Focusable="False"
@@ -2493,7 +2321,7 @@
         <!-- Meta bottom sheet: option rows for the category / mood / weather
              chips. Tapping the dim area outside the panel dismisses it. -->
         <Grid Grid.Row="0"
-              Grid.RowSpan="4"
+              Grid.RowSpan="5"
               Background="{DynamicResource SgScrim}"
               IsVisible="{Binding Editor.IsMetaSheetOpen}"
               PointerPressed="OnMetaSheetOverlayPointerPressed">
@@ -3091,6 +2919,38 @@
                           IsVisible="{Binding EntryInfo.ShowLunar}" />
                   <Button Classes="info-row"
                           Padding="0,14"
+                          Command="{Binding EntryInfo.OpenCategorySheetCommand}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding EntryInfo.CategoryText}"
+                                 FontSize="15"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{localize:Loc Mobile.Info.Category}"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 FontSize="13" />
+                    </Grid>
+                  </Button>
+                  <Border Height="1"
+                          Background="{DynamicResource SgToolbarBackground}"
+                          Opacity="0.55" />
+                  <Button Classes="info-row"
+                          Padding="0,14"
+                          Command="{Binding EntryInfo.OpenMoodSheetCommand}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding EntryInfo.MoodText}"
+                                 FontSize="15"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{localize:Loc Mobile.Info.Mood}"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 FontSize="13" />
+                    </Grid>
+                  </Button>
+                  <Border Height="1"
+                          Background="{DynamicResource SgToolbarBackground}"
+                          Opacity="0.55" />
+                  <Button Classes="info-row"
+                          Padding="0,14"
                           Command="{Binding EntryInfo.OpenWeatherSheetCommand}">
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Orientation="Horizontal"
@@ -3314,6 +3174,94 @@
               </Button>
             </StackPanel>
           </ScrollViewer>
+        </Grid>
+
+        <!-- Info category sheet: same options and rows as the editor's
+             weather meta sheet. -->
+        <Grid Background="{DynamicResource SgScrim}"
+              IsVisible="{Binding EntryInfo.IsCategorySheetOpen}"
+              PointerPressed="OnInfoCategorySheetOverlayPointerPressed">
+          <Border VerticalAlignment="Bottom"
+                  Background="{DynamicResource SgEditorBackground}"
+                  CornerRadius="16,16,0,0"
+                  Padding="16,14,16,20">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{localize:Loc Mobile.Editor.ChooseCategory}"
+                           FontWeight="SemiBold"
+                           FontSize="16" />
+                <Button Grid.Column="1"
+                        Content="{localize:Loc Common.Close}"
+                        Command="{Binding EntryInfo.CloseCategorySheetCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding EntryInfo.CategoryOptions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MetaSheetOptionViewModel">
+                    <Button Classes="sheet-row"
+                            Command="{Binding $parent[UserControl].DataContext.EntryInfo.SelectCategoryCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{Binding Text}"
+                                   FontSize="15" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding CheckMark}"
+                                   Foreground="{DynamicResource SgAccent}"
+                                   FontWeight="Bold"
+                                   FontSize="16" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Info mood sheet: same options and rows as the editor's
+             weather meta sheet. -->
+        <Grid Background="{DynamicResource SgScrim}"
+              IsVisible="{Binding EntryInfo.IsMoodSheetOpen}"
+              PointerPressed="OnInfoMoodSheetOverlayPointerPressed">
+          <Border VerticalAlignment="Bottom"
+                  Background="{DynamicResource SgEditorBackground}"
+                  CornerRadius="16,16,0,0"
+                  Padding="16,14,16,20">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center"
+                           Text="{localize:Loc Mobile.Editor.ChooseMood}"
+                           FontWeight="SemiBold"
+                           FontSize="16" />
+                <Button Grid.Column="1"
+                        Content="{localize:Loc Common.Close}"
+                        Command="{Binding EntryInfo.CloseMoodSheetCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding EntryInfo.MoodOptions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MetaSheetOptionViewModel">
+                    <Button Classes="sheet-row"
+                            Command="{Binding $parent[UserControl].DataContext.EntryInfo.SelectMoodCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{Binding Text}"
+                                   FontSize="15" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding CheckMark}"
+                                   Foreground="{DynamicResource SgAccent}"
+                                   FontWeight="Bold"
+                                   FontSize="16" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </Grid>
 
         <!-- Info weather sheet: same options and rows as the editor's

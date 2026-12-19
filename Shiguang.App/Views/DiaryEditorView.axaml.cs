@@ -348,6 +348,8 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
             TitleBorder.Padding = new Thickness(24, 28, 24, 2);
             TitleBorder.BorderThickness = new Thickness(0);
             TitleBox.FontSize = DesktopWritingLayout.PaperTitleFontSize;
+            TitleBox.FontWeight = Avalonia.Media.FontWeight.Bold;
+            TitleBox.TextAlignment = Avalonia.Media.TextAlignment.Left;
             RichPane.Margin = new Thickness(0, 2, 0, 18);
             RichPane.BorderThickness = new Thickness(0);
             RichPane.Background = null;
@@ -367,21 +369,23 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
             PaperCard.Margin = new Thickness(0);
             PaperCard.BoxShadow = default;
             MetaFormatBar.MaxWidth = double.PositiveInfinity;
-            TitleBorder.Background = ThemeBrush("SgSurfaceAlt");
-            TitleBorder.Padding = new Thickness(18, 14);
-            TitleBorder.BorderBrush = ThemeBrush("SgBorder");
-            TitleBorder.BorderThickness = new Thickness(0, 0, 0, 1);
+            // Mobile mockup定版: flat uniform ground, title centred
+            // above the body, no boxed panes or hairlines.
+            TitleBorder.Background = null;
+            TitleBorder.Padding = new Thickness(24, 20, 24, 4);
+            TitleBorder.BorderThickness = new Thickness(0);
             TitleBox.FontSize = 20;
-            RichPane.Margin = new Thickness(18, 16, 12, 12);
-            RichPane.BorderBrush = ThemeBrush("SgBorder");
-            RichPane.BorderThickness = new Thickness(1);
-            RichPane.CornerRadius = new CornerRadius(2);
-            RichPane.Background = ThemeBrush("SgSurface");
-            NativeMdPane.Margin = new Thickness(18, 16, 12, 12);
-            NativeMdPane.BorderBrush = ThemeBrush("SgBorder");
-            NativeMdPane.BorderThickness = new Thickness(1);
-            NativeMdPane.CornerRadius = new CornerRadius(2);
-            NativeMdPane.Background = ThemeBrush("SgSurface");
+            TitleBox.FontWeight = Avalonia.Media.FontWeight.Normal;
+            TitleBox.TextAlignment = Avalonia.Media.TextAlignment.Center;
+            TitleBox.PlaceholderForeground = ThemeBrush("SgTextMuted");
+            RichPane.Margin = new Thickness(0);
+            RichPane.BorderThickness = new Thickness(0);
+            RichPane.CornerRadius = new CornerRadius(0);
+            RichPane.Background = null;
+            NativeMdPane.Margin = new Thickness(0);
+            NativeMdPane.BorderThickness = new Thickness(0);
+            NativeMdPane.CornerRadius = new CornerRadius(0);
+            NativeMdPane.Background = null;
             VditorPane.Margin = new Thickness(0);
             VditorPane.BorderThickness = new Thickness(0);
             VditorPane.Background = null;
@@ -680,11 +684,9 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         var wasNativeVisible = NativeMdPane.IsVisible;
         ApplyPaperLayout();
         ApplyChromeVisibility();
-        // Desktop shows the title above every surface (rich and
-        // Markdown alike); mobile keeps its own title box in the
-        // shell, so the in-view title stays hidden on its Vditor
-        // surface exactly as before.
-        TitleBorder.IsVisible = !vditor || UsePaperLayout;
+        // Title lives in the body on every surface/shell (mockup:
+        // top bar is only check + date/time + undo/redo + menu).
+        TitleBorder.IsVisible = true;
         VditorPane.IsVisible = vditor && !promptOpen;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !vditor && !native && !promptOpen;

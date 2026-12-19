@@ -40,6 +40,10 @@ public static class UiFormat
         return localizer.GetFormatString("Format.DateWithWeekday", day, weekday);
     }
 
+    /// <summary>Short weekday name （周六 / Sat) for the mobile editor top bar.</summary>
+    public static string WeekdayShort(IFuXLocalizer localizer, DateOnly date) =>
+        Culture(localizer).DateTimeFormat.GetAbbreviatedDayName(date.DayOfWeek);
+
     public static string Month(IFuXLocalizer localizer, DateOnly month) =>
         localizer.GetFormatString("Format.Month", month.ToDateTime(TimeOnly.MinValue));
 

@@ -658,6 +658,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand]
+    private void HideEditorKeyboard() => _softKeyboardService.HideKeyboard();
+
     partial void OnToastMessageChanged(string value)
     {
         OnPropertyChanged(nameof(HasToast));

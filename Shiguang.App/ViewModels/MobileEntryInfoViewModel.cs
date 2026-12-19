@@ -93,6 +93,8 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         DiaryDateText = string.Empty;
         LunarText = string.Empty;
         WeatherText = string.Empty;
+        CategoryText = string.Empty;
+        MoodText = string.Empty;
         UpdatedAtText = string.Empty;
         WordCountText = "0";
         SizeText = "0 B";
@@ -101,9 +103,13 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         AttachmentsHeaderText = string.Empty;
         Attachments.Clear();
         WeatherOptions.Clear();
+        CategoryOptions.Clear();
+        MoodOptions.Clear();
         TagOptions.Clear();
         NewTagName = string.Empty;
         IsWeatherSheetOpen = false;
+        IsCategorySheetOpen = false;
+        IsMoodSheetOpen = false;
         IsTagSheetOpen = false;
         IsAttachmentSheetOpen = false;
         _allTags = [];
@@ -190,6 +196,12 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     private string _weatherText = string.Empty;
 
     [ObservableProperty]
+    private string _categoryText = string.Empty;
+
+    [ObservableProperty]
+    private string _moodText = string.Empty;
+
+    [ObservableProperty]
     private string _updatedAtText = string.Empty;
 
     [ObservableProperty]
@@ -211,6 +223,12 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     private bool _isWeatherSheetOpen;
 
     [ObservableProperty]
+    private bool _isCategorySheetOpen;
+
+    [ObservableProperty]
+    private bool _isMoodSheetOpen;
+
+    [ObservableProperty]
     private bool _isTagSheetOpen;
 
     [ObservableProperty]
@@ -223,6 +241,10 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
 
     /// <summary>Rows of the info page's weather picker (same sheet chrome and row type as the editor meta sheets).</summary>
     public ObservableCollection<MetaSheetOptionViewModel> WeatherOptions { get; } = [];
+
+    public ObservableCollection<MetaSheetOptionViewModel> CategoryOptions { get; } = [];
+
+    public ObservableCollection<MetaSheetOptionViewModel> MoodOptions { get; } = [];
 
     /// <summary>Toggle chips of the tag editing sheet.</summary>
     public ObservableCollection<MobileTagEditOptionViewModel> TagOptions { get; } = [];
@@ -285,6 +307,12 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
                 weekday);
             var lunar = LunarDateText.Format(entry.DiaryDate);
             LunarText = lunar.Length > 0 ? lunar : "—";
+            CategoryText = _editor.CategoryChoices
+                .FirstOrDefault(choice => !choice.IsUncategorized && choice.CategoryId == entry.CategoryId)?.Name
+                ?? Localizer.GetString("Search.Uncategorized");
+            MoodText = string.IsNullOrWhiteSpace(entry.Mood)
+                ? Localizer.GetString("Mobile.Info.None")
+                : UiFormat.Mood(Localizer, entry.Mood);
             WeatherText = string.IsNullOrWhiteSpace(entry.Weather)
                 ? Localizer.GetString("Mobile.Info.None")
                 : UiFormat.Weather(Localizer, entry.Weather);
@@ -419,6 +447,8 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     {
         var current = RouteViaEditor ? _editor.SelectedWeatherOption?.Value : _entry?.Weather;
         WeatherOptions.Clear();
+        CategoryOptions.Clear();
+        MoodOptions.Clear();
         foreach (var option in _editor.WeatherOptions)
         {
             WeatherOptions.Add(new MetaSheetOptionViewModel(
@@ -434,12 +464,16 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
     private void CloseWeatherSheet()
     {
         IsWeatherSheetOpen = false;
+        IsCategorySheetOpen = false;
+        IsMoodSheetOpen = false;
     }
 
     [RelayCommand]
     private async Task SelectWeatherAsync(MetaSheetOptionViewModel? row)
     {
         IsWeatherSheetOpen = false;
+        IsCategorySheetOpen = false;
+        IsMoodSheetOpen = false;
         if (row?.Value is not EntryMetaOption option || _entry is null)
         {
             return;
@@ -467,6 +501,120 @@ public sealed partial class MobileEntryInfoViewModel : LocalizedViewModelBase
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileEntryInfoViewModel.SelectWeatherAsync", ex);
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
+        }
+    }
+
+    // ---- Category / mood sheets (same options and row type as the editor's meta sheets) ----
+
+    [RelayCommand]
+    private void OpenCategorySheet()
+    {
+        var currentId = RouteViaEditor
+            ? _editor.SelectedCategoryChoice?.CategoryId
+            : _entry?.CategoryId;
+        CategoryOptions.Clear();
+        foreach (var choice in _editor.CategoryChoices)
+        {
+            CategoryOptions.Add(new MetaSheetOptionViewModel(
+                choice.IsUncategorized ? Localizer.GetString("Search.Uncategorized") : choice.Name,
+                choice.CategoryId == currentId,
+                choice));
+        }
+
+        IsCategorySheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseCategorySheet()
+    {
+        IsCategorySheetOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectCategoryAsync(MetaSheetOptionViewModel? row)
+    {
+        IsCategorySheetOpen = false;
+        if (row?.Value is not CategoryChoice choice || _entry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (RouteViaEditor)
+            {
+                _editor.SelectedCategoryChoice = choice;
+            }
+            else
+            {
+                _entry.CategoryId = choice.CategoryId;
+                await _diaryRepository.UpdateMetadataAsync(_entry);
+            }
+
+            CategoryText = choice.IsUncategorized
+                ? Localizer.GetString("Search.Uncategorized")
+                : choice.Name;
+            Mutated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.SelectCategoryAsync", ex);
+            ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
+        }
+    }
+
+    [RelayCommand]
+    private void OpenMoodSheet()
+    {
+        var current = RouteViaEditor ? _editor.SelectedMoodOption?.Value : _entry?.Mood;
+        MoodOptions.Clear();
+        foreach (var option in _editor.MoodOptions)
+        {
+            MoodOptions.Add(new MetaSheetOptionViewModel(
+                option.Value is null ? Localizer.GetString("Mobile.Editor.Unset") : option.Display,
+                option.Value == current,
+                option));
+        }
+
+        IsMoodSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseMoodSheet()
+    {
+        IsMoodSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SelectMoodAsync(MetaSheetOptionViewModel? row)
+    {
+        IsMoodSheetOpen = false;
+        if (row?.Value is not EntryMetaOption option || _entry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (RouteViaEditor)
+            {
+                _editor.SelectedMoodOption = option;
+            }
+            else
+            {
+                _entry.Mood = option.Value;
+                await _diaryRepository.UpdateMetadataAsync(_entry);
+            }
+
+            MoodText = string.IsNullOrWhiteSpace(option.Value)
+                ? Localizer.GetString("Mobile.Info.None")
+                : UiFormat.Mood(Localizer, option.Value);
+            Mutated?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEntryInfoViewModel.SelectMoodAsync", ex);
             ToastRequested?.Invoke(Localizer.GetString("Mobile.Card.Failed"));
         }
     }
