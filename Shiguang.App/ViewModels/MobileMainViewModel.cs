@@ -1510,7 +1510,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// </summary>
     private async Task CompleteColdAttemptPresentationAsync()
     {
-        if (_bookGate.State == BookGateState.Unlocked && _bookGate.Pending is not null)
+        // Cold remembered unlock succeeds with no pending intent;
+        // the success path must still run — it resumes the FTS
+        // index rebuild (lock cleared the plaintext index rows).
+        if (_bookGate.State == BookGateState.Unlocked)
         {
             await OnBookLoginSucceededAsync();
         }
