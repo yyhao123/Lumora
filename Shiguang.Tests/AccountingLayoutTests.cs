@@ -83,6 +83,14 @@ public sealed class AccountingLayoutTests
                         $"{name} overflows at {width}px: x={origin.X} w={bounds.Width}");
                 }
 
+                // Regression: the sync toggle lived only in the left
+                // panel, collapsed below 900px — a phone could never
+                // enable accounting sync. The narrow strip must show.
+                var syncPanel = view.GetVisualDescendants().OfType<StackPanel>()
+                    .Single(p => p.Name == "NarrowSyncPanel");
+                Assert.True(syncPanel.IsVisible,
+                    $"narrow sync panel hidden at {width}px");
+
                 viewModel.OpenQuickCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(viewModel.IsQuickOpen);
