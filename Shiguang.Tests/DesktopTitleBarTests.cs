@@ -167,6 +167,27 @@ public sealed class DesktopTitleBarTests
             Assert.True(syncNow.Bounds.Y < 40);
             Assert.True(capsule.Bounds.Y < 40);
 
+            // Scheme A (沈清和 2026-12-19, user pick): 32x32
+            // transparent icon button, 8px gap to the capsule
+            // (one sync group), double-arc icon at 18px / 1.8
+            // stroke — the same Path data as mobile scheme A.
+            Assert.Equal(32, syncNow.Bounds.Width);
+            Assert.Equal(32, syncNow.Bounds.Height);
+            Assert.Equal(
+                8,
+                capsule.Bounds.X
+                    - (syncNow.Bounds.X + syncNow.Bounds.Width));
+            var syncIcon = syncNow.GetVisualDescendants()
+                .OfType<Avalonia.Controls.Shapes.Path>()
+                .Single(path => path.Classes.Contains("sync-refresh-icon"));
+            Assert.Equal(18, syncIcon.Width);
+            Assert.Equal(18, syncIcon.Height);
+            Assert.Equal(1.8, syncIcon.StrokeThickness);
+            // Geometry bounds ~15.8 units square (Bezier arcs,
+            // never the deforming A command).
+            Assert.InRange(syncIcon.Data!.Bounds.Width, 15, 17);
+            Assert.InRange(syncIcon.Data.Bounds.Height, 15, 17);
+
             // Full-width: capsule label shown, menu not compact.
             var label = view.GetVisualDescendants().OfType<TextBlock>()
                 .Single(text => text.Name == "SyncCapsuleLabel");
