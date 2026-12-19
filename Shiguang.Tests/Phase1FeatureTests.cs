@@ -190,6 +190,18 @@ public sealed class Phase1FeatureTests
         var moodFiltered = await searchService.SearchAsync(new DiarySearchQuery(string.Empty, Mood: "平静"));
         Assert.Equal([cjk.Id], moodFiltered.Select(result => result.EntryId).ToArray());
 
+        // Multi-tag filter (desktop filter redesign): AND semantics —
+        // both tags required, a missing tag excludes the entry.
+        var secondTagId = Guid.NewGuid();
+        await InsertTagAsync(options, secondTagId, "seaside");
+        await tagRepository.AssignAsync(entry.Id, secondTagId);
+        var bothTags = await searchService.SearchAsync(
+            new DiarySearchQuery(string.Empty, TagIds: [tagId, secondTagId]));
+        Assert.Equal([entry.Id], bothTags.Select(result => result.EntryId).ToArray());
+        var missingTag = await searchService.SearchAsync(
+            new DiarySearchQuery(string.Empty, TagIds: [tagId, Guid.NewGuid()]));
+        Assert.Empty(missingTag);
+
         // Short CJK keyword goes through the LIKE fallback and still finds the mood.
         var shortKeyword = await searchService.SearchAsync(new DiarySearchQuery("平静"));
         Assert.Contains(shortKeyword, result => result.EntryId == cjk.Id);

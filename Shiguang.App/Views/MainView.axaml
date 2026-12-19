@@ -79,6 +79,23 @@
     <Style Selector="Button.rail-item.sel TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
     </Style>
+    <!-- Filter chips (沈清和 redesign): quiet pills; selected gets
+         amber outline + wash + check. -->
+    <Style Selector="Button.filter-chip">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="Button.filter-chip.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
     <!-- Category rows -->
     <Style Selector="Border.cat-wrap">
       <Setter Property="CornerRadius" Value="9" />
@@ -819,71 +836,112 @@
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Text="▽" FontSize="11" VerticalAlignment="Center" />
                 <TextBlock Text="{localize:Loc Panel.Filter}" FontSize="12.5" />
+                <Border IsVisible="{Binding HasActiveFilterBadge}"
+                        Background="{DynamicResource SgAccent}" CornerRadius="999" Padding="6,0">
+                  <TextBlock Text="{Binding ActiveFilterBadgeText}" FontSize="10.5"
+                             Foreground="{DynamicResource SgOnAccent}" />
+                </Border>
               </StackPanel>
               <Button.Flyout>
                 <Flyout>
-                  <StackPanel Width="302" Spacing="9">
-                    <TextBlock Text="{localize:Loc Diary.Editor.Category}"
-                               FontSize="11.5"
-                               Foreground="{DynamicResource SgTextWeak}" />
-                    <ComboBox HorizontalAlignment="Stretch"
-                              ItemsSource="{Binding SearchCategoryOptions}"
-                              SelectedItem="{Binding SelectedSearchCategory, Mode=TwoWay}">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:CategoryChoice">
-                          <TextBlock Text="{Binding Name}" />
+                  <StackPanel Width="320" Spacing="8">
+                    <TextBlock Text="{localize:Loc Diary.Editor.Category}" FontSize="11.5" Foreground="{DynamicResource SgTextWeak}" />
+                    <ItemsControl ItemsSource="{Binding CategoryFilterChips}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FilterChipViewModel">
+                          <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
+                                  Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SelectCategoryChipCommand}"
+                                  CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
+                              <TextBlock Text="{Binding Label}" />
+                            </StackPanel>
+                          </Button>
                         </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <TextBlock Text="{localize:Loc Panel.Tags}"
-                               FontSize="11.5"
-                               Foreground="{DynamicResource SgTextWeak}" />
-                    <ComboBox HorizontalAlignment="Stretch"
-                              ItemsSource="{Binding SearchTagOptions}"
-                              SelectedItem="{Binding SelectedSearchTag, Mode=TwoWay}">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:TagChoice">
-                          <TextBlock Text="{Binding Name}" />
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{localize:Loc Panel.Tags}" FontSize="11.5" Foreground="{DynamicResource SgTextWeak}" />
+                    <ItemsControl ItemsSource="{Binding TagFilterChips}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FilterChipViewModel">
+                          <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
+                                  Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ToggleTagChipCommand}"
+                                  CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
+                              <TextBlock Text="{Binding Label}" />
+                            </StackPanel>
+                          </Button>
                         </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <TextBlock Text="{localize:Loc Diary.Editor.Mood}"
-                               FontSize="11.5"
-                               Foreground="{DynamicResource SgTextWeak}" />
-                    <ComboBox HorizontalAlignment="Stretch"
-                              ItemsSource="{Binding SearchMoodOptions}"
-                              SelectedItem="{Binding SelectedSearchMood, Mode=TwoWay}">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:EntryMetaOption">
-                          <TextBlock Text="{Binding Display}" />
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{localize:Loc Diary.Editor.Mood}" FontSize="11.5" Foreground="{DynamicResource SgTextWeak}" />
+                    <ItemsControl ItemsSource="{Binding MoodFilterChips}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FilterChipViewModel">
+                          <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
+                                  Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SelectMoodChipCommand}"
+                                  CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
+                              <TextBlock Text="{Binding Label}" />
+                            </StackPanel>
+                          </Button>
                         </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{localize:Loc Search.DateRange}" FontSize="11.5" Foreground="{DynamicResource SgTextWeak}" />
+                    <ItemsControl ItemsSource="{Binding DatePresetChips}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FilterChipViewModel">
+                          <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
+                                  Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SelectDatePresetCommand}"
+                                  CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
+                              <TextBlock Text="{Binding Label}" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                       <StackPanel Grid.Column="0" Spacing="4">
-                        <TextBlock Text="{localize:Loc Search.From}"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource SgTextWeak}" />
-                        <DatePicker HorizontalAlignment="Stretch"
+                        <TextBlock Text="{localize:Loc Search.From}" FontSize="11.5" Foreground="{DynamicResource SgTextWeak}" />
+                        <DatePicker HorizontalAlignment="Stretch" DayFormat="{localize:Loc Search.DayFormat}" MonthFormat="{localize:Loc Search.MonthFormat}" YearFormat="{localize:Loc Search.YearFormat}"
                                     SelectedDate="{Binding SearchFromDate, Mode=TwoWay}" />
                       </StackPanel>
                       <StackPanel Grid.Column="1" Spacing="4">
-                        <TextBlock Text="{localize:Loc Search.To}"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource SgTextWeak}" />
-                        <DatePicker HorizontalAlignment="Stretch"
+                        <TextBlock Text="{localize:Loc Search.To}" FontSize="11.5" Foreground="{DynamicResource SgTextWeak}" />
+                        <DatePicker HorizontalAlignment="Stretch" DayFormat="{localize:Loc Search.DayFormat}" MonthFormat="{localize:Loc Search.MonthFormat}" YearFormat="{localize:Loc Search.YearFormat}"
                                     SelectedDate="{Binding SearchToDate, Mode=TwoWay}" />
                       </StackPanel>
                     </Grid>
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Spacing="8"
-                                Margin="0,4,0,0">
-                      <Button Content="{localize:Loc Search.Clear}"
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,6,0,0">
+                      <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 Text="{Binding FilterPreviewText}" />
+                      <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
+                              Content="{localize:Loc Search.Clear}"
+                              Foreground="{DynamicResource SgTextMuted}"
                               Command="{Binding ClearAllFiltersCommand}" />
-                      <Button Content="{localize:Loc Search.Go}"
+                      <Button Grid.Column="2" Background="{DynamicResource SgAccent}"
+                              Foreground="{DynamicResource SgOnAccent}" CornerRadius="9" Padding="14,6"
+                              Content="{localize:Loc Search.ApplyFilter}"
                               Command="{Binding SearchCommand}" />
-                    </StackPanel>
+                    </Grid>
                   </StackPanel>
                 </Flyout>
               </Button.Flyout>

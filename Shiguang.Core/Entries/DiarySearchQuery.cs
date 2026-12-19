@@ -12,4 +12,5 @@ public sealed record DiarySearchQuery(
     Guid? TagId = null,
     string? Mood = null,
     DateOnly? DateFrom = null,
-    DateOnly? DateTo = null);
+    DateOnly? DateTo = null,
+    IReadOnlyList<Guid>? TagIds = null);
