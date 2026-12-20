@@ -514,8 +514,10 @@ public sealed class SyncEngineB2Tests
         Assert.Equal(template.Id, (await b.Templates.GetDefaultAsync())?.Id);
 
         await a.Templates.DeleteAsync(template.Id);
-        await a.SyncAsync();
+        var deleteRound = await a.SyncAsync();
+        Assert.Equal(0, deleteRound.PendingCount);
         await b.SyncAsync();
+        Assert.Equal(0, await b.Store.PendingCountAsync());
         Assert.Null(await b.Templates.GetAsync(template.Id));
         Assert.Null(await b.Templates.GetDefaultAsync());
     }
@@ -545,8 +547,15 @@ public sealed class SyncEngineB2Tests
         await a.Diary.DeleteAsync(entry.Id);
         await a.Diary.DeletePermanentlyAsync(entry.Id);
         Assert.Equal("1", a.RawScalar("SELECT COUNT(*) FROM SyncTombstones;"));
-        await a.SyncAsync();
+        var deleteRound = await a.SyncAsync();
+        // The tombstone's dirty mark must clear once published:
+        // the object is gone locally, so nothing else ever acks
+        // it and 待同步 would stick above zero forever
+        // (2026-12-20 user report: 10 项一直同步不成功）.
+        Assert.Equal(0, deleteRound.PendingCount);
+        Assert.Equal(0, await a.Store.PendingCountAsync());
         await b.SyncAsync();
+        Assert.Equal(0, await b.Store.PendingCountAsync());
         Assert.Empty(await b.Diary.ListAsync());
         Assert.Empty(await b.Diary.ListDeletedAsync());
 

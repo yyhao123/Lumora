@@ -39,6 +39,8 @@ public sealed class SyncCoordinator : IDisposable
     private Timer? _debounceTimer;
     private Timer? _retryTimer;
     private DateTimeOffset? _lastRoundStartedAt;
+    private int _stuckPendingCount;
+    private DateTimeOffset? _stuckRoundAt;
     private bool _initialized;
     private bool _disposed;
 
@@ -187,6 +189,8 @@ public sealed class SyncCoordinator : IDisposable
                 .ConfigureAwait(false);
             LastResult = result;
             ScheduleRetryIfDeferred(result);
+            await LogPendingIfStuckAsync(trigger, result, cancellationToken)
+                .ConfigureAwait(false);
             if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
             {
                 _ = engine.MeasureClockSkewAsync(CancellationToken.None);
@@ -713,12 +717,77 @@ public sealed class SyncCoordinator : IDisposable
             var pending = await _store.PendingCountAsync().ConfigureAwait(false);
             if (pending > 0)
             {
+                // A round that completed yet left the same
+                // pending count means those dirty rows are not
+                // being acked by a normal round; re-running
+                // every 5 s tick only burns the 坚果云 request
+                // budget. Retry at most once a minute while
+                // the count is unchanged — manual, foreground
+                // and app-open rounds are unaffected, and a
+                // changed count (new edit) runs immediately.
+                if (pending == _stuckPendingCount
+                    && _stuckRoundAt is { } stuckAt
+                    && DateTimeOffset.UtcNow - stuckAt
+                        < TimeSpan.FromMinutes(1))
+                {
+                    return;
+                }
+
                 await SyncNowAsync(SyncTrigger.DebouncedEdit).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("SyncCoordinator.DebounceTickAsync", ex);
+        }
+    }
+
+    /// <summary>
+    /// One diagnostic line whenever a round ends with items
+    /// still pending: trigger, outcome, gate countdown and
+    /// the pending composition (type/change-kind counts
+    /// only). A completed round that leaves pending items is
+    /// also remembered so the debounce tick stops re-running
+    /// it every 5 seconds (see DebounceTickAsync).
+    /// </summary>
+    private async Task LogPendingIfStuckAsync(
+        SyncTrigger trigger, SyncResult result,
+        CancellationToken cancellationToken)
+    {
+        if (result.PendingCount <= 0)
+        {
+            _stuckPendingCount = 0;
+            _stuckRoundAt = null;
+            return;
+        }
+
+        if (result.Outcome is SyncOutcome.Completed
+            or SyncOutcome.NoChange)
+        {
+            _stuckPendingCount = result.PendingCount;
+            _stuckRoundAt = DateTimeOffset.UtcNow;
+        }
+
+        try
+        {
+            var breakdown = await _store.PendingBreakdownAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var composition = string.Join(",",
+                breakdown.Select(pair => $"{pair.Key}={pair.Value}"));
+            var gateSeconds = result.NextEligibleAt is { } eligible
+                ? Math.Max(0, (int)(eligible - DateTimeOffset.UtcNow).TotalSeconds)
+                : -1;
+            CrashLog.Step(
+                $"sync-pending: trigger={trigger} outcome={result.Outcome} "
+                + $"pending={result.PendingCount} pushed={result.Pushed} "
+                + $"pulled={result.Pulled} gateSeconds={gateSeconds} "
+                + $"composition=[{composition}]");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.Step(
+                $"sync-pending: trigger={trigger} outcome={result.Outcome} "
+                + $"pending={result.PendingCount} breakdown-failed={ex.GetType().Name}");
         }
     }
 

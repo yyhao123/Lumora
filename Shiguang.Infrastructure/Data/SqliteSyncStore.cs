@@ -145,6 +145,28 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         return Convert.ToInt32(count);
     }
 
+    public async Task<IReadOnlyDictionary<string, int>> PendingBreakdownAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT ObjectType, COALESCE(ChangeKind, 'null'), COUNT(*)
+            FROM SyncState WHERE Dirty = 1
+            GROUP BY ObjectType, ChangeKind ORDER BY ObjectType, ChangeKind;
+            """;
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken)
+            .ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            result[$"{reader.GetString(0)}/{reader.GetString(1)}"] =
+                Convert.ToInt32(reader.GetValue(2));
+        }
+
+        return result;
+    }
+
     // ---- prepare: baseline + reconciliation + payloads ----
 
     private sealed record StateRow(
@@ -939,6 +961,20 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         {
             await UpsertTombstoneAsync(connection, (SqliteTransaction)transaction,
                 tombstone, cancellationToken).ConfigureAwait(false);
+            // The tombstone is published (this runs after the
+            // manifest commit), so its dirty mark is acked.
+            // A locally deleted object is gone from Prepare's
+            // enumeration and never reaches ApplyTombstone, so
+            // without this its SyncState row stayed Dirty=1
+            // forever and 待同步 never reached zero
+            // (2026-12-20 user report).
+            await ExecuteAsync(connection, (SqliteTransaction)transaction,
+                "DELETE FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
+                cancellationToken, ("$t", tombstone.ObjectType),
+                ("$id", tombstone.ObjectId)).ConfigureAwait(false);
+            await SyncJournal.SetMetaAsync(connection, (SqliteTransaction)transaction,
+                $"fp:{tombstone.ObjectType}:{tombstone.ObjectId}", null,
+                cancellationToken).ConfigureAwait(false);
             await SyncJournal.ObserveHlcAsync(connection, (SqliteTransaction)transaction,
                 tombstone.DeletedHlc, cancellationToken).ConfigureAwait(false);
         }
