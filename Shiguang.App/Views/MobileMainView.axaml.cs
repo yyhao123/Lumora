@@ -48,7 +48,19 @@ public partial class MobileMainView : UserControl
 
     public MobileMainView()
     {
-        _backDispatch = () => _viewModel?.HandleBackRequested() ?? false;
+        _backDispatch = () =>
+        {
+            // The editor's keyboard insert panel is view state, the
+            // topmost editor layer: back collapses it before the
+            // shell walk can close the editor page itself.
+            if (_openInsertPanel is not null && _viewModel is { Editor.IsEditorOpen: true })
+            {
+                CloseInsertPanel();
+                return true;
+            }
+
+            return _viewModel?.HandleBackRequested() ?? false;
+        };
         _onThisDayDispatch = () => _viewModel?.OpenOnThisDayFromNotification();
         InitializeComponent();
         AttachedToVisualTree += OnAttachedToVisualTree;
@@ -311,11 +323,13 @@ public partial class MobileMainView : UserControl
         InsertPanelBorder.IsVisible = _openInsertPanel is not null;
     }
 
-    private void OnHideKeyboardClick(object? sender, RoutedEventArgs e)
+    private void CloseInsertPanel()
     {
         _openInsertPanel = null;
         InsertPanelBorder.IsVisible = false;
     }
+
+    private void OnHideKeyboardClick(object? sender, RoutedEventArgs e) => CloseInsertPanel();
 
     private void SyncMergedPreviewLabel(DiaryEditorView editorView)
     {

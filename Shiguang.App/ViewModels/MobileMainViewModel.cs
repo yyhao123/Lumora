@@ -1023,10 +1023,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// page the walk continues through the session's layer rule
     /// (catalogue → settings → bookmarks → menu, the desktop Esc
     /// order) and only then closes the book back to the shelf.
-    /// Returns false when nothing is open, leaving the platform
-    /// default (leaving the app) untouched. The diary editor page is
-    /// deliberately not in this walk: leaving it runs its own
-    /// save/close flow, which a system back must not shortcut.
+    /// Returns false only on a top-level tab with nothing open,
+    /// leaving the platform default (leaving the app) untouched.
+    /// Every second/third-level page is in this walk (2026-12-20
+    /// ruling): inner sheets/sub-pages first, then the page
+    /// itself, including the diary editor (its Back command, the
+    /// same path as ✓) and the 我的 sub-pages.
     /// </summary>
     public bool HandleBackRequested()
     {
@@ -1035,7 +1037,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         // handled result, so a device log can separate "the press
         // never reached the shell" from "the shell declined".
         CrashLog.Step(
-            $"shell-back: dispatch entered (terminal={IsTerminalOpen}, reading={IsReadingOpen}, reader={IsReaderOpen}, servers={IsServersOpen}, vault={IsVaultOpen}, entryInfo={IsEntryInfoOpen})");
+            $"shell-back: dispatch entered (terminal={IsTerminalOpen}, reading={IsReadingOpen}, reader={IsReaderOpen}, servers={IsServersOpen}, vault={IsVaultOpen}, accounting={IsAccountingOpen}, entryInfo={IsEntryInfoOpen}, editor={Editor.IsEditorOpen}, profilePage={Profile.CurrentPage}, tab={SelectedTab})");
         var handled = HandleBackRequestedCore();
         CrashLog.Step($"shell-back: dispatch handled={handled}");
         return handled;
@@ -1050,10 +1052,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             return true;
         }
 
-        if (IsBookSetupWizardOpen && !AppLock.IsLocked)
+        if (IsBookSetupWizardOpen)
         {
-            // Same dismissal as the wizard's own back button: this
-            // session only, the completion flag stays unset.
+            // Step back inside the wizard first (join sub-pages,
+            // then create/join back to the choice); only the choice
+            // step dismisses, same as its own back button.
+            if (BookSetupWizard is not null && BookSetupWizard.TryHandleBack())
+            {
+                return true;
+            }
+
             BookSetupWizard?.DismissCommand.Execute(null);
             IsBookSetupWizardOpen = false;
             return true;
@@ -1083,21 +1091,99 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             return true;
         }
 
+        // Feature overlays: inner sub-pages first (edit/detail/
+        // generator, quick entry, stats), then the overlay itself.
         if (IsServersOpen)
         {
-            CloseServers();
+            if (!Servers.TryHandleBack())
+            {
+                CloseServers();
+            }
+
             return true;
         }
 
         if (IsVaultOpen)
         {
-            CloseVault();
+            if (!Vault.TryHandleBack())
+            {
+                CloseVault();
+            }
+
             return true;
         }
 
         if (IsAccountingOpen)
         {
-            _ = CloseAccountingAsync();
+            if (Accounting is null || !Accounting.TryHandleBack())
+            {
+                _ = CloseAccountingAsync();
+            }
+
+            return true;
+        }
+
+        if (IsEntryReadingOpen)
+        {
+            CloseEntryReading();
+            return true;
+        }
+
+        if (IsExcerptDetailOpen)
+        {
+            if (!ExcerptDetail.TryHandleBack())
+            {
+                // Same close path as the page's own 返回 button
+                // (note flush included).
+                _ = CloseExcerptDetailAsync();
+            }
+
+            return true;
+        }
+
+        if (IsEntryInfoOpen)
+        {
+            // Selection sheets first, then the info page itself —
+            // which lands back on the editor when it was opened
+            // from there (ShowEditorPage), else on the list.
+            if (!EntryInfo.TryHandleBack())
+            {
+                CloseEntryInfo();
+            }
+
+            return true;
+        }
+
+        // Editor inner layers (meta sheet / history / template
+        // sheet), then the editor page through the same Back
+        // command as its ✓ button — auto-save has already run,
+        // so system back must not exit the app from here.
+        if (Editor.TryHandleBack())
+        {
+            return true;
+        }
+
+        if (Editor.IsEditorOpen)
+        {
+            Editor.BackCommand.Execute(null);
+            return true;
+        }
+
+        // Sheets over the tab surfaces.
+        if (CardActions.TryHandleBack() || Diary.TryHandleBack())
+        {
+            return true;
+        }
+
+        if (IsCalendarOpen)
+        {
+            IsCalendarOpen = false;
+            return true;
+        }
+
+        if (IsMoreSheetOpen)
+        {
+            IsMoreSheetOpen = false;
             return true;
         }
 
@@ -1123,27 +1209,32 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             return true;
         }
 
-        if (IsEntryReadingOpen)
+        // 我的 tab sub-pages （设置/日记本/备份/应用锁/外观/关于/
+        // 同步中心/昵称/回收站）: inner layers first, then back to
+        // the profile home. Guarded to the profile tab so a stale
+        // sub-page state never swallows back on another tab.
+        if (IsProfileTab && Profile.IsSubPageOpen)
         {
-            CloseEntryReading();
+            var innerHandled = Profile.CurrentPage switch
+            {
+                MobileProfilePage.Settings => Settings.TryHandleBack(),
+                MobileProfilePage.Book => DiaryEncryption?.TryHandleBack() ?? false,
+                MobileProfilePage.AppLock => AppLock.TryHandleBack(),
+                MobileProfilePage.About => About.TryHandleBack(),
+                MobileProfilePage.SyncInfo => SyncSettings?.TryHandleBack() ?? false,
+                MobileProfilePage.RecycleBin => RecycleBin.TryHandleBack(),
+                _ => false,
+            };
+            if (!innerHandled)
+            {
+                Profile.BackCommand.Execute(null);
+            }
+
             return true;
         }
 
-        if (IsExcerptDetailOpen)
-        {
-            // Same close path as the page's own 返回 button (note
-            // flush included), fired and forgotten like the reader's
-            // CloseBookAsync branch above.
-            _ = CloseExcerptDetailAsync();
-            return true;
-        }
-
-        if (IsEntryInfoOpen)
-        {
-            CloseEntryInfo();
-            return true;
-        }
-
+        // A top-level tab with nothing open: decline, so the
+        // platform default (leaving the app) applies.
         return false;
     }
 
