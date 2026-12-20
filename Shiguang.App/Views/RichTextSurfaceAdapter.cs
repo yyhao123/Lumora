@@ -450,21 +450,22 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
         switch (item.Kind)
         {
             case EditorWorkKind.Document:
-                if (_host.ViewModel is null)
+                if (_host.ViewModel is null || _host.ViewModel.IsMarkdownMode)
                 {
+                    // Markdown mode is served by the Vditor / native
+                    // surface; pushing the rich form into this hidden
+                    // page re-inlined every attachment image for a
+                    // surface nobody sees (slow-open, 2026-12-20).
+                    // A legacy entry is not in Markdown mode, so its
+                    // rich document still applies exactly as before;
+                    // the lazy conversion reload re-applies through
+                    // the Markdown surface.
                     return;
                 }
 
                 _isApplyingDocument = true;
                 try
                 {
-                    // Rich channel only: Markdown mode is served by
-                    // the Vditor page / the native surface, never by
-                    // this page, so a document apply here is always
-                    // the rich document. (In Markdown mode the flush
-                    // still runs — the owed apply simply re-pushes
-                    // the rich form the hidden page will show if the
-                    // mode flips back.)
                     var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(_host.ViewModel.EditorHtml));
                     await _webView.InvokeScript(EditorScript.SetContentFromBase64(payload));
                 }

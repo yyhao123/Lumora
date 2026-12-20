@@ -184,6 +184,7 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         _richSurface.TableStateChanged += OnSurfaceTableStateChanged;
         _vditorSurface = new VditorSurfaceAdapter(VditorWebView, this, () => IsVditorMarkdownActive);
         _vditorSurface.TableStateChanged += OnSurfaceTableStateChanged;
+        _vditorSurface.DocumentApplied += (_, _) => ApplyDocumentSurfaceState();
         _nativeSurface = new NativeMarkdownSurfaceAdapter(
             NativeMdTextBox, NativeMdPreviewWebView, NativeMdPreviewToggle, this,
             () => UseNativeMarkdownSurface, () => IsNativeMarkdownActive);
@@ -544,6 +545,11 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
 
     private async void OnEditorDocumentReloadRequested(object? sender, EventArgs e)
     {
+        // Hide the Vditor pane BEFORE pushing the new document:
+        // until the apply lands it still shows the previous
+        // entry (stale-content incident, 2026-12-20). The
+        // adapter's DocumentApplied re-shows it.
+        ApplyDocumentSurfaceState();
         await _nativeSurface.OnDocumentReloadedAsync();
         await _richSurface.OnDocumentReloadedAsync();
         await _vditorSurface.OnDocumentReloadedAsync();
@@ -687,7 +693,13 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         // Title lives in the body on every surface/shell (mockup:
         // top bar is only check + date/time + undo/redo + menu).
         TitleBorder.IsVisible = true;
-        VditorPane.IsVisible = vditor && !promptOpen;
+        // The pane shows only once the page provably holds the
+        // current document generation; while a new entry is
+        // still being pushed in, the previous entry must not
+        // show through (stale-content incident, 2026-12-20).
+        var vditorHoldsCurrent = _currentViewModel is not null
+            && _vditorSurface.AppliedGeneration == _currentViewModel.DocumentGeneration;
+        VditorPane.IsVisible = vditor && !promptOpen && vditorHoldsCurrent;
         NativeMdPane.IsVisible = native;
         RichPane.IsVisible = !vditor && !native && !promptOpen;
         NativeMdPreviewWebView.IsVisible = native && previewOn && !promptOpen;

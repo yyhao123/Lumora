@@ -42,6 +42,15 @@ public static class VditorScript
     /// <summary>The argument-free value pull used by save / auto-save (dirty-gated by the view).</summary>
     public const string GetValue = "window.shiguangVditor.getValue();";
 
+    /// <summary>
+    /// Trimmed length of the page value, for apply read-back
+    /// verification. Pulling the full value back just to check it
+    /// is non-empty re-transferred the whole document — megabytes
+    /// of inlined images — on every open (slow-open, 2026-12-20).
+    /// </summary>
+    public const string GetValueTrimmedLength =
+        "(window.shiguangVditor.getValue() || '').trim().length;";
+
     /// <summary>Push a whole document (Base64 of its UTF-8 source) into the page.</summary>
     public static string SetContentFromBase64(string base64Payload)
         => $"window.shiguangVditor.setContentFromBase64({Json(base64Payload)});";
@@ -227,6 +236,17 @@ public static class VditorApplyVerification
     /// </summary>
     public static bool NeedsRetry(string expectedSource, string? pageValue)
         => !string.IsNullOrWhiteSpace(expectedSource) && string.IsNullOrWhiteSpace(pageValue);
+
+    /// <summary>
+    /// Length-only form of <see cref="NeedsRetry"/>: the page
+    /// reports its trimmed value length instead of the value
+    /// itself, so verifying a multi-megabyte image document does
+    /// not transfer it back across the bridge. A negative length
+    /// means the length could not be read — treated as landed,
+    /// never as a reason to re-push the whole document.
+    /// </summary>
+    public static bool NeedsRetryByLength(string expectedSource, int pageTrimmedLength)
+        => !string.IsNullOrWhiteSpace(expectedSource) && pageTrimmedLength == 0;
 
     /// <summary>Whether failure number <paramref name="failures"/> (1-based) may schedule another re-apply.</summary>
     public static bool ShouldScheduleRetry(int failures) => failures >= 1 && failures <= MaxRetries;

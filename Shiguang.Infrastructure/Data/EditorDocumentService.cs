@@ -272,6 +272,10 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
     private readonly Dictionary<string, string> _displayToStoredCache = new(StringComparer.Ordinal);
 
+    private const long DataUriCacheByteCap = 32L * 1024 * 1024;
+    private readonly Dictionary<string, string> _dataUriCache = new(StringComparer.Ordinal);
+    private long _dataUriCacheBytes;
+
     public string FromDisplayMarkdown(string displayMarkdown, Guid? entryId = null)
     {
         if (string.IsNullOrEmpty(displayMarkdown)
@@ -472,8 +476,38 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             _ => "image/png"
         };
 
+        // Cache by path + length + write time: opening an
+        // image-bearing entry converts the same files on every
+        // apply, and re-reading + re-encoding megabytes each
+        // time was a visible slice of the slow open
+        // (2026-12-20). A changed file (length or mtime) misses
+        // and re-encodes; the cache is size-capped so a long
+        // session cannot pin unbounded image data.
+        var info = new FileInfo(absolutePath);
+        var cacheKey = $"{absolutePath}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        lock (_dataUriCache)
+        {
+            if (_dataUriCache.TryGetValue(cacheKey, out var cached))
+            {
+                return cached;
+            }
+        }
+
         var bytes = File.ReadAllBytes(absolutePath);
-        return $"data:{mimeType};base64,{Convert.ToBase64String(bytes)}";
+        var dataUri = $"data:{mimeType};base64,{Convert.ToBase64String(bytes)}";
+        lock (_dataUriCache)
+        {
+            if (_dataUriCacheBytes + dataUri.Length > DataUriCacheByteCap)
+            {
+                _dataUriCache.Clear();
+                _dataUriCacheBytes = 0;
+            }
+
+            _dataUriCache[cacheKey] = dataUri;
+            _dataUriCacheBytes += dataUri.Length;
+        }
+
+        return dataUri;
     }
 
     [GeneratedRegex("<[^>]+>")]

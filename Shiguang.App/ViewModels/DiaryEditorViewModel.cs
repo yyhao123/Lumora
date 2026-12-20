@@ -340,6 +340,17 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     /// <summary>Id of the entry currently loaded in the editor, if any (read-only; used by the mobile entry info page).</summary>
     public Guid? CurrentEntryId => _entry?.Id;
 
+    /// <summary>
+    /// Monotonic load generation: bumped on every LoadEntry (and
+    /// on the lazy rich→Markdown conversion reload). The Vditor
+    /// surface records which generation its page actually holds;
+    /// the host keeps the pane hidden while they differ, so
+    /// reopening the editor can never flash the previous entry's
+    /// document while the new one is still being pushed into the
+    /// page (stale-content incident, 2026-12-20).
+    /// </summary>
+    public int DocumentGeneration { get; private set; }
+
     public event Func<DiaryEntry, Task>? EntrySaved;
 
     /// <summary>Auto-save completed; listeners should refresh quietly without touching the editor.</summary>
@@ -445,13 +456,22 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         _suppressDirtyTracking = true;
+        DocumentGeneration++;
         _entry = entry;
         Title = entry is null || entry.Title == UiFormat.UntitledSentinel ? string.Empty : entry.Title;
         Content = entry?.Content ?? string.Empty;
         IsMarkdownMode = entry?.EditorMode == EntryEditorMode.Markdown;
         MarkdownSource = IsMarkdownMode ? Content : string.Empty;
         RefreshMarkdownPreview();
-        EditorHtml = _documentService.ToEditableHtml(Content);
+        // The rich HTML form is only ever shown for legacy
+        // rich-text entries. Converting a Markdown entry here
+        // re-read and base64-inlined every attachment image a
+        // second time (the wysiwyg apply does it once) on the UI
+        // thread before the editor could even open — the
+        // large-entry slow-open complaint (2026-12-20).
+        EditorHtml = IsMarkdownMode
+            ? string.Empty
+            : _documentService.ToEditableHtml(Content);
         HasSelection = entry is not null;
         IsDirty = false;
         IsSaving = false;
@@ -578,6 +598,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
                 _lastConversionSnapshotId = snapshot?.Id;
                 EditorModeText = Localizer.GetString("Diary.Editor.Mode.Markdown");
                 convertedThisSave = true;
+                DocumentGeneration++;
             }
 
             if (IsMarkdownMode)
@@ -834,8 +855,37 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
     }
 
+    private bool _markdownPreviewStale = true;
+
+    /// <summary>
+    /// Marks the preview fragment stale WITHOUT rendering it.
+    /// Rendering inlines every attachment image as a data URI and
+    /// runs Markdig over the whole document; doing that on load
+    /// and on every keystroke (the old behaviour) made
+    /// image-bearing entries slow to open and laggy to type in,
+    /// although the preview half is almost never on screen — the
+    /// wysiwyg surface is the production view. The fragment is
+    /// built on demand by <see cref="EnsureMarkdownPreview"/>
+    /// when the native surface actually flips to preview.
+    /// </summary>
     private void RefreshMarkdownPreview()
     {
+        _markdownPreviewStale = true;
+        if (!IsMarkdownMode)
+        {
+            MarkdownPreviewFragment = string.Empty;
+        }
+    }
+
+    /// <summary>Builds the preview fragment if the source changed since it was last built.</summary>
+    public void EnsureMarkdownPreview()
+    {
+        if (!_markdownPreviewStale)
+        {
+            return;
+        }
+
+        _markdownPreviewStale = false;
         MarkdownPreviewFragment = IsMarkdownMode && _markdownRenderer is not null
             ? _markdownRenderer.RenderPreview(_documentService.ToDisplayMarkdown(MarkdownSource))
             : string.Empty;
