@@ -62,6 +62,26 @@ public sealed class EditorMockupRenderTests
                 var titleBox = FindNamed<TextBox>(editorView, "TitleBox");
                 Assert.Equal(Avalonia.Media.TextAlignment.Center, titleBox.TextAlignment);
 
+                // Title editing shows only the caret: focusing must
+                // not paint the row black or frame it (Fluent focus
+                // template trap). Assert the template part stays
+                // transparent with no border while focused.
+                titleBox.Focus();
+                Pump(300);
+                Assert.True(titleBox.IsFocused);
+                var titlePart = titleBox.GetVisualDescendants().OfType<Border>()
+                    .Single(b => b.Name == "PART_BorderElement");
+                Assert.Equal(Avalonia.Media.Brushes.Transparent, titlePart.Background);
+                Assert.Equal(new Thickness(0), titlePart.BorderThickness);
+                var shotDir = Environment.GetEnvironmentVariable("SHIGUANG_SCREENSHOT_DIR");
+                if (!string.IsNullOrEmpty(shotDir))
+                {
+                    Directory.CreateDirectory(shotDir);
+                    using var titleFrame = window.CaptureRenderedFrame();
+                    Assert.NotNull(titleFrame);
+                    titleFrame.Save(Path.Combine(shotDir, "mobile-editor-title-focus.png"));
+                }
+
                 // ⋮ opens the full entry info page directly (not a
                 // chips panel): category / mood / weather / tags /
                 // favorite / pin / delete all live there.
