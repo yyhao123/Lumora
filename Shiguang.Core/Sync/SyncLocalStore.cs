@@ -178,6 +178,17 @@ public interface ISyncLocalStore
     Task<int> PendingCountAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Pending composition for diagnostics: "objectType/changeKind"
+    /// → count. Counts and kinds only, never ids or content, so
+    /// a stuck 待同步 can be classified from the exported log in
+    /// one round (2026-12-20: 10 项一直同步不成功）.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, int>> PendingBreakdownAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, int>>(
+            new Dictionary<string, int>());
+
+    /// <summary>
     /// Lazy baseline + reconciliation scan + dirty-hash
     /// recomputation + payload preparation, unlocked session
     /// required. The reconciliation scan is local O(N)
