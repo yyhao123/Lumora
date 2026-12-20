@@ -1239,7 +1239,13 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         var result = await _attachmentStorageService.SaveImageAsync(_entry.Id, stream, cancellationToken);
         ShowTagHint("Diary.Editor.ImageAttached");
         StatusChanged?.Invoke(this, EventArgs.Empty);
-        return new EditorImageInsertResult(dataUrl, result.RelativePath, result.FileName);
+        // Enter the page as a display thumbnail, not the full-size
+        // photo: megabytes of base64 through the JS bridge and a
+        // full-size WebView decode made image entries crawl. The
+        // pull path maps the thumbnail back to RelativePath, so
+        // the saved body still references the original file.
+        var displaySource = _documentService.ToDisplayImageDataUri(result.RelativePath) ?? dataUrl;
+        return new EditorImageInsertResult(displaySource, result.RelativePath, result.FileName);
     }
 
     /// <summary>

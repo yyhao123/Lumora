@@ -377,6 +377,8 @@ internal sealed class FakeDocumentService : IEditorDocumentService
     public string ToDisplayMarkdown(string storedMarkdown) => storedMarkdown;
 
     public string FromDisplayMarkdown(string displayMarkdown, Guid? entryId = null) => displayMarkdown;
+
+    public string? ToDisplayImageDataUri(string storedSource) => null;
 }
 
 internal sealed class FakeAttachmentStorageService : IAttachmentStorageService

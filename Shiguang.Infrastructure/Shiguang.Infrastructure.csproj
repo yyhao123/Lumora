@@ -8,6 +8,9 @@
     <!-- WebDAV sync B1: the DavClient adapter lives here so Core
          stays transport-agnostic behind IWebDavClient. -->
     <PackageReference Include="WebDAVClient" />
+    <!-- Display-thumbnail downscaling for attachment images;
+         version pinned to Avalonia.Skia's transitive SkiaSharp. -->
+    <PackageReference Include="SkiaSharp" />
   </ItemGroup>
 
   <ItemGroup>

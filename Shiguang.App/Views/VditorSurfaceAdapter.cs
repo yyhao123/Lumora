@@ -443,7 +443,9 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                 var applyWatch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
+                    var convertWatch = System.Diagnostics.Stopwatch.StartNew();
                     var source = viewModel.DisplayMarkdownSource;
+                    var convertMs = convertWatch.ElapsedMilliseconds;
                     if (OperatingSystem.IsWindows())
                     {
                         // Recover pasted Mermaid in the editor without dirtying the saved entry.
@@ -460,11 +462,14 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                         $"dataImages={CountOccurrences(source, "](data:")} " +
                         $"attachmentRefs={CountOccurrences(source, "attachments/")} " +
                         $"htmlImages={CountOccurrences(source, "<img")}");
+                    var scripts = VditorScript.SetContentFromBase64Chunked(payload);
+                    var injectWatch = System.Diagnostics.Stopwatch.StartNew();
                     string? result = null;
-                    foreach (var script in VditorScript.SetContentFromBase64Chunked(payload))
+                    foreach (var script in scripts)
                     {
                         result = await _webView.InvokeScript(script);
                     }
+                    var injectMs = injectWatch.ElapsedMilliseconds;
                     if (!VditorApplyVerification.IsAccepted(result))
                     {
                         // The script did not land (JS exception, or
@@ -496,7 +501,9 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                             _appliedSourceHash = sourceHash;
                             CrashLog.Step(
                                 $"vditor-apply: landed generation={generation} " +
-                                $"sourceLength={source.Length} elapsedMs={applyWatch.ElapsedMilliseconds}");
+                                $"sourceLength={source.Length} chunks={scripts.Count} " +
+                                $"convertMs={convertMs} injectMs={injectMs} " +
+                                $"elapsedMs={applyWatch.ElapsedMilliseconds}");
                             DocumentApplied?.Invoke(this, EventArgs.Empty);
                         }
                     }
