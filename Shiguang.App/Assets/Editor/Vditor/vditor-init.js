@@ -329,9 +329,21 @@
     };
 
     for (const button of Object.values(buttons)) {
+      // preventDefault on touchstart suppresses the synthetic
+      // click entirely (device 1.0.87: bar showed, buttons dead),
+      // so the action must run on touchend itself; the click
+      // handler stays for mouse, deduped against the touch run.
+      let lastTouchRunAt = 0;
       button.addEventListener('touchstart', event => {
         event.preventDefault();
         event.stopPropagation();
+      }, { passive: false });
+      button.addEventListener('touchend', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        lastTouchRunAt = Date.now();
+        diag(`selection-bar action=${button.dataset.action} via=touch`);
+        runAction(button.dataset.action);
       }, { passive: false });
       button.addEventListener('mousedown', event => {
         event.preventDefault();
@@ -340,6 +352,10 @@
       button.addEventListener('click', event => {
         event.preventDefault();
         event.stopPropagation();
+        if (Date.now() - lastTouchRunAt < 700) {
+          return;
+        }
+        diag(`selection-bar action=${button.dataset.action} via=click`);
         runAction(button.dataset.action);
       });
     }

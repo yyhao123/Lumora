@@ -336,6 +336,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         if (message.Type == VditorBridgeMessages.VditorClipboardCopy)
         {
             var clipboard = TopLevel.GetTopLevel(_webView)?.Clipboard;
+            CrashLog.Step($"vditor-clipboard: copy len={message.Text?.Length ?? 0} clipboard={(clipboard is null ? "null" : "ok")}");
             if (clipboard is not null && !string.IsNullOrEmpty(message.Text))
             {
                 await clipboard.SetTextAsync(message.Text);
@@ -348,6 +349,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         {
             var clipboard = TopLevel.GetTopLevel(_webView)?.Clipboard;
             var text = clipboard is null ? null : await clipboard.TryGetTextAsync();
+            CrashLog.Step($"vditor-clipboard: paste len={text?.Length ?? 0} clipboard={(clipboard is null ? "null" : "ok")}");
             if (!string.IsNullOrEmpty(text))
             {
                 await ExecuteScriptAsync(VditorScript.PasteText(text));

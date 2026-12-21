@@ -201,6 +201,10 @@ public sealed class VditorSurfaceTests
         // Snapshot re-applied while the bar is up (blur flap).
         Assert.Contains("savedRange = range.cloneRange()", init);
         Assert.Contains("selection-bar show", init);
+        // Buttons run on touchend: preventDefault on touchstart
+        // suppresses the synthetic click (1.0.87 dead buttons).
+        Assert.Contains("button.addEventListener('touchend'", init);
+        Assert.Contains("selection-bar action=", init);
     }
 
     private static Dictionary<string, string> ExtractJsTable(string script, string tableName)
