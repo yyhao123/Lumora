@@ -74,6 +74,10 @@ public sealed class ReminderBroadcastReceiver : BroadcastReceiver
 
     private static async Task HandleAsync(Context context, string action)
     {
+        // Defensive: Application.OnCreate normally pins this first,
+        // but an alarm can be the first thing this process does —
+        // never open the old private database after the move.
+        AndroidDataDirectory.ResolveAndPin(context);
         var options = StorageOptions.CreateDefault();
         var dataDirectory = Path.GetDirectoryName(options.DatabasePath);
         LocalizationBootstrap.Ensure(dataDirectory is null ? null : Path.Combine(dataDirectory, "language.json"));

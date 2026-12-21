@@ -1537,6 +1537,32 @@
                              IsVisible="{Binding Reminders.HasPermissionHint}" />
                 </StackPanel>
               </Border>
+              <!-- Data directory: shown verbatim so the user knows
+                   where their data lives, with the external-storage
+                   disclosure (uninstall deletes, other apps can read). -->
+              <Border Background="{DynamicResource SgControlBackground}"
+                      CornerRadius="12"
+                      Padding="14"
+                      Margin="0,14,0,0">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{localize:Loc Settings.DataDirectory}"
+                             FontWeight="SemiBold"
+                             FontSize="16" />
+                  <SelectableTextBlock Text="{Binding Settings.DataDirectory}"
+                                       FontSize="12.5"
+                                       TextWrapping="Wrap" />
+                  <TextBlock Text="{localize:Loc Settings.DataDirectory.HintExternal}"
+                             Foreground="{DynamicResource SgTextMuted}"
+                             FontSize="11.5"
+                             TextWrapping="Wrap"
+                             IsVisible="{Binding Settings.IsExternalDataDirectory}" />
+                  <TextBlock Text="{localize:Loc Settings.DataDirectory.Hint}"
+                             Foreground="{DynamicResource SgTextMuted}"
+                             FontSize="11.5"
+                             TextWrapping="Wrap"
+                             IsVisible="{Binding !Settings.IsExternalDataDirectory}" />
+                </StackPanel>
+              </Border>
               <!-- About entry: the plan places the primary 关于时光 entry
                    at the foot of the settings page (the profile home's
                    list row leads to the same page). -->
