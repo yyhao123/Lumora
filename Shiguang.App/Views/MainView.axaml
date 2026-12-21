@@ -817,14 +817,14 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:TagItemViewModel">
-                            <Border Background="{DynamicResource SgSurface}"
-                                    CornerRadius="11"
-                                    Padding="9,3"
-                                    Margin="0,0,6,6">
-                              <TextBlock FontSize="12"
-                                         Foreground="{DynamicResource SgTextMuted}"
-                                         Text="{Binding Name, StringFormat='#{0}'}" />
-                            </Border>
+                            <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
+                                    Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ToggleCloudTagCommand}"
+                                    CommandParameter="{Binding}">
+                              <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
+                                <TextBlock Text="{Binding Name, StringFormat='#{0}'}" />
+                              </StackPanel>
+                            </Button>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>

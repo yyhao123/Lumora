@@ -18,4 +18,7 @@ public interface IDiaryTagRepository
 
     /// <summary>Tag names grouped by entry id, for every entry that has at least one tag.</summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagNamesByEntryAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Tag count for one entry (editor status bar; avoids scanning every assignment).</summary>
+    Task<int> CountTagsByEntryAsync(Guid entryId, CancellationToken cancellationToken = default);
 }

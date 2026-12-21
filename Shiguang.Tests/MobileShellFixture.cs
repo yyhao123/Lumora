@@ -127,8 +127,10 @@ internal sealed class MobileShellFixture
             new FakeAttachmentStorageService(),
             settingsService,
             categoryRepository,
+            attachmentRepository: attachmentRepository,
             encryptionSession: encryptionSession,
-            lockCoordinator: lockCoordinator);
+            lockCoordinator: lockCoordinator,
+            tagRepository: tagRepository);
         var cardActions = new MobileCardActionsViewModel(
             diaryRepository, tagRepository, shareService, clipboardService,
             encryptionSession: encryptionSession);

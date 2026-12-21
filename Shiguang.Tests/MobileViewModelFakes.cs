@@ -197,7 +197,8 @@ internal sealed class FakeAttachmentRepository : IAttachmentRepository
 
     public Task<IReadOnlyList<DiaryAttachment>> ListByEntryAsync(Guid entryId, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IReadOnlyList<DiaryAttachment>>([]);
+        return Task.FromResult<IReadOnlyList<DiaryAttachment>>(
+            ById.Values.Where(attachment => attachment.DiaryEntryId == entryId).ToList());
     }
 
     public Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default)
@@ -247,6 +248,11 @@ internal sealed class FakeTagRepository : IDiaryTagRepository
     {
         Assignments.Remove((entryId, tagId));
         return Task.CompletedTask;
+    }
+
+    public Task<int> CountTagsByEntryAsync(Guid entryId, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(Assignments.Count(assignment => assignment.EntryId == entryId));
     }
 
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> GetTagNamesByEntryAsync(CancellationToken cancellationToken = default)
@@ -304,6 +310,8 @@ internal sealed class FakeSearchService : IDiarySearchService
 
     public string? LastKeyword { get; private set; }
 
+    public DiarySearchQuery? LastQuery { get; private set; }
+
     public Task<IReadOnlyList<DiarySearchResult>> SearchAsync(string keyword, CancellationToken cancellationToken = default)
     {
         LastKeyword = keyword;
@@ -313,6 +321,7 @@ internal sealed class FakeSearchService : IDiarySearchService
     public Task<IReadOnlyList<DiarySearchResult>> SearchAsync(DiarySearchQuery query, CancellationToken cancellationToken = default)
     {
         LastKeyword = query.Keyword;
+        LastQuery = query;
         return Task.FromResult<IReadOnlyList<DiarySearchResult>>(Results);
     }
 }
