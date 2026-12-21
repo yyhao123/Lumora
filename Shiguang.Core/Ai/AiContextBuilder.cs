@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.Entities;
@@ -123,8 +124,27 @@ public sealed class AiContextBuilder
         {
             tools.Add("search_diary");
             var hits = snippetHits.Take(MaxSnippets).ToList();
+            // Generic questions ("今年我做了什么") yield no usable FTS
+            // keyword, so retrieval legitimately returns nothing. At
+            // L2 the user previews and confirms the exact payload
+            // before sending, so fall back to the most recent entries'
+            // snippets instead of sending an empty snippet block.
+            var fallback = hits.Count == 0;
+            if (fallback)
+            {
+                hits = live
+                    .Where(e => !string.IsNullOrWhiteSpace(e.Content))
+                    .Take(MaxSnippets)
+                    .Select(e => new AiSnippetHit(
+                        e.Id, e.DiaryDate, DisplayTitle(e.Title),
+                        PlainText(e.Content)))
+                    .ToList();
+            }
+
             snippetCount = hits.Count;
-            text.AppendLine($"[本地检索命中的日记片段 · {hits.Count} 条 · 已截断]");
+            text.AppendLine(fallback
+                ? $"[最近日记片段 · {hits.Count} 条 · 已截断]"
+                : $"[本地检索命中的日记片段 · {hits.Count} 条 · 已截断]");
             foreach (var hit in hits)
             {
                 text.AppendLine(
@@ -153,6 +173,28 @@ public sealed class AiContextBuilder
 
     internal static string DisplayTitle(string? title) =>
         string.IsNullOrWhiteSpace(title) ? "（无标题）" : title.Trim();
+
+    internal static string PlainText(string content)
+    {
+        // Snippets for the model: strip the common Markdown/HTML
+        // decoration so truncation spends characters on words.
+        var text = content;
+        if (text.Contains('<'))
+        {
+            var builder = new StringBuilder(text.Length);
+            var inTag = false;
+            foreach (var ch in text)
+            {
+                if (ch == '<') inTag = true;
+                else if (ch == '>') inTag = false;
+                else if (!inTag) builder.Append(ch);
+            }
+
+            text = WebUtility.HtmlDecode(builder.ToString());
+        }
+
+        return text.Replace("#", " ").Replace("*", " ").Replace("`", " ");
+    }
 
     internal static string Truncate(string text, int maxChars)
     {

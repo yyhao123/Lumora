@@ -111,6 +111,17 @@ public sealed class AiChatTests
     }
 
     [Fact]
+    public void L2_NoFtsHits_FallsBackToRecentSnippets()
+    {
+        // Generic questions yield no FTS keyword; L2 preview-confirm
+        // still gates the exact payload, so recent snippets fill in.
+        var preview = Build(AiPrivacyLevel.L2Snippets, hits: []);
+        Assert.Contains("秘密片段", preview.PayloadText);
+        Assert.Contains("最近日记片段", preview.PayloadText);
+        Assert.Equal(1, preview.SnippetCount);
+    }
+
+    [Fact]
     public void L3_IsForbidden_NoBuilder()
     {
         Assert.Throws<AiPrivacyLevelForbiddenException>(
