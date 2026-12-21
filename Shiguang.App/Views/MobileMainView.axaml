@@ -1231,6 +1231,25 @@
               </Button>
             </Border>
 
+            <!-- AI 问答+整理磁贴: BYOK, off by default, locked routes via book gate -->
+            <Border Background="{DynamicResource SgControlBackground}"
+                    CornerRadius="12" Padding="13,2" Margin="0,10,0,0">
+              <Button Classes="profile-row"
+                      Command="{Binding OpenAiChatCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Data="M12,3 L13.8,9.2 L20,11 L13.8,12.8 L12,19 L10.2,12.8 L4,11 L10.2,9.2 Z"
+                        Width="20" Height="20" Stretch="Uniform"
+                        Stroke="{DynamicResource SgAccent}" StrokeThickness="1.7"
+                        StrokeJoin="Round" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{localize:Loc Ai.Title}"
+                             FontSize="13.5" Margin="10,0,0,0" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{localize:Loc Ai.ProfileSubtitle}"
+                             FontSize="11.5" Foreground="{DynamicResource SgTextMuted}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </Border>
+
             <!-- List group 1: book / backup / app lock -->
             <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
@@ -3557,6 +3576,16 @@
           IsVisible="{Binding IsReportOpen}">
       <views:LocalReportView DataContext="{Binding Report}"
                              CloseRequested="OnReportCloseRequested" />
+    </Grid>
+
+    <!-- AI 问答+整理: full-screen overlay from the profile tile;
+         locked routes via the book gate, L2 sends preview first. -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding IsAiChatOpen}">
+      <views:AiChatView DataContext="{Binding AiChat}"
+                        CloseRequested="OnAiChatCloseRequested" />
     </Grid>
 
     <!-- Servers (SSH host management, B2): full-screen overlay on the

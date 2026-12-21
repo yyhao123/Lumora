@@ -83,6 +83,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private bool _isReportOpen;
 
     [ObservableProperty]
+    private bool _isAiChatOpen;
+
+    [ObservableProperty]
     private bool _isFabExpanded;
 
     [ObservableProperty]
@@ -163,7 +166,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Services.SyncCoordinator? syncCoordinator = null,
         AccountingViewModel? accounting = null,
         Services.UnifiedSyncCoordinator? unifiedSync = null,
-        LocalReportViewModel? report = null)
+        LocalReportViewModel? report = null,
+        AiChatViewModel? aiChat = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -193,6 +197,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         DiaryEncryption = diaryEncryption;
         Accounting = accounting;
         Report = report;
+        AiChat = aiChat;
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
         _unifiedSync = unifiedSync;
@@ -317,6 +322,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             Report.EntryOpenRequested += OnReportEntryOpenRequested;
         }
+        if (AiChat is not null)
+        {
+            AiChat.EntryOpenRequested += OnAiChatEntryOpenRequested;
+        }
         Servers.ToastRequested += message => _ = ShowToastAsync(message);
         Servers.ConnectRequested += OnServersConnectRequested;
         Terminal.CloseRequested += () => IsTerminalOpen = false;
@@ -428,6 +437,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     /// <summary>P0 本地年报/月报 overlay （我页磁贴 / 记账统计页按钮）; null in hand-built test graphs.</summary>
     public LocalReportViewModel? Report { get; }
+
+    /// <summary>AI 问答+整理 overlay （我页磁贴）; null in hand-built test graphs.</summary>
+    public AiChatViewModel? AiChat { get; }
 
     /// <summary>
     /// SSH host management (SSH MVP B2): its own full-screen overlay
@@ -565,7 +577,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsAiChatOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -574,7 +586,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
+    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsAiChatOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -708,6 +720,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     }
 
     partial void OnIsReportOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
+        if (value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
+    }
+
+    partial void OnIsAiChatOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowFab));
         OnPropertyChanged(nameof(ShowTabBar));
@@ -863,6 +885,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void OpenSyncCenter()
     {
         IsReportOpen = false;
+        IsAiChatOpen = false;
         IsAccountingOpen = false;
         IsVaultOpen = false;
         SelectedTab = ProfileTabIndex;
@@ -925,6 +948,40 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         // on-this-day path.
         IsReportOpen = false;
         IsAccountingOpen = false;
+        SelectedTab = DiaryTabIndex;
+        await Editor.OpenEntryAsync(entryId);
+    }
+
+    // ---- AI Q&A + organize overlay ----
+
+    [RelayCommand]
+    private async Task OpenAiChatAsync()
+    {
+        IsFabExpanded = false;
+        if (AiChat is null)
+        {
+            return;
+        }
+
+        if (!ShowBookContent)
+        {
+            // Locked = AI unavailable: route through the book
+            // gate; the intent replays after unlock.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenAiChat, BookUnlockSource.ProfileTab));
+            return;
+        }
+
+        IsAiChatOpen = true;
+        await AiChat.PrepareAsync();
+    }
+
+    [RelayCommand]
+    private void CloseAiChat() => IsAiChatOpen = false;
+
+    private async void OnAiChatEntryOpenRequested(object? sender, Guid entryId)
+    {
+        IsAiChatOpen = false;
         SelectedTab = DiaryTabIndex;
         await Editor.OpenEntryAsync(entryId);
     }
@@ -1172,6 +1229,18 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             if (!Vault.TryHandleBack())
             {
                 CloseVault();
+            }
+
+            return true;
+        }
+
+        if (IsAiChatOpen)
+        {
+            // AI root page: back first dismisses the L2 send
+            // preview, then closes the page to the profile tab.
+            if (AiChat is null || !AiChat.TryHandleBack())
+            {
+                IsAiChatOpen = false;
             }
 
             return true;
@@ -1465,6 +1534,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IsAccountingOpen = false;
         Report?.ClearForLock();
         IsReportOpen = false;
+        AiChat?.ClearForLock();
+        IsAiChatOpen = false;
         IsFabExpanded = false;
         AccountingDayCardText = string.Empty;
         _ = RefreshAccountingSubtitleAsync();
@@ -1652,6 +1723,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 break;
             case BookUnlockIntentKind.OpenReport:
                 await OpenReportAsync();
+                break;
+            case BookUnlockIntentKind.OpenAiChat:
+                await OpenAiChatAsync();
                 break;
             case BookUnlockIntentKind.OpenRecycleBin:
                 SelectedTab = ProfileTabIndex;

@@ -50,6 +50,8 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         Shiguang.Core.Platform.PlatformServiceOverrides.DiaryKeyCustodyService = new AndroidDiaryKeyCustodyService();
         // WebDAV sync credential custody (independent Keystore alias).
         Shiguang.Core.Platform.PlatformServiceOverrides.WebDavCredentialCustodyService = new AndroidWebDavCredentialCustodyService();
+        // BYOK AI-channel credential custody (independent Keystore alias).
+        Shiguang.Core.Platform.PlatformServiceOverrides.AiCredentialCustodyService = new AndroidAiCredentialCustodyService();
         // Retention reminders (framework NotificationManager/AlarmManager).
         Shiguang.Core.Platform.PlatformServiceOverrides.NotificationService = new AndroidNotificationService(this);
         // Attachment open + photo capture (Phase 2 package C): the

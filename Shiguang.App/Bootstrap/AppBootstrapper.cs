@@ -19,6 +19,7 @@ using Shiguang.Core.Sync;
 using Shiguang.Core.VaultSync;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.Reports;
+using Shiguang.Core.Ai;
 
 namespace Shiguang.App.Bootstrap;
 
@@ -126,6 +127,32 @@ public static class AppBootstrapper
                 UnsupportedWebDavCredentialCustodyService>();
         }
 
+        // BYOK AI channel custody: same platform split, independent
+        // alias/state file/domain. No secure storage = AI unavailable,
+        // stated plainly; the API key is never stored in plaintext,
+        // settings, sync or logs.
+        if (PlatformServiceOverrides.AiCredentialCustodyService is { } aiCustodyService)
+        {
+            services.AddSingleton<IAiCredentialCustodyService>(aiCustodyService);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            services.AddSingleton<IAiCredentialCustodyService>(
+                new WindowsAiCredentialCustodyService(
+                    Path.Combine(dataDirectory, WindowsAiCredentialCustodyService.StateFileName)));
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            services.AddSingleton<IAiCredentialCustodyService>(
+                new MacAiCredentialCustodyService(
+                    Path.Combine(dataDirectory, MacAiCredentialCustodyService.StateFileName)));
+        }
+        else
+        {
+            services.AddSingleton<IAiCredentialCustodyService,
+                UnsupportedAiCredentialCustodyService>();
+        }
+
         services.AddSingleton<IWebDavRequestGate>(_ => new WebDavRequestGate());
         // WebDAV sync B2: local raw store for the engine. The
         // engine itself is constructed by the B3 wizard once
@@ -204,7 +231,8 @@ public static class AppBootstrapper
                 storage,
                 provider.GetRequiredService<IDiaryKeyCustodyService>(),
                 provider.GetRequiredService<IWebDavCredentialCustodyService>(),
-                provider.GetService<INotificationService>()));
+                provider.GetService<INotificationService>(),
+                provider.GetRequiredService<IAiCredentialCustodyService>()));
 
         // Password vault: the repository only stores ciphertext; the
         // session is the single owner of the in-memory vault key.
@@ -260,6 +288,19 @@ public static class AppBootstrapper
             provider.GetRequiredService<IDiaryRepository>(),
             provider.GetRequiredService<AccountingService>(),
             reports: provider.GetRequiredService<ILocalReportService>()));
+        // AI Q&A + organize (BYOK): audit log is a local file beside
+        // the database (tier/tools/counts/host only, never content).
+        services.AddSingleton<IAiAuditLog>(_ =>
+            new FileAiAuditLog(Path.Combine(dataDirectory, "ai-audit.log")));
+        services.AddTransient<AiChatViewModel>(provider => new AiChatViewModel(
+            provider.GetRequiredService<IAiCredentialCustodyService>(),
+            provider.GetRequiredService<ISettingsService>(),
+            provider.GetRequiredService<IDiaryRepository>(),
+            provider.GetRequiredService<IDiaryTagRepository>(),
+            provider.GetRequiredService<IDiaryCategoryRepository>(),
+            provider.GetRequiredService<IDiarySearchService>(),
+            provider.GetRequiredService<AccountingService>(),
+            provider.GetRequiredService<IAiAuditLog>()));
         services.AddTransient<AccountingViewModel>(provider => new AccountingViewModel(
             provider.GetRequiredService<AccountingService>(),
             sync: provider.GetRequiredService<Services.AccountingSyncCoordinator>(),

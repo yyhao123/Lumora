@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Platform;
+using Shiguang.Core.Ai;
 using Shiguang.Core.Sync;
 using Shiguang.Infrastructure.Options;
 
@@ -49,18 +50,21 @@ public sealed class FactoryResetService : IFactoryResetService
     private readonly IDiaryKeyCustodyService _diaryKeyCustody;
     private readonly IWebDavCredentialCustodyService _webDavCustody;
     private readonly INotificationService? _notifications;
+    private readonly IAiCredentialCustodyService? _aiCustody;
 
     public FactoryResetService(
         StorageOptions storage,
         IDiaryKeyCustodyService diaryKeyCustody,
         IWebDavCredentialCustodyService webDavCustody,
-        INotificationService? notifications = null)
+        INotificationService? notifications = null,
+        IAiCredentialCustodyService? aiCustody = null)
     {
         _dataDirectory = Path.GetDirectoryName(Path.GetFullPath(storage.DatabasePath))
             ?? throw new InvalidOperationException("The Shiguang data directory could not be resolved.");
         _diaryKeyCustody = diaryKeyCustody;
         _webDavCustody = webDavCustody;
         _notifications = notifications;
+        _aiCustody = aiCustody;
     }
 
     public async Task<FactoryResetResult> ResetAsync(CancellationToken cancellationToken = default)
@@ -110,6 +114,20 @@ public sealed class FactoryResetService : IFactoryResetService
         {
             custodyCleared = false;
             CrashLog.WriteCrash("FactoryResetService.ClearWebDavCustody", ex);
+        }
+
+        if (_aiCustody is not null)
+        {
+            try
+            {
+                custodyCleared &= await _aiCustody.ClearAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                custodyCleared = false;
+                CrashLog.WriteCrash("FactoryResetService.ClearAiCustody", ex);
+            }
         }
 
         // Release pooled SQLite connections so the database file can

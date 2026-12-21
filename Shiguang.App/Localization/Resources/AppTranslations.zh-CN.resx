@@ -4198,4 +4198,196 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Window.Report" xml:space="preserve">
     <value>时光年报/月报</value>
   </data>
+  <data name="Ai.Title" xml:space="preserve">
+    <value>AI 问答与整理</value>
+  </data>
+  <data name="Ai.Tab.Chat" xml:space="preserve">
+    <value>问答</value>
+  </data>
+  <data name="Ai.Tab.Organize" xml:space="preserve">
+    <value>整理日记</value>
+  </data>
+  <data name="Ai.Tab.Settings" xml:space="preserve">
+    <value>AI 通道</value>
+  </data>
+  <data name="Ai.Locked" xml:space="preserve">
+    <value>日记已锁定，解锁后使用 AI 问答与整理。</value>
+  </data>
+  <data name="Ai.SetupHint" xml:space="preserve">
+    <value>AI 还没开启。到「AI 通道」填你自己的 API Key 并打开开关后，这里就能用。</value>
+  </data>
+  <data name="Ai.ChatHint" xml:space="preserve">
+    <value>随便聊，也可以问今年做了什么、花了多少钱。涉及你的日记记账时 AI 会请求调用本地工具，调用前先给你看将发送的内容并确认；通用问题不带任何数据。密码保险库永远不参与。</value>
+  </data>
+  <data name="Ai.OrganizeHint" xml:space="preserve">
+    <value>AI 给最近的日记提标签、分类和摘要建议。逐条确认才写入，拒绝就丢弃，绝不自动改你的日记。</value>
+  </data>
+  <data name="Ai.OrganizeStart" xml:space="preserve">
+    <value>让 AI 提建议</value>
+  </data>
+  <data name="Ai.SuggestionCategory" xml:space="preserve">
+    <value>分类：</value>
+  </data>
+  <data name="Ai.Approve" xml:space="preserve">
+    <value>确认写入</value>
+  </data>
+  <data name="Ai.Reject" xml:space="preserve">
+    <value>不用</value>
+  </data>
+  <data name="Ai.Applied" xml:space="preserve">
+    <value>已写入</value>
+  </data>
+  <data name="Ai.Rejected" xml:space="preserve">
+    <value>已丢弃</value>
+  </data>
+  <data name="Ai.Disclosure" xml:space="preserve">
+    <value>开启后，你提问时组装的数据会从这台设备直接发给你自己填的 AI 服务商，时光没有服务器经手。默认只发聚合统计（L0）；密码保险库在任何级别都不会发送。费用由你的服务商按你的 Key 计费。</value>
+  </data>
+  <data name="Ai.CustodyUnsupported" xml:space="preserve">
+    <value>这台设备没有可用的安全保管（Keystore / DPAPI / 钥匙串），AI 通道不可用。API Key 不会明文保存。</value>
+  </data>
+  <data name="Ai.Enable" xml:space="preserve">
+    <value>启用 AI 问答与整理</value>
+  </data>
+  <data name="Ai.BaseUrl" xml:space="preserve">
+    <value>接口地址（OpenAI 兼容）</value>
+  </data>
+  <data name="Ai.Model" xml:space="preserve">
+    <value>模型名</value>
+  </data>
+  <data name="Ai.ApiKey" xml:space="preserve">
+    <value>API Key</value>
+  </data>
+  <data name="Ai.ApiKeyWatermark" xml:space="preserve">
+    <value>填一次，问答和整理共用</value>
+  </data>
+  <data name="Ai.ToggleApiKey" xml:space="preserve">
+    <value>显示或隐藏 API Key</value>
+  </data>
+  <data name="Ai.KeyCustodyHint" xml:space="preserve">
+    <value>Key 只存在这台设备的安全保管里，不进同步、不进日志。已保存的 Key 不会回显，留空保存表示不改 Key。</value>
+  </data>
+  <data name="Ai.SaveChannel" xml:space="preserve">
+    <value>保存通道</value>
+  </data>
+  <data name="Ai.TestChannel" xml:space="preserve">
+    <value>测试连接</value>
+  </data>
+  <data name="Ai.ClearChannel" xml:space="preserve">
+    <value>清除 Key</value>
+  </data>
+  <data name="Ai.PrivacyLevel" xml:space="preserve">
+    <value>隐私分级</value>
+  </data>
+  <data name="Ai.PrivacyHint" xml:space="preserve">
+    <value>隐私档位是 AI 能调用的工具上限：L0 只有聚合统计工具；L1 加日记标题；L2 加正文检索。每次工具调用前先预览确认。L3（整篇日记/逐笔账目）默认禁止，没有这个选项。</value>
+  </data>
+  <data name="Ai.QuestionWatermark" xml:space="preserve">
+    <value>今年我做了什么？花了多少钱？</value>
+  </data>
+  <data name="Ai.Ask" xml:space="preserve">
+    <value>发送</value>
+  </data>
+  <data name="Ai.Stop" xml:space="preserve">
+    <value>停止</value>
+  </data>
+  <data name="Ai.PreviewTitle" xml:space="preserve">
+    <value>这次将发送以下内容</value>
+  </data>
+  <data name="Ai.PreviewConfirm" xml:space="preserve">
+    <value>确认发送</value>
+  </data>
+  <data name="Ai.PreviewCancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Ai.PreviewMeta" xml:space="preserve">
+    <value>级别 {0} · 日记 {1} 篇 · 片段 {2} 条 · 记账 {3} 笔</value>
+  </data>
+  <data name="Ai.EnabledHint" xml:space="preserve">
+    <value>AI 已开启。填好通道后就能问答和整理。</value>
+  </data>
+  <data name="Ai.DisabledHint" xml:space="preserve">
+    <value>AI 已关闭，入口数据不再发送。</value>
+  </data>
+  <data name="Ai.ChannelIncomplete" xml:space="preserve">
+    <value>请填接口地址、模型名和 API Key。</value>
+  </data>
+  <data name="Ai.InvalidBaseUrl" xml:space="preserve">
+    <value>接口地址不对，应是 https:// 开头的完整地址。</value>
+  </data>
+  <data name="Ai.ChannelSaved" xml:space="preserve">
+    <value>AI 通道已保存到本机安全保管。</value>
+  </data>
+  <data name="Ai.NoSecureLockScreen" xml:space="preserve">
+    <value>设备没有锁屏密码，无法安全保管 API Key，已拒绝保存。</value>
+  </data>
+  <data name="Ai.SoftwareKeyRefused" xml:space="preserve">
+    <value>设备密钥达不到硬件保管标准，已拒绝保存 API Key。</value>
+  </data>
+  <data name="Ai.ChannelSaveFailed" xml:space="preserve">
+    <value>保存失败，稍后重试。</value>
+  </data>
+  <data name="Ai.ChannelCleared" xml:space="preserve">
+    <value>API Key 已从这台设备清除。</value>
+  </data>
+  <data name="Ai.TestOk" xml:space="preserve">
+    <value>连接成功，服务商有响应。</value>
+  </data>
+  <data name="Ai.OrganizeEmpty" xml:space="preserve">
+    <value>没有可整理的日记。</value>
+  </data>
+  <data name="Ai.OrganizeNoSuggestions" xml:space="preserve">
+    <value>AI 这次没有给出可用建议。</value>
+  </data>
+  <data name="Ai.OrganizeReady" xml:space="preserve">
+    <value>AI 给了 {0} 条建议，逐条确认后才写入。</value>
+  </data>
+  <data name="Ai.SuggestionApplied" xml:space="preserve">
+    <value>已写入这篇日记。</value>
+  </data>
+  <data name="Ai.SuggestionGone" xml:space="preserve">
+    <value>这篇日记已不存在或已删除，没有写入。</value>
+  </data>
+  <data name="Ai.Sending" xml:space="preserve">
+    <value>正在等服务商回复…</value>
+  </data>
+  <data name="Ai.Cancelled" xml:space="preserve">
+    <value>已停止，这次没有完成。</value>
+  </data>
+  <data name="Ai.ErrorAuth" xml:space="preserve">
+    <value>服务商拒绝了请求：API Key 可能不对或没权限。</value>
+  </data>
+  <data name="Ai.ErrorRateLimited" xml:space="preserve">
+    <value>服务商限流或额度不足，稍后再试。</value>
+  </data>
+  <data name="Ai.ErrorNetwork" xml:space="preserve">
+    <value>连不上服务商，检查网络和接口地址。数据没有发出去。</value>
+  </data>
+  <data name="Ai.ErrorTimeout" xml:space="preserve">
+    <value>等太久了，已超时。稍后再试。</value>
+  </data>
+  <data name="Ai.ErrorEmpty" xml:space="preserve">
+    <value>服务商返回了空回复，换个问法再试。</value>
+  </data>
+  <data name="Ai.ErrorProvider" xml:space="preserve">
+    <value>服务商出错，稍后再试。</value>
+  </data>
+  <data name="Ai.SystemPrompt" xml:space="preserve">
+    <value>你是时光 App 里的助手，可以多轮聊天。通用问题和 App 使用问题直接回答，不要调用工具。只有问题涉及用户自己的日记或记账数据时才调用工具；工具结果里的金额、笔数、日期已由本地算好，只能引用，绝不自行计算或编造。提到日记带日期。数据里没有就说没有。App 功能按实际说明：记住解锁在「我 → 日记本管理」开启，开启需输一次日记口令，开着时无闲置自动锁定、冷启动直接进，关掉后闲置 5 分钟/切后台 1 分钟自动锁定，手动锁定须输口令；同步在同步中心统一开关；密码保险库永不参与 AI。不确定的功能不要编造。用中文回答，简洁具体。</value>
+  </data>
+  <data name="Ai.ToolCancelled" xml:space="preserve">
+    <value>已取消，未发送任何日记或记账数据。</value>
+  </data>
+  <data name="Ai.OrganizeSystemPrompt" xml:space="preserve">
+    <value>你是日记整理助手。根据给出的日记标题和片段，为每篇提标签（最多 5 个，短词）、分类（优先用已有分类）和一句话摘要（不超过 60 字）。只输出 JSON，不要任何解释，格式：{"suggestions":[{"index":0,"tags":["旅行"],"category":"生活","summary":"…"}]}。没有把握的字段可以省略。</value>
+  </data>
+  <data name="Ai.ProfileSubtitle" xml:space="preserve">
+    <value>问今年做了什么 · 整理日记</value>
+  </data>
+  <data name="Desktop.Menu.AiChat" xml:space="preserve">
+    <value>AI 问答与整理</value>
+  </data>
+  <data name="Window.AiChat" xml:space="preserve">
+    <value>时光 AI 问答与整理</value>
+  </data>
 </root>

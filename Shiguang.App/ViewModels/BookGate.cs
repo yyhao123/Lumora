@@ -37,6 +37,9 @@ public enum BookUnlockIntentKind
     /// <summary>Open the P0 local year/month report after unlock (locked = zero amounts, no diary facts).</summary>
     OpenReport,
 
+    /// <summary>Open AI Q&A + organize after unlock (locked = unavailable, memory cleared).</summary>
+    OpenAiChat,
+
     /// <summary>Return to diary-book management after unlock (never auto-runs a management action).</summary>
     ReturnToBookManagement,
 
@@ -109,6 +112,7 @@ public sealed record BookUnlockIntent(
         or BookUnlockIntentKind.OpenAccounting
         or BookUnlockIntentKind.OpenAccountingQuick
         or BookUnlockIntentKind.OpenReport
+        or BookUnlockIntentKind.OpenAiChat
         or BookUnlockIntentKind.ReturnToBookManagement;
 
     public bool IsExternalSideEffect => Kind is

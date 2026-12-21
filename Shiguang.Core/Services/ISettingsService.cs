@@ -79,6 +79,16 @@ public static class SettingKeys
     /// </summary>
     public const string DesktopListMode = "DesktopListMode";
 
+    /// <summary>
+    /// BYOK AI master switch (bool, default off). Only the switch and
+    /// the privacy tier live in settings — base URL / API key / model
+    /// live in platform custody, never here, never in sync.
+    /// </summary>
+    public const string AiEnabled = "AiEnabled";
+
+    /// <summary>AI privacy tier name: "L0" / "L1" / "L2" (L3 has no setting; it is forbidden).</summary>
+    public const string AiPrivacyLevel = "AiPrivacyLevel";
+
     public const bool DefaultDesktopSidebarVisible = true;
 
     public const string DefaultDesktopListMode = "EntryList";

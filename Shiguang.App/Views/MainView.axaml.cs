@@ -19,6 +19,7 @@ public partial class MainView : UserControl
     private Window? _vaultWindow;
     private Window? _accountingWindow;
     private Window? _reportWindow;
+    private Window? _aiChatWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -177,6 +178,7 @@ public partial class MainView : UserControl
             _viewModel.VaultRequested -= OnVaultRequested;
             _viewModel.AccountingRequested -= OnAccountingRequested;
             _viewModel.ReportRequested -= OnReportRequested;
+            _viewModel.AiChatRequested -= OnAiChatRequested;
             _viewModel.VaultSshHostEditRequested -= OnVaultSshHostEditRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
@@ -205,6 +207,7 @@ public partial class MainView : UserControl
         _viewModel.VaultRequested += OnVaultRequested;
         _viewModel.AccountingRequested += OnAccountingRequested;
         _viewModel.ReportRequested += OnReportRequested;
+        _viewModel.AiChatRequested += OnAiChatRequested;
         _viewModel.VaultSshHostEditRequested += OnVaultSshHostEditRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
@@ -785,6 +788,51 @@ public partial class MainView : UserControl
         {
             reportViewModel.EntryOpenRequested -= OnEntryOpen;
             _reportWindow = null;
+        }
+    }
+
+    private async void OnAiChatRequested(object? sender, EventArgs e)
+    {
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        if (owner is null || _aiChatWindow is not null
+            || _viewModel?.AiChat is not { } aiViewModel)
+        {
+            return;
+        }
+
+        await aiViewModel.PrepareAsync();
+        var view = new AiChatView { DataContext = aiViewModel };
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Window.AiChat"),
+            Content = view,
+            Width = 760,
+            Height = 780,
+            MinWidth = 480,
+            MinHeight = 520,
+            Background = ThemeBrush("SgBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        _aiChatWindow = window;
+        view.CloseRequested += (_, _) => window.Close();
+        async void OnEntryOpen(object? _, Guid entryId)
+        {
+            window.Close();
+            if (_viewModel is not null)
+            {
+                await _viewModel.OpenAiChatEntryAsync(entryId);
+            }
+        }
+
+        aiViewModel.EntryOpenRequested += OnEntryOpen;
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            aiViewModel.EntryOpenRequested -= OnEntryOpen;
+            _aiChatWindow = null;
         }
     }
 
