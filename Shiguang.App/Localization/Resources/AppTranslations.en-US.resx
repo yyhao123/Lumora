@@ -4217,7 +4217,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>AI is not on yet. Add your own API key in AI Channel and turn it on.</value>
   </data>
   <data name="Ai.ChatHint" xml:space="preserve">
-    <value>Ask what you did this year and what you spent. Amounts are computed locally; the AI only narrates. Data is assembled per privacy tier; the password vault never participates.</value>
+    <value>Chat freely, or ask what you did this year and what you spent. For your diary/accounting the AI requests local tools and shows exactly what will be sent for your approval first; general questions carry no personal data. The password vault never participates.</value>
   </data>
   <data name="Ai.OrganizeHint" xml:space="preserve">
     <value>AI suggests tags, categories and summaries for recent entries. Nothing is written until you approve each card.</value>
@@ -4280,7 +4280,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Privacy tier</value>
   </data>
   <data name="Ai.PrivacyHint" xml:space="preserve">
-    <value>L0 sends aggregates only; L1 adds diary titles and dates; L2 adds locally retrieved snippets and always previews the exact payload for confirmation. L3 (whole entries / per-transaction detail) is forbidden and not offered.</value>
+    <value>The privacy tier caps which tools the AI may call: L0 aggregate stats only; L1 adds diary titles; L2 adds body search. Every tool call is previewed and approved first. L3 (whole entries / per-transaction detail) is forbidden, with no such option.</value>
   </data>
   <data name="Ai.QuestionWatermark" xml:space="preserve">
     <value>What did I do this year? How much did I spend?</value>
@@ -4373,7 +4373,10 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Provider error; try again later.</value>
   </data>
   <data name="Ai.SystemPrompt" xml:space="preserve">
-    <value>You are the personal review assistant in the Shiguang app. Amounts, counts and dates in the user data block were computed locally; cite only those numbers, never calculate or invent amounts. Be concise and specific; include dates when mentioning diary entries. If the data does not say, say so. Answer in English.</value>
+    <value>You are the assistant in the Shiguang app, in a multi-turn chat. Answer general and app-usage questions directly without calling tools. Call tools only when the question is about the user's own diary or accounting data; amounts, counts and dates in tool results were computed locally, cite only those, never calculate or invent. Include dates for diary entries. If the data does not say, say so. App facts: remembered unlock under Me -> Diary book, requires the diary password once; while on, no idle auto-lock and cold start goes straight in; while off, idle 5 min / background 1 min auto-locks; manual lock requires the password; one sync master switch in the sync centre; the password vault never participates in AI. Do not invent features. Answer in English, concisely.</value>
+  </data>
+  <data name="Ai.ToolCancelled" xml:space="preserve">
+    <value>Cancelled. No diary or accounting data was sent.</value>
   </data>
   <data name="Ai.OrganizeSystemPrompt" xml:space="preserve">
     <value>You organize diary entries. For each entry suggest tags (max 5 short words), a category (prefer existing ones) and a one-sentence summary. Output JSON only, no explanation, format: {"suggestions":[{"index":0,"tags":["travel"],"category":"Life","summary":"..."}]}. Omit fields you are unsure about.</value>

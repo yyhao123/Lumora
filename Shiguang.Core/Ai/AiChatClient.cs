@@ -42,8 +42,24 @@ public sealed class AiChatException(AiChatErrorKind kind, int? statusCode = null
     public int? StatusCode { get; } = statusCode;
 }
 
+/// <summary>One completion: answer text, or tool calls the model wants run locally.</summary>
+public sealed record AiCompletionResult(
+    string? Content, IReadOnlyList<AiToolCallDto> ToolCalls);
+
 public interface IAiChatClient
 {
+    /// <summary>
+    /// One completion with tools offered. Only the messages given
+    /// here leave the device; the model decides whether to answer
+    /// directly or request a local tool. Tool results are sent back
+    /// by the caller only after user approval.
+    /// </summary>
+    Task<AiCompletionResult> CompleteWithToolsAsync(
+        AiCredentials credentials,
+        IReadOnlyList<AiChatMessageDto> messages,
+        IReadOnlyList<AiToolDefinitionDto> tools,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// One non-streaming completion. Throws <see cref="AiChatException"/>
     /// on failure and <see cref="OperationCanceledException"/> when the
@@ -103,16 +119,36 @@ public sealed class OpenAiCompatibleChatClient : IAiChatClient
         string userPrompt,
         CancellationToken cancellationToken = default)
     {
+        var result = await CompleteWithToolsAsync(
+            credentials,
+            [
+                new AiChatMessageDto { Role = "system", Content = systemPrompt },
+                new AiChatMessageDto { Role = "user", Content = userPrompt },
+            ],
+            [],
+            cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(result.Content))
+        {
+            throw new AiChatException(AiChatErrorKind.EmptyResponse);
+        }
+
+        return result.Content.Trim();
+    }
+
+    public async Task<AiCompletionResult> CompleteWithToolsAsync(
+        AiCredentials credentials,
+        IReadOnlyList<AiChatMessageDto> messages,
+        IReadOnlyList<AiToolDefinitionDto> tools,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(credentials);
         var endpoint = ResolveEndpoint(credentials.BaseUrl);
         var request = new AiChatCompletionRequestDto
         {
             Model = credentials.Model,
-            Messages =
-            [
-                new AiChatMessageDto { Role = "system", Content = systemPrompt },
-                new AiChatMessageDto { Role = "user", Content = userPrompt },
-            ],
+            Messages = messages.ToList(),
+            Tools = tools.Count == 0 ? null : tools.ToList(),
+            ToolChoice = tools.Count == 0 ? null : "auto",
         };
         var json = JsonSerializer.Serialize(
             request, AiJsonContext.Default.AiChatCompletionRequestDto);
@@ -186,13 +222,19 @@ public sealed class OpenAiCompatibleChatClient : IAiChatClient
                 throw new AiChatException(AiChatErrorKind.EmptyResponse);
             }
 
-            var answer = parsed?.Choices?.FirstOrDefault()?.Message?.Content?.Trim();
-            if (string.IsNullOrWhiteSpace(answer))
+            var messageDto = parsed?.Choices?.FirstOrDefault()?.Message;
+            var toolCalls = messageDto?.ToolCalls?
+                .Where(c => c.Function is not null
+                    && !string.IsNullOrWhiteSpace(c.Function.Name))
+                .ToList() ?? [];
+            var answer = messageDto?.Content?.Trim();
+            if (toolCalls.Count == 0 && string.IsNullOrWhiteSpace(answer))
             {
                 throw new AiChatException(AiChatErrorKind.EmptyResponse);
             }
 
-            return answer;
+            return new AiCompletionResult(
+                string.IsNullOrWhiteSpace(answer) ? null : answer, toolCalls);
         }
     }
 }

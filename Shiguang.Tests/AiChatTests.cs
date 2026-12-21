@@ -329,6 +329,8 @@ public sealed class AiChatTests
     {
         public int Calls { get; private set; }
         public string LastUserPrompt { get; private set; } = string.Empty;
+        public List<IReadOnlyList<AiChatMessageDto>> Conversations { get; } = [];
+        public Queue<AiCompletionResult> Script { get; } = new();
 
         public Task<string> CompleteAsync(
             AiCredentials credentials, string systemPrompt, string userPrompt,
@@ -338,6 +340,33 @@ public sealed class AiChatTests
             LastUserPrompt = userPrompt;
             return Task.FromResult(answer);
         }
+
+        public Task<AiCompletionResult> CompleteWithToolsAsync(
+            AiCredentials credentials,
+            IReadOnlyList<AiChatMessageDto> messages,
+            IReadOnlyList<AiToolDefinitionDto> tools,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            Conversations.Add(messages.ToList());
+            LastUserPrompt = string.Join("\n",
+                messages.Select(m => m.Content ?? string.Empty));
+            return Task.FromResult(Script.Count > 0
+                ? Script.Dequeue()
+                : new AiCompletionResult(answer, []));
+        }
+
+        public static AiCompletionResult ToolCall(
+            string name, string arguments = "{}") => new(null,
+            [new AiToolCallDto
+            {
+                Id = "call-1",
+                Function = new AiToolFunctionCallDto
+                {
+                    Name = name,
+                    Arguments = arguments,
+                },
+            }]);
     }
 
     private sealed class FakeSearch : IDiarySearchService
@@ -427,11 +456,17 @@ public sealed class AiChatTests
     {
         var f = await NewFixtureAsync();
         Assert.True(f.Vm.CanUseAi);
+        f.Client.Script.Enqueue(RecordingClient.ToolCall("accounting_stats"));
         f.Vm.Question = "今年花了多少钱";
         await f.Vm.AskCommand.ExecuteAsync(null);
+        // First send is the question only; tool result waits for approval.
         Assert.Equal(1, f.Client.Calls);
         Assert.DoesNotContain("秘密片段", f.Client.LastUserPrompt);
-        Assert.DoesNotContain("去成都", f.Client.LastUserPrompt.Split("[问题]")[0]);
+        Assert.True(f.Vm.IsPreviewVisible);
+        await f.Vm.ConfirmPreviewCommand.ExecuteAsync(null);
+        Assert.Equal(2, f.Client.Calls);
+        Assert.DoesNotContain("秘密片段", f.Client.LastUserPrompt);
+        Assert.DoesNotContain("去成都", f.Client.LastUserPrompt);
 
         var audit = Assert.Single(f.Audit.Entries);
         Assert.Equal("L0Aggregate", audit.Level);
@@ -448,16 +483,47 @@ public sealed class AiChatTests
     {
         var f = await NewFixtureAsync();
         f.Vm.SetPrivacyLevelCommand.Execute("2");
+        f.Client.Script.Enqueue(RecordingClient.ToolCall(
+            "search_diary", "{\"query\":\"成都\"}"));
         f.Vm.Question = "成都那次怎么样";
         await f.Vm.AskCommand.ExecuteAsync(null);
+        // Question sent, model requested the tool, result previewed
+        // locally — snippet not sent before approval.
+        Assert.Equal(1, f.Client.Calls);
+        Assert.DoesNotContain("秘密片段", f.Client.LastUserPrompt);
         Assert.True(f.Vm.IsPreviewVisible);
         Assert.Contains("秘密片段", f.Vm.PreviewText);
-        Assert.Equal(0, f.Client.Calls); // nothing sent yet
 
         await f.Vm.ConfirmPreviewCommand.ExecuteAsync(null);
         Assert.False(f.Vm.IsPreviewVisible);
-        Assert.Equal(1, f.Client.Calls);
+        Assert.Equal(2, f.Client.Calls);
         Assert.Contains("秘密片段", f.Client.LastUserPrompt);
+    }
+
+    [Fact]
+    public async Task ViewModel_GeneralQuestion_NoToolNoPreview_MultiTurnContext()
+    {
+        var f = await NewFixtureAsync(answer: "在日记本管理里开。");
+        f.Vm.SetPrivacyLevelCommand.Execute("2");
+        f.Vm.Question = "如何解锁";
+        await f.Vm.AskCommand.ExecuteAsync(null);
+        Assert.False(f.Vm.IsPreviewVisible);
+        Assert.Equal(1, f.Client.Calls);
+        Assert.DoesNotContain("秘密片段", f.Client.LastUserPrompt);
+        Assert.DoesNotContain("去成都", f.Client.LastUserPrompt);
+        Assert.Equal(2, f.Vm.Messages.Count);
+
+        // Second turn carries the first Q&A as context.
+        f.Vm.Question = "那自动锁定呢";
+        await f.Vm.AskCommand.ExecuteAsync(null);
+        Assert.Equal(4, f.Vm.Messages.Count);
+        var second = f.Client.Conversations[1];
+        Assert.Contains(second, m => m.Content == "如何解锁");
+        Assert.Contains(second, m => m.Content == "在日记本管理里开。");
+        Assert.Contains(second, m => m.Content == "那自动锁定呢");
+        var audit = f.Audit.Entries[^1];
+        Assert.Equal("none", audit.Level);
+        Assert.Empty(audit.Tools);
     }
 
     [Fact]

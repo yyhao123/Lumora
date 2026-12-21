@@ -10,11 +10,48 @@ public sealed record AiCredentialBlob
     [JsonPropertyName("model")] public string Model { get; init; } = "";
 }
 
+/// <summary>One model-requested tool call (OpenAI-compatible shape).</summary>
+public sealed record AiToolCallDto
+{
+    [JsonPropertyName("id")] public string Id { get; init; } = "";
+    [JsonPropertyName("type")] public string Type { get; init; } = "function";
+    [JsonPropertyName("function")] public AiToolFunctionCallDto? Function { get; init; }
+}
+
+public sealed record AiToolFunctionCallDto
+{
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    /// <summary>JSON-encoded arguments, exactly as the model produced them.</summary>
+    [JsonPropertyName("arguments")] public string Arguments { get; init; } = "{}";
+}
+
 /// <summary>OpenAI-compatible chat message (request and response share the shape).</summary>
 public sealed record AiChatMessageDto
 {
     [JsonPropertyName("role")] public string Role { get; init; } = "";
-    [JsonPropertyName("content")] public string Content { get; init; } = "";
+    [JsonPropertyName("content")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Content { get; init; }
+    [JsonPropertyName("tool_calls")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AiToolCallDto>? ToolCalls { get; init; }
+    [JsonPropertyName("tool_call_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ToolCallId { get; init; }
+}
+
+/// <summary>Tool definition offered to the model; it decides whether to call.</summary>
+public sealed record AiToolDefinitionDto
+{
+    [JsonPropertyName("type")] public string Type { get; init; } = "function";
+    [JsonPropertyName("function")] public AiToolFunctionDefinitionDto Function { get; init; } = new();
+}
+
+public sealed record AiToolFunctionDefinitionDto
+{
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    [JsonPropertyName("description")] public string Description { get; init; } = "";
+    [JsonPropertyName("parameters")] public System.Text.Json.JsonElement Parameters { get; init; }
 }
 
 /// <summary>OpenAI-compatible /chat/completions request. Non-streaming: one request, one answer, cancellable.</summary>
@@ -23,6 +60,12 @@ public sealed record AiChatCompletionRequestDto
     [JsonPropertyName("model")] public string Model { get; init; } = "";
     [JsonPropertyName("messages")] public List<AiChatMessageDto> Messages { get; init; } = [];
     [JsonPropertyName("temperature")] public double Temperature { get; init; } = 0.3;
+    [JsonPropertyName("tools")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AiToolDefinitionDto>? Tools { get; init; }
+    [JsonPropertyName("tool_choice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ToolChoice { get; init; }
 }
 
 public sealed record AiChatChoiceDto

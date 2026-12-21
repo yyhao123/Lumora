@@ -1,4 +1,7 @@
+using System.Collections.Specialized;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Shiguang.App.ViewModels;
 
 namespace Shiguang.App.Views;
@@ -16,6 +19,7 @@ public partial class AiChatView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        QuestionBox.KeyDown += OnQuestionKeyDown;
     }
 
     public event EventHandler? CloseRequested;
@@ -25,15 +29,32 @@ public partial class AiChatView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.CloseRequested -= OnViewModelCloseRequested;
+            _viewModel.Messages.CollectionChanged -= OnMessagesChanged;
         }
 
         _viewModel = DataContext as AiChatViewModel;
         if (_viewModel is not null)
         {
             _viewModel.CloseRequested += OnViewModelCloseRequested;
+            _viewModel.Messages.CollectionChanged += OnMessagesChanged;
         }
     }
 
     private void OnViewModelCloseRequested(object? sender, EventArgs e) =>
         CloseRequested?.Invoke(this, EventArgs.Empty);
+
+    // Chat flow: keep the newest bubble in view.
+    private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        Dispatcher.UIThread.Post(
+            () => ChatScroll.ScrollToEnd(), DispatcherPriority.Background);
+
+    private void OnQuestionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _viewModel is { } vm
+            && vm.AskCommand.CanExecute(null))
+        {
+            e.Handled = true;
+            _ = vm.AskCommand.ExecuteAsync(null);
+        }
+    }
 }

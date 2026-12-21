@@ -79,6 +79,15 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     private string _pendingQuestion = string.Empty;
     private bool _pendingIsOrganize;
     private IReadOnlyList<AiOrganizeCandidate> _pendingCandidates = [];
+    // Multi-turn conversation sent to the model (system + user +
+    // assistant + approved tool results). Cleared on lock.
+    private readonly List<AiChatMessageDto> _conversation = [];
+    private List<AiChatMessageDto>? _pendingToolMessages;
+    private AiCredentials? _pendingCredentials;
+    private int _toolRounds;
+    private readonly List<AiSource> _roundSources = [];
+    private readonly List<string> _roundTools = [];
+    private AiPrivacyLevel _roundLevel;
     private bool _loadingSettings;
 
     public AiChatViewModel(
@@ -280,6 +289,9 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         CancelSend();
         IsLocked = true;
         Messages.Clear();
+        _conversation.Clear();
+        _pendingToolMessages = null;
+        _pendingCredentials = null;
         Suggestions.Clear();
         Question = string.Empty;
         ApiKey = string.Empty;
@@ -294,7 +306,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     {
         if (IsPreviewVisible)
         {
-            DismissPreview();
+            CancelPreview();
             return true;
         }
 
@@ -425,44 +437,223 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     private async Task AskAsync()
     {
         var question = Question.Trim();
-        if (question.Length == 0 || IsBusy || !CanUseAi)
+        if (question.Length == 0 || IsBusy || !CanUseAi
+            || IsPreviewVisible)
         {
             return;
         }
 
-        var preview = await BuildChatPreviewAsync(question);
-        if (preview.Level == AiPrivacyLevel.L2Snippets)
+        var credentials = await LoadCredentialsAsync();
+        if (credentials is null)
         {
-            // L2: exact payload first, explicit confirmation, then send.
-            _pendingPreview = preview;
-            _pendingQuestion = question;
-            _pendingIsOrganize = false;
-            ShowPreview(preview);
+            StatusText = Localizer.GetString("Ai.ChannelIncomplete");
             return;
         }
 
-        await SendChatAsync(question, preview);
+        // Only the question (plus conversation history and tool
+        // definitions) leaves the device. The model decides
+        // whether it needs diary/accounting tools; general
+        // questions are answered directly with no personal data.
+        Messages.Add(new AiChatMessageViewModel { IsUser = true, Text = question });
+        Question = string.Empty;
+        if (_conversation.Count == 0)
+        {
+            _conversation.Add(new AiChatMessageDto
+            {
+                Role = "system",
+                Content = Localizer.GetString("Ai.SystemPrompt"),
+            });
+        }
+
+        _conversation.Add(new AiChatMessageDto
+        {
+            Role = "user",
+            Content = question,
+        });
+        _toolRounds = 0;
+        _roundSources.Clear();
+        _roundTools.Clear();
+        _roundLevel = AiPrivacyLevel.L0Aggregate;
+        await ChatRoundAsync(credentials);
     }
 
-    private async Task<AiSendPreview> BuildChatPreviewAsync(string question)
+    private async Task ChatRoundAsync(AiCredentials credentials)
+    {
+        IsBusy = true;
+        StatusText = Localizer.GetString("Ai.Sending");
+        _sendCts = new CancellationTokenSource();
+        var outcome = "ok";
+        var awaitingApproval = false;
+        try
+        {
+            var result = await _client.CompleteWithToolsAsync(
+                credentials,
+                _conversation,
+                AiTools.DefinitionsFor(PrivacyLevel),
+                _sendCts.Token);
+            if (result.ToolCalls.Count > 0 && _toolRounds < 3)
+            {
+                // Model wants local data: execute read-only tools
+                // on-device, then approval preview of the exact
+                // result payload before anything is sent back.
+                var preview = await BuildToolPreviewAsync(result.ToolCalls);
+                _pendingPreview = preview;
+                _pendingIsOrganize = false;
+                _pendingCredentials = credentials;
+                awaitingApproval = true;
+                ShowPreview(preview);
+                return;
+            }
+
+            var answer = result.Content?.Trim() ?? string.Empty;
+            _conversation.Add(new AiChatMessageDto
+            {
+                Role = "assistant",
+                Content = answer,
+            });
+            Messages.Add(new AiChatMessageViewModel
+            {
+                IsUser = false,
+                Text = answer,
+                Sources = _roundSources
+                    .GroupBy(src => src.EntryId)
+                    .Select(g => g.First())
+                    .Take(20)
+                    .ToList(),
+            });
+            StatusText = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            StatusText = Localizer.GetString("Ai.Cancelled");
+        }
+        catch (AiChatException ex)
+        {
+            outcome = ex.Kind.ToString();
+            StatusText = Localizer.GetString(ex.Kind switch
+            {
+                AiChatErrorKind.Auth => "Ai.ErrorAuth",
+                AiChatErrorKind.RateLimited => "Ai.ErrorRateLimited",
+                AiChatErrorKind.Network => "Ai.ErrorNetwork",
+                AiChatErrorKind.Timeout => "Ai.ErrorTimeout",
+                AiChatErrorKind.InvalidEndpoint => "Ai.InvalidBaseUrl",
+                AiChatErrorKind.EmptyResponse => "Ai.ErrorEmpty",
+                _ => "Ai.ErrorProvider",
+            });
+        }
+        finally
+        {
+            IsBusy = false;
+            _sendCts.Dispose();
+            _sendCts = null;
+            if (!awaitingApproval)
+            {
+                await _audit.AppendAsync(new AiAuditEntryDto
+                {
+                    At = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
+                    Level = _roundTools.Count == 0
+                        ? "none"
+                        : _roundLevel.ToString(),
+                    Feature = "chat",
+                    Tools = _roundTools.ToList(),
+                    Entries = _roundSources.Count,
+                    Snippets = 0,
+                    Transactions = 0,
+                    ProviderHost = credentials.ProviderHost,
+                    Outcome = outcome,
+                });
+            }
+        }
+    }
+
+    private async Task<AiSendPreview> BuildToolPreviewAsync(
+        IReadOnlyList<AiToolCallDto> toolCalls)
     {
         var entries = await _diary.ListAsync();
         var snapshot = await _accounting.LoadAsync();
-        var hits = PrivacyLevel == AiPrivacyLevel.L2Snippets
-            ? await SearchSnippetsAsync(question)
-            : [];
         var diaryCategories = (await _diaryCategories.ListAsync())
             .ToDictionary(c => c.Id, c => c.Name);
-        return _contextBuilder.BuildChatPreview(
-            PrivacyLevel,
-            DateOnly.FromDateTime(DateTime.Now),
-            entries,
-            snapshot,
-            hits,
-            id => snapshot.Find(id) is { } record
-                ? AccountingViewModel.NameOfRecord(Localizer, record)
-                : "?",
-            diaryCategories);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var allowed = AiTools.DefinitionsFor(PrivacyLevel)
+            .Select(d => d.Function.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var text = new System.Text.StringBuilder();
+        text.AppendLine("[AI 请求调用工具]");
+        var toolMessages = new List<AiChatMessageDto>
+        {
+            new()
+            {
+                Role = "assistant",
+                Content = null,
+                ToolCalls = toolCalls.ToList(),
+            },
+        };
+        var sources = new List<AiSource>();
+        var level = AiPrivacyLevel.L0Aggregate;
+        var diaryCount = 0;
+        var snippetCount = 0;
+        var txCount = 0;
+        foreach (var call in toolCalls)
+        {
+            var name = call.Function!.Name;
+            var (year, query) = AiTools.ParseArguments(call.Function.Arguments);
+            text.AppendLine($"- {name}({call.Function.Arguments})");
+            AiToolResult result;
+            if (!allowed.Contains(name))
+            {
+                // Above the user's privacy ceiling (or unknown):
+                // never executed; the model is told so.
+                result = new AiToolResult(name, AiPrivacyLevel.L0Aggregate,
+                    $"[工具 {name} 未获用户隐私档位允许，未执行]",
+                    [], 0, 0, 0);
+            }
+            else
+            {
+                var hits = name == "search_diary"
+                    ? await SearchSnippetsAsync(query ?? string.Empty)
+                    : [];
+                result = _contextBuilder.ExecuteTool(
+                    name,
+                    Math.Clamp(year ?? today.Year, 2000, 2100),
+                    today,
+                    entries,
+                    snapshot,
+                    hits,
+                    id => snapshot.Find(id) is { } record
+                        ? AccountingViewModel.NameOfRecord(Localizer, record)
+                        : "?",
+                    diaryCategories);
+            }
+
+            level = (AiPrivacyLevel)Math.Max((int)level, (int)result.Level);
+            diaryCount += result.DiaryEntryCount;
+            snippetCount += result.SnippetCount;
+            txCount += result.TransactionCount;
+            sources.AddRange(result.Sources);
+            text.AppendLine();
+            text.AppendLine(result.Text);
+            toolMessages.Add(new AiChatMessageDto
+            {
+                Role = "tool",
+                ToolCallId = call.Id,
+                Content = result.Text,
+            });
+        }
+
+        _pendingToolMessages = toolMessages;
+        _roundSources.AddRange(sources);
+        _roundTools.AddRange(toolCalls.Select(c => c.Function!.Name));
+        _roundLevel = (AiPrivacyLevel)Math.Max((int)_roundLevel, (int)level);
+        return new AiSendPreview(
+            level,
+            text.ToString().TrimEnd(),
+            sources,
+            toolCalls.Select(c => c.Function!.Name).ToList(),
+            diaryCount,
+            snippetCount,
+            txCount);
     }
 
     private async Task<IReadOnlyList<AiSnippetHit>> SearchSnippetsAsync(string question)
@@ -495,10 +686,15 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         return hits;
     }
 
-    /// <summary>Local routing: the whole question first, then its longest tokens.</summary>
+    /// <summary>Search keywords from the model's query: whole, then longest tokens.</summary>
     internal static IReadOnlyList<string> KeywordCandidates(string question)
     {
         var cleaned = question.Trim().TrimEnd('？', '?', '。', '！', '!');
+        if (cleaned.Length == 0)
+        {
+            return [];
+        }
+
         var candidates = new List<string> { cleaned };
         candidates.AddRange(cleaned
             .Split([' ', '，', ',', '、', '的', '了', '吗', '呢'],
@@ -507,28 +703,6 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             .OrderByDescending(token => token.Length)
             .Take(3));
         return candidates.Distinct(StringComparer.Ordinal).ToList();
-    }
-
-    private async Task SendChatAsync(string question, AiSendPreview preview)
-    {
-        var credentials = await LoadCredentialsAsync();
-        if (credentials is null)
-        {
-            StatusText = Localizer.GetString("Ai.ChannelIncomplete");
-            return;
-        }
-
-        Messages.Add(new AiChatMessageViewModel { IsUser = true, Text = question });
-        Question = string.Empty;
-        var system = Localizer.GetString("Ai.SystemPrompt");
-        var user = preview.PayloadText + "\n\n[问题]\n" + question;
-        await RunSendAsync(credentials, system, user, preview, "chat", answer =>
-            Messages.Add(new AiChatMessageViewModel
-            {
-                IsUser = false,
-                Text = answer,
-                Sources = preview.Sources,
-            }));
     }
 
     // ---- organize ---------------------------------------------------------
@@ -643,21 +817,48 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         }
 
         var isOrganize = _pendingIsOrganize;
-        var question = _pendingQuestion;
         var candidates = _pendingCandidates;
+        var toolMessages = _pendingToolMessages;
+        var credentials = _pendingCredentials;
         DismissPreview();
         if (isOrganize)
         {
             await SendOrganizeAsync(preview, candidates);
         }
-        else
+        else if (toolMessages is not null && credentials is not null)
         {
-            await SendChatAsync(question, preview);
+            // Approved: tool results enter the conversation and
+            // the model continues (may request more tools, each
+            // round previewed again).
+            _conversation.AddRange(toolMessages);
+            _toolRounds++;
+            await ChatRoundAsync(credentials);
         }
     }
 
     [RelayCommand]
-    private void CancelPreview() => DismissPreview();
+    private void CancelPreview()
+    {
+        if (_pendingToolMessages is not null)
+        {
+            // Tool results discarded, never sent. Keep the
+            // conversation coherent for the next turn.
+            var note = Localizer.GetString("Ai.ToolCancelled");
+            _conversation.Add(new AiChatMessageDto
+            {
+                Role = "assistant",
+                Content = note,
+            });
+            Messages.Add(new AiChatMessageViewModel
+            {
+                IsUser = false,
+                Text = note,
+            });
+            StatusText = Localizer.GetString("Ai.Cancelled");
+        }
+
+        DismissPreview();
+    }
 
     private void DismissPreview()
     {
@@ -667,6 +868,8 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         _pendingPreview = null;
         _pendingQuestion = string.Empty;
         _pendingCandidates = [];
+        _pendingToolMessages = null;
+        _pendingCredentials = null;
     }
 
     [RelayCommand]

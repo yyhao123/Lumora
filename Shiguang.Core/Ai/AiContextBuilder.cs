@@ -10,6 +10,16 @@ namespace Shiguang.Core.Ai;
 public sealed record AiSnippetHit(
     Guid EntryId, DateOnly Date, string Title, string Snippet);
 
+/// <summary>Result of one locally executed tool, shown in the approval preview before it is sent.</summary>
+public sealed record AiToolResult(
+    string ToolName,
+    AiPrivacyLevel Level,
+    string Text,
+    IReadOnlyList<AiSource> Sources,
+    int DiaryEntryCount,
+    int SnippetCount,
+    int TransactionCount);
+
 /// <summary>
 /// Builds the exact context block for one chat send from local facts
 /// only. Amounts, counts and dates are computed here, on-device,
@@ -169,6 +179,174 @@ public sealed class AiContextBuilder
             titleCount,
             snippetCount,
             report.TransactionCount);
+    }
+
+    /// <summary>
+    /// Executes one model-requested read-only tool locally and
+    /// returns the exact text that would be sent back. The caller
+    /// shows it in the approval preview first; nothing here sends.
+    /// Unknown tools return an error text the model can read.
+    /// </summary>
+    public AiToolResult ExecuteTool(
+        string toolName,
+        int year,
+        DateOnly today,
+        IReadOnlyList<DiaryEntry> entries,
+        AccountingSnapshot? snapshot,
+        IReadOnlyList<AiSnippetHit> snippetHits,
+        Func<Guid, string> accountingCategoryName,
+        IReadOnlyDictionary<Guid, string> diaryCategoryNames)
+    {
+        var live = entries
+            .Where(e => e.DeletedAt is null && !e.DecryptionFailed)
+            .OrderByDescending(e => e.DiaryDate)
+            .ThenByDescending(e => e.CreatedAt)
+            .ToList();
+        var report = _reports.Build(
+            LocalReportKind.Year, year, today.Month, live, snapshot);
+        switch (toolName)
+        {
+            case "accounting_stats":
+            {
+                var text = new StringBuilder();
+                text.AppendLine($"[本地统计 · {year} 年记账 · 金额已由本地算好，不要自行计算]");
+                AppendAccounting(text, report, accountingCategoryName);
+                return new AiToolResult(toolName, AiPrivacyLevel.L0Aggregate,
+                    text.ToString().TrimEnd(), [], 0, 0, report.TransactionCount);
+            }
+            case "diary_stats":
+            {
+                var text = new StringBuilder();
+                text.AppendLine($"[本地统计 · {year} 年日记]");
+                AppendDiaryStats(text, report);
+                return new AiToolResult(toolName, AiPrivacyLevel.L0Aggregate,
+                    text.ToString().TrimEnd(), [], report.DiaryEntryCount, 0, 0);
+            }
+            case "diary_titles":
+            {
+                var (text, sources, count) = TitlesSection(
+                    live, year, diaryCategoryNames);
+                return new AiToolResult(toolName, AiPrivacyLevel.L1Titles,
+                    text, sources, count, 0, 0);
+            }
+            case "search_diary":
+            {
+                var (text, sources, count) = SnippetsSection(live, snippetHits);
+                return new AiToolResult(toolName, AiPrivacyLevel.L2Snippets,
+                    text, sources, 0, count, 0);
+            }
+            default:
+                return new AiToolResult(toolName, AiPrivacyLevel.L0Aggregate,
+                    $"[未知工具 {toolName}，未执行]", [], 0, 0, 0);
+        }
+    }
+
+    private static void AppendAccounting(
+        StringBuilder text, LocalReport report,
+        Func<Guid, string> accountingCategoryName)
+    {
+        text.AppendLine(
+            $"总收入 ¥{AccountingAmount.Format(report.IncomeMinor)}，"
+            + $"总支出 ¥{AccountingAmount.Format(report.ExpenseMinor)}，"
+            + $"结余 ¥{AccountingAmount.Format(report.NetMinor)}，"
+            + $"记账 {report.TransactionCount} 笔。");
+        foreach (var point in report.MonthlyTrend)
+        {
+            if (point.TransactionCount > 0)
+            {
+                text.AppendLine(
+                    $"{point.Month}：支出 ¥{AccountingAmount.Format(point.ExpenseMinor)}，"
+                    + $"收入 ¥{AccountingAmount.Format(point.IncomeMinor)}，"
+                    + $"{point.TransactionCount} 笔。");
+            }
+        }
+
+        foreach (var total in report.CategoryRanking.Take(12))
+        {
+            text.AppendLine(
+                $"支出分类 {accountingCategoryName(total.CategoryId)}："
+                + $"¥{AccountingAmount.Format(total.ExpenseMinor)}（{total.TransactionCount} 笔）。");
+        }
+    }
+
+    private static void AppendDiaryStats(StringBuilder text, LocalReport report)
+    {
+        text.AppendLine(
+            $"日记 {report.DiaryEntryCount} 篇，{report.DiaryWordCount} 字，"
+            + $"活跃 {report.DiaryActiveDays} 天。");
+        foreach (var mood in report.MoodDistribution.Take(10))
+        {
+            text.AppendLine($"心情 {mood.Mood}：{mood.Count} 篇。");
+        }
+    }
+
+    private static (string Text, List<AiSource> Sources, int Count) TitlesSection(
+        List<DiaryEntry> live, int year,
+        IReadOnlyDictionary<Guid, string> diaryCategoryNames)
+    {
+        var text = new StringBuilder();
+        var sources = new List<AiSource>();
+        var yearStart = new DateOnly(year, 1, 1);
+        var yearEnd = new DateOnly(year, 12, 31);
+        var titled = live
+            .Where(e => e.DiaryDate >= yearStart && e.DiaryDate <= yearEnd)
+            .Take(MaxTitles)
+            .ToList();
+        text.AppendLine($"[{year} 年日记标题 · {titled.Count} 篇]");
+        foreach (var entry in titled)
+        {
+            var category = entry.CategoryId is { } id
+                && diaryCategoryNames.TryGetValue(id, out var name)
+                    ? $" · {name}"
+                    : string.Empty;
+            var mood = string.IsNullOrWhiteSpace(entry.Mood)
+                ? string.Empty
+                : $" · 心情 {entry.Mood}";
+            text.AppendLine(
+                $"{entry.DiaryDate:yyyy-MM-dd} {DisplayTitle(entry.Title)}{category}{mood}");
+            if (sources.Count < 20)
+            {
+                sources.Add(new AiSource(
+                    entry.Id, entry.DiaryDate, DisplayTitle(entry.Title)));
+            }
+        }
+
+        return (text.ToString().TrimEnd(), sources, titled.Count);
+    }
+
+    private static (string Text, List<AiSource> Sources, int Count) SnippetsSection(
+        List<DiaryEntry> live, IReadOnlyList<AiSnippetHit> snippetHits)
+    {
+        var text = new StringBuilder();
+        var hits = snippetHits.Take(MaxSnippets).ToList();
+        // Generic questions yield no usable FTS keyword; fall back
+        // to the most recent entries' snippets. The approval
+        // preview shows the exact payload either way.
+        var fallback = hits.Count == 0;
+        if (fallback)
+        {
+            hits = live
+                .Where(e => !string.IsNullOrWhiteSpace(e.Content))
+                .Take(MaxSnippets)
+                .Select(e => new AiSnippetHit(
+                    e.Id, e.DiaryDate, DisplayTitle(e.Title),
+                    PlainText(e.Content)))
+                .ToList();
+        }
+
+        text.AppendLine(fallback
+            ? $"[最近日记片段 · {hits.Count} 条 · 已截断]"
+            : $"[本地检索命中的日记片段 · {hits.Count} 条 · 已截断]");
+        foreach (var hit in hits)
+        {
+            text.AppendLine(
+                $"{hit.Date:yyyy-MM-dd} {DisplayTitle(hit.Title)}：{Truncate(hit.Snippet, MaxSnippetChars)}");
+        }
+
+        var sources = hits
+            .Select(h => new AiSource(h.EntryId, h.Date, DisplayTitle(h.Title)))
+            .ToList();
+        return (text.ToString().TrimEnd(), sources, hits.Count);
     }
 
     internal static string DisplayTitle(string? title) =>

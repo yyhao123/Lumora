@@ -4217,7 +4217,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>AI 还没开启。到「AI 通道」填你自己的 API Key 并打开开关后，这里就能用。</value>
   </data>
   <data name="Ai.ChatHint" xml:space="preserve">
-    <value>问问今年做了什么、花了多少钱。金额和笔数由本地算好，AI 只负责讲述；发送前按隐私分级组装数据，密码保险库永远不参与。</value>
+    <value>随便聊，也可以问今年做了什么、花了多少钱。涉及你的日记记账时 AI 会请求调用本地工具，调用前先给你看将发送的内容并确认；通用问题不带任何数据。密码保险库永远不参与。</value>
   </data>
   <data name="Ai.OrganizeHint" xml:space="preserve">
     <value>AI 给最近的日记提标签、分类和摘要建议。逐条确认才写入，拒绝就丢弃，绝不自动改你的日记。</value>
@@ -4280,7 +4280,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>隐私分级</value>
   </data>
   <data name="Ai.PrivacyHint" xml:space="preserve">
-    <value>L0 只发聚合统计；L1 加日记标题和日期；L2 加本地检索到的日记片段，每次发送前先给你看全文并确认。L3（整篇日记/逐笔账目）默认禁止，没有这个选项。</value>
+    <value>隐私档位是 AI 能调用的工具上限：L0 只有聚合统计工具；L1 加日记标题；L2 加正文检索。每次工具调用前先预览确认。L3（整篇日记/逐笔账目）默认禁止，没有这个选项。</value>
   </data>
   <data name="Ai.QuestionWatermark" xml:space="preserve">
     <value>今年我做了什么？花了多少钱？</value>
@@ -4373,7 +4373,10 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>服务商出错，稍后再试。</value>
   </data>
   <data name="Ai.SystemPrompt" xml:space="preserve">
-    <value>你是时光 App 里的个人回顾助手。用户数据块里的金额、笔数、日期都已由本地代码算好，你只能引用这些数字，绝不自行计算或编造金额。回答简洁、具体；提到日记时带上日期（如 5 月 12 日）。数据里没有的就说没有，不要猜。用中文回答。</value>
+    <value>你是时光 App 里的助手，可以多轮聊天。通用问题和 App 使用问题直接回答，不要调用工具。只有问题涉及用户自己的日记或记账数据时才调用工具；工具结果里的金额、笔数、日期已由本地算好，只能引用，绝不自行计算或编造。提到日记带日期。数据里没有就说没有。App 功能按实际说明：记住解锁在「我 → 日记本管理」开启，开启需输一次日记口令，开着时无闲置自动锁定、冷启动直接进，关掉后闲置 5 分钟/切后台 1 分钟自动锁定，手动锁定须输口令；同步在同步中心统一开关；密码保险库永不参与 AI。不确定的功能不要编造。用中文回答，简洁具体。</value>
+  </data>
+  <data name="Ai.ToolCancelled" xml:space="preserve">
+    <value>已取消，未发送任何日记或记账数据。</value>
   </data>
   <data name="Ai.OrganizeSystemPrompt" xml:space="preserve">
     <value>你是日记整理助手。根据给出的日记标题和片段，为每篇提标签（最多 5 个，短词）、分类（优先用已有分类）和一句话摘要（不超过 60 字）。只输出 JSON，不要任何解释，格式：{"suggestions":[{"index":0,"tags":["旅行"],"category":"生活","summary":"…"}]}。没有把握的字段可以省略。</value>

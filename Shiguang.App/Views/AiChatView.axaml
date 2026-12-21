@@ -30,6 +30,14 @@
       <Setter Property="Padding" Value="16,9" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="Border.bubble">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.bubble.user">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
     <Style Selector="TextBlock.section">
       <Setter Property="FontSize" Value="15" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -70,7 +78,7 @@
               Command="{Binding ShowTabCommand}" CommandParameter="2" />
     </StackPanel>
 
-    <ScrollViewer Grid.Row="2" Padding="12,0,12,12">
+    <ScrollViewer x:Name="ChatScroll" Grid.Row="2" Padding="12,0,12,12">
       <StackPanel Spacing="6">
         <TextBlock Text="{localize:Loc Ai.Locked}" Classes="hint"
                    IsVisible="{Binding IsLocked}" />
@@ -86,8 +94,9 @@
           <ItemsControl ItemsSource="{Binding Messages}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:AiChatMessageViewModel">
-                <Border Background="{DynamicResource SgControlBackground}"
-                        CornerRadius="12" Padding="12,9" Margin="0,0,0,8">
+                <Border Classes="bubble" Classes.user="{Binding IsUser}"
+                        CornerRadius="14" Padding="12,9" Margin="0,0,0,8"
+                        MaxWidth="520">
                   <StackPanel Spacing="6">
                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
                                FontSize="14" />
