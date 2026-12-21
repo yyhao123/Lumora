@@ -52,8 +52,8 @@ public sealed class ProfileAboutLocalizationTests : IDisposable
             Assert.Equal("1 天", profile.StreakText);
             Assert.Equal("保险库的主密码忘了怎么办？", about.FaqItems[0].Question);
             Assert.Contains("无法找回", about.FaqItems[0].Answer);
-            Assert.Equal(8, about.FaqItems.Count);
-            Assert.Equal(5, about.PrivacyParagraphs.Count);
+            Assert.Equal(9, about.FaqItems.Count);
+            Assert.Equal(6, about.PrivacyParagraphs.Count);
             Assert.StartsWith("本地优先", about.PrivacyParagraphs[0]);
 
             LocalizationService.Instance.SetLanguage(LanguageType.en);

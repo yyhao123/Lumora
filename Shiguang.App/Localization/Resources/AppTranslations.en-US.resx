@@ -1900,7 +1900,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Local first. Your diary, settings, and vault data are stored in this device’s app data directory. Shiguang has no server-side storage and does not handle your content.</value>
   </data>
   <data name="About.Privacy.NoAccount" xml:space="preserve">
-    <value>No account, no collection. This version has no account system, collects no usage statistics, and includes no analytics. How you use the app is not reported anywhere.</value>
+    <value>No account. This version has no account system and includes no analytics; how you use the app is not reported. The only outbound request is the daily update check described below, carrying just the platform and version, and it can be turned off.</value>
   </data>
   <data name="About.Privacy.Vault" xml:space="preserve">
     <value>How the vault is encrypted. The master password is stretched with Argon2id, and vault entries are stored with AES-256-GCM. The master password never leaves this device in any form. We cannot read it, and we cannot recover it for you.</value>
@@ -1910,6 +1910,24 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
     <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood, category/tag names and attachment originals are plaintext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
+  </data>
+  <data name="About.UpdateCheck" xml:space="preserve">
+    <value>Check for updates automatically</value>
+  </data>
+  <data name="About.UpdateCheck.Hint" xml:space="preserve">
+    <value>Checks once a day. The server only counts versions and checks; no device or diary content is recorded. Turning this off stops all such requests.</value>
+  </data>
+  <data name="About.UpdateCheck.Available" xml:space="preserve">
+    <value>Version v{0} is available — tap to download</value>
+  </data>
+  <data name="About.Privacy.UpdateCheck" xml:space="preserve">
+    <value>Update checks. Shiguang checks for a new version at most once a day. The request carries only the platform and current version; the server counts checks in aggregate by date, platform and version, and records no device, no account, and no diary content. The count only tells us roughly how many devices are in use. There is a switch on the About page; off means zero requests.</value>
+  </data>
+  <data name="About.Faq.UpdateCheck.Question" xml:space="preserve">
+    <value>Does checking for updates upload my data?</value>
+  </data>
+  <data name="About.Faq.UpdateCheck.Answer" xml:space="preserve">
+    <value>No. The check runs at most once a day and carries only the platform and current version. The server counts checks in aggregate by date, platform and version, and records no device, no account, and no diary content. To stop it, turn off “Check for updates automatically” on the About page; off means zero requests.</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>No vault yet · credentials are stored encrypted</value>

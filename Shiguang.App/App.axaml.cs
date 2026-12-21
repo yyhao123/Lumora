@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Bootstrap;
 using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Services;
+using Shiguang.Core.Updates;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.ViewModels;
 using Shiguang.App.Views;
@@ -53,6 +54,15 @@ public partial class App : Application
             // choice and apply it before the first window appears.
             // Fire-and-forget: a settings read failure leaves the
             // XAML-declared Dark default in place.
+            // Daily update check: fire-and-forget, at most once per
+            // local day, silent on failure; a newer release only
+            // surfaces on the About page. Off switch = zero requests.
+            var updateCheck = _serviceProvider.GetService<IUpdateCheckService>();
+            if (updateCheck is not null)
+            {
+                _ = updateCheck.CheckAsync();
+            }
+
             var themeService = _serviceProvider.GetService<Theming.AppThemeService>();
             if (themeService is not null)
             {

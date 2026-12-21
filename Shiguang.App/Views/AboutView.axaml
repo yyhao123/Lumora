@@ -84,6 +84,46 @@
                          Margin="0,3,0,0" />
             </StackPanel>
 
+            <!-- Update check: switch + disclosure + quiet new-version
+                 row (no popup, no auto-download). -->
+            <Border Background="{DynamicResource SgControlBackground}"
+                    CornerRadius="12"
+                    ClipToBounds="True"
+                    Padding="13,12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{localize:Loc About.UpdateCheck}"
+                             FontSize="14"
+                             VerticalAlignment="Center" />
+                  <ToggleSwitch Grid.Column="1"
+                                OnContent=""
+                                OffContent=""
+                                VerticalAlignment="Center"
+                                IsChecked="{Binding UpdateCheckEnabled, Mode=TwoWay}" />
+                </Grid>
+                <TextBlock Text="{localize:Loc About.UpdateCheck.Hint}"
+                           FontSize="12"
+                           Foreground="{DynamicResource SgTextMuted}"
+                           TextWrapping="Wrap" />
+                <Button Classes="about-row"
+                        Padding="0,6"
+                        IsVisible="{Binding HasUpdate}"
+                        Command="{Binding OpenUpdateDownloadCommand}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding UpdateAvailableText}"
+                               FontSize="14"
+                               Foreground="{DynamicResource SgAccent}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="›"
+                               FontSize="15"
+                               Foreground="{DynamicResource SgAccent}"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </StackPanel>
+            </Border>
+
             <!-- Group 1: 了解与动态 -->
             <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"

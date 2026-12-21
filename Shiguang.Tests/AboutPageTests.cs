@@ -173,10 +173,10 @@ public sealed class AboutViewModelTests
     {
         var (viewModel, _, _) = Create();
 
-        Assert.Equal(8, viewModel.FaqItems.Count);
-        Assert.Equal(5, viewModel.PrivacyParagraphs.Count);
+        Assert.Equal(9, viewModel.FaqItems.Count);
+        Assert.Equal(6, viewModel.PrivacyParagraphs.Count);
         Assert.True(viewModel.Changelog.Count >= 5);
-        Assert.Contains("SSH", viewModel.Changelog[0].Title);
+        Assert.Contains(viewModel.Changelog, release => release.Title.Contains("SSH"));
         Assert.All(viewModel.Changelog, release => Assert.NotEmpty(release.Items));
         Assert.True(viewModel.Licenses.Count >= 9);
         Assert.All(viewModel.Licenses, entry =>

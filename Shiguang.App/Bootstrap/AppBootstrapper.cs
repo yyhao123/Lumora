@@ -20,6 +20,7 @@ using Shiguang.Core.VaultSync;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.Reports;
 using Shiguang.Core.Ai;
+using Shiguang.Core.Updates;
 
 namespace Shiguang.App.Bootstrap;
 
@@ -385,6 +386,12 @@ public static class AppBootstrapper
         }
 
         services.AddSingleton<IExternalLinkService, TopLevelExternalLinkService>();
+
+        // Daily update check (anonymous aggregate counting server-side;
+        // switch on the About page). Registered here, triggered once
+        // from App startup — never from provider construction, so
+        // tests building a provider make no request.
+        services.AddSingleton<IUpdateCheckService, UpdateCheckService>();
 
         // Novel reader B2 platform seams (brightness / keep-screen-on /
         // immersion, design §6.4): Android registers real
