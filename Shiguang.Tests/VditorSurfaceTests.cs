@@ -127,6 +127,24 @@ public sealed class VditorSurfaceTests
     }
 
     [Fact]
+    public void Page_SetTheme_TogglesDarkClass_AndOverridesDarkCssResiduals()
+    {
+        // Editor-theme incident (2026-12-21): setTheme only swapped
+        // palette variables, leaving .vditor--dark and dark.css's
+        // hard-coded kbd/linkcard/speech colours in place under a
+        // light theme.
+        var init = VditorShell.LoadInitScript();
+        Assert.Contains("vditor--dark", init);
+        Assert.Contains("luminance", init);
+
+        var page = VditorShell.LoadPageHtml();
+        Assert.Contains(".vditor-reset kbd", page);
+        Assert.Contains(".vditor-linkcard a", page);
+        Assert.Contains(".vditor-speech", page);
+        Assert.Contains("background-color: var(--sg-vd-panel)", page);
+    }
+
+    [Fact]
     public void VditorScript_InsertValue_JsonEscapesQuotesAndNewlines()
     {
         var script = VditorScript.InsertValue("a \"quoted\"\nline");

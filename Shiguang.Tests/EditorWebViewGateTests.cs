@@ -293,6 +293,25 @@ public sealed class EditorWebViewGateTests
         Assert.Empty(gate.DrainWork());
     }
 
+    [Fact]
+    public void HasPendingWork_TracksOwedWorkForPostFlushRecheck()
+    {
+        var gate = new EditorWebViewGate();
+        Assert.False(gate.HasPendingWork);
+
+        gate.RequestAppearanceApply();
+        Assert.True(gate.HasPendingWork);
+
+        gate.MarkPageReady();
+        Assert.Single(gate.DrainWork());
+        Assert.False(gate.HasPendingWork);
+
+        gate.EnqueueScript("insert-date");
+        Assert.True(gate.HasPendingWork);
+        gate.DropQueuedScripts();
+        Assert.False(gate.HasPendingWork);
+    }
+
     // ------------------------------------------------------ helpers
 
     /// <summary>

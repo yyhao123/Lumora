@@ -410,6 +410,15 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         {
             _isFlushing = false;
         }
+
+        // A request that arrived while _isFlushing was still set
+        // returned early trusting this flush to pick it up; if it
+        // landed after the final drain, it is still pending now
+        // and nobody else will drain it — flush again.
+        if (_gate.IsPageReady && _gate.HasPendingWork)
+        {
+            await FlushGateAsync();
+        }
     }
 
     private async Task ExecuteWorkItemAsync(EditorWorkItem item)

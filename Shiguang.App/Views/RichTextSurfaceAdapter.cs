@@ -389,10 +389,10 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
     /// The only place InvokeScript is called for queued work.
     /// Drains the gate while it reports a loaded page; work
     /// requested mid-flush is picked up by the next loop
-    /// iteration, and work requested after the drain empties starts
-    /// a fresh flush (the segment between the final drain and
-    /// clearing <see cref="_isFlushing"/> contains no await, so no
-    /// request can be lost between the two on the UI thread).
+    /// iteration, and the post-flush pending re-check below
+    /// covers a request that landed after the final drain while
+    /// <see cref="_isFlushing"/> was still set (its caller saw
+    /// "already flushing" and returned).
     /// </summary>
     private async Task FlushGateAsync()
     {
@@ -442,6 +442,15 @@ public sealed class RichTextSurfaceAdapter : IDocumentSurface
         finally
         {
             _isFlushing = false;
+        }
+
+        // A request that arrived while _isFlushing was still set
+        // returned early trusting this flush to pick it up; if it
+        // landed after the final drain, it is still pending now
+        // and nobody else will drain it — flush again.
+        if (_gate.IsPageReady && _gate.HasPendingWork)
+        {
+            await FlushGateAsync();
         }
     }
 

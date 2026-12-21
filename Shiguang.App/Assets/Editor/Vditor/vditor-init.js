@@ -379,6 +379,20 @@
       style.setProperty('--sg-vd-panel', palette.codeBackground);
       style.setProperty('--sg-vd-hairline', palette.codeBorder);
       style.setProperty('--sg-vd-divider', palette.divider);
+      // Vditor's stock dark styling keys off .vditor--dark (set
+      // from the init theme: 'dark'); without toggling it, stock
+      // rules keep dark colours under a light palette. Derive it
+      // from the palette background luminance instead of a second
+      // host flag that could disagree with the palette.
+      const hex = /^#([0-9a-f]{6})$/i.exec(palette.background || '');
+      let dark = true;
+      if (hex) {
+        const n = parseInt(hex[1], 16);
+        const luminance = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+        dark = luminance < 0.5;
+      }
+      document.querySelectorAll('.vditor').forEach((el) => el.classList.toggle('vditor--dark', dark));
+      document.documentElement.classList.toggle('sg-light', !dark);
     },
     setFontFamily(cssStack, fontSize) {
       const style = document.documentElement.style;

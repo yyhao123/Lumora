@@ -39,6 +39,9 @@ public sealed class MobileSettingsPageTests
             Assert.DoesNotContain("就绪", texts);
             Assert.DoesNotContain("On", texts);
             Assert.DoesNotContain("Off", texts);
+            // Factory reset lives in Settings (danger row in the
+            // 数据 card), not on the About page (2026-12-21).
+            Assert.Contains("恢复出厂设置", texts);
 
             // The old blue Fluent ToggleSwitch is gone from the page;
             // switches are the amber settings-switch ToggleButtons.

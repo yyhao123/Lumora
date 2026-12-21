@@ -192,7 +192,16 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         _nativeSurface.PreviewStateChanged += (_, _) => ApplyDocumentSurfaceState();
         RegisterToolbarButtons();
         DataContextChanged += OnDataContextChanged;
-        ActualThemeVariantChanged += (_, _) => ApplyPaperLayout();
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            ApplyPaperLayout();
+            // The native shell follows ActualThemeVariant on its
+            // own; the WebView pages only follow when the palette
+            // is pushed. Re-push here too so a variant flip can
+            // never leave the editing area on the old palette
+            // (editor-theme incident, 2026-12-21).
+            _ = ApplyEditorAppearanceAsync();
+        };
 
         // Auto-save (Phase 0): while the document is dirty, a UI-thread timer
         // pulls the current content from the active surface and saves through
@@ -757,6 +766,17 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     /// moment the page reports ready.
     /// </summary>
     public int PendingVditorScriptCount => _vditorSurface.PendingScriptCount;
+
+    /// <summary>
+    /// Re-pushes the current editor appearance (palette + fonts)
+    /// into both WebView pages. The mobile shell calls this on
+    /// every editor open: the view is a reused single instance, so
+    /// an appearance push lost while the page was hidden or its
+    /// adapter was torn down would otherwise never be retried and
+    /// the editing area would keep the previous theme
+    /// (editor-theme incident, 2026-12-21).
+    /// </summary>
+    public void RefreshEditorAppearance() => _ = ApplyEditorAppearanceAsync();
 
     private void ReadingButton_Click(object? sender, RoutedEventArgs e)
     {
