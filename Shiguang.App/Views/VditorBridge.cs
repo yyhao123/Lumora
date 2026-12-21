@@ -37,6 +37,20 @@ public static class VditorBridgeMessages
     /// the diagnostic log verbatim (length-capped).
     /// </summary>
     public const string VditorDiagnostic = "vditor-diagnostic";
+
+    /// <summary>
+    /// The in-page selection toolbar's copy/cut: payload carries
+    /// the selected text for the host clipboard (execCommand
+    /// copy is unreliable in the Android WebView).
+    /// </summary>
+    public const string VditorClipboardCopy = "vditor-clipboard-copy";
+
+    /// <summary>
+    /// The in-page selection toolbar's paste: the host reads its
+    /// clipboard and answers with <see cref="VditorScript.PasteText"/>
+    /// (page-side paste is blocked in WebView).
+    /// </summary>
+    public const string VditorClipboardPaste = "vditor-clipboard-paste";
 }
 
 /// <summary>
@@ -115,6 +129,10 @@ public static class VditorScript
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";
+
+    /// <summary>Insert clipboard text at the selection toolbar's snapshotted range.</summary>
+    public static string PasteText(string text)
+        => $"window.shiguangVditor.pasteText({Json(text)});";
 
     /// <summary>Whether the caret sits inside a table (the table-operation group's visibility query).</summary>
     public const string IsCaretInTable = "window.shiguangVditor.isCaretInTable();";
@@ -283,4 +301,7 @@ public sealed class VditorBridgeMessage
 
     /// <summary>Diagnostic metadata line (vditor-diagnostic only); never diary text.</summary>
     public string? Detail { get; set; }
+
+    /// <summary>Selected text for the host clipboard (vditor-clipboard-copy only).</summary>
+    public string? Text { get; set; }
 }

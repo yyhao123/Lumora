@@ -23,7 +23,9 @@
     VditorContentChanged: 'vditor-content-changed',
     VditorSelectionChanged: 'vditor-selection-changed',
     VditorAttachmentOpen: 'vditor-attachment-open',
-    VditorDiagnostic: 'vditor-diagnostic'
+    VditorDiagnostic: 'vditor-diagnostic',
+    VditorClipboardCopy: 'vditor-clipboard-copy',
+    VditorClipboardPaste: 'vditor-clipboard-paste'
   };
 
   function postMessage(message) {
@@ -138,182 +140,281 @@
     });
   }
 
-  // Long-press paste/selection menu (Android), guard v3.
+  // Long-press selection toolbar (Android), v4 — own toolbar.
   //
-  // Device history (2026-12-21): v1 swallowed the synthetic
-  // mousedown/mouseup/click tail after a long press and fixed
-  // the paste popup (collapsed caret), but copy/select-all
-  // still flashed. v2 also armed on touch-driven
-  // selectionchange and programmatically restored a collapsed
-  // selection — the result on device was a highlighted word
-  // with NO copy button and NO selection handles.
-  //
-  // Root cause of the v2 regression: Chromium's Android
-  // selection UI (floating ActionMode toolbar + handles) is
-  // activated by the native gesture sequence completing, and
-  // a selection created/restored from JS is only a highlight —
-  // it never gets handles or a toolbar. Swallowing the
-  // gesture tail (preventDefault on mousedown/mouseup/click)
-  // in the selection case therefore suppresses the very
-  // activation the menu needs, and restoring the range from
-  // JS cannot bring it back. The paste case is the opposite:
-  // the popup is already up when contextmenu fires, so
-  // swallowing the tail only stops Vditor's click handling
-  // from racing it away (v1, device-proven).
-  //
-  // v3 therefore splits the two cases: swallow the tail ONLY
-  // for a collapsed-caret (paste) gesture that never produced
-  // a non-collapsed selection; when a word selection exists,
-  // let the whole tail reach Chromium untouched and only
-  // keep cancelling Vditor's pending block-popover rebuild
-  // (hlToolbarTimeoutId) while the menu settles. No
-  // programmatic selection restore anywhere.
-  //
-  // Diagnostics: every step of a long-press gesture is
-  // reported through the bridge (event names + collapsed /
-  // selection length only, never diary text) and MainActivity
-  // logs the native ActionMode lifecycle, so a returned log
-  // shows whether Chromium ever started the ActionMode and
-  // what finished it if it still flashes.
-  function armLongPressPasteGuard() {
+  // Device evidence 2026-12-21 (1.0.86 log): every long press
+  // selects one character, then the surface blurs within
+  // ~20ms and the selection collapses; the native floating
+  // ActionMode started and finished 9ms later. Three rounds
+  // of guarding the native menu (swallow the gesture tail,
+  // split paste/selection, diagnostics) could not keep it
+  // alive inside Avalonia's Android NativeWebView — focus
+  // flaps between the page and the host on long press and
+  // Chromium's selection UI dies with it. So the page now
+  // owns the menu: contextmenu from a touch long press is
+  // cancelled, the range is snapshotted before the blur can
+  // collapse it, and an in-page toolbar （复制/剪切/粘贴/全选）
+  // plus drag handles operate on the snapshot. Clipboard
+  // goes through the host bridge (execCommand copy is not
+  // reliable in WebView, paste is blocked outright).
+  // Mouse contextmenu (desktop) keeps the native menu: only
+  // a contextmenu within 3s of a touch is taken over.
+  let selectionToolbarState = null;
+
+  function armSelectionToolbar() {
     const surface = wysiwygElement();
     if (!surface) {
       return;
     }
 
-    let touchStartAt = 0;
     let lastTouchAt = 0;
-    let touchActive = false;
-    let nativeMenuAt = 0;
-    let guardTimer = 0;
-    let selectionGesture = false;
-    let lastCollapsed = true;
+    let savedRange = null;
+    let visible = false;
+    let restoring = false;
 
     const diag = detail => {
       postMessage({ type: BridgeMessage.VditorDiagnostic, detail });
     };
-    const selectionState = () => {
+
+    const bar = document.createElement('div');
+    bar.className = 'sg-selection-bar';
+    bar.style.cssText =
+      'position:fixed;z-index:9999;display:none;gap:2px;padding:4px;' +
+      'background:var(--sg-vd-panel,#2a2a2a);border:1px solid var(--sg-vd-hairline,#444);' +
+      'border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.45);';
+    const actions = [
+      ['copy', '复制'], ['cut', '剪切'], ['paste', '粘贴'], ['all', '全选']
+    ];
+    const buttons = {};
+    for (const [action, label] of actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.dataset.action = action;
+      button.style.cssText =
+        'border:0;background:transparent;color:var(--sg-vd-fg,#eee);' +
+        'font-size:15px;padding:8px 12px;border-radius:7px;';
+      bar.appendChild(button);
+      buttons[action] = button;
+    }
+    document.body.appendChild(bar);
+
+    const handles = [0, 1].map(() => {
+      const handle = document.createElement('div');
+      handle.className = 'sg-selection-handle';
+      handle.style.cssText =
+        'position:fixed;z-index:9998;display:none;width:22px;height:22px;' +
+        'border-radius:50%;background:var(--sg-vd-accent,#e8a33d);' +
+        'border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);' +
+        'touch-action:none;';
+      document.body.appendChild(handle);
+      return handle;
+    });
+
+    const currentRange = () => {
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0) {
-        return 'sel=none';
+        return null;
       }
-      return selection.isCollapsed
-        ? 'sel=collapsed'
-        : `sel=len${selection.toString().length}`;
+      const range = selection.getRangeAt(0);
+      return surface.contains(range.commonAncestorContainer) ? range : null;
     };
 
-    const cancelPopoverRebuild = () => {
-      const wysiwyg = editor && editor.vditor ? editor.vditor.wysiwyg : null;
-      if (!wysiwyg) {
+    const restoreSelection = () => {
+      if (!savedRange) {
         return;
       }
-      if (wysiwyg.hlToolbarTimeoutId) {
-        clearTimeout(wysiwyg.hlToolbarTimeoutId);
-        wysiwyg.hlToolbarTimeoutId = 0;
+      restoring = true;
+      try {
+        surface.focus({ preventScroll: true });
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(savedRange.cloneRange());
+      } catch (e) { /* range may be stale after edits */ }
+      restoring = false;
+    };
+
+    const positionChrome = () => {
+      if (!visible || !savedRange) {
+        return;
       }
-      if (wysiwyg.popover) {
-        wysiwyg.popover.style.display = 'none';
+      const rects = savedRange.getClientRects();
+      const rect = rects.length ? rects[0] : savedRange.getBoundingClientRect();
+      const lastRect = rects.length ? rects[rects.length - 1] : rect;
+      const collapsed = savedRange.collapsed;
+      buttons.copy.style.display = collapsed ? 'none' : '';
+      buttons.cut.style.display = collapsed ? 'none' : '';
+      bar.style.display = 'flex';
+      const barWidth = bar.offsetWidth || 240;
+      const barHeight = bar.offsetHeight || 44;
+      let x = rect.left + rect.width / 2 - barWidth / 2;
+      x = Math.max(8, Math.min(x, window.innerWidth - barWidth - 8));
+      let y = rect.top - barHeight - 10;
+      if (y < 8) {
+        y = lastRect.bottom + 10;
+      }
+      bar.style.left = `${x}px`;
+      bar.style.top = `${y}px`;
+      if (collapsed) {
+        handles.forEach(h => { h.style.display = 'none'; });
+      } else {
+        handles[0].style.display = 'block';
+        handles[0].style.left = `${rect.left - 11}px`;
+        handles[0].style.top = `${rect.top - 6}px`;
+        handles[1].style.display = 'block';
+        handles[1].style.left = `${lastRect.right - 11}px`;
+        handles[1].style.top = `${lastRect.bottom - 16}px`;
       }
     };
 
-    const armNativeMenu = source => {
-      nativeMenuAt = Date.now();
-      diag(`longpress arm source=${source} ${selectionState()} selectionGesture=${selectionGesture}`);
-      cancelPopoverRebuild();
-      if (!guardTimer) {
-        guardTimer = window.setInterval(() => {
-          if (!nativeMenuAt || Date.now() - nativeMenuAt >= 2000) {
-            window.clearInterval(guardTimer);
-            guardTimer = 0;
-            return;
-          }
-          cancelPopoverRebuild();
-        }, 40);
+    const show = () => {
+      const range = currentRange();
+      if (range) {
+        savedRange = range.cloneRange();
+      }
+      if (!savedRange) {
+        return;
+      }
+      visible = true;
+      restoreSelection();
+      positionChrome();
+      diag(`selection-bar show collapsed=${savedRange.collapsed} len=${savedRange.toString().length}`);
+    };
+
+    const hide = () => {
+      visible = false;
+      bar.style.display = 'none';
+      handles.forEach(h => { h.style.display = 'none'; });
+    };
+
+    selectionToolbarState = {
+      pasteText(text) {
+        if (!text) {
+          return;
+        }
+        restoreSelection();
+        document.execCommand('insertText', false, text);
+        hide();
+        postMessage({ type: BridgeMessage.VditorContentChanged, source: editor.getValue() });
       }
     };
+
+    const runAction = action => {
+      if (!savedRange) {
+        hide();
+        return;
+      }
+      if (action === 'all') {
+        const range = document.createRange();
+        range.selectNodeContents(surface);
+        savedRange = range;
+        restoreSelection();
+        positionChrome();
+        return;
+      }
+      if (action === 'paste') {
+        postMessage({ type: BridgeMessage.VditorClipboardPaste });
+        return;
+      }
+      const text = savedRange.toString();
+      if (action === 'copy' || action === 'cut') {
+        postMessage({ type: BridgeMessage.VditorClipboardCopy, text });
+      }
+      if (action === 'cut') {
+        restoreSelection();
+        document.execCommand('delete');
+        postMessage({ type: BridgeMessage.VditorContentChanged, source: editor.getValue() });
+      }
+      hide();
+    };
+
+    for (const button of Object.values(buttons)) {
+      button.addEventListener('touchstart', event => {
+        event.preventDefault();
+        event.stopPropagation();
+      }, { passive: false });
+      button.addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        runAction(button.dataset.action);
+      });
+    }
+
+    // Drag handles: caretRangeFromPoint gives the text position
+    // under the finger; the dragged end follows it, keeping the
+    // other end anchored. Order is normalised so dragging the
+    // start past the end flips instead of collapsing.
+    handles.forEach((handle, index) => {
+      handle.addEventListener('touchstart', event => {
+        event.preventDefault();
+        event.stopPropagation();
+      }, { passive: false });
+      handle.addEventListener('touchmove', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!savedRange || !event.touches.length) {
+          return;
+        }
+        const touch = event.touches[0];
+        const point = document.caretRangeFromPoint
+          ? document.caretRangeFromPoint(touch.clientX, touch.clientY)
+          : null;
+        if (!point || !surface.contains(point.startContainer)) {
+          return;
+        }
+        const range = savedRange.cloneRange();
+        if (index === 0) {
+          range.setStart(point.startContainer, point.startOffset);
+        } else {
+          range.setEnd(point.startContainer, point.startOffset);
+        }
+        if (range.collapsed) {
+          return;
+        }
+        savedRange = range;
+        restoreSelection();
+        positionChrome();
+      }, { passive: false });
+    });
 
     surface.addEventListener('touchstart', () => {
-      touchStartAt = Date.now();
-      lastTouchAt = touchStartAt;
-      touchActive = true;
-      selectionGesture = false;
-    }, { passive: true, capture: true });
-
-    surface.addEventListener('touchmove', () => {
       lastTouchAt = Date.now();
-    }, { passive: true, capture: true });
-
-    const onTouchEnd = event => {
-      lastTouchAt = Date.now();
-      touchActive = false;
-      const heldMs = touchStartAt ? Date.now() - touchStartAt : 0;
-      if (heldMs >= 400) {
-        diag(`longpress ${event.type} heldMs=${heldMs} ${selectionState()} selectionGesture=${selectionGesture}`);
-        armNativeMenu(event.type);
+      if (visible) {
+        hide();
       }
-      touchStartAt = 0;
-    };
-    surface.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
-    surface.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
+    }, { passive: true, capture: true });
 
-    // Android WebView fires contextmenu for the long press that
-    // opens the paste popup; observe it, never cancel it.
-    surface.addEventListener('contextmenu', () => armNativeMenu('contextmenu'), true);
+    surface.addEventListener('contextmenu', event => {
+      if (Date.now() - lastTouchAt >= 3000) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      show();
+    }, true);
 
+    // The host focus flap collapses the live selection right
+    // after the long press; while our bar is up, re-apply the
+    // snapshot so the highlight and handles stay anchored.
     document.addEventListener('selectionchange', () => {
+      if (!visible || restoring || !savedRange || savedRange.collapsed) {
+        return;
+      }
       const selection = window.getSelection();
-      if (!selection || !selection.anchorNode || !surface.contains(selection.anchorNode)) {
-        return;
-      }
-      const touchDriven = touchActive || Date.now() - lastTouchAt < 2500;
-      if (!touchDriven) {
-        return;
-      }
-      if (selection.isCollapsed !== lastCollapsed) {
-        lastCollapsed = selection.isCollapsed;
-        diag(`longpress selectionchange ${selectionState()} touchActive=${touchActive}`);
-      }
-      if (!selection.isCollapsed) {
-        selectionGesture = true;
-        armNativeMenu('selectionchange');
+      if (selection && selection.isCollapsed) {
+        restoreSelection();
+        positionChrome();
       }
     });
 
-    // Paste case only: a collapsed caret with no selection in
-    // this gesture. A selection gesture's tail must reach
-    // Chromium or the floating toolbar/handles never activate.
-    const swallowGestureTail = event => {
-      if (!nativeMenuAt || Date.now() - nativeMenuAt >= 1500) {
-        return;
-      }
-      const selection = window.getSelection();
-      const collapsed = !selection || selection.rangeCount === 0 || selection.isCollapsed;
-      if (!selectionGesture && collapsed) {
-        diag(`longpress swallow ${event.type} ${selectionState()}`);
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-      } else {
-        diag(`longpress pass ${event.type} ${selectionState()} selectionGesture=${selectionGesture}`);
-      }
-    };
-    surface.addEventListener('mousedown', swallowGestureTail, true);
-    surface.addEventListener('mouseup', swallowGestureTail, true);
-    surface.addEventListener('click', swallowGestureTail, true);
-
-    surface.addEventListener('focus', () => {
-      if (Date.now() - lastTouchAt < 2500) {
-        diag(`longpress focus ${selectionState()}`);
-      }
-    }, true);
-    surface.addEventListener('blur', () => {
-      if (Date.now() - lastTouchAt < 2500) {
-        diag(`longpress blur ${selectionState()}`);
-      }
-    }, true);
+    surface.addEventListener('input', hide);
     window.addEventListener('resize', () => {
-      if (Date.now() - lastTouchAt < 2500) {
-        diag(`longpress resize ${window.innerWidth}x${window.innerHeight} ${selectionState()}`);
+      if (visible) {
+        positionChrome();
       }
     });
   }
@@ -532,7 +633,7 @@
     after() {
       armPanelReanchoring();
       armTableSelectionReporting();
-      armLongPressPasteGuard();
+      armSelectionToolbar();
       armAttachmentOpen();
       if (location.protocol === 'file:') {
         enableMermaidPaste();
@@ -722,6 +823,13 @@
     },
     insertValue(value) {
       if (editor) {
+        editor.insertValue(value);
+      }
+    },
+    pasteText(value) {
+      if (selectionToolbarState) {
+        selectionToolbarState.pasteText(value);
+      } else if (editor) {
         editor.insertValue(value);
       }
     }

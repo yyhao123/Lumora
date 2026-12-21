@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Attachments;
@@ -324,6 +325,32 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     ? message.Detail[..200]
                     : message.Detail;
                 CrashLog.Step($"vditor-diag: {detail}");
+            }
+
+            return;
+        }
+
+        // Selection-toolbar clipboard: the page cannot read or
+        // reliably write the system clipboard from WebView, so
+        // the host does it through the TopLevel clipboard.
+        if (message.Type == VditorBridgeMessages.VditorClipboardCopy)
+        {
+            var clipboard = TopLevel.GetTopLevel(_webView)?.Clipboard;
+            if (clipboard is not null && !string.IsNullOrEmpty(message.Text))
+            {
+                await clipboard.SetTextAsync(message.Text);
+            }
+
+            return;
+        }
+
+        if (message.Type == VditorBridgeMessages.VditorClipboardPaste)
+        {
+            var clipboard = TopLevel.GetTopLevel(_webView)?.Clipboard;
+            var text = clipboard is null ? null : await clipboard.TryGetTextAsync();
+            if (!string.IsNullOrEmpty(text))
+            {
+                await ExecuteScriptAsync(VditorScript.PasteText(text));
             }
 
             return;

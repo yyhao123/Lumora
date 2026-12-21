@@ -173,57 +173,34 @@ public sealed class VditorSurfaceTests
     }
 
     [Fact]
-    public void InitScript_LongPressPasteGuard_KeepsNativeMenuAlive()
+    public void InitScript_SelectionToolbar_OwnsLongPressMenu()
     {
-        // Device history 2026-12-21: v1 swallowed the synthetic
-        // mousedown/mouseup/click tail and fixed the paste
-        // popup (collapsed caret); v2 also swallowed the tail
-        // for word selections and restored a collapsed
-        // selection from JS — on device that left a highlighted
-        // word with no copy button and no handles, because
-        // Chromium's floating ActionMode/handles activate from
-        // the native gesture completing and a JS-created
-        // selection is highlight-only. v3 splits the cases:
-        // swallow only a collapsed-caret gesture that never
-        // produced a selection; a selection gesture's tail
-        // passes to Chromium untouched, with only Vditor's
-        // pending popover rebuild cancelled. No programmatic
-        // selection restore anywhere. The gesture timeline is
-        // reported as diagnostics (metadata only) so a returned
-        // log can be read against MainActivity's ActionMode
-        // lifecycle lines.
+        // Device evidence 2026-12-21 (1.0.86 log): every long
+        // press selected one character, the surface blurred
+        // within ~20ms, the selection collapsed, and the native
+        // floating ActionMode finished 9ms after starting.
+        // Guarding the native menu (v1-v3) could not survive
+        // the host/page focus flap inside Avalonia's Android
+        // NativeWebView, so v4 owns the menu in-page: touch
+        // contextmenu is cancelled, the range is snapshotted,
+        // and an own toolbar + drag handles operate on it.
+        // Clipboard goes through the host bridge. Mouse
+        // contextmenu (desktop) keeps the native menu.
         var init = VditorShell.LoadInitScript();
-        Assert.Contains("armLongPressPasteGuard();", init);
-        Assert.Contains("clearTimeout(wysiwyg.hlToolbarTimeoutId)", init);
-        Assert.Contains("addEventListener('mousedown', swallowGestureTail, true)", init);
-        Assert.Contains("addEventListener('mouseup', swallowGestureTail, true)", init);
-        Assert.Contains("addEventListener('click', swallowGestureTail, true)", init);
-        Assert.Contains("addEventListener('touchcancel', onTouchEnd", init);
-        Assert.Contains("heldMs >= 400", init);
-        Assert.Contains("document.addEventListener('selectionchange'", init);
-        // The split: swallowing requires no selection in this
-        // gesture and a currently collapsed caret.
-        Assert.Contains("if (!selectionGesture && collapsed)", init);
-        Assert.Contains("selectionGesture = true;", init);
-        // v2's harmful parts are gone: no snapshot/restore, and
-        // the table-reporting listener no longer references the
-        // guard's out-of-scope restoringSelection flag.
-        Assert.DoesNotContain("snapshotRange", init);
-        Assert.DoesNotContain("restoringSelection", init);
-        Assert.DoesNotContain("selection.addRange(snapshotRange", init);
-        // Diagnostics bridge: metadata only, never diary text.
-        Assert.Contains("VditorDiagnostic: 'vditor-diagnostic'", init);
-        Assert.Contains("longpress swallow", init);
-        Assert.Contains("longpress pass", init);
-        // The contextmenu listener itself never preventDefaults:
-        // armNativeMenu only records the time, logs, and hides
-        // the Vditor popover.
-        var guardStart = init.IndexOf("function armLongPressPasteGuard()", StringComparison.Ordinal);
-        var guardEnd = init.IndexOf("function applySource", StringComparison.Ordinal);
-        Assert.True(guardStart >= 0 && guardEnd > guardStart);
-        var guard = init[guardStart..guardEnd];
-        var contextMenuLine = guard.IndexOf("'contextmenu'", StringComparison.Ordinal);
-        Assert.DoesNotContain("preventDefault", guard[..contextMenuLine].Split("armNativeMenu = source => {")[1]);
+        Assert.Contains("armSelectionToolbar();", init);
+        Assert.DoesNotContain("armLongPressPasteGuard", init);
+        // Touch-only takeover: recent touch required.
+        Assert.Contains("Date.now() - lastTouchAt >= 3000", init);
+        Assert.Contains("sg-selection-bar", init);
+        Assert.Contains("sg-selection-handle", init);
+        Assert.Contains("caretRangeFromPoint", init);
+        // Clipboard bridge both ways.
+        Assert.Contains("VditorClipboardCopy: 'vditor-clipboard-copy'", init);
+        Assert.Contains("VditorClipboardPaste: 'vditor-clipboard-paste'", init);
+        Assert.Contains("pasteText(value)", init);
+        // Snapshot re-applied while the bar is up (blur flap).
+        Assert.Contains("savedRange = range.cloneRange()", init);
+        Assert.Contains("selection-bar show", init);
     }
 
     private static Dictionary<string, string> ExtractJsTable(string script, string tableName)
