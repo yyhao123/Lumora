@@ -1,5 +1,6 @@
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Navigation;
+using Shiguang.App.Services;
 using Shiguang.App.Theming;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Entities;
@@ -43,7 +44,8 @@ internal sealed class DesktopShellFixture
     public static DesktopShellFixture Create(
         Action<StubDiaryEncryptionSession>? configureSession = null,
         Action<FakeCategoryRepository>? configureCategories = null,
-        FakeSettingsService? settingsService = null)
+        FakeSettingsService? settingsService = null,
+        SyncCoordinator? syncCoordinator = null)
     {
         var diaryRepository = new FakeDiaryRepository();
         var tagRepository = new FakeTagRepository();
@@ -115,6 +117,7 @@ internal sealed class DesktopShellFixture
             diaryEncryption: diaryEncryption,
             lockCoordinator: lockCoordinator,
             bookLogin: bookLogin,
+            syncCoordinator: syncCoordinator,
             vault: vault);
 
         return new DesktopShellFixture

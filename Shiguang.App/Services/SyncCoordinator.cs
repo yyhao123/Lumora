@@ -98,7 +98,11 @@ public sealed class SyncCoordinator : IDisposable
     /// cursor or spins the button mid-writing (2026-12-20 user
     /// report: cursor jumped to first line); local autosave and
     /// dirty marks are unaffected, and leaving the editor runs
-    /// one EditorExit round. Manual/app-close/foreground rounds
+    /// one EditorExit round. Foreground rounds (window
+    /// re-activated mid-edit) stay silent too — alt-tabbing
+    /// back into a half-written entry must not spin the
+    /// button or reload surfaces; the EditorExit round on
+    /// leaving covers the pull. Manual and app-close rounds
     /// remain explicit user/device actions and still run.
     /// </summary>
     public bool IsEditingSession { get; private set; }
@@ -207,7 +211,7 @@ public sealed class SyncCoordinator : IDisposable
         SyncTrigger trigger, CancellationToken cancellationToken = default)
     {
         if (IsEditingSession && trigger is SyncTrigger.DebouncedEdit
-                or SyncTrigger.UnlockResume)
+                or SyncTrigger.UnlockResume or SyncTrigger.Foreground)
         {
             // Silent while editing; NotifyEditorExitedAsync runs
             // the round when the session ends.

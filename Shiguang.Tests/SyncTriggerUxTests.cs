@@ -307,6 +307,80 @@ public sealed class SyncTriggerUxTests
         Assert.True(harness.Settings.HasStatusMessage);
     }
 
+    // ---- edit-silent session (2026-12-20 user reports) ----
+    // Editing syncs nothing; leaving the editor syncs. The
+    // desktop bypass: autosave replaced SelectedEntry with a
+    // fresh same-Id instance, the shell mistook it for an
+    // entry switch, ended the session and fired EditorExit
+    // on every autosave — real-time sync while writing.
+
+    [Fact]
+    public async Task EditingSession_ForegroundAndDebouncedRounds_Deferred()
+    {
+        using var harness = Harness.Create();
+        harness.Coordinator.SetEditingSession(true);
+
+        var foreground = await harness.Coordinator
+            .SyncNowAsync(SyncTrigger.Foreground);
+        Assert.Equal(SyncOutcome.Deferred, foreground!.Outcome);
+        Assert.Equal("editing-session", foreground.Detail);
+
+        var debounced = await harness.Coordinator
+            .SyncNowAsync(SyncTrigger.DebouncedEdit);
+        Assert.Equal(SyncOutcome.Deferred, debounced!.Outcome);
+
+        // Deferred rounds never end the session by themselves;
+        // only leaving the editor does.
+        Assert.True(harness.Coordinator.IsEditingSession);
+        Assert.False(harness.Coordinator.IsSyncing);
+    }
+
+    [HostedFact]
+    public void DesktopAutosave_SameIdRefresh_KeepsSession_RealSwitchEndsIt()
+    {
+        using var harness = Harness.Create();
+        RunSync(() =>
+        {
+            var fixture = DesktopShellFixture.Create(
+                syncCoordinator: harness.Coordinator);
+            var entryId = Guid.NewGuid();
+            var entry = new DiaryEntry
+            {
+                Id = entryId,
+                Title = "正在写",
+                Content = "正文",
+                DiaryDate = new DateOnly(2026, 12, 20),
+            };
+            var other = new DiaryEntry
+            {
+                Title = "另一篇",
+                Content = "正文",
+                DiaryDate = new DateOnly(2026, 12, 20),
+            };
+
+            // Select, then start writing (dirty editor opens
+            // the session in production).
+            fixture.Shell.DiaryList.SelectedEntry = entry;
+            harness.Coordinator.SetEditingSession(true);
+
+            // Autosave refresh: fresh instance, same Id.
+            fixture.Shell.DiaryList.SelectedEntry = new DiaryEntry
+            {
+                Id = entryId,
+                Title = "正在写",
+                Content = "正文改",
+                DiaryDate = new DateOnly(2026, 12, 20),
+            };
+            Assert.True(harness.Coordinator.IsEditingSession,
+                "same-Id autosave refresh must not end the session");
+
+            // Real switch ends the session (EditorExit round;
+            // sync disabled in the harness, so no request).
+            fixture.Shell.DiaryList.SelectedEntry = other;
+            Assert.False(harness.Coordinator.IsEditingSession);
+        });
+    }
+
     private static void SetPrivateField(object target, string name, object? value) =>
         target.GetType()
             .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!
