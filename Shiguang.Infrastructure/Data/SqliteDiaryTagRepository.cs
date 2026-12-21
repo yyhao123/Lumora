@@ -136,6 +136,19 @@ public sealed class SqliteDiaryTagRepository : IDiaryTagRepository
         return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value);
     }
 
+    public async Task<int> CountTagsByEntryAsync(Guid entryId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM DiaryEntryTags et " +
+            "JOIN DiaryEntries e ON e.Id = et.EntryId AND e.DeletedAt IS NULL " +
+            "WHERE et.EntryId = $entryId;";
+        command.Parameters.AddWithValue("$entryId", entryId.ToString());
+        var count = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return Convert.ToInt32(count);
+    }
+
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _options.DatabasePath }.ToString());

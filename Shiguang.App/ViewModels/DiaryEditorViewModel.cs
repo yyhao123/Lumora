@@ -27,7 +27,17 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly IDiaryEncryptionSession? _encryptionSession;
     private readonly IDiaryLockCoordinator? _lockCoordinator;
     private readonly IEntrySnapshotRepository? _snapshotRepository;
+    private readonly IDiaryTagRepository? _tagRepository;
     private DiaryEntry? _entry;
+    // Status-bar counts for the OPEN entry (desktop bottom bar:
+    // 附件：N 标签：N). They were never assigned anywhere, so the
+    // bar permanently showed 0/0 even for tagged entries with
+    // attachments (2026-12-21 user report). Refreshed on load and
+    // after attachment inserts; generation-guarded so a slow read
+    // for a previous entry cannot overwrite the current counts.
+    private int _attachmentCount;
+    private int _tagCount;
+    private int _statusCountsGeneration;
     // Markdown-unique model: a legacy rich-text entry converts to
     // Markdown only when its BODY was actually edited and then
     // saved. _loadedBodyContent is the normalized body as loaded;
@@ -267,7 +277,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IFileOpenService? fileOpenService = null,
         IDiaryEncryptionSession? encryptionSession = null,
         IDiaryLockCoordinator? lockCoordinator = null,
-        IEntrySnapshotRepository? snapshotRepository = null)
+        IEntrySnapshotRepository? snapshotRepository = null,
+        IDiaryTagRepository? tagRepository = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
@@ -282,6 +293,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _encryptionSession = encryptionSession;
         _lockCoordinator = lockCoordinator;
         _snapshotRepository = snapshotRepository;
+        _tagRepository = tagRepository;
         if (_themeService is not null)
         {
             _themeService.ThemeChanged += (_, _) => ThemePaletteChanged?.Invoke(this, EventArgs.Empty);
@@ -458,6 +470,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         _suppressDirtyTracking = true;
         DocumentGeneration++;
         _entry = entry;
+        _attachmentCount = 0;
+        _tagCount = 0;
+        var countsGeneration = ++_statusCountsGeneration;
         Title = entry is null || entry.Title == UiFormat.UntitledSentinel ? string.Empty : entry.Title;
         Content = entry?.Content ?? string.Empty;
         IsMarkdownMode = entry?.EditorMode == EntryEditorMode.Markdown;
@@ -500,6 +515,11 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IsFavorite = entry?.IsFavorite ?? false;
         _suppressDirtyTracking = false;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (entry is not null)
+        {
+            _ = RefreshStatusCountsAsync(entry.Id, countsGeneration);
+        }
+
         SetDayCard(null);
         EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
         if (entry is not null) DayCardLoadRequested?.Invoke(this, EventArgs.Empty);
@@ -552,7 +572,56 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
                     : LastSavedAt is { } savedAt
                         ? Localizer.GetFormatString("Diary.Editor.SavedAt", savedAt.LocalDateTime)
                         : Localizer.GetString(IsDirty ? "Diary.Editor.Unsaved" : "Diary.Editor.Saved");
-        return status with { SaveState = saveState };
+        return status with
+        {
+            SaveState = saveState,
+            AttachmentCount = _attachmentCount,
+            TagCount = _tagCount,
+        };
+    }
+
+    /// <summary>
+    /// Re-reads the open entry's attachment/tag counts for the
+    /// status bar. Shells call this after surfaces refresh (sync
+    /// landing, external tag edits) so the counts cannot go stale
+    /// while the entry stays open.
+    /// </summary>
+    public async Task RefreshStatusCountsAsync()
+    {
+        if (_entry is { } entry)
+        {
+            await RefreshStatusCountsAsync(entry.Id, ++_statusCountsGeneration);
+        }
+    }
+
+    private async Task RefreshStatusCountsAsync(Guid entryId, int generation)
+    {
+        try
+        {
+            var attachments = _attachmentRepository is null
+                ? 0
+                : (await _attachmentRepository.ListByEntryAsync(entryId)).Count;
+            var tags = _tagRepository is null
+                ? 0
+                : await _tagRepository.CountTagsByEntryAsync(entryId);
+
+            if (generation != _statusCountsGeneration || _entry?.Id != entryId)
+            {
+                return;
+            }
+
+            if (_attachmentCount != attachments || _tagCount != tags)
+            {
+                _attachmentCount = attachments;
+                _tagCount = tags;
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        catch (Exception ex)
+        {
+            // A status-bar count must never take the editor down.
+            Diagnostics.CrashLog.WriteCrash("DiaryEditorViewModel.RefreshStatusCountsAsync", ex);
+        }
     }
 
     public async Task SaveAsync(bool isAutoSave = false)
@@ -1237,6 +1306,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         var bytes = Convert.FromBase64String(payload);
         await using var stream = new MemoryStream(bytes);
         var result = await _attachmentStorageService.SaveImageAsync(_entry.Id, stream, cancellationToken);
+        await RefreshStatusCountsAsync();
         ShowTagHint("Diary.Editor.ImageAttached");
         StatusChanged?.Invoke(this, EventArgs.Empty);
         // Enter the page as a display thumbnail, not the full-size
@@ -1305,6 +1375,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         await using var stream = new MemoryStream(bytes);
         var saved = await _attachmentStorageService.SaveFileAsync(_entry.Id, stream, fileName, contentType, cancellationToken);
         var result = new EditorAttachmentInsertResult(saved.AttachmentId, saved.FileName, bytes.Length, saved.RelativePath);
+        await RefreshStatusCountsAsync();
         ShowTagHint("Diary.Editor.FileAttached");
         StatusChanged?.Invoke(this, EventArgs.Empty);
         AttachmentInsertRequested?.Invoke(this, result);

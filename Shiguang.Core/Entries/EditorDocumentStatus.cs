@@ -5,4 +5,6 @@ public sealed record EditorDocumentStatus(
     int WordCount,
     int LineCount,
     bool IsDirty,
-    string SaveState);
+    string SaveState,
+    int AttachmentCount = 0,
+    int TagCount = 0);

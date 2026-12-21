@@ -23,6 +23,12 @@ internal sealed class DesktopShellFixture
 
     public required FakeDiaryRepository DiaryRepository { get; init; }
 
+    public required FakeTagRepository TagRepository { get; init; }
+
+    public required FakeAttachmentRepository AttachmentRepository { get; init; }
+
+    public required FakeSearchService SearchService { get; init; }
+
     public required FakeSettingsService SettingsService { get; init; }
 
     public required FakeCategoryRepository CategoryRepository { get; init; }
@@ -49,6 +55,8 @@ internal sealed class DesktopShellFixture
     {
         var diaryRepository = new FakeDiaryRepository();
         var tagRepository = new FakeTagRepository();
+        var attachmentRepository = new FakeAttachmentRepository();
+        var searchService = new FakeSearchService();
         var categoryRepository = new FakeCategoryRepository();
         configureCategories?.Invoke(categoryRepository);
         settingsService ??= new FakeSettingsService();
@@ -68,8 +76,10 @@ internal sealed class DesktopShellFixture
             localizer: null,
             markdownRenderer: null,
             themeService: themeService,
+            attachmentRepository: attachmentRepository,
             encryptionSession: encryptionSession,
-            lockCoordinator: lockCoordinator);
+            lockCoordinator: lockCoordinator,
+            tagRepository: tagRepository);
         var diaryEncryption = new DiaryEncryptionViewModel(
             encryptionSession, new StubDiaryEncryptionService(encryptionSession),
             lockCoordinator: lockCoordinator, repository: diaryRepository);
@@ -99,7 +109,7 @@ internal sealed class DesktopShellFixture
             new TimelinePanelViewModel(new FakeTimelineService()),
             new StatisticsPanelViewModel(new FakeStatisticsService()),
             diaryRepository,
-            new FakeSearchService(),
+            searchService,
             new NavigationService(),
             settingsService,
             new FakeFilePickerService(),
@@ -124,6 +134,9 @@ internal sealed class DesktopShellFixture
         {
             Shell = shell,
             DiaryRepository = diaryRepository,
+            TagRepository = tagRepository,
+            AttachmentRepository = attachmentRepository,
+            SearchService = searchService,
             SettingsService = settingsService,
             CategoryRepository = categoryRepository,
             ThemeService = themeService,

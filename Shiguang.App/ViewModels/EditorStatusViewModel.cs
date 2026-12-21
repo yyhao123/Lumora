@@ -54,5 +54,7 @@ public sealed partial class EditorStatusViewModel : LocalizedViewModelBase
         SaveState = status.SaveState;
         WordCount = status.WordCount;
         LineCount = status.LineCount;
+        AttachmentCount = status.AttachmentCount;
+        TagCount = status.TagCount;
     }
 }

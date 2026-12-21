@@ -814,6 +814,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         await Timeline.LoadAsync();
         await Statistics.LoadAsync();
         await RefreshSearchFilterOptionsAsync();
+        await DiaryEditor.RefreshStatusCountsAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
     }
 
@@ -1366,6 +1367,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 : _selectedTagIds.Count == 0;
         }
 
+        foreach (var cloudTag in Tags.CloudTags)
+        {
+            cloudTag.IsSelected = _selectedTagIds.Contains(cloudTag.Id);
+        }
+
         foreach (var chip in MoodFilterChips)
         {
             chip.IsSelected = Equals(chip.Choice, SelectedSearchMood);
@@ -1438,6 +1444,30 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
 
         RefreshFilterChips();
+    }
+
+    /// <summary>
+    /// Left-rail tag cloud: clicking a tag filters the entry list
+    /// by it immediately (same _selectedTagIds state as the filter
+    /// flyout chips, so both surfaces stay in sync); clicking again
+    /// removes it. The cloud used to be static text — visible but
+    /// not clickable (2026-12-21 user report).
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleCloudTagAsync(TagItemViewModel? tag)
+    {
+        if (tag is null || !CanLoadBookSurfaces)
+        {
+            return;
+        }
+
+        if (!_selectedTagIds.Remove(tag.Id))
+        {
+            _selectedTagIds.Add(tag.Id);
+        }
+
+        RefreshFilterChips();
+        await ReapplySearchAsync();
     }
 
     [RelayCommand]
@@ -2360,10 +2390,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
         await DiaryList.RefreshAsync(entry.Id);
         await Calendar.LoadAsync(entry.DiaryDate);
+        await Tags.LoadAsync();
         await Archive.LoadAsync();
         await Categories.LoadAsync();
         await Timeline.LoadAsync();
         await Statistics.LoadAsync();
+        await RefreshSearchFilterOptionsAsync();
+        await DiaryEditor.RefreshStatusCountsAsync();
+        EditorStatus.Update(DiaryEditor.GetStatus());
         SetStatus("Shell.Status.Saved");
     }
 
