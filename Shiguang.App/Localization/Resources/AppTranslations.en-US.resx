@@ -4198,4 +4198,193 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Window.Report" xml:space="preserve">
     <value>Shiguang report</value>
   </data>
+  <data name="Ai.Title" xml:space="preserve">
+    <value>AI Q&amp;A &amp; Organize</value>
+  </data>
+  <data name="Ai.Tab.Chat" xml:space="preserve">
+    <value>Ask</value>
+  </data>
+  <data name="Ai.Tab.Organize" xml:space="preserve">
+    <value>Organize</value>
+  </data>
+  <data name="Ai.Tab.Settings" xml:space="preserve">
+    <value>AI Channel</value>
+  </data>
+  <data name="Ai.Locked" xml:space="preserve">
+    <value>Diary is locked. Unlock to use AI Q&amp;A and organizing.</value>
+  </data>
+  <data name="Ai.SetupHint" xml:space="preserve">
+    <value>AI is not on yet. Add your own API key in AI Channel and turn it on.</value>
+  </data>
+  <data name="Ai.ChatHint" xml:space="preserve">
+    <value>Ask what you did this year and what you spent. Amounts are computed locally; the AI only narrates. Data is assembled per privacy tier; the password vault never participates.</value>
+  </data>
+  <data name="Ai.OrganizeHint" xml:space="preserve">
+    <value>AI suggests tags, categories and summaries for recent entries. Nothing is written until you approve each card.</value>
+  </data>
+  <data name="Ai.OrganizeStart" xml:space="preserve">
+    <value>Get suggestions</value>
+  </data>
+  <data name="Ai.SuggestionCategory" xml:space="preserve">
+    <value>Category: </value>
+  </data>
+  <data name="Ai.Approve" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="Ai.Reject" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="Ai.Applied" xml:space="preserve">
+    <value>Applied</value>
+  </data>
+  <data name="Ai.Rejected" xml:space="preserve">
+    <value>Discarded</value>
+  </data>
+  <data name="Ai.Disclosure" xml:space="preserve">
+    <value>When on, the data assembled for your question goes from this device directly to the AI provider you configured. Shiguang has no server in between. By default only aggregates are sent (L0); the password vault is never sent at any tier. Your provider bills your key.</value>
+  </data>
+  <data name="Ai.CustodyUnsupported" xml:space="preserve">
+    <value>This device has no secure storage (Keystore / DPAPI / Keychain), so the AI channel is unavailable. The API key is never stored in plaintext.</value>
+  </data>
+  <data name="Ai.Enable" xml:space="preserve">
+    <value>Enable AI Q&amp;A and organizing</value>
+  </data>
+  <data name="Ai.BaseUrl" xml:space="preserve">
+    <value>Base URL (OpenAI-compatible)</value>
+  </data>
+  <data name="Ai.Model" xml:space="preserve">
+    <value>Model</value>
+  </data>
+  <data name="Ai.ApiKey" xml:space="preserve">
+    <value>API Key</value>
+  </data>
+  <data name="Ai.ApiKeyWatermark" xml:space="preserve">
+    <value>Enter once, shared by Ask and Organize</value>
+  </data>
+  <data name="Ai.ToggleApiKey" xml:space="preserve">
+    <value>Show or hide API key</value>
+  </data>
+  <data name="Ai.KeyCustodyHint" xml:space="preserve">
+    <value>The key lives only in this device's secure storage; it never syncs and is never logged. A saved key is not shown again; saving with an empty key keeps it.</value>
+  </data>
+  <data name="Ai.SaveChannel" xml:space="preserve">
+    <value>Save channel</value>
+  </data>
+  <data name="Ai.TestChannel" xml:space="preserve">
+    <value>Test</value>
+  </data>
+  <data name="Ai.ClearChannel" xml:space="preserve">
+    <value>Clear key</value>
+  </data>
+  <data name="Ai.PrivacyLevel" xml:space="preserve">
+    <value>Privacy tier</value>
+  </data>
+  <data name="Ai.PrivacyHint" xml:space="preserve">
+    <value>L0 sends aggregates only; L1 adds diary titles and dates; L2 adds locally retrieved snippets and always previews the exact payload for confirmation. L3 (whole entries / per-transaction detail) is forbidden and not offered.</value>
+  </data>
+  <data name="Ai.QuestionWatermark" xml:space="preserve">
+    <value>What did I do this year? How much did I spend?</value>
+  </data>
+  <data name="Ai.Ask" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="Ai.Stop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="Ai.PreviewTitle" xml:space="preserve">
+    <value>This will be sent</value>
+  </data>
+  <data name="Ai.PreviewConfirm" xml:space="preserve">
+    <value>Confirm send</value>
+  </data>
+  <data name="Ai.PreviewCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Ai.PreviewMeta" xml:space="preserve">
+    <value>Tier {0} · {1} entries · {2} snippets · {3} transactions</value>
+  </data>
+  <data name="Ai.EnabledHint" xml:space="preserve">
+    <value>AI is on. Configure the channel to start.</value>
+  </data>
+  <data name="Ai.DisabledHint" xml:space="preserve">
+    <value>AI is off; nothing is sent.</value>
+  </data>
+  <data name="Ai.ChannelIncomplete" xml:space="preserve">
+    <value>Enter base URL, model and API key.</value>
+  </data>
+  <data name="Ai.InvalidBaseUrl" xml:space="preserve">
+    <value>Base URL looks wrong; it should be a full https:// address.</value>
+  </data>
+  <data name="Ai.ChannelSaved" xml:space="preserve">
+    <value>AI channel saved to secure storage on this device.</value>
+  </data>
+  <data name="Ai.NoSecureLockScreen" xml:space="preserve">
+    <value>No lock screen set, so the API key cannot be stored safely. Refused.</value>
+  </data>
+  <data name="Ai.SoftwareKeyRefused" xml:space="preserve">
+    <value>Device key does not meet hardware custody standard. Refused.</value>
+  </data>
+  <data name="Ai.ChannelSaveFailed" xml:space="preserve">
+    <value>Save failed; try again later.</value>
+  </data>
+  <data name="Ai.ChannelCleared" xml:space="preserve">
+    <value>API key removed from this device.</value>
+  </data>
+  <data name="Ai.TestOk" xml:space="preserve">
+    <value>Connected; the provider responded.</value>
+  </data>
+  <data name="Ai.OrganizeEmpty" xml:space="preserve">
+    <value>No entries to organize.</value>
+  </data>
+  <data name="Ai.OrganizeNoSuggestions" xml:space="preserve">
+    <value>No usable suggestions this time.</value>
+  </data>
+  <data name="Ai.OrganizeReady" xml:space="preserve">
+    <value>{0} suggestions ready; each applies only after you approve it.</value>
+  </data>
+  <data name="Ai.SuggestionApplied" xml:space="preserve">
+    <value>Written to the entry.</value>
+  </data>
+  <data name="Ai.SuggestionGone" xml:space="preserve">
+    <value>That entry no longer exists; nothing was written.</value>
+  </data>
+  <data name="Ai.Sending" xml:space="preserve">
+    <value>Waiting for the provider…</value>
+  </data>
+  <data name="Ai.Cancelled" xml:space="preserve">
+    <value>Stopped; not completed.</value>
+  </data>
+  <data name="Ai.ErrorAuth" xml:space="preserve">
+    <value>Provider rejected the request: the API key may be wrong or lack permission.</value>
+  </data>
+  <data name="Ai.ErrorRateLimited" xml:space="preserve">
+    <value>Provider rate limit or quota reached; try later.</value>
+  </data>
+  <data name="Ai.ErrorNetwork" xml:space="preserve">
+    <value>Could not reach the provider. Check network and base URL. Nothing was sent.</value>
+  </data>
+  <data name="Ai.ErrorTimeout" xml:space="preserve">
+    <value>Timed out waiting. Try again later.</value>
+  </data>
+  <data name="Ai.ErrorEmpty" xml:space="preserve">
+    <value>The provider returned an empty reply.</value>
+  </data>
+  <data name="Ai.ErrorProvider" xml:space="preserve">
+    <value>Provider error; try again later.</value>
+  </data>
+  <data name="Ai.SystemPrompt" xml:space="preserve">
+    <value>You are the personal review assistant in the Shiguang app. Amounts, counts and dates in the user data block were computed locally; cite only those numbers, never calculate or invent amounts. Be concise and specific; include dates when mentioning diary entries. If the data does not say, say so. Answer in English.</value>
+  </data>
+  <data name="Ai.OrganizeSystemPrompt" xml:space="preserve">
+    <value>You organize diary entries. For each entry suggest tags (max 5 short words), a category (prefer existing ones) and a one-sentence summary. Output JSON only, no explanation, format: {"suggestions":[{"index":0,"tags":["travel"],"category":"Life","summary":"..."}]}. Omit fields you are unsure about.</value>
+  </data>
+  <data name="Ai.ProfileSubtitle" xml:space="preserve">
+    <value>Ask about your year · organize entries</value>
+  </data>
+  <data name="Desktop.Menu.AiChat" xml:space="preserve">
+    <value>AI Q&amp;A &amp; Organize</value>
+  </data>
+  <data name="Window.AiChat" xml:space="preserve">
+    <value>Shiguang AI Q&amp;A &amp; Organize</value>
+  </data>
 </root>

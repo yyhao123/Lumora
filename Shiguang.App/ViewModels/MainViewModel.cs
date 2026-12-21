@@ -197,6 +197,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         AccountingViewModel? accounting = null,
         Services.UnifiedSyncCoordinator? unifiedSync = null,
         LocalReportViewModel? report = null,
+        AiChatViewModel? aiChat = null,
         Services.IFactoryResetService? factoryReset = null)
         : base(localizer)
     {
@@ -400,6 +401,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Vault = vault;
         Accounting = accounting;
         Report = report;
+        AiChat = aiChat;
         if (Accounting is not null)
         {
             Accounting.ReportRequested += (_, month) => OpenReport(month);
@@ -451,6 +453,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>P0 本地年报/月报 (Tools menu / accounting statistics button, independent window).</summary>
     public LocalReportViewModel? Report { get; }
+
+    /// <summary>AI 问答+整理 window surface （工具菜单）; null in hand-built test graphs.</summary>
+    public AiChatViewModel? AiChat { get; }
 
     /// <summary>
     /// Novel reader B1: bookshelf + import + book detail, hosted by
@@ -692,6 +697,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Categories.ClearForLock();
         Accounting?.ClearForLock();
         Report?.ClearForLock();
+        AiChat?.ClearForLock();
     }
 
     private async Task OnBookLoginSucceededAsync()
@@ -853,6 +859,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             case BookUnlockIntentKind.OpenReport:
                 OpenReport(null);
                 break;
+            case BookUnlockIntentKind.OpenAiChat:
+                OpenAiChat();
+                break;
             case BookUnlockIntentKind.CopyEntry:
             case BookUnlockIntentKind.ShareEntry:
             case BookUnlockIntentKind.ExportEntry:
@@ -879,6 +888,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the local report window; the argument is the preset yyyy-MM or null.</summary>
     public event EventHandler<string?>? ReportRequested;
+
+    /// <summary>View should open the AI Q&A + organize window with the shell's AI view-model.</summary>
+    public event EventHandler? AiChatRequested;
 
     /// <summary>
     /// View should close the vault dialog and open the servers dialog
@@ -2097,6 +2109,29 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
         ReportRequested?.Invoke(this, presetMonth);
     }
+
+    [RelayCommand]
+    private void OpenAiChat()
+    {
+        if (AiChat is null)
+        {
+            return;
+        }
+
+        if (_encryptionSession is { HasEncryption: true, IsUnlocked: false })
+        {
+            // Locked = AI unavailable, memory cleared.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenAiChat, BookUnlockSource.DesktopShell));
+            return;
+        }
+
+        AiChatRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Source tap inside the AI window: open that entry in the editor.</summary>
+    public async Task OpenAiChatEntryAsync(Guid entryId) =>
+        await OpenEntryByIdAsync(entryId);
 
     /// <summary>大事记 tap inside the report window: open that entry in the editor.</summary>
     public async Task OpenReportEntryAsync(Guid entryId) =>

@@ -545,6 +545,8 @@
                       Command="{Binding OpenAccountingCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Report}"
                       Command="{Binding OpenReportCommand}" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.AiChat}"
+                      Command="{Binding OpenAiChatCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Servers}"
                       Command="{Binding OpenServersCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Reader}"

@@ -1,0 +1,283 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:ai="using:Shiguang.Core.Ai"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.AiChatView"
+             x:DataType="vm:AiChatViewModel">
+  <!-- AI 聊天问答 + 整理日记 (BYOK), shared by both shells: mobile
+       full-screen overlay （我页磁贴）, desktop independent window
+       （工具菜单）. Dark + amber, single scrolling column so 360px
+       phones and the desktop window share one layout. The vault
+       never appears here; L2 sends preview the exact payload. -->
+  <UserControl.Styles>
+    <Style Selector="Button.ai-chip">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,7" />
+    </Style>
+    <Style Selector="Button.ai-chip.selected">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.ai-primary">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgBackground}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,10,0,4" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <!-- Header -->
+    <Grid x:Name="HeaderRow" ColumnDefinitions="Auto,*" Margin="8,10,8,2">
+      <Button x:Name="BackButton" Background="Transparent"
+              Command="{Binding CloseCommand}" Padding="8,6">
+        <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
+              Width="20" Height="20" Stretch="Uniform"
+              Fill="{DynamicResource SgTextPrimary}" />
+      </Button>
+      <TextBlock Grid.Column="1" Text="{localize:Loc Ai.Title}"
+                 FontSize="17" FontWeight="SemiBold"
+                 VerticalAlignment="Center" Margin="4,0,0,0" />
+    </Grid>
+
+    <!-- Segments: 问答 / 整理日记 / AI 通道 -->
+    <StackPanel x:Name="TabRow" Grid.Row="1" Orientation="Horizontal"
+                Spacing="8" Margin="12,4,12,8">
+      <Button Classes="ai-chip" Classes.selected="{Binding IsChatTab}"
+              Content="{localize:Loc Ai.Tab.Chat}"
+              Command="{Binding ShowTabCommand}" CommandParameter="0" />
+      <Button Classes="ai-chip" Classes.selected="{Binding IsOrganizeTab}"
+              Content="{localize:Loc Ai.Tab.Organize}"
+              Command="{Binding ShowTabCommand}" CommandParameter="1" />
+      <Button Classes="ai-chip" Classes.selected="{Binding IsSettingsTab}"
+              Content="{localize:Loc Ai.Tab.Settings}"
+              Command="{Binding ShowTabCommand}" CommandParameter="2" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="2" Padding="12,0,12,12">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{localize:Loc Ai.Locked}" Classes="hint"
+                   IsVisible="{Binding IsLocked}" />
+        <TextBlock Text="{localize:Loc Ai.SetupHint}" Classes="hint"
+                   IsVisible="{Binding ShowSetupHint}" />
+        <TextBlock Text="{Binding StatusText}" Classes="hint"
+                   Foreground="{DynamicResource SgAccent}"
+                   IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <!-- ===== Chat ===== -->
+        <StackPanel IsVisible="{Binding IsChatTab}" Spacing="8">
+          <TextBlock Text="{localize:Loc Ai.ChatHint}" Classes="hint" />
+          <ItemsControl ItemsSource="{Binding Messages}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AiChatMessageViewModel">
+                <Border Background="{DynamicResource SgControlBackground}"
+                        CornerRadius="12" Padding="12,9" Margin="0,0,0,8">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
+                               FontSize="14" />
+                    <ItemsControl ItemsSource="{Binding Sources}"
+                                  IsVisible="{Binding HasSources}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="ai:AiSource">
+                          <Button Background="Transparent" Padding="0,2"
+                                  HorizontalAlignment="Left"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenSourceCommand}"
+                                  CommandParameter="{Binding}">
+                            <TextBlock FontSize="12.5"
+                                       Foreground="{DynamicResource SgAccent}">
+                              <Run Text="{Binding Date, StringFormat={}{0:yyyy-MM-dd}}" />
+                              <Run Text=" " />
+                              <Run Text="{Binding Title}" />
+                            </TextBlock>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- ===== Organize ===== -->
+        <StackPanel IsVisible="{Binding IsOrganizeTab}" Spacing="8">
+          <TextBlock Text="{localize:Loc Ai.OrganizeHint}" Classes="hint" />
+          <Button Classes="ai-primary" HorizontalAlignment="Left"
+                  Content="{localize:Loc Ai.OrganizeStart}"
+                  Command="{Binding OrganizeCommand}"
+                  IsEnabled="{Binding CanUseAi}" />
+          <ItemsControl ItemsSource="{Binding Suggestions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AiSuggestionCardViewModel">
+                <Border Background="{DynamicResource SgControlBackground}"
+                        CornerRadius="12" Padding="12,10" Margin="0,0,0,8">
+                  <StackPanel Spacing="5">
+                    <TextBlock FontSize="13" Foreground="{DynamicResource SgTextMuted}">
+                      <Run Text="{Binding DateText}" />
+                      <Run Text="  " />
+                      <Run Text="{Binding Title}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding TagsText}" FontSize="14"
+                               Foreground="{DynamicResource SgAccent}"
+                               IsVisible="{Binding HasTags}" />
+                    <TextBlock FontSize="13.5" IsVisible="{Binding HasCategory}">
+                      <Run Text="{localize:Loc Ai.SuggestionCategory}" />
+                      <Run Text="{Binding CategoryText}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding SummaryText}" FontSize="13.5"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding HasSummary}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8"
+                                IsVisible="{Binding IsPending}">
+                      <Button Classes="ai-primary"
+                              Content="{localize:Loc Ai.Approve}"
+                              Command="{Binding $parent[UserControl].DataContext.ApproveSuggestionCommand}"
+                              CommandParameter="{Binding}" />
+                      <Button Classes="ai-chip"
+                              Content="{localize:Loc Ai.Reject}"
+                              Command="{Binding $parent[UserControl].DataContext.RejectSuggestionCommand}"
+                              CommandParameter="{Binding}" />
+                    </StackPanel>
+                    <TextBlock Text="{localize:Loc Ai.Applied}" Classes="hint"
+                               IsVisible="{Binding IsApplied}" />
+                    <TextBlock Text="{localize:Loc Ai.Rejected}" Classes="hint"
+                               IsVisible="{Binding IsRejected}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- ===== Channel settings ===== -->
+        <StackPanel IsVisible="{Binding IsSettingsTab}" Spacing="6">
+          <TextBlock Text="{localize:Loc Ai.Disclosure}" Classes="hint" />
+          <TextBlock Text="{localize:Loc Ai.CustodyUnsupported}" Classes="hint"
+                     Foreground="{DynamicResource SgDanger}"
+                     IsVisible="{Binding !CustodySupported}" />
+          <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+            <TextBlock Text="{localize:Loc Ai.Enable}" FontSize="14"
+                       VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                          Command="{Binding ToggleEnabledCommand}"
+                          IsEnabled="{Binding CustodySupported}" />
+          </Grid>
+
+          <TextBlock Text="{localize:Loc Ai.BaseUrl}" Classes="section" />
+          <TextBox Text="{Binding BaseUrl}" PlaceholderText="https://api.example.com/v1"
+                   MinHeight="42" CornerRadius="10" />
+          <TextBlock Text="{localize:Loc Ai.Model}" Classes="section" />
+          <TextBox Text="{Binding Model}" PlaceholderText="model-name"
+                   MinHeight="42" CornerRadius="10" />
+          <TextBlock Text="{localize:Loc Ai.ApiKey}" Classes="section" />
+          <Grid>
+            <TextBox x:Name="ApiKeyBox" Text="{Binding ApiKey}"
+                     PasswordChar="●" RevealPassword="{Binding ShowApiKey}"
+                     PlaceholderText="{localize:Loc Ai.ApiKeyWatermark}"
+                     MinHeight="42" CornerRadius="10" Padding="12,0,52,0"
+                     VerticalContentAlignment="Center" />
+            <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Width="48" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="{localize:Loc Ai.ToggleApiKey}"
+                    Command="{Binding ToggleShowApiKeyCommand}">
+              <Grid Width="24" Height="24">
+                <Path Stretch="Uniform"
+                      Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                      Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                <Path Stretch="Uniform"
+                      Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                      Data="M4,4 L20,20"
+                      IsVisible="{Binding ShowApiKey}" />
+              </Grid>
+            </Button>
+          </Grid>
+          <TextBlock Text="{localize:Loc Ai.KeyCustodyHint}" Classes="hint" />
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+            <Button Classes="ai-primary" Content="{localize:Loc Ai.SaveChannel}"
+                    Command="{Binding SaveChannelCommand}"
+                    IsEnabled="{Binding CustodySupported}" />
+            <Button Classes="ai-chip" Content="{localize:Loc Ai.TestChannel}"
+                    Command="{Binding TestChannelCommand}"
+                    IsEnabled="{Binding IsConfigured}" />
+            <Button Classes="ai-chip" Content="{localize:Loc Ai.ClearChannel}"
+                    Command="{Binding ClearChannelCommand}"
+                    IsEnabled="{Binding IsConfigured}" />
+          </StackPanel>
+
+          <TextBlock Text="{localize:Loc Ai.PrivacyLevel}" Classes="section" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="ai-chip" Classes.selected="{Binding IsLevelL0}" Content="L0"
+                    Command="{Binding SetPrivacyLevelCommand}" CommandParameter="0" />
+            <Button Classes="ai-chip" Classes.selected="{Binding IsLevelL1}" Content="L1"
+                    Command="{Binding SetPrivacyLevelCommand}" CommandParameter="1" />
+            <Button Classes="ai-chip" Classes.selected="{Binding IsLevelL2}" Content="L2"
+                    Command="{Binding SetPrivacyLevelCommand}" CommandParameter="2" />
+          </StackPanel>
+          <TextBlock Text="{localize:Loc Ai.PrivacyHint}" Classes="hint" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Chat input row -->
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="12,0,12,12"
+          IsVisible="{Binding IsChatTab}">
+      <TextBox x:Name="QuestionBox" Text="{Binding Question}"
+               PlaceholderText="{localize:Loc Ai.QuestionWatermark}"
+               MinHeight="44" CornerRadius="10" AcceptsReturn="False"
+               IsEnabled="{Binding CanUseAi}" />
+      <Button Grid.Column="1" Classes="ai-primary" Margin="8,0,0,0"
+              Content="{localize:Loc Ai.Ask}"
+              Command="{Binding AskCommand}"
+              IsEnabled="{Binding CanUseAi}"
+              IsVisible="{Binding !IsBusy}" />
+      <Button Grid.Column="2" Classes="ai-chip" Margin="8,0,0,0"
+              Content="{localize:Loc Ai.Stop}"
+              Command="{Binding CancelSendCommand}"
+              IsVisible="{Binding IsBusy}" />
+    </Grid>
+
+    <!-- L2 send preview: exact payload, explicit confirmation -->
+    <Border Grid.Row="0" Grid.RowSpan="4"
+            Background="{DynamicResource SgBackground}"
+            IsVisible="{Binding IsPreviewVisible}" Padding="16">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <TextBlock Text="{localize:Loc Ai.PreviewTitle}" FontSize="16"
+                   FontWeight="SemiBold" />
+        <TextBlock Grid.Row="1" Text="{Binding PreviewMetaText}"
+                   Classes="hint" Margin="0,4,0,8" />
+        <Border Grid.Row="2" Background="{DynamicResource SgControlBackground}"
+                CornerRadius="12" Padding="12">
+          <ScrollViewer>
+            <TextBlock Text="{Binding PreviewText}" FontSize="13"
+                       TextWrapping="Wrap" />
+          </ScrollViewer>
+        </Border>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8"
+                    Margin="0,12,0,0">
+          <Button Classes="ai-primary" Content="{localize:Loc Ai.PreviewConfirm}"
+                  Command="{Binding ConfirmPreviewCommand}" />
+          <Button Classes="ai-chip" Content="{localize:Loc Ai.PreviewCancel}"
+                  Command="{Binding CancelPreviewCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>
