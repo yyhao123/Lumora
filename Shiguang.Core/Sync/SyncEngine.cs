@@ -264,9 +264,11 @@ public sealed partial class SyncEngine
                 // 25 spends and at round end / 429; a crash loses
                 // at most 24 spends of self-limit accounting,
                 // still far inside the server cap headroom.
-                if (++_spendsSinceWindowPersist >= 25)
+                // Spends now arrive concurrently (parallel pull);
+                // count atomically so the persist cadence holds.
+                if (Interlocked.Increment(ref _spendsSinceWindowPersist) >= 25
+                    && Interlocked.Exchange(ref _spendsSinceWindowPersist, 0) >= 25)
                 {
-                    _spendsSinceWindowPersist = 0;
                     _ = PersistRateWindowAsync(timestamps);
                 }
             };
@@ -1163,14 +1165,16 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
 
         // ---- pulls (verify, then raw-apply) ----
-        var pulled = 0;
-        // Small objects first so entries find their category/book,
-        // templates before the default pointer.
-        foreach (var descriptor in pulls.OrderBy(PullOrder))
-        {
-            await PullObjectAsync(descriptor, cancellationToken).ConfigureAwait(false);
-            pulled++;
-        }
+        // Downloads run concurrently in a bounded window (the
+        // request gate still caps in-flight HTTP at 3), applies
+        // stay serial in PullOrder: small objects first so
+        // entries find their category/book, templates before
+        // the default pointer. A serial pull made first sync on
+        // a new device wait one round trip per entry
+        // (2026-12-21 user report).
+        var pulled = await PullObjectsAsync(
+            pulls.OrderBy(PullOrder).ToList(), cancellationToken)
+            .ConfigureAwait(false);
 
         var tombstonesApplied = 0;
         // Tombstone applies wait until after the push phase so
@@ -1857,11 +1861,96 @@ public sealed partial class SyncEngine
         }
     }
 
-    private async Task PullObjectAsync(
+    /// <summary>Download window for pulls; the request gate caps HTTP below this.</summary>
+    private const int PullDownloadWindow = 4;
+
+    private sealed record DownloadedPull(
+        SyncObjectDescriptor Descriptor,
+        byte[]? VersionBytes,
+        Dictionary<string, byte[]> Blobs,
+        List<string> DownloadedBlobHashes);
+
+    /// <summary>
+    /// Bounded-concurrency pull pipeline: up to
+    /// <see cref="PullDownloadWindow"/> downloads in flight,
+    /// applies serial in the given (dependency) order, so at
+    /// most one window of payloads is held in memory. The
+    /// first failure cancels the rest of the window and stops
+    /// the round — 429 and integrity stops keep their
+    /// whole-round semantics, with at most a window of extra
+    /// requests spent instead of the whole library.
+    /// </summary>
+    private async Task<int> PullObjectsAsync(
+        List<SyncObjectDescriptor> ordered, CancellationToken cancellationToken)
+    {
+        using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var inFlight = new Queue<Task<DownloadedPull>>();
+        var next = 0;
+        var pulled = 0;
+
+        void FillWindow()
+        {
+            while (next < ordered.Count && inFlight.Count < PullDownloadWindow)
+            {
+                inFlight.Enqueue(DownloadPullAsync(ordered[next++], window.Token));
+            }
+        }
+
+        FillWindow();
+        while (inFlight.Count > 0)
+        {
+            DownloadedPull downloaded;
+            try
+            {
+                downloaded = await inFlight.Dequeue().ConfigureAwait(false);
+            }
+            catch
+            {
+                window.Cancel();
+                // Observe the rest of the window so no fault goes
+                // unobserved and no request outlives the round.
+                foreach (var pending in inFlight)
+                {
+                    try
+                    {
+                        await pending.ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // The first failure is the round's verdict.
+                    }
+                }
+
+                throw;
+            }
+
+            // Serial section: blob bookkeeping is a
+            // read-modify-write on SyncMeta and applies must
+            // land in dependency order.
+            foreach (var hash in downloaded.DownloadedBlobHashes)
+            {
+                await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
+            }
+
+            await _store.ApplyRemoteObjectAsync(
+                downloaded.Descriptor, downloaded.VersionBytes,
+                downloaded.Blobs, _session, cancellationToken)
+                .ConfigureAwait(false);
+            pulled++;
+            FillWindow();
+        }
+
+        return pulled;
+    }
+
+    private async Task<DownloadedPull> DownloadPullAsync(
         SyncObjectDescriptor descriptor, CancellationToken cancellationToken)
     {
         byte[]? versionBytes = null;
-        var blobs = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var blobs = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(
+            StringComparer.Ordinal);
+        var downloadedBlobHashes =
+            new System.Collections.Concurrent.ConcurrentBag<string>();
         if (descriptor.ObjectType is SyncObjectType.Entry or SyncObjectType.Template)
         {
             var id = Guid.Parse(descriptor.ObjectId);
@@ -1872,48 +1961,56 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
             versionBytes = downloaded.Content;
             var attachmentHashes = VerifyDownloadedPayload(descriptor, versionBytes);
-            foreach (var hash in attachmentHashes)
-            {
-                // Deduplicate network transfers, but each entry still needs
-                // the bytes at its own stored path.
-                var localBlob = await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
-                    .ConfigureAwait(false);
-                if (localBlob is not null)
+            await Parallel.ForEachAsync(
+                attachmentHashes,
+                new ParallelOptions
                 {
-                    blobs[hash] = localBlob;
-                    continue;
-                }
-
-                try
+                    MaxDegreeOfParallelism = PullDownloadWindow,
+                    CancellationToken = cancellationToken,
+                },
+                async (hash, token) =>
                 {
-                    var blob = await _client.GetAsync(
-                        SyncLayout.AttachmentPath(hash), cancellationToken)
+                    // Deduplicate network transfers, but each entry still needs
+                    // the bytes at its own stored path.
+                    var localBlob = await _store.ReadAttachmentBlobAsync(hash, token)
                         .ConfigureAwait(false);
-                    if (!string.Equals(SyncKeyDerivation.Sha256Hex(blob.Content), hash,
-                            StringComparison.Ordinal))
+                    if (localBlob is not null)
                     {
-                        throw new SyncIntegrityException(
-                            "Attachment blob hash mismatch; stopping sync.");
+                        blobs[hash] = localBlob;
+                        return;
                     }
 
-                    blobs[hash] = blob.Content;
-                    await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
-                }
-                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-                {
-                    // VerifyDownloadedPayload already excluded source-marked missing files.
-                    throw new SyncIntegrityException("WebDAV 上缺少笔记引用的附件，请恢复附件后重试。");
-                }
-            }
+                    try
+                    {
+                        var blob = await _client.GetAsync(
+                            SyncLayout.AttachmentPath(hash), token)
+                            .ConfigureAwait(false);
+                        if (!string.Equals(SyncKeyDerivation.Sha256Hex(blob.Content), hash,
+                                StringComparison.Ordinal))
+                        {
+                            throw new SyncIntegrityException(
+                                "Attachment blob hash mismatch; stopping sync.");
+                        }
+
+                        blobs[hash] = blob.Content;
+                        downloadedBlobHashes.Add(hash);
+                    }
+                    catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+                    {
+                        // VerifyDownloadedPayload already excluded source-marked missing files.
+                        throw new SyncIntegrityException("WebDAV 上缺少笔记引用的附件，请恢复附件后重试。");
+                    }
+                }).ConfigureAwait(false);
         }
         else
         {
             VerifySmallPayload(descriptor);
         }
 
-        await _store.ApplyRemoteObjectAsync(
-            descriptor, versionBytes, blobs, _session, cancellationToken)
-            .ConfigureAwait(false);
+        return new DownloadedPull(
+            descriptor, versionBytes,
+            new Dictionary<string, byte[]>(blobs, StringComparer.Ordinal),
+            downloadedBlobHashes.ToList());
     }
 
     /// <summary>

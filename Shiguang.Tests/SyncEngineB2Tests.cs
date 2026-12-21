@@ -916,6 +916,69 @@ public sealed class SyncEngineB2Tests
     }
 
     [Fact]
+    public async Task ConcurrentPull_ManyEntries_OverlapAndAllArrive()
+    {
+        var server = new FakeWebDavServer();
+        var (a, b) = await CreatePairAsync(server);
+        using var _a = a;
+        using var _b = b;
+
+        for (var i = 0; i < 12; i++)
+        {
+            await a.WriteEntryAsync($"题{i}", $"<p>{i}</p>");
+        }
+
+        await a.SyncAsync();
+        // Slow every entry download so overlap is observable;
+        // serial pull would cap MaxInFlightGets at 1.
+        server.BeforeGetAsync = async (path, token) =>
+        {
+            if (path.StartsWith(SyncLayout.EntriesDirectory + "/", StringComparison.Ordinal))
+            {
+                await Task.Delay(50, token);
+            }
+        };
+        var result = await b.SyncAsync();
+        Assert.Equal(SyncOutcome.Completed, result.Outcome);
+        Assert.Equal(12, (await b.Diary.ListAsync()).Count);
+        Assert.InRange(server.MaxInFlightGets, 3, 4);
+    }
+
+    [Fact]
+    public async Task ConcurrentPull_RateLimitedMidPull_StopsWholeRound()
+    {
+        var server = new FakeWebDavServer();
+        var (a, b) = await CreatePairAsync(server);
+        using var _a = a;
+        using var _b = b;
+
+        for (var i = 0; i < 12; i++)
+        {
+            await a.WriteEntryAsync($"题{i}", $"<p>{i}</p>");
+        }
+
+        await a.SyncAsync();
+        var entryGets = 0;
+        server.BeforeGetAsync = (path, _) =>
+        {
+            if (path.StartsWith(SyncLayout.EntriesDirectory + "/", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref entryGets);
+                throw new WebDavSyncException(
+                    WebDavErrorKind.TooManyRequests, "GET", 429);
+            }
+
+            return Task.CompletedTask;
+        };
+        var limited = await b.SyncAsync();
+        Assert.Equal(SyncOutcome.RateLimited, limited.Outcome);
+        // Whole round stops: only the download window spent
+        // entry requests, not all 12.
+        Assert.InRange(entryGets, 1, 4);
+        Assert.Empty(await b.Diary.ListAsync());
+    }
+
+    [Fact]
     public void DebouncePolicy_DoubleParameter()
     {
         // Retuned 2026-12-19: 5 s quiet / 30 s interval (was
