@@ -179,6 +179,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Calendar = calendar;
         EditorStatus = editorStatus;
         Settings = settings;
+        // Mobile settings page: edits apply instantly (mockup v2,
+        // no Save button); the desktop dialog keeps Save/Cancel.
+        Settings.InstantApply = true;
         AppLock = appLock;
         EntryInfo = entryInfo;
         Vault = vault;
@@ -560,7 +563,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     }
 
     /// <summary>Preset auto-save intervals (seconds) offered in the 我的 tab settings.</summary>
-    public IReadOnlyList<int> AutoSaveIntervalOptions { get; } = [5, 10, 15, 30, 60, 120];
+    public IReadOnlyList<int> AutoSaveIntervalOptions { get; } = [5, 10, 30, 60];
 
     /// <summary>Raised when the diary stream should scroll the group of a month into view (calendar jump / archive jump).</summary>
     public event EventHandler<DateOnly>? ScrollToMonthRequested;
@@ -1362,7 +1365,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 MobileProfilePage.Settings => Settings.TryHandleBack(),
                 MobileProfilePage.Book => DiaryEncryption?.TryHandleBack() ?? false,
                 MobileProfilePage.AppLock => AppLock.TryHandleBack(),
-                MobileProfilePage.About => About.TryHandleBack(),
+                // Factory reset lives at the About page foot now
+                // (settings is one screen, mockup v2), so its
+                // confirm state also gets first claim on back here.
+                MobileProfilePage.About => About.TryHandleBack() || Settings.TryHandleBack(),
                 MobileProfilePage.SyncInfo => SyncSettings?.TryHandleBack() ?? false,
                 MobileProfilePage.RecycleBin => RecycleBin.TryHandleBack(),
                 _ => false,

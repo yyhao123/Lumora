@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
@@ -19,6 +20,7 @@ namespace Shiguang.App.ViewModels;
 public sealed partial class SettingsViewModel : LocalizedViewModelBase
 {
     private readonly ISettingsService _settingsService;
+    private readonly ISecureClipboardService? _clipboard;
     private readonly Theming.AppThemeService? _themeService;
     private readonly Services.IFactoryResetService? _factoryReset;
     private readonly Action? _exitApplication;
@@ -48,7 +50,8 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         Theming.AppThemeService? themeService = null,
         Services.IFactoryResetService? factoryReset = null,
         Action? exitApplication = null,
-        Shiguang.Infrastructure.Options.StorageOptions? storage = null)
+        Shiguang.Infrastructure.Options.StorageOptions? storage = null,
+        ISecureClipboardService? clipboard = null)
         : base(localizer)
     {
         // Shown verbatim on the settings page (both shells) so the
@@ -58,6 +61,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         DataDirectory = (storage
             ?? Shiguang.Infrastructure.Options.StorageOptions.CreateDefault()).DataDirectory;
         _settingsService = settingsService;
+        _clipboard = clipboard;
         _themeService = themeService;
         _factoryReset = factoryReset;
         _exitApplication = exitApplication;
@@ -122,6 +126,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
                 return;
             }
 
+            OnPropertyChanged(nameof(ThemeSegments));
             if (!_applyingThemeSelection && _themeService is not null && _themeService.Choice != value.Choice)
             {
                 _ = _themeService.SetChoiceAsync(value.Choice);
@@ -139,7 +144,180 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "LXGW WenKai", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
 
-    public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 18, 20];
+    public IReadOnlyList<int> FontSizes { get; } = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+
+    /// <summary>
+    /// Mobile settings page (approved mockup v2, 2026-12-21): every
+    /// edit persists the moment it changes — there is no Save button
+    /// and no ready/saved status line. The desktop dialog keeps its
+    /// explicit Save/Cancel, so this stays off there.
+    /// </summary>
+    public bool InstantApply { get; set; }
+
+    private void PersistInstant<T>(string key, T value)
+    {
+        if (!InstantApply || !_isLoaded)
+        {
+            return;
+        }
+
+        _ = PersistInstantAsync(key, value);
+    }
+
+    private async Task PersistInstantAsync<T>(string key, T value)
+    {
+        try
+        {
+            await _settingsService.SetAsync(key, value);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SettingsViewModel.PersistInstant", ex);
+        }
+    }
+
+    partial void OnEditorFontFamilyChanged(string value)
+    {
+        OnPropertyChanged(nameof(EditorFontDisplayName));
+        OnPropertyChanged(nameof(EditorFontSubName));
+        PersistInstant(SettingKeys.EditorFontFamily, value);
+    }
+
+    partial void OnEditorFontSizeChanged(int value) =>
+        PersistInstant(SettingKeys.EditorFontSize, value);
+
+    partial void OnAutoSaveEnabledChanged(bool value) =>
+        PersistInstant(SettingKeys.AutoSaveEnabled, value);
+
+    partial void OnAutoSaveIntervalSecondsChanged(int value)
+    {
+        OnPropertyChanged(nameof(IntervalChips));
+        PersistInstant(SettingKeys.AutoSaveIntervalSeconds, Math.Clamp(value, 5, 300));
+    }
+
+    /// <summary>Font row's two-line value (mockup: 霞鹜文楷 / LXGW WenKai).</summary>
+    public string EditorFontDisplayName => EditorFontFamily switch
+    {
+        "LXGW WenKai" => Localizer.GetString("Settings.Font.WenKai"),
+        "Default" => Localizer.GetString("Settings.Font.SystemDefault"),
+        _ => EditorFontFamily,
+    };
+
+    public string EditorFontSubName =>
+        EditorFontDisplayName == EditorFontFamily ? string.Empty : EditorFontFamily;
+
+    [RelayCommand]
+    private void DecreaseFontSize() =>
+        EditorFontSize = Math.Max(12, EditorFontSize - 1);
+
+    [RelayCommand]
+    private void IncreaseFontSize() =>
+        EditorFontSize = Math.Min(22, EditorFontSize + 1);
+
+    /// <summary>Save-interval chips (mockup: 5 秒 / 10 秒 / 30 秒 / 1 分钟).</summary>
+    public IReadOnlyList<IntervalChipOption> IntervalChips =>
+        new[] { 5, 10, 30, 60 }
+            .Select(seconds => new IntervalChipOption(
+                seconds,
+                seconds >= 60
+                    ? Localizer.GetString("Settings.Interval.Minute")
+                    : string.Format(
+                        Localizer.GetString("Settings.Interval.Seconds"), seconds),
+                seconds == AutoSaveIntervalSeconds))
+            .ToList();
+
+    [RelayCommand]
+    private void SelectInterval(int seconds) => AutoSaveIntervalSeconds = seconds;
+
+    /// <summary>
+    /// Theme segments (mockup: 跟随系统 / 深色 / 浅色). Eye-care stays
+    /// a desktop-dialog choice; if it is the current choice no segment
+    /// highlights until the user picks one of the three.
+    /// </summary>
+    public IReadOnlyList<ThemeSegmentOption> ThemeSegments =>
+        new[]
+        {
+            Theming.AppThemeChoice.System,
+            Theming.AppThemeChoice.Dark,
+            Theming.AppThemeChoice.Light,
+        }
+        .Select(choice => new ThemeSegmentOption(
+            choice,
+            ThemeOptions.First(option => option.Choice == choice).Display,
+            SelectedThemeOption.Choice == choice))
+        .ToList();
+
+    [RelayCommand]
+    private void SelectTheme(Theming.AppThemeChoice choice) =>
+        SelectedThemeOption = ThemeOptions.First(option => option.Choice == choice);
+
+    // ---- Secondary sheets (font / language / reminder times) ----
+    // The mockup shows rows with › and time capsules; the pickers
+    // themselves were not drawn, so they open as in-page sheets over
+    // the one-screen settings page instead of new pages.
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFontSheetOpen))]
+    [NotifyPropertyChangedFor(nameof(IsLanguageSheetOpen))]
+    [NotifyPropertyChangedFor(nameof(IsWritingTimeSheetOpen))]
+    [NotifyPropertyChangedFor(nameof(IsOnThisDayTimeSheetOpen))]
+    [NotifyPropertyChangedFor(nameof(IsAnySheetOpen))]
+    private string _openSheet = string.Empty;
+
+    public bool IsFontSheetOpen => OpenSheet == "font";
+    public bool IsLanguageSheetOpen => OpenSheet == "language";
+    public bool IsWritingTimeSheetOpen => OpenSheet == "writing-time";
+    public bool IsOnThisDayTimeSheetOpen => OpenSheet == "on-this-day-time";
+    public bool IsAnySheetOpen => OpenSheet.Length > 0;
+
+    [RelayCommand]
+    private void OpenSheetNamed(string name) => OpenSheet = name;
+
+    [RelayCommand]
+    private void CloseSheet() => OpenSheet = string.Empty;
+
+    [RelayCommand]
+    private void SelectFontFamily(string family)
+    {
+        EditorFontFamily = family;
+        CloseSheet();
+    }
+
+    [RelayCommand]
+    private void SelectLanguage(LanguageOption option)
+    {
+        SelectedLanguageOption = option;
+        CloseSheet();
+    }
+
+    // ---- Data-directory copy (mockup: 复制 capsule, 已复制 feedback) ----
+
+    [ObservableProperty]
+    private bool _dataDirectoryCopied;
+
+    private int _copyVersion;
+
+    [RelayCommand]
+    private async Task CopyDataDirectoryAsync()
+    {
+        if (_clipboard is null)
+        {
+            return;
+        }
+
+        await _clipboard.CopyTextAsync(DataDirectory);
+        DataDirectoryCopied = true;
+        var version = ++_copyVersion;
+        _ = Task.Delay(1600).ContinueWith(
+            _ =>
+            {
+                if (_copyVersion == version)
+                {
+                    DataDirectoryCopied = false;
+                }
+            },
+            TaskScheduler.Default);
+    }
 
     /// <summary>Sync scope disclosure (bodies ciphertext; metadata/attachments plaintext; vault excluded).</summary>
     public string DiaryEncryptionSyncNotice => DiaryEncryptionCopy.SyncScopeNotice;
@@ -345,7 +523,18 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         _selectedThemeOption = ThemeOptions.First(option => option.Choice == choice);
         OnPropertyChanged(nameof(SelectedThemeOption));
         _applyingThemeSelection = false;
+        OnPropertyChanged(nameof(ThemeSegments));
+        OnPropertyChanged(nameof(IntervalChips));
+        OnPropertyChanged(nameof(EditorFontDisplayName));
+        OnPropertyChanged(nameof(EditorFontSubName));
 
         base.OnLanguageChanged();
     }
 }
+
+/// <summary>One save-interval chip on the mobile settings page.</summary>
+public sealed record IntervalChipOption(int Seconds, string Label, bool IsSelected);
+
+/// <summary>One theme segment on the mobile settings page.</summary>
+public sealed record ThemeSegmentOption(
+    Theming.AppThemeChoice Choice, string Display, bool IsSelected);

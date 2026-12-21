@@ -86,8 +86,11 @@ public sealed class MobileThemeEntryTests
     }
 
     [HostedFact]
-    public void SettingsPage_HasThemeComboBox_WithAllOptions()
+    public void SettingsPage_HasThemeSegments_SystemDarkLight()
     {
+        // Mockup v2 (2026-12-21): the settings page theme control is
+        // a three-segment 跟随系统/深色/浅色 switch; eye-care remains
+        // selectable on the profile 外观 page (test above).
         RunSync(() =>
         {
             var fixture = MobileShellFixture.Create();
@@ -98,18 +101,16 @@ public sealed class MobileThemeEntryTests
             PumpDispatcher(200);
             Assert.True(fixture.Shell.Profile.IsSettingsPage);
 
-            var combo = view.GetVisualDescendants().OfType<ComboBox>()
-                .SingleOrDefault(box => box.ItemsSource is IReadOnlyList<ThemeOption>);
-            Assert.NotNull(combo);
-            var options = (IReadOnlyList<ThemeOption>)combo.ItemsSource!;
-            Assert.Equal(4, options.Count);
-
-            combo.SelectedItem = options.First(option => option.Choice == AppThemeChoice.EyeCare);
-            PumpDispatcher(300);
-            Assert.Equal(AppThemeChoice.EyeCare, fixture.ThemeService.Choice);
+            var segments = fixture.Settings.ThemeSegments;
             Assert.Equal(
-                "EyeCare",
-                fixture.SettingsService.GetAsync(SettingKeys.AppTheme, "").GetAwaiter().GetResult());
+                [AppThemeChoice.System, AppThemeChoice.Dark, AppThemeChoice.Light],
+                segments.Select(segment => segment.Choice).ToArray());
+
+            fixture.Settings.SelectThemeCommand.Execute(AppThemeChoice.Light);
+            PumpDispatcher(300);
+            Assert.Equal(AppThemeChoice.Light, fixture.ThemeService.Choice);
+            Assert.True(fixture.Settings.ThemeSegments
+                .Single(segment => segment.Choice == AppThemeChoice.Light).IsSelected);
 
             window.Close();
         });

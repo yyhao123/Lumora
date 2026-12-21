@@ -4399,4 +4399,49 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Window.AiChat" xml:space="preserve">
     <value>时光 AI 问答与整理</value>
   </data>
+  <data name="Settings.Group.Editor" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="Settings.Group.Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Settings.Group.Data" xml:space="preserve">
+    <value>数据</value>
+  </data>
+  <data name="Settings.InstantApply" xml:space="preserve">
+    <value>修改即时生效</value>
+  </data>
+  <data name="Settings.Copy" xml:space="preserve">
+    <value>复制</value>
+  </data>
+  <data name="Settings.Copied" xml:space="preserve">
+    <value>已复制</value>
+  </data>
+  <data name="Settings.Font.WenKai" xml:space="preserve">
+    <value>霞鹜文楷</value>
+  </data>
+  <data name="Settings.Font.SystemDefault" xml:space="preserve">
+    <value>系统默认</value>
+  </data>
+  <data name="Settings.Interval.Seconds" xml:space="preserve">
+    <value>{0} 秒</value>
+  </data>
+  <data name="Settings.Interval.Minute" xml:space="preserve">
+    <value>1 分钟</value>
+  </data>
+  <data name="Settings.DataDirectory.HintShort" xml:space="preserve">
+    <value>卸载应用会删除此目录，请靠同步或备份保留数据</value>
+  </data>
+  <data name="Mobile.Settings.WritingHintShort" xml:space="preserve">
+    <value>没写才提醒，已写不打扰</value>
+  </data>
+  <data name="Mobile.Settings.OnThisDayHintShort" xml:space="preserve">
+    <value>早晨推送往年同日的日记</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="Mobile.Settings.IntervalShort" xml:space="preserve">
+    <value>保存间隔</value>
+  </data>
 </root>
