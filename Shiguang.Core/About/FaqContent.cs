@@ -22,5 +22,6 @@ public static class FaqContent
         ("About.Faq.Restore.Question", "About.Faq.Restore.Answer"),
         ("About.Faq.SshSecrets.Question", "About.Faq.SshSecrets.Answer"),
         ("About.Faq.AuthRejected.Question", "About.Faq.AuthRejected.Answer"),
+        ("About.Faq.UpdateCheck.Question", "About.Faq.UpdateCheck.Answer"),
     ];
 }

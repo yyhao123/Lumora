@@ -1900,7 +1900,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>本地优先。你的日记、设置与保险库数据都保存在这台设备的应用数据目录中，时光没有服务器端存储，不经手你的内容。</value>
   </data>
   <data name="About.Privacy.NoAccount" xml:space="preserve">
-    <value>无账号、不收集。当前版本没有账号体系，不收集使用统计，不包含行为分析组件，你的使用过程不会被上报到任何地方。</value>
+    <value>无账号。当前版本没有账号体系，不包含行为分析组件，你的使用过程不会被上报。唯一的对外请求是下面说的每日检查更新，只带平台和版本号，可关。</value>
   </data>
   <data name="About.Privacy.Vault" xml:space="preserve">
     <value>保险库的加密方式。主密码经 Argon2id 算法派生密钥，保险库条目以 AES-256-GCM 加密存储。主密码不以任何形式离开这台设备，我们无法读取、也无法替你找回。</value>
@@ -1910,6 +1910,24 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
     <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签名、附件原文件等为明文，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
+  </data>
+  <data name="About.UpdateCheck" xml:space="preserve">
+    <value>自动检查更新</value>
+  </data>
+  <data name="About.UpdateCheck.Hint" xml:space="preserve">
+    <value>每天检查一次新版本，服务器只统计版本和次数，不记录设备和日记内容。关掉后不再发出任何请求。</value>
+  </data>
+  <data name="About.UpdateCheck.Available" xml:space="preserve">
+    <value>有新版本 v{0}，点此下载</value>
+  </data>
+  <data name="About.Privacy.UpdateCheck" xml:space="preserve">
+    <value>检查更新。时光每天最多检查一次新版本，请求只带平台和当前版本号，服务器只按日期、平台、版本统计检查次数，不记录设备、不记录账号，更不包含任何日记内容。这个计数只是让我们知道大概有多少设备在使用。关于页有开关，关掉后零请求。</value>
+  </data>
+  <data name="About.Faq.UpdateCheck.Question" xml:space="preserve">
+    <value>检查更新会上传我的数据吗？</value>
+  </data>
+  <data name="About.Faq.UpdateCheck.Answer" xml:space="preserve">
+    <value>不会。每天最多检查一次，请求只带平台和当前版本号；服务器只按日期、平台、版本统计检查次数，不记录设备、不记录账号，更不包含任何日记内容。不想发这个请求，在关于页关掉「自动检查更新」即可，关掉后零请求。</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>尚未创建保险库 · 凭据加密保存</value>

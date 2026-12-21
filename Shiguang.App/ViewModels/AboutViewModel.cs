@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.Core.About;
 using Shiguang.Core.Platform;
+using Shiguang.Core.Services;
+using Shiguang.Core.Updates;
 
 namespace Shiguang.App.ViewModels;
 
@@ -33,6 +35,9 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
     private readonly IAppVersionService _versionService;
     private readonly IExternalLinkService _linkService;
     private readonly ISecureClipboardService _clipboardService;
+    private readonly ISettingsService? _settings;
+    private readonly IUpdateCheckService? _updateCheck;
+    private bool _updateCheckLoaded;
     private string _messageTitleKey = string.Empty;
     private string _messageTextKey = string.Empty;
 
@@ -56,13 +61,18 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
         IAppVersionService versionService,
         IExternalLinkService linkService,
         ISecureClipboardService clipboardService,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        ISettingsService? settings = null,
+        IUpdateCheckService? updateCheck = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _versionService = versionService;
         _linkService = linkService;
         _clipboardService = clipboardService;
+        _settings = settings;
+        _updateCheck = updateCheck;
         FaqItems = new ObservableCollection<FaqItemViewModel>();
+        _ = LoadUpdateCheckAsync();
         ReloadFaq();
     }
 
@@ -73,6 +83,79 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
 
     /// <summary>Runtime-read version, formatted for the identity block ("v1.0.0").</summary>
     public string VersionText => $"v{_versionService.DisplayVersion}";
+
+    // ---- Daily update check (switch + quiet new-version row) ----
+    // Lives on the About page next to the version it checks; the
+    // mobile settings page is a one-screen approved layout and
+    // gains no extra row. Off = zero requests, disclosed inline.
+
+    [ObservableProperty]
+    private bool _updateCheckEnabled = SettingKeys.DefaultUpdateCheckEnabled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate))]
+    [NotifyPropertyChangedFor(nameof(UpdateAvailableText))]
+    private string _updateAvailableVersion = string.Empty;
+
+    private string _updateDownloadUrl = string.Empty;
+
+    public bool HasUpdate => UpdateAvailableVersion.Length > 0;
+
+    public string UpdateAvailableText => HasUpdate
+        ? Localizer.GetFormatString("About.UpdateCheck.Available", UpdateAvailableVersion)
+        : string.Empty;
+
+    partial void OnUpdateCheckEnabledChanged(bool value)
+    {
+        if (!_updateCheckLoaded || _settings is null)
+        {
+            return;
+        }
+
+        _ = _settings.SetAsync(SettingKeys.UpdateCheckEnabled, value);
+        if (!value)
+        {
+            UpdateAvailableVersion = string.Empty;
+            _updateDownloadUrl = string.Empty;
+        }
+    }
+
+    private async Task LoadUpdateCheckAsync()
+    {
+        try
+        {
+            if (_settings is not null)
+            {
+                UpdateCheckEnabled = await _settings.GetAsync(
+                    SettingKeys.UpdateCheckEnabled, SettingKeys.DefaultUpdateCheckEnabled);
+            }
+
+            _updateCheckLoaded = true;
+            if (_updateCheck is not null && UpdateCheckEnabled)
+            {
+                var update = await _updateCheck.GetCachedUpdateAsync();
+                if (update is not null)
+                {
+                    _updateDownloadUrl = update.DownloadUrl;
+                    UpdateAvailableVersion = update.Version;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.CrashLog.WriteCrash("AboutViewModel.LoadUpdateCheck", ex);
+            _updateCheckLoaded = true;
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenUpdateDownloadAsync()
+    {
+        if (_updateDownloadUrl.Length > 0)
+        {
+            await _linkService.OpenUrlAsync(_updateDownloadUrl);
+        }
+    }
 
     public string CopyrightText => AboutLinks.CopyrightLine;
 
@@ -147,6 +230,7 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
 
     protected override void OnLanguageChanged()
     {
+        OnPropertyChanged(nameof(UpdateAvailableText));
         ReloadFaq();
         base.OnLanguageChanged();
     }
