@@ -443,16 +443,38 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                 var applyWatch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
+                    // Conversion off the UI thread: a cache-miss
+                    // thumbnail generation (decode + scale + encode)
+                    // blocked the UI for hundreds of ms inside the
+                    // apply, freezing the open animation (slow-open,
+                    // 2026-12-20). The pane stays hidden behind the
+                    // generation gate until the apply lands, so the
+                    // wait shows the previous surface, never a stale
+                    // document. If the entry changed under us, drop
+                    // this apply and re-owe one for the new document.
                     var convertWatch = System.Diagnostics.Stopwatch.StartNew();
-                    var source = viewModel.DisplayMarkdownSource;
-                    var convertMs = convertWatch.ElapsedMilliseconds;
-                    if (OperatingSystem.IsWindows())
+                    var (source, payload) = await Task.Run(() =>
                     {
-                        // Recover pasted Mermaid in the editor without dirtying the saved entry.
-                        source = MarkdownMermaidRecovery.RecoverNestedFlowcharts(source);
-                    }
+                        var display = viewModel.DisplayMarkdownSource;
+                        if (OperatingSystem.IsWindows())
+                        {
+                            // Recover pasted Mermaid in the editor without dirtying the saved entry.
+                            display = MarkdownMermaidRecovery.RecoverNestedFlowcharts(display);
+                        }
 
-                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
+                        return (display,
+                            Convert.ToBase64String(Encoding.UTF8.GetBytes(display)));
+                    });
+                    var convertMs = convertWatch.ElapsedMilliseconds;
+                    if (viewModel.DocumentGeneration != generation
+                        || SourceHash(viewModel.MarkdownSource) != sourceHash)
+                    {
+                        CrashLog.Step(
+                            $"vditor-apply: superseded generation={generation} " +
+                            $"current={viewModel.DocumentGeneration} convertMs={convertMs}");
+                        _gate.RequestDocumentApply();
+                        return;
+                    }
                     // Shape-only diagnostic (lengths/counts, never
                     // content): distinguishes an unresolved
                     // attachment reference from a data-URI document

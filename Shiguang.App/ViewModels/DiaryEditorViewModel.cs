@@ -1244,7 +1244,11 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         // full-size WebView decode made image entries crawl. The
         // pull path maps the thumbnail back to RelativePath, so
         // the saved body still references the original file.
-        var displaySource = _documentService.ToDisplayImageDataUri(result.RelativePath) ?? dataUrl;
+        // Thumbnail generation (decode + scale + encode) off the
+        // UI thread; it also warms the disk cache so the next open
+        // of this entry is a cache hit.
+        var displaySource = await Task.Run(
+            () => _documentService.ToDisplayImageDataUri(result.RelativePath)) ?? dataUrl;
         return new EditorImageInsertResult(displaySource, result.RelativePath, result.FileName);
     }
 

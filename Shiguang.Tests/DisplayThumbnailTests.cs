@@ -7,7 +7,7 @@ namespace Shiguang.Tests;
 /// <summary>
 /// Display thumbnails (2026-12-20): a 1-2 MB phone photo inlined
 /// whole as base64 took 6-7 s to open on device. Display now uses
-/// a width-&lt;=1080 thumbnail; the stored reference and the
+/// a width-&lt;=720 JPEG thumbnail; the stored reference and the
 /// original file are untouched, and the save pull must map the
 /// thumbnail bytes back to the original reference — never persist
 /// the thumbnail into the body.
@@ -28,8 +28,8 @@ public sealed class DisplayThumbnailTests
         Assert.True(display.Length < originalBytes.Length,
             $"display {display.Length} chars vs original {originalBytes.Length} bytes");
         var thumb = DecodeDataUri(display);
-        Assert.True(thumb.Width <= 1080, $"thumb width {thumb.Width}");
-        Assert.Equal(810, thumb.Height);
+        Assert.Equal(720, thumb.Width);
+        Assert.Equal(540, thumb.Height);
 
         // Save pull: exact original reference back, no base64,
         // no thumbnail bytes in the body.
@@ -64,8 +64,8 @@ public sealed class DisplayThumbnailTests
 
         var display = service.ToDisplayMarkdown($"![image]({stored})");
         var thumb = DecodeDataUri(display);
-        Assert.Equal(1080, thumb.Width);
-        Assert.Equal(2160, thumb.Height);
+        Assert.Equal(720, thumb.Width);
+        Assert.Equal(1440, thumb.Height);
         Assert.Equal($"![image]({stored})", service.FromDisplayMarkdown(display));
     }
 
@@ -104,7 +104,7 @@ public sealed class DisplayThumbnailTests
 
         var display = service.ToDisplayMarkdown($"![image]({stored})");
         Assert.Contains("data:image/png;base64,", display);
-        Assert.True(DecodeDataUri(display).Width <= 1080);
+        Assert.True(DecodeDataUri(display).Width <= 720);
         Assert.Equal($"![image]({stored})", service.FromDisplayMarkdown(display));
     }
 
@@ -120,6 +120,80 @@ public sealed class DisplayThumbnailTests
             $"![image]({stored})",
             service.FromDisplayMarkdown($"![image]({dataUri})"));
         Assert.Null(service.ToDisplayImageDataUri("attachments/nope/missing.jpg"));
+    }
+
+    [Fact]
+    public void JpegBytesStoredUnderPngName_ThumbnailIsJpegNotPng()
+    {
+        // The 1.0.71 still-slow root cause: SaveImageAsync stores
+        // every inserted image as .png whatever its bytes, and the
+        // old alpha check (decoded AlphaType, which echoes the
+        // requested Premul) encoded the photo thumbnail as PNG —
+        // ~1.5 MB for a 2.5 MB photo, seconds of Lute parse on
+        // open. Format must come from the codec/pixels.
+        var jpeg = MakeNoisyJpeg(4000, 3000);
+        var (service, stored, _, _) = SetupPhoto(
+            jpeg, "20261220_120000_0123456789abcdef0123456789abcdef.png");
+        var body = $"正文\n\n![image]({stored})";
+
+        var display = service.ToDisplayMarkdown(body);
+
+        Assert.Contains("![image](data:image/jpeg;base64,", display);
+        Assert.True(display.Length < jpeg.Length / 4,
+            $"display {display.Length} chars vs original {jpeg.Length} bytes");
+        Assert.Equal(720, DecodeDataUri(display).Width);
+        Assert.Equal(body, service.FromDisplayMarkdown(display));
+    }
+
+    [Fact]
+    public void LargeOpaquePng_ThumbnailIsJpeg()
+    {
+        // Opaque PNG (screenshot-class): real pixels decide, so
+        // this becomes a JPEG thumb instead of a heavy PNG one.
+        using var bitmap = new SKBitmap(new SKImageInfo(
+            2400, 1600, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        var pixels = new byte[2400 * 1600 * 4];
+        new Random(11).NextBytes(pixels);
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 255;
+        }
+
+        System.Runtime.InteropServices.Marshal.Copy(
+            pixels, 0, bitmap.GetPixels(), pixels.Length);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        var png = encoded.ToArray();
+        var (service, stored, _, _) = SetupPhoto(png, "opaque_deadbeef.png");
+
+        var display = service.ToDisplayMarkdown($"![image]({stored})");
+
+        Assert.Contains("data:image/jpeg;base64,", display);
+        Assert.Equal(
+            $"![image]({stored})", service.FromDisplayMarkdown(display));
+    }
+
+    [Fact]
+    public void ThumbnailCache_IgnoresMtimeChurn()
+    {
+        // Sync landing / file copies can move mtime without
+        // changing bytes; the cache key is spec+path+length, so a
+        // fresh process still cache-hits instead of regenerating.
+        var (service, stored, originalPath, _) = SetupLargePhoto();
+        var body = $"![image]({stored})";
+        _ = service.ToDisplayMarkdown(body);
+        File.SetLastWriteTimeUtc(originalPath, DateTime.UtcNow.AddHours(3));
+
+        var lines = new List<string>();
+        var restarted = new EditorDocumentService(
+            new StorageOptions(LastDatabasePath!))
+        {
+            DiagnosticSink = lines.Add,
+        };
+        var display = restarted.ToDisplayMarkdown(body);
+
+        Assert.Contains(lines, line => line.Contains("attach-thumb: cacheHit=1"));
+        Assert.Equal(body, restarted.FromDisplayMarkdown(display));
     }
 
     private static string? LastDatabasePath;
