@@ -53,6 +53,24 @@ public sealed class RememberedUnlockHardeningTests
         /// <summary>Wrap reports transient failure (self-heal failure shape).</summary>
         public bool FailWrap { get; set; }
 
+        /// <summary>Next N unwraps fail transiently, then unwrap normally.</summary>
+        public int FailUnwrapTimes { get; set; }
+
+        /// <summary>Next N state-file reads throw IOException, then read normally.</summary>
+        public int FailStateReadTimes { get; set; }
+
+        protected override Task<byte[]> ReadStateFileBytesAsync(
+            CancellationToken cancellationToken)
+        {
+            if (FailStateReadTimes > 0)
+            {
+                FailStateReadTimes--;
+                throw new IOException("fake transient state-read failure");
+            }
+
+            return base.ReadStateFileBytesAsync(cancellationToken);
+        }
+
         public int WrapCount { get; private set; }
 
         public int DeleteKeyCount { get; private set; }
@@ -103,6 +121,15 @@ public sealed class RememberedUnlockHardeningTests
             Guid bookId, int keyVersion, ReadOnlyMemory<byte> wrapped,
             CancellationToken cancellationToken)
         {
+            if (FailUnwrapTimes > 0)
+            {
+                FailUnwrapTimes--;
+                return Task.FromResult((
+                    DiaryKeyUnwrapOutcome.PlatformFailure,
+                    (byte[]?)null,
+                    (string?)"FakeTransientUnwrap"));
+            }
+
             if (ForcedUnwrapExceptionTypeName is { } forced)
             {
                 return Task.FromResult((
@@ -299,6 +326,151 @@ public sealed class RememberedUnlockHardeningTests
         Assert.Equal(DiaryUnlockResult.Success, await fresh.UnlockAsync(DiaryPassword));
         Assert.Equal(wraps, fixture.Custody.WrapCount); // no rebuild behind the manual lock
         Assert.DoesNotContain(fixture.Log, line => line.Contains("self-heal triggered"));
+    }
+
+    // ---- Transient retry: occasional cold-start failure classes ----
+    // Windows report 2026-12-20: remembered unlock occasionally
+    // bounced to the password page ("记住解锁暂时不可用") despite
+    // a healthy wrapped key. The classes that could do that
+    // without touching custody — book-id resolution reading a
+    // momentarily locked database, state-file IO, platform
+    // unwrap/key-file IO — now retry briefly before giving up,
+    // and a final failure always leaves a log line plus a
+    // self-heal mark instead of a silent branch.
+
+    private static DiaryEncryptionSession SessionWithBookIdProvider(
+        Fixture fixture,
+        Func<CancellationToken, Task<Guid>> provider) =>
+        new(fixture.Repository, fixture.Custody, provider)
+        {
+            RememberedDiagnosticSink = fixture.Log.Add,
+        };
+
+    [Fact]
+    public async Task BookIdResolve_TransientFailures_Retried_ColdStartEnters()
+    {
+        var fixture = await CreateFixtureAsync();
+        var calls = 0;
+        var fresh = SessionWithBookIdProvider(fixture, cancellationToken =>
+        {
+            calls++;
+            return calls < 3
+                ? Task.FromException<Guid>(new IOException("database busy"))
+                : Task.FromResult(fixture.BookId);
+        });
+        await fresh.InitializeAsync();
+        fixture.Log.Clear();
+
+        Assert.Equal(
+            DiaryRememberedUnlockResult.Success,
+            await fresh.TryColdStartRememberedUnlockAsync());
+        Assert.True(fresh.IsUnlocked);
+        Assert.Equal(3, calls);
+        Assert.Contains(
+            fixture.Log,
+            line => line.Contains("book-id resolve attempt=1")
+                && line.Contains("System.IO.IOException"));
+        Assert.Contains(
+            fixture.Log, line => line.Contains("book-id resolve attempt=2"));
+    }
+
+    [Fact]
+    public async Task BookIdResolve_KeepsFailing_TransientLogged_SelfHealOnPasswordEntry()
+    {
+        var fixture = await CreateFixtureAsync();
+        var failing = true;
+        var fresh = SessionWithBookIdProvider(fixture, cancellationToken =>
+            failing
+                ? Task.FromException<Guid>(new IOException("database busy"))
+                : Task.FromResult(fixture.BookId));
+        await fresh.InitializeAsync();
+        fixture.Log.Clear();
+
+        Assert.Equal(
+            DiaryRememberedUnlockResult.TransientFailure,
+            await fresh.TryColdStartRememberedUnlockAsync());
+        Assert.False(fresh.IsUnlocked);
+        Assert.True(File.Exists(fixture.StateFilePath));
+        Assert.True(fresh.RememberedUnlockTemporarilyUnavailable);
+        Assert.Contains(
+            fixture.Log,
+            line => line.Contains("retrieve result=TransientFailure")
+                && line.Contains("BookIdUnavailable"));
+        Assert.DoesNotContain(fixture.Log, line => line.Contains("clear reason="));
+
+        // The database frees up; the password entry self-heals
+        // custody instead of leaving the next cold start to hit
+        // the same branch.
+        failing = false;
+        var wraps = fixture.Custody.WrapCount;
+        Assert.Equal(DiaryUnlockResult.Success, await fresh.UnlockAsync(DiaryPassword));
+        Assert.True(fixture.Custody.WrapCount > wraps);
+        Assert.Contains(fixture.Log, line => line.Contains("self-heal result=Stored"));
+    }
+
+    [Fact]
+    public async Task StateFileIo_TransientFailures_Retried_ColdStartEnters()
+    {
+        var fixture = await CreateFixtureAsync();
+        fixture.Custody.FailStateReadTimes = 2;
+        var fresh = FreshSession(fixture);
+        fixture.Log.Clear();
+
+        await fresh.InitializeAsync();
+        Assert.Equal(
+            DiaryRememberedUnlockResult.Success,
+            await fresh.TryColdStartRememberedUnlockAsync());
+        Assert.True(fresh.IsUnlocked);
+        Assert.Contains(
+            fixture.Log,
+            line => line.Contains("state-read kind=IoFailure attempt=1"));
+        Assert.Contains(
+            fixture.Log,
+            line => line.Contains("state-read kind=IoFailure attempt=2"));
+    }
+
+    [Fact]
+    public async Task StateFileIo_KeepsFailing_TransientRetained_SelfHealOnPasswordEntry()
+    {
+        var fixture = await CreateFixtureAsync();
+        fixture.Custody.FailStateReadTimes = int.MaxValue;
+        var fresh = FreshSession(fixture);
+        await fresh.InitializeAsync();
+        fixture.Log.Clear();
+
+        Assert.Equal(
+            DiaryRememberedUnlockResult.TransientFailure,
+            await fresh.TryColdStartRememberedUnlockAsync());
+        Assert.True(File.Exists(fixture.StateFilePath));
+        Assert.True(fresh.RememberedUnlockTemporarilyUnavailable);
+        Assert.DoesNotContain(fixture.Log, line => line.Contains("clear reason="));
+
+        fixture.Custody.FailStateReadTimes = 0;
+        var wraps = fixture.Custody.WrapCount;
+        Assert.Equal(DiaryUnlockResult.Success, await fresh.UnlockAsync(DiaryPassword));
+        Assert.True(fixture.Custody.WrapCount > wraps);
+        Assert.Contains(fixture.Log, line => line.Contains("self-heal result=Stored"));
+    }
+
+    [Fact]
+    public async Task Unwrap_TransientFailures_Retried_ColdStartEnters()
+    {
+        var fixture = await CreateFixtureAsync();
+        fixture.Custody.FailUnwrapTimes = 2;
+        var fresh = FreshSession(fixture);
+        await fresh.InitializeAsync();
+        fixture.Log.Clear();
+
+        Assert.Equal(
+            DiaryRememberedUnlockResult.Success,
+            await fresh.TryColdStartRememberedUnlockAsync());
+        Assert.True(fresh.IsUnlocked);
+        Assert.Contains(
+            fixture.Log, line => line.Contains("retrieve retry attempt=1"));
+        Assert.Contains(
+            fixture.Log, line => line.Contains("retrieve retry attempt=2"));
+        Assert.Contains(
+            fixture.Log, line => line.Contains("retrieve result=Retrieved"));
     }
 
     // ---- H1: locally provable evidence still clears ----------------
