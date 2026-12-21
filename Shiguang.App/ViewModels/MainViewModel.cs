@@ -349,10 +349,23 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         {
             if (args.PropertyName == nameof(DiaryListViewModel.SelectedEntry))
             {
+                // Only a real switch (different Id) ends the
+                // editing session. Autosave refreshes the list
+                // row by replacing SelectedEntry with a fresh
+                // instance of the SAME entry
+                // (UpdateEntryInPlaceAsync suppresses
+                // EntrySelected but not PropertyChanged);
+                // treating that as a switch ended the session
+                // on every autosave and fired an EditorExit
+                // round mid-writing — the desktop kept syncing
+                // in real time despite the edit-silent rule
+                // (2026-12-20 user report).
+                var selectedId = DiaryList.SelectedEntry?.Id;
+                var switched = selectedId != _lastSelectedEntryId;
+                _lastSelectedEntryId = selectedId;
                 SyncEntrySelection();
-                // Switching entries ends the editing session:
-                // the previous entry's edits sync now.
-                if (_syncCoordinator is not null
+                if (switched
+                    && _syncCoordinator is not null
                     && _syncCoordinator.IsEditingSession)
                 {
                     _ = _syncCoordinator.NotifyEditorExitedAsync();
@@ -535,6 +548,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private readonly Services.SyncCoordinator? _syncCoordinator;
     private readonly Services.UnifiedSyncCoordinator? _unifiedSync;
+
+    /// <summary>
+    /// Id of the last SelectedEntry seen by the shell, so a
+    /// same-entry instance refresh (autosave) is not mistaken
+    /// for switching entries (see the DiaryList handler).
+    /// </summary>
+    private Guid? _lastSelectedEntryId;
 
     /// <summary>Title-bar WebDAV capsule line: live coordinator state.</summary>
     public string SyncCapsuleText => _syncCoordinator switch
