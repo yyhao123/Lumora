@@ -22,7 +22,8 @@
     VditorReady: 'vditor-ready',
     VditorContentChanged: 'vditor-content-changed',
     VditorSelectionChanged: 'vditor-selection-changed',
-    VditorAttachmentOpen: 'vditor-attachment-open'
+    VditorAttachmentOpen: 'vditor-attachment-open',
+    VditorDiagnostic: 'vditor-diagnostic'
   };
 
   function postMessage(message) {
@@ -130,9 +131,6 @@
     surface.addEventListener('mouseup', reportTableSelection);
     surface.addEventListener('click', reportTableSelection);
     document.addEventListener('selectionchange', () => {
-      if (restoringSelection) {
-        return;
-      }
       const selection = window.getSelection();
       if (selection && selection.anchorNode && surface.contains(selection.anchorNode)) {
         reportTableSelection();
@@ -140,35 +138,43 @@
     });
   }
 
-  // Long-press paste/selection menu (Android): the platform
-  // shows its paste popup (collapsed caret) or copy/select-all
-  // popup (word selection) on a long press, but the gesture's
-  // tail raced it away — the finger-lift synthesises
-  // mousedown/mouseup/click in the page, Vditor's click handler
-  // schedules its block-popover rebuild 200 ms out
-  // (hlToolbarTimeoutId), and the popover DOM rebuild plus the
-  // synthetic click's caret placement collapse the selection the
-  // native popup is anchored to, so the menu flashed and vanished
-  // before it could be tapped (device reports 2026-12-21; the
-  // first guard fixed paste but not copy/select-all).
+  // Long-press paste/selection menu (Android), guard v3.
   //
-  // Why selection still flashed: a word-selection long press in
-  // a contenteditable does not reliably dispatch contextmenu
-  // (Android starts its selection ActionMode instead), and the
-  // finger usually drifts >10 px while the handles settle, so
-  // neither arming path of the first guard fired and the lift
-  // click collapsed the selection. Guard v2 arms on every
-  // signal a native menu may be up: contextmenu (never
-  // preventDefault — that would suppress the menu itself), any
-  // >=400 ms touch ending (moved or not), and a touch-driven
-  // non-collapsed selectionchange. While armed it keeps
-  // cancelling Vditor's pending popover rebuild (the click may
-  // schedule it after arming), hides the popover, swallows the
-  // synthetic mouse/click tail in the capture phase, and — if
-  // the selection still collapses within 700 ms with no new
-  // touch (the user did not tap away) — restores the snapshot
-  // range so the native popup keeps its anchor. A plain tap
-  // never arms: it is short, collapsed and contextmenu-free.
+  // Device history (2026-12-21): v1 swallowed the synthetic
+  // mousedown/mouseup/click tail after a long press and fixed
+  // the paste popup (collapsed caret), but copy/select-all
+  // still flashed. v2 also armed on touch-driven
+  // selectionchange and programmatically restored a collapsed
+  // selection — the result on device was a highlighted word
+  // with NO copy button and NO selection handles.
+  //
+  // Root cause of the v2 regression: Chromium's Android
+  // selection UI (floating ActionMode toolbar + handles) is
+  // activated by the native gesture sequence completing, and
+  // a selection created/restored from JS is only a highlight —
+  // it never gets handles or a toolbar. Swallowing the
+  // gesture tail (preventDefault on mousedown/mouseup/click)
+  // in the selection case therefore suppresses the very
+  // activation the menu needs, and restoring the range from
+  // JS cannot bring it back. The paste case is the opposite:
+  // the popup is already up when contextmenu fires, so
+  // swallowing the tail only stops Vditor's click handling
+  // from racing it away (v1, device-proven).
+  //
+  // v3 therefore splits the two cases: swallow the tail ONLY
+  // for a collapsed-caret (paste) gesture that never produced
+  // a non-collapsed selection; when a word selection exists,
+  // let the whole tail reach Chromium untouched and only
+  // keep cancelling Vditor's pending block-popover rebuild
+  // (hlToolbarTimeoutId) while the menu settles. No
+  // programmatic selection restore anywhere.
+  //
+  // Diagnostics: every step of a long-press gesture is
+  // reported through the bridge (event names + collapsed /
+  // selection length only, never diary text) and MainActivity
+  // logs the native ActionMode lifecycle, so a returned log
+  // shows whether Chromium ever started the ActionMode and
+  // what finished it if it still flashes.
   function armLongPressPasteGuard() {
     const surface = wysiwygElement();
     if (!surface) {
@@ -180,10 +186,21 @@
     let touchActive = false;
     let nativeMenuAt = 0;
     let guardTimer = 0;
-    let snapshotRange = null;
-    let restoresLeft = 0;
-    let touchedSinceArm = false;
-    let restoringSelection = false;
+    let selectionGesture = false;
+    let lastCollapsed = true;
+
+    const diag = detail => {
+      postMessage({ type: BridgeMessage.VditorDiagnostic, detail });
+    };
+    const selectionState = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) {
+        return 'sel=none';
+      }
+      return selection.isCollapsed
+        ? 'sel=collapsed'
+        : `sel=len${selection.toString().length}`;
+    };
 
     const cancelPopoverRebuild = () => {
       const wysiwyg = editor && editor.vditor ? editor.vditor.wysiwyg : null;
@@ -199,15 +216,9 @@
       }
     };
 
-    const armNativeMenu = () => {
+    const armNativeMenu = source => {
       nativeMenuAt = Date.now();
-      touchedSinceArm = false;
-      const selection = window.getSelection();
-      if (selection && selection.rangeCount > 0 && !selection.isCollapsed &&
-          selection.anchorNode && surface.contains(selection.anchorNode)) {
-        snapshotRange = selection.getRangeAt(0).cloneRange();
-        restoresLeft = 2;
-      }
+      diag(`longpress arm source=${source} ${selectionState()} selectionGesture=${selectionGesture}`);
       cancelPopoverRebuild();
       if (!guardTimer) {
         guardTimer = window.setInterval(() => {
@@ -225,18 +236,20 @@
       touchStartAt = Date.now();
       lastTouchAt = touchStartAt;
       touchActive = true;
-      touchedSinceArm = true;
+      selectionGesture = false;
     }, { passive: true, capture: true });
 
     surface.addEventListener('touchmove', () => {
       lastTouchAt = Date.now();
     }, { passive: true, capture: true });
 
-    const onTouchEnd = () => {
+    const onTouchEnd = event => {
       lastTouchAt = Date.now();
       touchActive = false;
-      if (touchStartAt && Date.now() - touchStartAt >= 400) {
-        armNativeMenu();
+      const heldMs = touchStartAt ? Date.now() - touchStartAt : 0;
+      if (heldMs >= 400) {
+        diag(`longpress ${event.type} heldMs=${heldMs} ${selectionState()} selectionGesture=${selectionGesture}`);
+        armNativeMenu(event.type);
       }
       touchStartAt = 0;
     };
@@ -245,47 +258,64 @@
 
     // Android WebView fires contextmenu for the long press that
     // opens the paste popup; observe it, never cancel it.
-    surface.addEventListener('contextmenu', armNativeMenu, true);
+    surface.addEventListener('contextmenu', () => armNativeMenu('contextmenu'), true);
 
     document.addEventListener('selectionchange', () => {
-      if (restoringSelection) {
-        return;
-      }
       const selection = window.getSelection();
       if (!selection || !selection.anchorNode || !surface.contains(selection.anchorNode)) {
         return;
       }
-      const touchDriven = touchActive || Date.now() - lastTouchAt < 2000;
-      if (!selection.isCollapsed) {
-        if (touchDriven) {
-          armNativeMenu();
-        }
+      const touchDriven = touchActive || Date.now() - lastTouchAt < 2500;
+      if (!touchDriven) {
         return;
       }
-      // Selection collapsed under a live native menu with no new
-      // touch: the gesture tail / popover rebuild did it, not
-      // the user. Put the anchor back (bounded, short window so
-      // a deliberate copy/dismiss is never fought).
-      if (snapshotRange && restoresLeft > 0 && !touchedSinceArm &&
-          nativeMenuAt && Date.now() - nativeMenuAt < 700) {
-        restoresLeft -= 1;
-        restoringSelection = true;
-        selection.removeAllRanges();
-        selection.addRange(snapshotRange.cloneRange());
-        window.setTimeout(() => { restoringSelection = false; }, 0);
+      if (selection.isCollapsed !== lastCollapsed) {
+        lastCollapsed = selection.isCollapsed;
+        diag(`longpress selectionchange ${selectionState()} touchActive=${touchActive}`);
+      }
+      if (!selection.isCollapsed) {
+        selectionGesture = true;
+        armNativeMenu('selectionchange');
       }
     });
 
+    // Paste case only: a collapsed caret with no selection in
+    // this gesture. A selection gesture's tail must reach
+    // Chromium or the floating toolbar/handles never activate.
     const swallowGestureTail = event => {
-      if (nativeMenuAt && Date.now() - nativeMenuAt < 1500) {
+      if (!nativeMenuAt || Date.now() - nativeMenuAt >= 1500) {
+        return;
+      }
+      const selection = window.getSelection();
+      const collapsed = !selection || selection.rangeCount === 0 || selection.isCollapsed;
+      if (!selectionGesture && collapsed) {
+        diag(`longpress swallow ${event.type} ${selectionState()}`);
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
+      } else {
+        diag(`longpress pass ${event.type} ${selectionState()} selectionGesture=${selectionGesture}`);
       }
     };
     surface.addEventListener('mousedown', swallowGestureTail, true);
     surface.addEventListener('mouseup', swallowGestureTail, true);
     surface.addEventListener('click', swallowGestureTail, true);
+
+    surface.addEventListener('focus', () => {
+      if (Date.now() - lastTouchAt < 2500) {
+        diag(`longpress focus ${selectionState()}`);
+      }
+    }, true);
+    surface.addEventListener('blur', () => {
+      if (Date.now() - lastTouchAt < 2500) {
+        diag(`longpress blur ${selectionState()}`);
+      }
+    }, true);
+    window.addEventListener('resize', () => {
+      if (Date.now() - lastTouchAt < 2500) {
+        diag(`longpress resize ${window.innerWidth}x${window.innerHeight} ${selectionState()}`);
+      }
+    });
   }
 
   function applySource(source) {

@@ -175,44 +175,55 @@ public sealed class VditorSurfaceTests
     [Fact]
     public void InitScript_LongPressPasteGuard_KeepsNativeMenuAlive()
     {
-        // Device report 2026-12-21: long-pressing an editing line
-        // flashed Android's paste menu and it vanished at once.
-        // The guard must observe the long-press contextmenu
-        // WITHOUT cancelling it (preventDefault there would
-        // suppress the native menu itself), cancel Vditor's
-        // pending 200 ms block-popover rebuild, and swallow the
-        // synthetic mousedown/mouseup/click tail of the same
-        // gesture in the capture phase so the selection the
-        // native popup anchors to is not collapsed under it.
+        // Device history 2026-12-21: v1 swallowed the synthetic
+        // mousedown/mouseup/click tail and fixed the paste
+        // popup (collapsed caret); v2 also swallowed the tail
+        // for word selections and restored a collapsed
+        // selection from JS — on device that left a highlighted
+        // word with no copy button and no handles, because
+        // Chromium's floating ActionMode/handles activate from
+        // the native gesture completing and a JS-created
+        // selection is highlight-only. v3 splits the cases:
+        // swallow only a collapsed-caret gesture that never
+        // produced a selection; a selection gesture's tail
+        // passes to Chromium untouched, with only Vditor's
+        // pending popover rebuild cancelled. No programmatic
+        // selection restore anywhere. The gesture timeline is
+        // reported as diagnostics (metadata only) so a returned
+        // log can be read against MainActivity's ActionMode
+        // lifecycle lines.
         var init = VditorShell.LoadInitScript();
         Assert.Contains("armLongPressPasteGuard();", init);
-        Assert.Contains("addEventListener('contextmenu', armNativeMenu, true)", init);
         Assert.Contains("clearTimeout(wysiwyg.hlToolbarTimeoutId)", init);
         Assert.Contains("addEventListener('mousedown', swallowGestureTail, true)", init);
         Assert.Contains("addEventListener('mouseup', swallowGestureTail, true)", init);
         Assert.Contains("addEventListener('click', swallowGestureTail, true)", init);
-        // v2 (copy/select-all still flashed after paste was
-        // fixed): a word-selection long press does not reliably
-        // dispatch contextmenu and the finger drifts, so the
-        // guard also arms on any long touch ending and on a
-        // touch-driven non-collapsed selectionchange, keeps
-        // cancelling the popover rebuild while armed, and
-        // restores a selection that collapses under the menu
-        // with no new touch.
         Assert.Contains("addEventListener('touchcancel', onTouchEnd", init);
-        Assert.Contains("Date.now() - touchStartAt >= 400", init);
+        Assert.Contains("heldMs >= 400", init);
         Assert.Contains("document.addEventListener('selectionchange'", init);
-        Assert.Contains("snapshotRange = selection.getRangeAt(0).cloneRange()", init);
-        Assert.Contains("selection.addRange(snapshotRange.cloneRange())", init);
+        // The split: swallowing requires no selection in this
+        // gesture and a currently collapsed caret.
+        Assert.Contains("if (!selectionGesture && collapsed)", init);
+        Assert.Contains("selectionGesture = true;", init);
+        // v2's harmful parts are gone: no snapshot/restore, and
+        // the table-reporting listener no longer references the
+        // guard's out-of-scope restoringSelection flag.
+        Assert.DoesNotContain("snapshotRange", init);
+        Assert.DoesNotContain("restoringSelection", init);
+        Assert.DoesNotContain("selection.addRange(snapshotRange", init);
+        // Diagnostics bridge: metadata only, never diary text.
+        Assert.Contains("VditorDiagnostic: 'vditor-diagnostic'", init);
+        Assert.Contains("longpress swallow", init);
+        Assert.Contains("longpress pass", init);
         // The contextmenu listener itself never preventDefaults:
-        // armNativeMenu only records the time and hides the
-        // Vditor popover.
+        // armNativeMenu only records the time, logs, and hides
+        // the Vditor popover.
         var guardStart = init.IndexOf("function armLongPressPasteGuard()", StringComparison.Ordinal);
         var guardEnd = init.IndexOf("function applySource", StringComparison.Ordinal);
         Assert.True(guardStart >= 0 && guardEnd > guardStart);
         var guard = init[guardStart..guardEnd];
         var contextMenuLine = guard.IndexOf("'contextmenu'", StringComparison.Ordinal);
-        Assert.DoesNotContain("preventDefault", guard[..contextMenuLine].Split("armNativeMenu = () => {")[1]);
+        Assert.DoesNotContain("preventDefault", guard[..contextMenuLine].Split("armNativeMenu = source => {")[1]);
     }
 
     private static Dictionary<string, string> ExtractJsTable(string script, string tableName)

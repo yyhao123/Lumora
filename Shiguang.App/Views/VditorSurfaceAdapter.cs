@@ -313,6 +313,22 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         // it must land even when no view-model is bound yet, or the
         // owed document apply stays pending forever behind a page
         // that already loaded (blank-editor incident 2026-12-18).
+        // Page diagnostics (long-press selection timeline) go
+        // straight to the log, view-model or not; metadata only,
+        // length-capped so a page bug cannot flood the log.
+        if (message.Type == VditorBridgeMessages.VditorDiagnostic)
+        {
+            if (!string.IsNullOrWhiteSpace(message.Detail))
+            {
+                var detail = message.Detail.Length > 200
+                    ? message.Detail[..200]
+                    : message.Detail;
+                CrashLog.Step($"vditor-diag: {detail}");
+            }
+
+            return;
+        }
+
         if (message.Type == VditorBridgeMessages.VditorReady)
         {
             CrashLog.Step("vditor-apply: vditor-ready");

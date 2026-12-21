@@ -29,6 +29,14 @@ public static class VditorBridgeMessages
 
     /// <summary>An attachment link (attachments/…) was tapped; payload carries its stored href.</summary>
     public const string VditorAttachmentOpen = "vditor-attachment-open";
+
+    /// <summary>
+    /// A diagnostic line from the page (long-press selection
+    /// gesture timeline, 2026-12-21); payload carries event
+    /// metadata only — never diary text. The host writes it to
+    /// the diagnostic log verbatim (length-capped).
+    /// </summary>
+    public const string VditorDiagnostic = "vditor-diagnostic";
 }
 
 /// <summary>
@@ -272,4 +280,7 @@ public sealed class VditorBridgeMessage
 
     /// <summary>Stored attachment href (vditor-attachment-open only).</summary>
     public string? Href { get; set; }
+
+    /// <summary>Diagnostic metadata line (vditor-diagnostic only); never diary text.</summary>
+    public string? Detail { get; set; }
 }

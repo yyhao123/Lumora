@@ -257,6 +257,36 @@ public sealed class MainActivity : AvaloniaMainActivity
         }
     }
 
+    // Long-press selection diagnostics (2026-12-21): Chromium's
+    // WebView selection UI is a floating ActionMode started
+    // through this activity's window. Logging its lifecycle
+    // next to the page's gesture timeline (vditor-diag lines)
+    // separates "Chromium never started the ActionMode" (the
+    // page swallowed the gesture tail) from "started, then
+    // something finished it" (focus/layout race). Observation
+    // only — every override calls base and changes nothing.
+    public override ActionMode? OnWindowStartingActionMode(
+        ActionMode.ICallback? callback, ActionModeType type)
+    {
+        EarlyLog.Mark(this,
+            $"actionmode-starting type={type} callback={callback?.GetType().Name ?? "null"}");
+        var mode = base.OnWindowStartingActionMode(callback, type);
+        EarlyLog.Mark(this, $"actionmode-starting result={(mode is null ? "null" : "started")}");
+        return mode;
+    }
+
+    public override void OnActionModeStarted(ActionMode? mode)
+    {
+        EarlyLog.Mark(this, $"actionmode-started type={mode?.Type}");
+        base.OnActionModeStarted(mode);
+    }
+
+    public override void OnActionModeFinished(ActionMode? mode)
+    {
+        EarlyLog.Mark(this, $"actionmode-finished type={mode?.Type}");
+        base.OnActionModeFinished(mode);
+    }
+
     protected override void OnResume()
     {
         base.OnResume();
