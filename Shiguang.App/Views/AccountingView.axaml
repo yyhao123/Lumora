@@ -213,6 +213,15 @@
                       Command="{Binding OpenSyncCenterCommand}"
                       Background="Transparent" Padding="8,4" FontSize="12" />
             </Grid>
+            <!-- P0 local report entry: opens this month's 月报
+                 (switchable to 年报 inside). In the summary card so
+                 it stays reachable at phone widths. -->
+            <Button x:Name="ReportButton"
+                    Content="{localize:Loc Report.OpenFromAccounting}"
+                    Command="{Binding OpenReportCommand}"
+                    Background="Transparent" Padding="4,4" FontSize="13"
+                    Foreground="{DynamicResource SgAccent}"
+                    HorizontalAlignment="Left" />
           </StackPanel>
         </Border>
 

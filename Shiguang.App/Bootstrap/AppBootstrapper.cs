@@ -18,6 +18,7 @@ using Shiguang.Infrastructure.Sync;
 using Shiguang.Core.Sync;
 using Shiguang.Core.VaultSync;
 using Shiguang.Core.Accounting;
+using Shiguang.Core.Reports;
 
 namespace Shiguang.App.Bootstrap;
 
@@ -252,6 +253,13 @@ public static class AppBootstrapper
                 provider.GetRequiredService<Services.SyncCoordinator>(),
                 provider.GetRequiredService<Services.AccountingSyncCoordinator>(),
                 provider.GetRequiredService<Services.VaultSyncCoordinator>()));
+        // P0 local year/month report: pure on-device aggregation
+        // over the diary repository + accounting analytics kernel.
+        services.AddSingleton<ILocalReportService, LocalReportService>();
+        services.AddTransient<LocalReportViewModel>(provider => new LocalReportViewModel(
+            provider.GetRequiredService<IDiaryRepository>(),
+            provider.GetRequiredService<AccountingService>(),
+            reports: provider.GetRequiredService<ILocalReportService>()));
         services.AddTransient<AccountingViewModel>(provider => new AccountingViewModel(
             provider.GetRequiredService<AccountingService>(),
             sync: provider.GetRequiredService<Services.AccountingSyncCoordinator>(),

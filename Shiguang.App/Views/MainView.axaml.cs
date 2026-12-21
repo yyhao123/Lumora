@@ -18,6 +18,7 @@ public partial class MainView : UserControl
     private Window? _readingWindow;
     private Window? _vaultWindow;
     private Window? _accountingWindow;
+    private Window? _reportWindow;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -175,6 +176,7 @@ public partial class MainView : UserControl
             _viewModel.ReaderRequested -= OnReaderRequested;
             _viewModel.VaultRequested -= OnVaultRequested;
             _viewModel.AccountingRequested -= OnAccountingRequested;
+            _viewModel.ReportRequested -= OnReportRequested;
             _viewModel.VaultSshHostEditRequested -= OnVaultSshHostEditRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.AboutRequested -= OnAboutRequested;
@@ -202,6 +204,7 @@ public partial class MainView : UserControl
         _viewModel.ReaderRequested += OnReaderRequested;
         _viewModel.VaultRequested += OnVaultRequested;
         _viewModel.AccountingRequested += OnAccountingRequested;
+        _viewModel.ReportRequested += OnReportRequested;
         _viewModel.VaultSshHostEditRequested += OnVaultSshHostEditRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.AboutRequested += OnAboutRequested;
@@ -731,6 +734,57 @@ public partial class MainView : UserControl
         {
             accountingViewModel.SyncCenterRequested -= OnAccountingSyncCenter;
             _accountingWindow = null;
+        }
+    }
+
+    private async void OnReportRequested(object? sender, string? presetMonth)
+    {
+        // Stack over the accounting window when opened from its
+        // statistics button, else over the main window.
+        var owner = _accountingWindow
+                    ?? TopLevel.GetTopLevel(this) as Window;
+        if (owner is null || _reportWindow is not null
+            || _viewModel?.Report is not { } reportViewModel)
+        {
+            return;
+        }
+
+        await reportViewModel.PrepareAsync(presetMonth);
+        var view = new LocalReportView { DataContext = reportViewModel };
+        var window = new Window
+        {
+            Title = LocalizationService.Instance.GetString("Window.Report"),
+            Content = view,
+            Width = 860,
+            Height = 760,
+            MinWidth = 560,
+            MinHeight = 520,
+            Background = ThemeBrush("SgBackground"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        _reportWindow = window;
+        view.CloseRequested += (_, _) => window.Close();
+        async void OnEntryOpen(object? _, Guid entryId)
+        {
+            // 大事记 tap: close report (and accounting under it)
+            // and open the entry in the main editor.
+            window.Close();
+            _accountingWindow?.Close();
+            if (_viewModel is not null)
+            {
+                await _viewModel.OpenReportEntryAsync(entryId);
+            }
+        }
+
+        reportViewModel.EntryOpenRequested += OnEntryOpen;
+        try
+        {
+            await window.ShowDialog(owner);
+        }
+        finally
+        {
+            reportViewModel.EntryOpenRequested -= OnEntryOpen;
+            _reportWindow = null;
         }
     }
 

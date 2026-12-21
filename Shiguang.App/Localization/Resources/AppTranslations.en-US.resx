@@ -4129,4 +4129,73 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Sync.JoinVault.Failed" xml:space="preserve">
     <value>Vault sync failed ({0}). Diary and accounting are unaffected; retry later from the sync center.</value>
   </data>
+  <data name="Report.Title" xml:space="preserve">
+    <value>Local year/month report</value>
+  </data>
+  <data name="Report.Year" xml:space="preserve">
+    <value>Year</value>
+  </data>
+  <data name="Report.Month" xml:space="preserve">
+    <value>Month</value>
+  </data>
+  <data name="Report.YearTitle" xml:space="preserve">
+    <value>{0} year report</value>
+  </data>
+  <data name="Report.MonthTitle" xml:space="preserve">
+    <value>{0}-{1} month report</value>
+  </data>
+  <data name="Report.LocalOnly" xml:space="preserve">
+    <value>Generated locally on this device; no network. The password vault never participates.</value>
+  </data>
+  <data name="Report.Income" xml:space="preserve">
+    <value>Income</value>
+  </data>
+  <data name="Report.Expense" xml:space="preserve">
+    <value>Expense</value>
+  </data>
+  <data name="Report.Net" xml:space="preserve">
+    <value>Net</value>
+  </data>
+  <data name="Report.DiarySummary" xml:space="preserve">
+    <value>{0} diary entries · {1} words · {2} active days · {3} transactions</value>
+  </data>
+  <data name="Report.Empty" xml:space="preserve">
+    <value>No diary entries or transactions in this period yet. Write an entry or record a transaction and this report will fill in.</value>
+  </data>
+  <data name="Report.MonthlyTrend" xml:space="preserve">
+    <value>Monthly trend</value>
+  </data>
+  <data name="Report.DailyTrend" xml:space="preserve">
+    <value>Daily trend</value>
+  </data>
+  <data name="Report.TrendNote" xml:space="preserve">
+    <value>Bars show expense; right side is expense / income.</value>
+  </data>
+  <data name="Report.Moods" xml:space="preserve">
+    <value>Mood distribution</value>
+  </data>
+  <data name="Report.MoodCount" xml:space="preserve">
+    <value>{0} entries</value>
+  </data>
+  <data name="Report.CategoryCount" xml:space="preserve">
+    <value>{0} · {1} tx</value>
+  </data>
+  <data name="Report.Highlights" xml:space="preserve">
+    <value>Diary highlights</value>
+  </data>
+  <data name="Report.Locked" xml:space="preserve">
+    <value>Diary is locked. Unlock to view the report.</value>
+  </data>
+  <data name="Report.OpenFromAccounting" xml:space="preserve">
+    <value>Generate year/month report ›</value>
+  </data>
+  <data name="Report.ProfileSubtitle" xml:space="preserve">
+    <value>A local review of diary and accounting</value>
+  </data>
+  <data name="Desktop.Menu.Report" xml:space="preserve">
+    <value>Year/month report</value>
+  </data>
+  <data name="Window.Report" xml:space="preserve">
+    <value>Shiguang report</value>
+  </data>
 </root>
