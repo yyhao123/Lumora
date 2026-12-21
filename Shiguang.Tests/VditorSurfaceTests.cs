@@ -191,6 +191,19 @@ public sealed class VditorSurfaceTests
         Assert.Contains("addEventListener('mousedown', swallowGestureTail, true)", init);
         Assert.Contains("addEventListener('mouseup', swallowGestureTail, true)", init);
         Assert.Contains("addEventListener('click', swallowGestureTail, true)", init);
+        // v2 (copy/select-all still flashed after paste was
+        // fixed): a word-selection long press does not reliably
+        // dispatch contextmenu and the finger drifts, so the
+        // guard also arms on any long touch ending and on a
+        // touch-driven non-collapsed selectionchange, keeps
+        // cancelling the popover rebuild while armed, and
+        // restores a selection that collapses under the menu
+        // with no new touch.
+        Assert.Contains("addEventListener('touchcancel', onTouchEnd", init);
+        Assert.Contains("Date.now() - touchStartAt >= 400", init);
+        Assert.Contains("document.addEventListener('selectionchange'", init);
+        Assert.Contains("snapshotRange = selection.getRangeAt(0).cloneRange()", init);
+        Assert.Contains("selection.addRange(snapshotRange.cloneRange())", init);
         // The contextmenu listener itself never preventDefaults:
         // armNativeMenu only records the time and hides the
         // Vditor popover.
