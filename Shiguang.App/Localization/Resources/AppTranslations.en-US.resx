@@ -4010,7 +4010,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>Sync is off: diary, accounting and vault will not sync. Turning it on enables all three.</value>
   </data>
   <data name="Sync.Unified.ThirdLineHint" xml:space="preserve">
-    <value>The vault still needs master-password verification on the vault page for its first join (not another switch); a different vault already on the server is refused, never merged.</value>
+    <value>The vault still needs master-password verification for its first join (not another switch): joining or enabling sync guides you through it in-flow; a different vault already on the server is refused, never merged.</value>
   </data>
   <data name="Sync.Unified.DisclosurePending" xml:space="preserve">
     <value>You previously enabled only some sync lines. Confirm the unified notes and the rest turn on automatically; lines already on are unaffected.</value>
@@ -4095,5 +4095,38 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   </data>
   <data name="Sync.Progress.WaitNote" xml:space="preserve">
     <value>Please keep the app open; it will continue automatically when done.</value>
+  </data>
+  <data name="Sync.JoinVault.Title" xml:space="preserve">
+    <value>Sync the password vault</value>
+  </data>
+  <data name="Sync.JoinVault.Body" xml:space="preserve">
+    <value>Your diary and accounting are synced. There is also a password vault on the server — enter its master password and the vault will sync to this device too. A forgotten master password cannot be recovered; the server copy cannot be opened either.</value>
+  </data>
+  <data name="Sync.JoinVault.Password" xml:space="preserve">
+    <value>Vault master password</value>
+  </data>
+  <data name="Sync.JoinVault.Action" xml:space="preserve">
+    <value>Verify and sync vault</value>
+  </data>
+  <data name="Sync.JoinVault.Skip" xml:space="preserve">
+    <value>Later</value>
+  </data>
+  <data name="Sync.JoinVault.LocalExists" xml:space="preserve">
+    <value>This device already has a password vault, so it cannot simply switch to the server one. Unlock it on the vault page and verify there; if it is a different vault from the server's, joining is refused and never merged (keep local, or destroy local and use the server vault — both are handled on the vault page).</value>
+  </data>
+  <data name="Sync.JoinVault.PendingBanner" xml:space="preserve">
+    <value>The password vault is not synced yet: there is a vault on the server, and entering its master password will sync it to this device too.</value>
+  </data>
+  <data name="Sync.JoinVault.PendingAction" xml:space="preserve">
+    <value>Enter master password to sync vault</value>
+  </data>
+  <data name="Sync.JoinVault.Done" xml:space="preserve">
+    <value>The password vault has synced to this device.</value>
+  </data>
+  <data name="Sync.JoinVault.WrongPassword" xml:space="preserve">
+    <value>Wrong master password — the vault was not joined. Check and retry, or choose Later.</value>
+  </data>
+  <data name="Sync.JoinVault.Failed" xml:space="preserve">
+    <value>Vault sync failed ({0}). Diary and accounting are unaffected; retry later from the sync center.</value>
   </data>
 </root>

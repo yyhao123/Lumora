@@ -109,6 +109,21 @@ public sealed partial class SyncSettingsViewModel
             return false;
         }
 
+        if (Page == SyncPage.JoinVault)
+        {
+            // Back from the vault step = skip for now (the
+            // pending reminder stays); in the first-run wizard
+            // this also completes the join into the main shell
+            // instead of stranding the user on a status page
+            // inside the wizard.
+            if (!IsBusy)
+            {
+                SkipVaultJoin();
+            }
+
+            return true;
+        }
+
         // A join/configure round in flight owns the press: leaving
         // mid-round would orphan its progress surface, and exiting
         // the app is never the right answer either.
