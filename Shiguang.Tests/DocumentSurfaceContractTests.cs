@@ -59,9 +59,10 @@ public sealed class DocumentSurfaceContractTests
         await adapter.ExecuteCommandAsync(EditorCommands.Divider);
         Assert.Equal(2, adapter.PendingScriptCount);
 
-        // Commands the page does not take from the host are ignored.
+        // Undo forwards to the page toolbar (mobile keyboard
+        // panels, PR #78) and queues behind the gate like inserts.
         await adapter.ExecuteCommandAsync(EditorCommands.Undo);
-        Assert.Equal(2, adapter.PendingScriptCount);
+        Assert.Equal(3, adapter.PendingScriptCount);
 
         // The B1 regression contract: the drop that was once
         // forgotten on this gate.

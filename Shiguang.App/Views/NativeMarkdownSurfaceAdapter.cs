@@ -225,6 +225,10 @@ public sealed class NativeMarkdownSurfaceAdapter : IDocumentSurface
             on ? "Diary.Editor.Markdown.Edit" : "Diary.Editor.Markdown.Preview");
         if (on && _host.ViewModel is { } viewModel)
         {
+            // The fragment renders lazily (image inlining + Markdig
+            // over the whole document); build it only now that the
+            // preview half is actually being shown.
+            viewModel.EnsureMarkdownPreview();
             var document = HtmlDocumentBuilder.BuildPreviewDocument(
                 viewModel.MarkdownPreviewFragment,
                 _host.CurrentPalette,

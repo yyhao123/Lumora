@@ -30,6 +30,8 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
     private readonly VditorDocumentSync _sync = new();
     private bool _isFlushing;
     private int _applyFailures;
+    private int _appliedGeneration = -1;
+    private string? _appliedSourceHash;
 
     public VditorSurfaceAdapter(NativeWebView webView, IDocumentSurfaceHost host, Func<bool> isActive)
     {
@@ -48,6 +50,33 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
     /// <summary>Tables phase 1: raised when the page reports the caret entering or leaving a table.</summary>
     public event EventHandler<bool>? TableStateChanged;
+
+    /// <summary>
+    /// Raised when a document apply lands in the page (or the page
+    /// is lost): the host re-evaluates whether the pane may show —
+    /// it stays hidden while the page holds a previous entry's
+    /// document (stale-content incident, 2026-12-20).
+    /// </summary>
+    public event EventHandler? DocumentApplied;
+
+    /// <summary>
+    /// The view-model document generation the page currently
+    /// holds, or -1 while no page / no landed apply. Compared
+    /// against <see cref="DiaryEditorViewModel.DocumentGeneration"/>
+    /// by the host's visibility matrix.
+    /// </summary>
+    public int AppliedGeneration => _appliedGeneration;
+
+    private void NotePageGone()
+    {
+        _gate.MarkPageGone();
+        if (_appliedGeneration != -1)
+        {
+            _appliedGeneration = -1;
+            _appliedSourceHash = null;
+            DocumentApplied?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     /// <summary>
     /// The Markdown source lives in the view-model (kept current
@@ -208,7 +237,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         // Same contract as the rich shell: a (re)created adapter
         // is a brand-new navigation, so no page is scriptable
         // until the page itself reports ready.
-        _gate.MarkPageGone();
+        NotePageGone();
         if (OperatingSystem.IsWindows())
         {
             _webView.Navigate(VditorShell.WindowsPageUri);
@@ -221,12 +250,12 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
     private void OnAdapterDestroyed(object? sender, WebViewAdapterEventArgs e)
     {
-        _gate.MarkPageGone();
+        NotePageGone();
     }
 
     private void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
     {
-        _gate.MarkPageGone();
+        NotePageGone();
     }
 
     private async void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
@@ -243,7 +272,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         // idempotent.
         if (!e.IsSuccess)
         {
-            _gate.MarkPageGone();
+            NotePageGone();
             return;
         }
 
@@ -255,7 +284,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
 
     private void OnProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
     {
-        _gate.MarkPageGone();
+        NotePageGone();
     }
 
     private async void OnWebMessageReceived(object? sender, WebMessageReceivedEventArgs e)
@@ -393,17 +422,59 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     return;
                 }
 
+                // Dedup: NavigationCompleted and the page's own
+                // vditor-ready both request an apply, and every
+                // appearance flush drains owed document work — for
+                // an image-bearing entry each redundant apply
+                // re-inlined and re-pushed megabytes (slow-open,
+                // 2026-12-20). Same page, same generation, same
+                // stored source, no unpulled edits: the page
+                // already holds this document.
+                var generation = viewModel.DocumentGeneration;
+                var sourceHash = SourceHash(viewModel.MarkdownSource);
+                if (_appliedGeneration == generation
+                    && _appliedSourceHash == sourceHash
+                    && !_sync.IsDirty)
+                {
+                    return;
+                }
+
                 _sync.BeginApply();
+                var applyWatch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    var source = viewModel.DisplayMarkdownSource;
-                    if (OperatingSystem.IsWindows())
+                    // Conversion off the UI thread: a cache-miss
+                    // thumbnail generation (decode + scale + encode)
+                    // blocked the UI for hundreds of ms inside the
+                    // apply, freezing the open animation (slow-open,
+                    // 2026-12-20). The pane stays hidden behind the
+                    // generation gate until the apply lands, so the
+                    // wait shows the previous surface, never a stale
+                    // document. If the entry changed under us, drop
+                    // this apply and re-owe one for the new document.
+                    var convertWatch = System.Diagnostics.Stopwatch.StartNew();
+                    var (source, payload) = await Task.Run(() =>
                     {
-                        // Recover pasted Mermaid in the editor without dirtying the saved entry.
-                        source = MarkdownMermaidRecovery.RecoverNestedFlowcharts(source);
-                    }
+                        var display = viewModel.DisplayMarkdownSource;
+                        if (OperatingSystem.IsWindows())
+                        {
+                            // Recover pasted Mermaid in the editor without dirtying the saved entry.
+                            display = MarkdownMermaidRecovery.RecoverNestedFlowcharts(display);
+                        }
 
-                    var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
+                        return (display,
+                            Convert.ToBase64String(Encoding.UTF8.GetBytes(display)));
+                    });
+                    var convertMs = convertWatch.ElapsedMilliseconds;
+                    if (viewModel.DocumentGeneration != generation
+                        || SourceHash(viewModel.MarkdownSource) != sourceHash)
+                    {
+                        CrashLog.Step(
+                            $"vditor-apply: superseded generation={generation} " +
+                            $"current={viewModel.DocumentGeneration} convertMs={convertMs}");
+                        _gate.RequestDocumentApply();
+                        return;
+                    }
                     // Shape-only diagnostic (lengths/counts, never
                     // content): distinguishes an unresolved
                     // attachment reference from a data-URI document
@@ -413,11 +484,14 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                         $"dataImages={CountOccurrences(source, "](data:")} " +
                         $"attachmentRefs={CountOccurrences(source, "attachments/")} " +
                         $"htmlImages={CountOccurrences(source, "<img")}");
+                    var scripts = VditorScript.SetContentFromBase64Chunked(payload);
+                    var injectWatch = System.Diagnostics.Stopwatch.StartNew();
                     string? result = null;
-                    foreach (var script in VditorScript.SetContentFromBase64Chunked(payload))
+                    foreach (var script in scripts)
                     {
                         result = await _webView.InvokeScript(script);
                     }
+                    var injectMs = injectWatch.ElapsedMilliseconds;
                     if (!VditorApplyVerification.IsAccepted(result))
                     {
                         // The script did not land (JS exception, or
@@ -429,19 +503,30 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
                     }
                     else if (!VditorApplyVerification.IsPending(result))
                     {
-                        // 'applied': read back. A non-empty source
-                        // reading back whitespace-only never landed,
-                        // whatever the script claimed. ('pending'
-                        // parks the source; the ready transition
-                        // re-applies and verifies then.)
-                        var pageValue = await GetPageValueRawAsync();
-                        if (VditorApplyVerification.NeedsRetry(source, pageValue))
+                        // 'applied': read back the trimmed LENGTH
+                        // only. A non-empty source reading back
+                        // empty never landed, whatever the script
+                        // claimed. ('pending' parks the source; the
+                        // ready transition re-applies and verifies
+                        // then.) Pulling the full value here used to
+                        // transfer the whole image-bearing document
+                        // back across the bridge on every open.
+                        var pageLength = await GetPageValueTrimmedLengthAsync();
+                        if (VditorApplyVerification.NeedsRetryByLength(source, pageLength))
                         {
                             NoteApplyFailure($"readback-empty sourceLength={source.Length}");
                         }
                         else
                         {
                             _applyFailures = 0;
+                            _appliedGeneration = generation;
+                            _appliedSourceHash = sourceHash;
+                            CrashLog.Step(
+                                $"vditor-apply: landed generation={generation} " +
+                                $"sourceLength={source.Length} chunks={scripts.Count} " +
+                                $"convertMs={convertMs} injectMs={injectMs} " +
+                                $"elapsedMs={applyWatch.ElapsedMilliseconds}");
+                            DocumentApplied?.Invoke(this, EventArgs.Empty);
                         }
                     }
                 }
@@ -497,36 +582,28 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
     }
 
     /// <summary>
-    /// The page's own value with NO view-model fallback — the
-    /// read-back verification must see the page as it is, where
-    /// <see cref="GetVditorValueAsync"/>'s save-oriented fallback
-    /// (empty page → view-model source) would mask exactly the
-    /// blank-editor failure being verified against.
+    /// Trimmed length of the page's own value, with NO view-model
+    /// fallback — the read-back verification must see the page as
+    /// it is. -1 when the length cannot be read (page gone /
+    /// unparsable): verification treats that as landed rather than
+    /// re-pushing a possibly multi-megabyte document on a guess.
     /// </summary>
-    private async Task<string> GetPageValueRawAsync()
+    private async Task<int> GetPageValueTrimmedLengthAsync()
     {
         try
         {
-            var raw = await _webView.InvokeScript(VditorScript.GetValue);
-            if (string.IsNullOrEmpty(raw))
-            {
-                return string.Empty;
-            }
-
-            try
-            {
-                return JsonSerializer.Deserialize(raw, EditorJsonContext.Default.String) ?? string.Empty;
-            }
-            catch (JsonException)
-            {
-                return raw;
-            }
+            var raw = await _webView.InvokeScript(VditorScript.GetValueTrimmedLength);
+            return int.TryParse(raw?.Trim().Trim('"'), out var length) ? length : -1;
         }
         catch (InvalidOperationException)
         {
-            return string.Empty;
+            return -1;
         }
     }
+
+    private static string SourceHash(string source)
+        => Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source)));
 
     private async Task<string> GetVditorValueAsync()
     {
@@ -547,7 +624,7 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
             // the exception, re-pend the apply, save what the
             // view-model holds (kept current by the page's edit
             // reports).
-            _gate.MarkPageGone();
+            NotePageGone();
             _gate.RequestDocumentApply();
             return viewModel.MarkdownSource;
         }

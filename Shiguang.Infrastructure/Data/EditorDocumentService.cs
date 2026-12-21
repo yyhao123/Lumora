@@ -1,7 +1,9 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
+using SkiaSharp;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
 using Shiguang.Core.Text;
@@ -272,6 +274,10 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
     private readonly Dictionary<string, string> _displayToStoredCache = new(StringComparer.Ordinal);
 
+    private const long DataUriCacheByteCap = 32L * 1024 * 1024;
+    private readonly Dictionary<string, string> _dataUriCache = new(StringComparer.Ordinal);
+    private long _dataUriCacheBytes;
+
     public string FromDisplayMarkdown(string displayMarkdown, Guid? entryId = null)
     {
         if (string.IsNullOrEmpty(displayMarkdown)
@@ -320,6 +326,19 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
 
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
+
+        // Display thumbnails are NOT byte-identical to the stored
+        // original, so identity matching below can never resolve
+        // them — and must never write the thumbnail back as the
+        // body image. The registry recorded at generation time
+        // (memory + sidecar files, so it survives a restart
+        // between display and save) maps thumbnail bytes back to
+        // the stored reference they were derived from.
+        if (ResolveThumbnailReference(hash, entryId) is { } thumbnailSource)
+        {
+            return thumbnailSource;
+        }
+
         // Identical bytes in two notes must map to each note's own file.
         var cacheKey = $"{entryId:N}:{hash}";
         if (_displayToStoredCache.TryGetValue(cacheKey, out var cached)
@@ -448,6 +467,60 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         return resolved;
     }
 
+    /// <summary>
+    /// Display data URI for one stored attachment reference, or
+    /// null when the reference does not resolve to a file. Used by
+    /// the insert path so a freshly picked photo enters the page
+    /// as a thumbnail instead of megabytes of base64; the pull
+    /// path maps it back to <paramref name="storedSource"/>.
+    /// </summary>
+    public string? ToDisplayImageDataUri(string storedSource)
+    {
+        if (!storedSource.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var display = ToEditableSource(storedSource);
+        return display == storedSource ? null : display;
+    }
+
+    // A phone photo is 1-2 MB / ~4000px: inlining it whole made
+    // the display source megabytes of base64, pushed through the
+    // JS bridge in 128 KB chunks and decoded full-size by the
+    // WebView — 6-7 s to open on device even after the duplicate
+    // conversions were removed (2026-12-20). The page only ever
+    // shows the image at column width, so display uses a
+    // downscaled thumbnail; the stored reference, the original
+    // file and sync are untouched.
+    //
+    // Why 720/q80 and why the spec version is in the cache key
+    // (measured 2026-12-20, 4000x3000 / 2.54 MB photo): Lute's
+    // Md2VditorDOM parse inside Vditor setValue costs ~1.7 ms per
+    // 1000 display-source chars, so the data-URI length IS the
+    // open latency. Original inlined: 3.39M chars -> 6.3 s parse.
+    // First thumbnail round (1080/q82) still opened slowly on
+    // device because SaveImageAsync stores every inserted image
+    // under a .png name whatever its bytes, and the old hasAlpha
+    // check read the decoded bitmap's AlphaType — which is Premul
+    // because the decode requested Premul — so every phone photo
+    // thumbnail was encoded as PNG: 1.50 MB thumb, 2.00M-char
+    // document, 3.4 s parse. The same photo as a 720/q80 JPEG
+    // thumb is ~55 KB, a ~75K-char document, ~0.1 s parse.
+    // Bumping the spec version orphans the old PNG thumbs in
+    // display-thumbs instead of cache-hitting them forever.
+    private const string ThumbnailSpecVersion = "v2-720q80";
+    private const long ThumbnailByteThreshold = 150 * 1024;
+    private const int ThumbnailMaxWidth = 720;
+    private const int ThumbnailMaxHeight = 1440;
+    private const int ThumbnailJpegQuality = 80;
+
+    // Serialises thumbnail generation/cache reads: display
+    // conversion now runs off the UI thread (editor apply,
+    // insert), and a cache-hit read must never observe a
+    // half-written thumb file from a concurrent generation.
+    private readonly object _thumbnailGate = new();
+
     private string ToEditableSource(string source)
     {
         if (!source.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
@@ -472,8 +545,397 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             _ => "image/png"
         };
 
-        var bytes = File.ReadAllBytes(absolutePath);
-        return $"data:{mimeType};base64,{Convert.ToBase64String(bytes)}";
+        // Cache by spec + path + length: opening an image-bearing
+        // entry converts the same files on every apply, and
+        // re-reading + re-encoding megabytes each time was a
+        // visible slice of the slow open (2026-12-20). No mtime in
+        // the key: stored attachment names are GUID-unique and the
+        // bytes under a name never change in place (sync landing
+        // writes only missing files), while mtime churn from a
+        // copy/landing would needlessly regenerate. The cache is
+        // size-capped so a long session cannot pin unbounded
+        // image data.
+        var info = new FileInfo(absolutePath);
+        var cacheKey = $"{ThumbnailSpecVersion}|{absolutePath}|{info.Length}";
+        lock (_dataUriCache)
+        {
+            if (_dataUriCache.TryGetValue(cacheKey, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        var watch = Stopwatch.StartNew();
+        var dataUri = TryBuildThumbnailDataUri(source, absolutePath, extension, info)
+            ?? $"data:{mimeType};base64,{Convert.ToBase64String(File.ReadAllBytes(absolutePath))}";
+        LogDiagnostic(
+            $"attach-display: origBytes={info.Length} displayChars={dataUri.Length} " +
+            $"convertMs={watch.ElapsedMilliseconds} ext={extension}");
+        lock (_dataUriCache)
+        {
+            if (_dataUriCacheBytes + dataUri.Length > DataUriCacheByteCap)
+            {
+                _dataUriCache.Clear();
+                _dataUriCacheBytes = 0;
+            }
+
+            _dataUriCache[cacheKey] = dataUri;
+            _dataUriCacheBytes += dataUri.Length;
+        }
+
+        return dataUri;
+    }
+
+    /// <summary>
+    /// Downscaled display copy of a large raster attachment, or
+    /// null to fall back to the original bytes (small image,
+    /// GIF/SVG, undecodable, thumbnail not smaller, any failure —
+    /// display must never break over an optimisation). The
+    /// thumbnail is cached on disk keyed by spec+path+length and
+    /// registered (memory + sidecar) so the save pull maps its
+    /// bytes back to <paramref name="storedSource"/> instead of
+    /// persisting the thumbnail into the body.
+    ///
+    /// Format decisions come from the codec and the actual
+    /// pixels, never the file extension: SaveImageAsync stores
+    /// every inserted image under a .png name whatever its bytes
+    /// (a JPEG photo included), and trusting the extension plus
+    /// the decode-requested Premul alpha type encoded every photo
+    /// thumbnail as a megabyte-class PNG (2026-12-20 slow open).
+    /// </summary>
+    private string? TryBuildThumbnailDataUri(
+        string storedSource, string absolutePath, string extension, FileInfo info)
+    {
+        if (extension is ".gif" or ".svg")
+        {
+            return null;
+        }
+
+        lock (_thumbnailGate)
+        {
+            return TryBuildThumbnailDataUriLocked(storedSource, absolutePath, extension, info);
+        }
+    }
+
+    private string? TryBuildThumbnailDataUriLocked(
+        string storedSource, string absolutePath, string extension, FileInfo info)
+    {
+        try
+        {
+            var thumbDirectory = Path.Combine(_dataDirectory, "display-thumbs");
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{ThumbnailSpecVersion}|{absolutePath}|{info.Length}")));
+            foreach (var (suffix, mime) in new[] { (".jpg", "image/jpeg"), (".png", "image/png") })
+            {
+                var cachedPath = Path.Combine(thumbDirectory, key + suffix);
+                if (File.Exists(cachedPath))
+                {
+                    var cachedBytes = File.ReadAllBytes(cachedPath);
+                    RegisterThumbnail(cachedBytes, storedSource, thumbDirectory, key);
+                    LogDiagnostic(
+                        $"attach-thumb: cacheHit=1 origBytes={info.Length} thumbBytes={cachedBytes.Length}");
+                    return $"data:{mime};base64,{Convert.ToBase64String(cachedBytes)}";
+                }
+            }
+
+            var watch = Stopwatch.StartNew();
+            using var stream = File.OpenRead(absolutePath);
+            using var codec = SKCodec.Create(stream);
+            if (codec is null)
+            {
+                // No decoder for these bytes (e.g. HEIC from another
+                // device): the original is inlined whole and the
+                // open pays full price. Logged with the extension
+                // so a device log names the format instead of
+                // leaving it to guesswork.
+                LogDiagnostic(
+                    $"attach-thumb: fallback=nocodec origBytes={info.Length} ext={extension}");
+                return null;
+            }
+
+            if (codec.EncodedFormat == SKEncodedImageFormat.Gif)
+            {
+                LogDiagnostic(
+                    $"attach-thumb: fallback=gif origBytes={info.Length} ext={extension}");
+                return null;
+            }
+
+            var origin = codec.EncodedOrigin;
+            var swapsAxes = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
+                or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+            var displayWidth = swapsAxes ? codec.Info.Height : codec.Info.Width;
+            var displayHeight = swapsAxes ? codec.Info.Width : codec.Info.Height;
+            if (displayWidth <= 0 || displayHeight <= 0)
+            {
+                return null;
+            }
+
+            // Already column-sized and light: inline the original
+            // (byte identity keeps the save pull trivial). A
+            // column-sized but heavy file (PNG screenshot) still
+            // gets re-encoded — its bytes are the latency.
+            if (displayWidth <= ThumbnailMaxWidth
+                && displayHeight <= ThumbnailMaxHeight
+                && info.Length <= ThumbnailByteThreshold)
+            {
+                return null;
+            }
+
+            var scale = Math.Min(1f, Math.Min(
+                (float)ThumbnailMaxWidth / displayWidth,
+                (float)ThumbnailMaxHeight / displayHeight));
+            var targetWidth = Math.Max(1, (int)Math.Round(displayWidth * scale));
+            var targetHeight = Math.Max(1, (int)Math.Round(displayHeight * scale));
+
+            // Decode near target size (JPEG DCT scaling) instead of
+            // materialising the full 12 MP bitmap.
+            var scaled = codec.GetScaledDimensions(scale);
+            var decodeInfo = new SKImageInfo(
+                Math.Max(1, scaled.Width), Math.Max(1, scaled.Height),
+                SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var decoded = SKBitmap.Decode(codec, decodeInfo);
+            if (decoded is null)
+            {
+                LogDiagnostic(
+                    $"attach-thumb: fallback=decode origBytes={info.Length} ext={extension} " +
+                    $"format={codec.EncodedFormat}");
+                return null;
+            }
+
+            // Real transparency only: codec.Info.AlphaType is the
+            // source's (JPEG is Opaque), and when the source may
+            // carry alpha the pixels decide — an opaque PNG
+            // screenshot must become a JPEG thumb, not a PNG one.
+            // decoded.AlphaType must NOT be consulted: it echoes
+            // the Premul the decode requested.
+            var hasAlpha = codec.Info.AlphaType != SKAlphaType.Opaque
+                && HasTransparentPixel(decoded);
+            using var surface = SKSurface.Create(new SKImageInfo(
+                targetWidth, targetHeight, SKColorType.Rgba8888,
+                hasAlpha ? SKAlphaType.Premul : SKAlphaType.Opaque));
+            if (surface is null)
+            {
+                return null;
+            }
+
+            var canvas = surface.Canvas;
+            canvas.Clear(hasAlpha ? SKColors.Transparent : SKColors.White);
+            // The WebView applied EXIF orientation to the original;
+            // Skia decode does not, so bake it in or portrait phone
+            // photos would show sideways as thumbnails.
+            canvas.SetMatrix(OriginMatrix(origin, decoded.Width, decoded.Height,
+                targetWidth, targetHeight));
+            using var decodedImage = SKImage.FromBitmap(decoded);
+            canvas.DrawImage(decodedImage, 0, 0,
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+            canvas.Flush();
+
+            using var image = surface.Snapshot();
+            using var encoded = image.Encode(
+                hasAlpha ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg,
+                ThumbnailJpegQuality);
+            if (encoded is null)
+            {
+                return null;
+            }
+
+            var thumbBytes = encoded.ToArray();
+            if (thumbBytes.Length >= info.Length)
+            {
+                LogDiagnostic(
+                    $"attach-thumb: fallback=notsmaller origBytes={info.Length} " +
+                    $"thumbBytes={thumbBytes.Length} ext={extension} format={codec.EncodedFormat}");
+                return null;
+            }
+
+            Directory.CreateDirectory(thumbDirectory);
+            var thumbPath = Path.Combine(thumbDirectory, key + (hasAlpha ? ".png" : ".jpg"));
+            // Temp + move: a crash mid-write must not leave a
+            // truncated file that every later open cache-hits.
+            var tempPath = thumbPath + $".tmp-{Guid.NewGuid():N}";
+            File.WriteAllBytes(tempPath, thumbBytes);
+            File.Move(tempPath, thumbPath, overwrite: true);
+            RegisterThumbnail(thumbBytes, storedSource, thumbDirectory, key);
+            LogDiagnostic(
+                $"attach-thumb: cacheHit=0 origBytes={info.Length} thumbBytes={thumbBytes.Length} " +
+                $"orig={displayWidth}x{displayHeight} thumb={targetWidth}x{targetHeight} " +
+                $"format={codec.EncodedFormat} alpha={(hasAlpha ? 1 : 0)} " +
+                $"genMs={watch.ElapsedMilliseconds}");
+            var thumbMime = hasAlpha ? "image/png" : "image/jpeg";
+            return $"data:{thumbMime};base64,{Convert.ToBase64String(thumbBytes)}";
+        }
+        catch (Exception ex)
+        {
+            LogDiagnostic($"attach-thumb: failed={ex.GetType().Name} origBytes={info.Length} ext={extension}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// True when any decoded pixel is not fully opaque. Runs on
+    /// the near-target-size decode, so the scan is sub-millisecond
+    /// at thumbnail scale.
+    /// </summary>
+    private static bool HasTransparentPixel(SKBitmap bitmap)
+    {
+        var pixels = bitmap.GetPixelSpan();
+        var rowBytes = bitmap.RowBytes;
+        for (var y = 0; y < bitmap.Height; y++)
+        {
+            var row = pixels.Slice(y * rowBytes, bitmap.Width * 4);
+            for (var i = 3; i < row.Length; i += 4)
+            {
+                if (row[i] != 255)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Matrix mapping decoded pixels (w×h) onto the oriented
+    /// target (tw×th) for each EXIF origin.
+    /// </summary>
+    private static SKMatrix OriginMatrix(
+        SKEncodedOrigin origin, int w, int h, int tw, int th)
+    {
+        // Unit-square transforms per origin, then scale to target.
+        var (a, b, c, d, e, f) = origin switch
+        {
+            SKEncodedOrigin.TopRight => (-1f, 0f, 1f, 0f, 1f, 0f),
+            SKEncodedOrigin.BottomRight => (-1f, 0f, 1f, 0f, -1f, 1f),
+            SKEncodedOrigin.BottomLeft => (1f, 0f, 0f, 0f, -1f, 1f),
+            SKEncodedOrigin.LeftTop => (0f, 1f, 0f, 1f, 0f, 0f),
+            SKEncodedOrigin.RightTop => (0f, 1f, 0f, -1f, 0f, 1f),
+            SKEncodedOrigin.RightBottom => (0f, -1f, 1f, -1f, 0f, 1f),
+            SKEncodedOrigin.LeftBottom => (0f, -1f, 1f, 1f, 0f, 0f),
+            _ => (1f, 0f, 0f, 0f, 1f, 0f),
+        };
+        // x' = tw * (a*x/w + b*y/h + c); y' = th * (d*x/w + e*y/h + f)
+        return new SKMatrix(
+            tw * a / w, tw * b / h, tw * c,
+            th * d / w, th * e / h, th * f,
+            0, 0, 1);
+    }
+
+    // Thumbnail content hash -> stored references it was derived
+    // from (the same photo in two notes yields identical thumbs).
+    private readonly Dictionary<string, List<string>> _thumbnailRegistry =
+        new(StringComparer.Ordinal);
+    private bool _thumbnailRegistryLoaded;
+
+    private void RegisterThumbnail(
+        byte[] thumbBytes, string storedSource, string thumbDirectory, string key)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(thumbBytes));
+        lock (_thumbnailRegistry)
+        {
+            if (!_thumbnailRegistry.TryGetValue(hash, out var sources))
+            {
+                _thumbnailRegistry[hash] = sources = [];
+            }
+
+            if (!sources.Contains(storedSource))
+            {
+                sources.Add(storedSource);
+            }
+        }
+
+        try
+        {
+            // Sidecar survives a restart between display and the
+            // save pull; without it a fresh process would see
+            // unknown data-URI bytes and persist the thumbnail.
+            var sidecar = Path.Combine(thumbDirectory, key + ".ref");
+            var line = $"{hash}\t{storedSource}";
+            if (!File.Exists(sidecar)
+                || !File.ReadAllLines(sidecar).Contains(line))
+            {
+                File.AppendAllLines(sidecar, [line]);
+            }
+        }
+        catch
+        {
+            // Memory registry still covers this session.
+        }
+    }
+
+    private string? ResolveThumbnailReference(string thumbHash, Guid? entryId)
+    {
+        lock (_thumbnailRegistry)
+        {
+            if (!_thumbnailRegistryLoaded)
+            {
+                _thumbnailRegistryLoaded = true;
+                LoadThumbnailRegistry();
+            }
+
+            if (!_thumbnailRegistry.TryGetValue(thumbHash, out var sources))
+            {
+                return null;
+            }
+
+            var ordered = entryId is { } id
+                ? sources.OrderByDescending(source => source.StartsWith(
+                    $"attachments/{id:N}/", StringComparison.OrdinalIgnoreCase))
+                : sources.AsEnumerable();
+            foreach (var source in ordered)
+            {
+                // Only map back while the original still exists;
+                // a deleted original must not resurrect a dangling
+                // reference (fall through to identity matching).
+                if (ResolveAttachmentFile(source) is not null)
+                {
+                    LogDiagnostic("attach-thumb: save-pull mapped to stored reference");
+                    return source;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private void LoadThumbnailRegistry()
+    {
+        try
+        {
+            var thumbDirectory = Path.Combine(_dataDirectory, "display-thumbs");
+            if (!Directory.Exists(thumbDirectory))
+            {
+                return;
+            }
+
+            foreach (var sidecar in Directory.EnumerateFiles(thumbDirectory, "*.ref"))
+            {
+                foreach (var line in File.ReadAllLines(sidecar))
+                {
+                    var tab = line.IndexOf('\t');
+                    if (tab <= 0)
+                    {
+                        continue;
+                    }
+
+                    var hash = line[..tab];
+                    var source = line[(tab + 1)..];
+                    if (!_thumbnailRegistry.TryGetValue(hash, out var sources))
+                    {
+                        _thumbnailRegistry[hash] = sources = [];
+                    }
+
+                    if (!sources.Contains(source))
+                    {
+                        sources.Add(source);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Registry load is best-effort; identity matching remains.
+        }
     }
 
     [GeneratedRegex("<[^>]+>")]
