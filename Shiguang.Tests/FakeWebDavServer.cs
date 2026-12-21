@@ -16,7 +16,10 @@ internal sealed class FakeWebDavServer : IWebDavClient
     private sealed record Entry(byte[] Content, string ETag, bool IsCollection);
 
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly object _lock = new();
     private int _etagCounter;
+    private int _inFlightGets;
+    private int _maxInFlightGets;
 
     public bool IgnoreIfMatch { get; set; }
     public bool IgnoreIfNoneMatch { get; set; }
@@ -62,6 +65,15 @@ internal sealed class FakeWebDavServer : IWebDavClient
     /// <summary>Hook run after a successful PUT (read-back corruption tests).</summary>
     public Action<string>? AfterPut { get; set; }
 
+    /// <summary>
+    /// Hook awaited inside GET (concurrent-pull tests delay or
+    /// fail selected paths); in-flight GETs are counted so a
+    /// test can assert downloads actually overlap.
+    /// </summary>
+    public Func<string, CancellationToken, Task>? BeforeGetAsync { get; set; }
+
+    public int MaxInFlightGets => Volatile.Read(ref _maxInFlightGets);
+
     /// <summary>Forced failure per HTTP method, e.g. ("GET", 401).</summary>
     public Dictionary<string, int> ForcedStatusByMethod { get; } = new();
 
@@ -91,18 +103,40 @@ internal sealed class FakeWebDavServer : IWebDavClient
         }
     }
 
-    public Task<WebDavGetResult> GetAsync(string path, CancellationToken cancellationToken = default)
+    public async Task<WebDavGetResult> GetAsync(string path, CancellationToken cancellationToken = default)
     {
         Log("GET", path);
         ThrowIfForced("GET");
-        if (!_entries.TryGetValue(Normalize(path), out var entry) || entry.IsCollection)
+        var inFlight = Interlocked.Increment(ref _inFlightGets);
+        int observed;
+        while (inFlight > (observed = Volatile.Read(ref _maxInFlightGets)))
         {
-            throw Error(404, "GET");
+            Interlocked.CompareExchange(ref _maxInFlightGets, inFlight, observed);
         }
 
-        return Task.FromResult(new WebDavGetResult(
-            entry.Content.ToArray(),
-            OmitGetETag || OmitAllETags ? null : entry.ETag));
+        try
+        {
+            if (BeforeGetAsync is { } hook)
+            {
+                await hook(path, cancellationToken);
+            }
+
+            lock (_lock)
+            {
+                if (!_entries.TryGetValue(Normalize(path), out var entry) || entry.IsCollection)
+                {
+                    throw Error(404, "GET");
+                }
+
+                return new WebDavGetResult(
+                    entry.Content.ToArray(),
+                    OmitGetETag || OmitAllETags ? null : entry.ETag);
+            }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _inFlightGets);
+        }
     }
 
     public Task<WebDavPutResult> PutAsync(
@@ -222,8 +256,11 @@ internal sealed class FakeWebDavServer : IWebDavClient
 
     private void Log(string method, string path)
     {
-        RequestCount++;
-        RequestLog.Add($"{method} {path}");
+        lock (_lock)
+        {
+            RequestCount++;
+            RequestLog.Add($"{method} {path}");
+        }
     }
 
     private void ThrowIfForced(string method)

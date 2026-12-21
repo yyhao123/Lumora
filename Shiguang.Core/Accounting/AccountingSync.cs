@@ -227,6 +227,14 @@ public sealed class AccountingSyncEngine
         // 0/0 round while the ledgers never converge
         // (2026-12-19). The devices/ tree contains nothing but
         // device directories, so a 32-hex name IS a device.
+        // Collect changed buckets first (ack checks are local),
+        // then download concurrently: a first sync can face all
+        // 32 buckets of another device, and serial GETs made it
+        // wait one round trip per bucket (2026-12-21). Results
+        // land in indexed slots so merge input order is stable;
+        // acks still write only after the merge is durable.
+        var targets = new List<(string DeviceName, string BucketName,
+            string Path, string AckKey, string? ListingETag)>();
         foreach (var device in devices.Where(d =>
                      d.Name != deviceId
                      && (d.IsCollection || IsDeviceDirectoryName(d.Name))))
@@ -246,32 +254,59 @@ public sealed class AccountingSyncEngine
                     continue;
                 }
 
+                targets.Add((device.Name, bucketFile.Name, path, ackKey, bucketFile.ETag));
+            }
+        }
+
+        var fetched = new (List<AccountingEnvelopeDto> Records, int Skipped,
+            string AckKey, string? ETag)?[targets.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, targets.Count),
+            new ParallelOptions
+            {
+                // The shared request gate caps in-flight HTTP
+                // below this; the window only keeps it fed.
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = cancellationToken,
+            },
+            async (index, token) =>
+            {
+                var target = targets[index];
                 WebDavGetResult got;
                 try
                 {
-                    got = await _client.GetAsync(path, cancellationToken).ConfigureAwait(false);
+                    got = await _client.GetAsync(target.Path, token).ConfigureAwait(false);
                 }
                 catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
                 {
-                    continue;
+                    return;
                 }
 
-                downloaded++;
-                var (records, skipped) = ParseBucket(got.Content, device.Name, bucketFile.Name);
-                remote.AddRange(records);
-                skippedRemote += skipped;
+                var (records, skipped) = ParseBucket(
+                    got.Content, target.DeviceName, target.BucketName);
                 // 坚果云 GET carries no ETag; the PROPFIND getetag
                 // is the ack token (device-proven diary behaviour).
-                // Ack only a cleanly parsed bucket: acking a
-                // bucket whose records were skipped (undecryptable
-                // / malformed) would suppress every future
-                // download of it and strand those records forever
-                // behind a successful-looking 0/0 round.
-                var etag = got.ETag ?? bucketFile.ETag;
-                if (etag is not null && skipped == 0)
-                {
-                    pendingAcks.Add((ackKey, etag));
-                }
+                fetched[index] = (records, skipped, target.AckKey,
+                    got.ETag ?? target.ListingETag);
+            }).ConfigureAwait(false);
+        foreach (var bucket in fetched)
+        {
+            if (bucket is not { } present)
+            {
+                continue;
+            }
+
+            downloaded++;
+            remote.AddRange(present.Records);
+            skippedRemote += present.Skipped;
+            // Ack only a cleanly parsed bucket: acking a bucket
+            // whose records were skipped (undecryptable /
+            // malformed) would suppress every future download of
+            // it and strand those records forever behind a
+            // successful-looking 0/0 round.
+            if (present.ETag is not null && present.Skipped == 0)
+            {
+                pendingAcks.Add((present.AckKey, present.ETag));
             }
         }
 
