@@ -130,6 +130,15 @@
   <data name="Settings.Title" xml:space="preserve">
     <value>设置</value>
   </data>
+  <data name="Settings.DataDirectory" xml:space="preserve">
+    <value>数据存储目录</value>
+  </data>
+  <data name="Settings.DataDirectory.Hint" xml:space="preserve">
+    <value>数据存放在此目录，请勿手动修改或删除其中的文件；备份时请复制整个目录。</value>
+  </data>
+  <data name="Settings.DataDirectory.HintExternal" xml:space="preserve">
+    <value>数据存放在此目录，可用文件管理器查看。卸载应用会删除该目录；有文件访问权限的其他应用也能读取其中的文件，请勿手动修改或删除。日记正文与保险库内容仍为加密存储。</value>
+  </data>
   <data name="App.Banner" xml:space="preserve">
     <value>时光 - 本地日记库</value>
   </data>

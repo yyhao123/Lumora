@@ -28,6 +28,13 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         // runtime startup (MonoRuntimeProvider / Application creation).
         EarlyLog.Mark(this, "app-oncreate-enter");
 
+        // Data directory first, before base.OnCreate builds the
+        // service provider and anything opens the database: move to
+        // the user-visible external directory
+        // (Android/data/com.shiguang.app/files/Shiguang), migrating
+        // the old app-private data on first launch after the update.
+        AndroidDataDirectory.ResolveAndPin(this);
+
         // Register the Android platform services (system share sheet,
         // MediaStore exports into Download/ShiguangExports) before
         // base.OnCreate builds the Avalonia app and its service provider —

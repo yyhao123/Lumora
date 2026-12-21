@@ -47,9 +47,16 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         IFuXLocalizer localizer,
         Theming.AppThemeService? themeService = null,
         Services.IFactoryResetService? factoryReset = null,
-        Action? exitApplication = null)
+        Action? exitApplication = null,
+        Shiguang.Infrastructure.Options.StorageOptions? storage = null)
         : base(localizer)
     {
+        // Shown verbatim on the settings page (both shells) so the
+        // user always knows where their data lives. The DI container
+        // passes the real options; hand-built instances fall back to
+        // the one location formula, which resolves the same path.
+        DataDirectory = (storage
+            ?? Shiguang.Infrastructure.Options.StorageOptions.CreateDefault()).DataDirectory;
         _settingsService = settingsService;
         _themeService = themeService;
         _factoryReset = factoryReset;
@@ -136,6 +143,16 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     /// <summary>Sync scope disclosure (bodies ciphertext; metadata/attachments plaintext; vault excluded).</summary>
     public string DiaryEncryptionSyncNotice => DiaryEncryptionCopy.SyncScopeNotice;
+
+    /// <summary>Absolute data-directory path, displayed on the settings page.</summary>
+    public string DataDirectory { get; }
+
+    /// <summary>
+    /// Android's data directory is the user-visible external one, so
+    /// its disclosure adds uninstall-deletes and other-apps-can-read;
+    /// desktop shows the plain do-not-edit wording.
+    /// </summary>
+    public bool IsExternalDataDirectory => OperatingSystem.IsAndroid();
 
     /// <summary>The forget = unrecoverable wording, repeated on the sync-settings page (§四.3 item 3).</summary>
     public string DiaryEncryptionForgetNotice => DiaryEncryptionCopy.ForgetIsUnrecoverable;

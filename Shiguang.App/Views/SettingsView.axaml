@@ -73,6 +73,26 @@
                    FontSize="12" />
       </StackPanel>
 
+      <!-- Data directory: shown verbatim so the user knows where
+           their data lives (same row on the mobile settings page). -->
+      <StackPanel Spacing="4">
+        <TextBlock Text="{localize:Loc Settings.DataDirectory}"
+                   FontWeight="SemiBold" />
+        <SelectableTextBlock Text="{Binding DataDirectory}"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+        <TextBlock Text="{localize:Loc Settings.DataDirectory.Hint}"
+                   Opacity="0.6"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding !IsExternalDataDirectory}" />
+        <TextBlock Text="{localize:Loc Settings.DataDirectory.HintExternal}"
+                   Opacity="0.6"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding IsExternalDataDirectory}" />
+      </StackPanel>
+
       <!-- Sync scope disclosure, plus the forget = unrecoverable
            wording repeated here (third place, alongside the setup
            page and the confirmation box). -->

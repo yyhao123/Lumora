@@ -130,6 +130,15 @@
   <data name="Settings.Title" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="Settings.DataDirectory" xml:space="preserve">
+    <value>Data storage folder</value>
+  </data>
+  <data name="Settings.DataDirectory.Hint" xml:space="preserve">
+    <value>Your data lives in this folder. Do not edit or delete files inside it; copy the whole folder to back up.</value>
+  </data>
+  <data name="Settings.DataDirectory.HintExternal" xml:space="preserve">
+    <value>Your data lives in this folder and can be seen in a file manager. Uninstalling the app deletes this folder, and other apps with file access can read the files in it, so do not edit or delete them. Diary bodies and vault contents remain encrypted.</value>
+  </data>
   <data name="App.Banner" xml:space="preserve">
     <value>Shiguang - Local diary library</value>
   </data>
