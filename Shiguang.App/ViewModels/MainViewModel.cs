@@ -350,6 +350,21 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             if (args.PropertyName == nameof(DiaryListViewModel.SelectedEntry))
             {
                 SyncEntrySelection();
+                // Switching entries ends the editing session:
+                // the previous entry's edits sync now.
+                if (_syncCoordinator is not null
+                    && _syncCoordinator.IsEditingSession)
+                {
+                    _ = _syncCoordinator.NotifyEditorExitedAsync();
+                }
+            }
+        };
+        DiaryEditor.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(DiaryEditorViewModel.IsDirty)
+                && DiaryEditor.IsDirty)
+            {
+                _syncCoordinator?.SetEditingSession(true);
             }
         };
         diaryEditor.SaveAsTemplateRequested += async (_, _) => await SaveAsTemplateCoreAsync();

@@ -91,6 +91,38 @@ public sealed class SyncCoordinator : IDisposable
 
     public bool IsSyncing { get; private set; }
 
+    /// <summary>
+    /// True while a diary editing session is open (mobile editor
+    /// page / desktop dirty editor). Automatic edit-driven rounds
+    /// stay silent so sync never reloads surfaces under the
+    /// cursor or spins the button mid-writing (2026-12-20 user
+    /// report: cursor jumped to first line); local autosave and
+    /// dirty marks are unaffected, and leaving the editor runs
+    /// one EditorExit round. Manual/app-close/foreground rounds
+    /// remain explicit user/device actions and still run.
+    /// </summary>
+    public bool IsEditingSession { get; private set; }
+
+    public void SetEditingSession(bool editing)
+    {
+        if (IsEditingSession == editing) return;
+        IsEditingSession = editing;
+        Notify();
+    }
+
+    /// <summary>Editor closed / entry switched: end the session and sync now.</summary>
+    public async Task NotifyEditorExitedAsync(CancellationToken cancellationToken = default)
+    {
+        var wasEditing = IsEditingSession;
+        IsEditingSession = false;
+        Notify();
+        if (wasEditing && IsEnabled && _session.IsUnlocked && !IsSyncing)
+        {
+            await SyncNowAsync(SyncTrigger.EditorExit, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
     public SyncResult? LastResult { get; private set; }
 
     /// <summary>
@@ -174,6 +206,17 @@ public sealed class SyncCoordinator : IDisposable
     public async Task<SyncResult?> SyncNowAsync(
         SyncTrigger trigger, CancellationToken cancellationToken = default)
     {
+        if (IsEditingSession && trigger is SyncTrigger.DebouncedEdit
+                or SyncTrigger.UnlockResume)
+        {
+            // Silent while editing; NotifyEditorExitedAsync runs
+            // the round when the session ends.
+            return new SyncResult(SyncOutcome.Deferred,
+                PendingCount: await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false),
+                Detail: "editing-session");
+        }
+
         var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
         if (engine is null)
         {
@@ -705,7 +748,8 @@ public sealed class SyncCoordinator : IDisposable
     {
         try
         {
-            if (_disposed || !IsEnabled || !_session.IsUnlocked || IsSyncing)
+            if (_disposed || !IsEnabled || !_session.IsUnlocked || IsSyncing
+                || IsEditingSession)
             {
                 return;
             }
@@ -828,7 +872,7 @@ public sealed class SyncCoordinator : IDisposable
             _ =>
             {
                 if (!_disposed && IsEnabled && _session.IsUnlocked
-                    && !IsSyncing)
+                    && !IsSyncing && !IsEditingSession)
                 {
                     _ = SyncNowAsync(SyncTrigger.Foreground);
                 }
