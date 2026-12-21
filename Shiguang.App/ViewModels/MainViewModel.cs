@@ -196,6 +196,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         VaultViewModel? vault = null,
         AccountingViewModel? accounting = null,
         Services.UnifiedSyncCoordinator? unifiedSync = null,
+        LocalReportViewModel? report = null,
         Services.IFactoryResetService? factoryReset = null)
         : base(localizer)
     {
@@ -398,6 +399,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Statistics.EntryOpenRequested += OnPanelEntryOpenRequested;
         Vault = vault;
         Accounting = accounting;
+        Report = report;
+        if (Accounting is not null)
+        {
+            Accounting.ReportRequested += (_, month) => OpenReport(month);
+        }
         if (Vault is not null)
         {
             // Same toast contract as the mobile shell, on the desktop
@@ -442,6 +448,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>记账 (Tools menu, independent window); null in hand-built test graphs.</summary>
     public AccountingViewModel? Accounting { get; }
+
+    /// <summary>P0 本地年报/月报 (Tools menu / accounting statistics button, independent window).</summary>
+    public LocalReportViewModel? Report { get; }
 
     /// <summary>
     /// Novel reader B1: bookshelf + import + book detail, hosted by
@@ -682,6 +691,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Tags.ClearForLock();
         Categories.ClearForLock();
         Accounting?.ClearForLock();
+        Report?.ClearForLock();
     }
 
     private async Task OnBookLoginSucceededAsync()
@@ -840,6 +850,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             case BookUnlockIntentKind.OpenAccountingQuick:
                 OpenAccounting();
                 break;
+            case BookUnlockIntentKind.OpenReport:
+                OpenReport(null);
+                break;
             case BookUnlockIntentKind.CopyEntry:
             case BookUnlockIntentKind.ShareEntry:
             case BookUnlockIntentKind.ExportEntry:
@@ -863,6 +876,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the accounting window with the shell's accounting view-model.</summary>
     public event EventHandler<AccountingViewModel>? AccountingRequested;
+
+    /// <summary>View should open the local report window; the argument is the preset yyyy-MM or null.</summary>
+    public event EventHandler<string?>? ReportRequested;
 
     /// <summary>
     /// View should close the vault dialog and open the servers dialog
@@ -2060,6 +2076,31 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
         AccountingRequested?.Invoke(this, Accounting);
     }
+
+    [RelayCommand]
+    private void OpenReport() => OpenReport(null);
+
+    private void OpenReport(string? presetMonth)
+    {
+        if (Report is null)
+        {
+            return;
+        }
+
+        if (_encryptionSession is { HasEncryption: true, IsUnlocked: false })
+        {
+            // Locked = zero amounts / no diary facts.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenReport, BookUnlockSource.DesktopShell));
+            return;
+        }
+
+        ReportRequested?.Invoke(this, presetMonth);
+    }
+
+    /// <summary>大事记 tap inside the report window: open that entry in the editor.</summary>
+    public async Task OpenReportEntryAsync(Guid entryId) =>
+        await OpenEntryByIdAsync(entryId);
 
     // ---- Help menu ----
 

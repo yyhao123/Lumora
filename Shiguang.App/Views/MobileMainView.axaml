@@ -1212,6 +1212,25 @@
               </Button>
             </Border>
 
+            <!-- 本地年报/月报磁贴: pure on-device review, locked routes via book gate -->
+            <Border Background="{DynamicResource SgControlBackground}"
+                    CornerRadius="12" Padding="13,2" Margin="0,10,0,0">
+              <Button Classes="profile-row"
+                      Command="{Binding OpenReportCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Data="M4,20 L4,4 M4,20 L20,20 M8,16 L8,11 M12,16 L12,7 M16,16 L16,13"
+                        Width="20" Height="20" Stretch="Uniform"
+                        Stroke="{DynamicResource SgAccent}" StrokeThickness="1.7"
+                        StrokeLineCap="Round" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{localize:Loc Report.Title}"
+                             FontSize="13.5" Margin="10,0,0,0" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{localize:Loc Report.ProfileSubtitle}"
+                             FontSize="11.5" Foreground="{DynamicResource SgTextMuted}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </Border>
+
             <!-- List group 1: book / backup / app lock -->
             <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
@@ -3528,6 +3547,16 @@
           IsVisible="{Binding IsAccountingOpen}">
       <views:AccountingView DataContext="{Binding Accounting}"
                             CloseRequested="OnAccountingCloseRequested" />
+    </Grid>
+
+    <!-- 本地年报/月报: full-screen overlay above accounting (opened
+         from its statistics button it returns there on back). -->
+    <Grid Grid.Row="0"
+          Grid.RowSpan="2"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding IsReportOpen}">
+      <views:LocalReportView DataContext="{Binding Report}"
+                             CloseRequested="OnReportCloseRequested" />
     </Grid>
 
     <!-- Servers (SSH host management, B2): full-screen overlay on the

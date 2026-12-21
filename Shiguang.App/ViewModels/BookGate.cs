@@ -34,6 +34,9 @@ public enum BookUnlockIntentKind
     /// <summary>Open the accounting quick-entry sheet after unlock.</summary>
     OpenAccountingQuick,
 
+    /// <summary>Open the P0 local year/month report after unlock (locked = zero amounts, no diary facts).</summary>
+    OpenReport,
+
     /// <summary>Return to diary-book management after unlock (never auto-runs a management action).</summary>
     ReturnToBookManagement,
 
@@ -105,6 +108,7 @@ public sealed record BookUnlockIntent(
         or BookUnlockIntentKind.OpenRecycleBin
         or BookUnlockIntentKind.OpenAccounting
         or BookUnlockIntentKind.OpenAccountingQuick
+        or BookUnlockIntentKind.OpenReport
         or BookUnlockIntentKind.ReturnToBookManagement;
 
     public bool IsExternalSideEffect => Kind is

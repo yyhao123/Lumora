@@ -80,6 +80,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private bool _isAccountingOpen;
 
     [ObservableProperty]
+    private bool _isReportOpen;
+
+    [ObservableProperty]
     private bool _isFabExpanded;
 
     [ObservableProperty]
@@ -159,7 +162,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         SyncSettingsViewModel? syncSettings = null,
         Services.SyncCoordinator? syncCoordinator = null,
         AccountingViewModel? accounting = null,
-        Services.UnifiedSyncCoordinator? unifiedSync = null)
+        Services.UnifiedSyncCoordinator? unifiedSync = null,
+        LocalReportViewModel? report = null)
     {
         Diary = diary;
         Favorites = favorites;
@@ -188,6 +192,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Reminders = reminders;
         DiaryEncryption = diaryEncryption;
         Accounting = accounting;
+        Report = report;
         SyncSettings = syncSettings;
         _syncCoordinator = syncCoordinator;
         _unifiedSync = unifiedSync;
@@ -306,6 +311,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (Accounting is not null)
         {
             Accounting.SyncCenterRequested += (_, _) => OpenSyncCenter();
+            Accounting.ReportRequested += (_, month) => _ = OpenReportAsync(month);
+        }
+        if (Report is not null)
+        {
+            Report.EntryOpenRequested += OnReportEntryOpenRequested;
         }
         Servers.ToastRequested += message => _ = ShowToastAsync(message);
         Servers.ConnectRequested += OnServersConnectRequested;
@@ -415,6 +425,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     /// <summary>记账 surface (expanding主按钮 / 我页磁贴); null in hand-built test graphs.</summary>
     public AccountingViewModel? Accounting { get; }
+
+    /// <summary>P0 本地年报/月报 overlay （我页磁贴 / 记账统计页按钮）; null in hand-built test graphs.</summary>
+    public LocalReportViewModel? Report { get; }
 
     /// <summary>
     /// SSH host management (SSH MVP B2): its own full-screen overlay
@@ -552,7 +565,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
     /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -561,7 +574,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// bar. It comes back as soon as the editor closes. The entry info page
     /// is full-screen as well and hides it too.
     /// </summary>
-    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
+    public bool ShowTabBar => !IsBookSetupWizardOpen && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen;
 
     /// <summary>
     /// The editor page itself hides while the entry info page is open over
@@ -688,6 +701,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         // shows server addresses and credential forms — FLAG_SECURE
         // for exactly as long as it is open.
         _screenProtectionService.SetProtected(value);
+        if (value)
+        {
+            _softKeyboardService.HideKeyboard();
+        }
+    }
+
+    partial void OnIsReportOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowTabBar));
         if (value)
         {
             _softKeyboardService.HideKeyboard();
@@ -839,6 +862,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     /// <summary>Accounting/vault panels jump here: close overlays, land on 我 → 同步 (the single entry).</summary>
     private void OpenSyncCenter()
     {
+        IsReportOpen = false;
         IsAccountingOpen = false;
         IsVaultOpen = false;
         SelectedTab = ProfileTabIndex;
@@ -863,6 +887,46 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         IsAccountingOpen = false;
         await RefreshAccountingSubtitleAsync();
+    }
+
+    // ---- Local report overlay (P0 年报/月报) ----
+
+    [RelayCommand]
+    private async Task OpenReportAsync() => await OpenReportAsync(null);
+
+    private async Task OpenReportAsync(string? presetMonth)
+    {
+        IsFabExpanded = false;
+        if (Report is null)
+        {
+            return;
+        }
+
+        if (!ShowBookContent)
+        {
+            // Locked = zero amounts / no diary facts: route
+            // through the book gate; the intent replays after unlock.
+            SubmitBookIntent(new BookUnlockIntent(
+                BookUnlockIntentKind.OpenReport, BookUnlockSource.ProfileTab));
+            return;
+        }
+
+        IsReportOpen = true;
+        await Report.PrepareAsync(presetMonth);
+    }
+
+    [RelayCommand]
+    private void CloseReport() => IsReportOpen = false;
+
+    private async void OnReportEntryOpenRequested(object? sender, Guid entryId)
+    {
+        // 大事记 tap: leave the report (and accounting under it)
+        // and open the entry in the editor, the statistics
+        // on-this-day path.
+        IsReportOpen = false;
+        IsAccountingOpen = false;
+        SelectedTab = DiaryTabIndex;
+        await Editor.OpenEntryAsync(entryId);
     }
 
     public async Task RefreshAccountingSubtitleAsync()
@@ -1110,6 +1174,15 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 CloseVault();
             }
 
+            return true;
+        }
+
+        if (IsReportOpen)
+        {
+            // Report root page: back closes it, landing back on
+            // accounting when it was opened from there, else on
+            // the profile tab.
+            IsReportOpen = false;
             return true;
         }
 
@@ -1390,6 +1463,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Profile.ClearDiaryStatistics();
         Accounting?.ClearForLock();
         IsAccountingOpen = false;
+        Report?.ClearForLock();
+        IsReportOpen = false;
         IsFabExpanded = false;
         AccountingDayCardText = string.Empty;
         _ = RefreshAccountingSubtitleAsync();
@@ -1574,6 +1649,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 break;
             case BookUnlockIntentKind.OpenAccountingQuick:
                 await OpenAccountingQuickAsync();
+                break;
+            case BookUnlockIntentKind.OpenReport:
+                await OpenReportAsync();
                 break;
             case BookUnlockIntentKind.OpenRecycleBin:
                 SelectedTab = ProfileTabIndex;

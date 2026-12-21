@@ -543,6 +543,8 @@
                       InputGesture="Ctrl+Shift+P" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Accounting}"
                       Command="{Binding OpenAccountingCommand}" />
+            <MenuItem Header="{localize:Loc Desktop.Menu.Report}"
+                      Command="{Binding OpenReportCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Servers}"
                       Command="{Binding OpenServersCommand}" />
             <MenuItem Header="{localize:Loc Desktop.Menu.Reader}"

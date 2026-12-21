@@ -115,6 +115,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     /// <summary>Jump to the single sync center (settings page) — accounting has no switch of its own.</summary>
     public event EventHandler? SyncCenterRequested;
 
+    /// <summary>Open the P0 local report （年报/月报） preset to this surface's month.</summary>
+    public event EventHandler<string>? ReportRequested;
+
     [ObservableProperty]
     private string _month;
 
@@ -402,7 +405,10 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         HideAmounts ? Localizer.GetString("Accounting.Hidden")
             : "¥" + AccountingAmount.Format(minor);
 
-    public string NameOf(AccountingRecord record)
+    public string NameOf(AccountingRecord record) => NameOfRecord(Localizer, record);
+
+    /// <summary>Shared with the local report so category names never drift.</summary>
+    public static string NameOfRecord(IFuXLocalizer Localizer, AccountingRecord record)
     {
         if (!string.IsNullOrWhiteSpace(record.Payload.Name))
         {
@@ -784,6 +790,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
     [RelayCommand]
     private void ToggleStats() => ShowStats = !ShowStats;
+
+    [RelayCommand]
+    private void OpenReport() => ReportRequested?.Invoke(this, Month);
 
     [RelayCommand]
     private void ToggleHideAmounts() => HideAmounts = !HideAmounts;
