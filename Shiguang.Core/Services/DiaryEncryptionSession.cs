@@ -605,6 +605,13 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             _ = attempt.ContinueWith(
                 static t => _ = t.Exception,
                 TaskContinuationOptions.OnlyOnFaulted);
+            // A timeout is a retained-custody transient like any
+            // other: the password entry that follows self-heals,
+            // and the log says which branch ran (the silent
+            // branches are what made the Windows occasional
+            // unlock page undiagnosable).
+            _rememberedSelfHealPending = true;
+            LogRememberedDiagnostic("custody: retrieve result=TransientFailure exception=Timeout");
             return DiaryRememberedUnlockResult.TransientFailure;
         }
 
@@ -633,6 +640,14 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             if (bookId == Guid.Empty)
             {
                 // No real book id, no AAD binding, no attempt (M5).
+                // Custody itself was never touched, so this is a
+                // retained transient: mark self-heal pending so the
+                // password entry that follows rebuilds custody
+                // instead of leaving the next cold start to hit the
+                // same silent branch again.
+                _rememberedSelfHealPending = true;
+                LogRememberedDiagnostic(
+                    "custody: retrieve result=TransientFailure exception=BookIdUnavailable");
                 return DiaryRememberedUnlockResult.TransientFailure;
             }
 
@@ -691,6 +706,8 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                 // (M1: not a permanent-invalidation class).
                 CryptographicOperations.ZeroMemory(diaryKey);
                 diaryKey = null;
+                LogRememberedDiagnostic(
+                    "custody: retrieve result=TransientFailure exception=CorruptMeta");
                 return DiaryRememberedUnlockResult.TransientFailure;
             }
 
@@ -735,7 +752,13 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
                 CryptographicOperations.ZeroMemory(diaryKey);
             }
 
-            // M1: an unexpected custody/IO failure is transient.
+            // M1: an unexpected custody/IO failure is transient,
+            // custody retained, password entry self-heals (H2) —
+            // and it must leave a diagnostic line, never a silent
+            // branch.
+            _rememberedSelfHealPending = true;
+            LogRememberedDiagnostic(
+                $"custody: retrieve result=TransientFailure exception={ex.GetType().FullName}");
             return DiaryRememberedUnlockResult.TransientFailure;
         }
         finally
@@ -1104,6 +1127,19 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         }
     }
 
+    /// <summary>
+    /// Resolves the custody AAD book id with a short bounded
+    /// retry. Production reads it from the diary database
+    /// (<c>GetDefaultBookAsync</c> → schema guard), so a second
+    /// not-yet-closed instance holding the database, or a
+    /// momentary IO failure, used to fail the whole cold-start
+    /// remembered attempt before custody was even consulted —
+    /// the user saw the unlock page despite a healthy wrapped
+    /// key (Windows report 2026-12-20). Three attempts over
+    /// ~200 ms absorb that class; a provider that keeps failing
+    /// still degrades to Guid.Empty (no AAD, no attempt, M5),
+    /// now with a diagnostic line per failure instead of silence.
+    /// </summary>
     private async Task<Guid> ResolveBookIdAsync(CancellationToken cancellationToken)
     {
         if (_defaultBookIdProvider is null)
@@ -1111,13 +1147,25 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             return Guid.Empty;
         }
 
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            return await _defaultBookIdProvider(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Guid.Empty;
+            try
+            {
+                return await _defaultBookIdProvider(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogRememberedDiagnostic(
+                    $"custody: book-id resolve attempt={attempt} "
+                    + $"exception={ex.GetType().FullName}");
+                if (attempt >= 3)
+                {
+                    return Guid.Empty;
+                }
+
+                await Task.Delay(
+                    attempt == 1 ? 50 : 150, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 

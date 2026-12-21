@@ -434,8 +434,38 @@ public abstract class DiaryKeyCustodyServiceBase : IDiaryKeyCustodyService
             _gate.Release();
         }
 
-        var (outcome, diaryKey, exceptionTypeName) = await UnwrapKeyAsync(
-            bookId, keyVersion, wrapped, cancellationToken).ConfigureAwait(false);
+        // Short bounded retry on platform failure: the unwrap
+        // hook also reads platform key material (Windows: the
+        // DPAPI key file), so a momentary IO lock or a transient
+        // platform error must not bounce a healthy cold start to
+        // the password page. A genuinely dead key fails all three
+        // attempts within ~200 ms and lands in the same retained
+        // transient as before (H1 unchanged).
+        DiaryKeyUnwrapOutcome outcome;
+        byte[]? diaryKey;
+        string? exceptionTypeName;
+        for (var attempt = 1; ; attempt++)
+        {
+            (outcome, diaryKey, exceptionTypeName) = await UnwrapKeyAsync(
+                bookId, keyVersion, wrapped, cancellationToken).ConfigureAwait(false);
+            if (outcome != DiaryKeyUnwrapOutcome.PlatformFailure || attempt >= 3)
+            {
+                break;
+            }
+
+            if (diaryKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(diaryKey);
+                diaryKey = null;
+            }
+
+            LogDiagnostic(
+                $"custody: retrieve retry attempt={attempt}"
+                + (exceptionTypeName is null ? string.Empty : $" exception={exceptionTypeName}"));
+            await Task.Delay(
+                attempt == 1 ? 50 : 150, cancellationToken).ConfigureAwait(false);
+        }
+
         if (outcome == DiaryKeyUnwrapOutcome.PlatformFailure)
         {
             // H1 invariant: a platform failure is never proof of
@@ -617,30 +647,48 @@ public abstract class DiaryKeyCustodyServiceBase : IDiaryKeyCustodyService
     private async Task<StateRead> ReadStateFileAsync(CancellationToken cancellationToken)
     {
         byte[] bytes;
-        try
+        // Short bounded retry on IO failure: another instance
+        // mid-write or an antivirus scan holding the file for a
+        // few milliseconds must not fail a cold-start remembered
+        // attempt whose wrapped key is perfectly healthy
+        // (Windows occasional unlock page, 2026-12-20). Missing
+        // and corrupt are verdicts, never retried.
+        for (var attempt = 1; ; attempt++)
         {
-            if (!File.Exists(_stateFilePath))
+            try
+            {
+                if (!File.Exists(_stateFilePath))
+                {
+                    LogDiagnostic("custody: state-read kind=Missing");
+                    return new StateRead(StateReadKind.Missing, null);
+                }
+
+                bytes = await ReadStateFileBytesAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            }
+            catch (FileNotFoundException)
             {
                 LogDiagnostic("custody: state-read kind=Missing");
                 return new StateRead(StateReadKind.Missing, null);
             }
+            catch (DirectoryNotFoundException)
+            {
+                LogDiagnostic("custody: state-read kind=Missing");
+                return new StateRead(StateReadKind.Missing, null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LogDiagnostic(
+                    $"custody: state-read kind=IoFailure attempt={attempt} "
+                    + $"exception={ex.GetType().FullName}");
+                if (attempt >= 3)
+                {
+                    return new StateRead(StateReadKind.IoFailure, null);
+                }
 
-            bytes = await File.ReadAllBytesAsync(_stateFilePath, cancellationToken).ConfigureAwait(false);
-        }
-        catch (FileNotFoundException)
-        {
-            LogDiagnostic("custody: state-read kind=Missing");
-            return new StateRead(StateReadKind.Missing, null);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            LogDiagnostic("custody: state-read kind=Missing");
-            return new StateRead(StateReadKind.Missing, null);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogDiagnostic($"custody: state-read kind=IoFailure exception={ex.GetType().FullName}");
-            return new StateRead(StateReadKind.IoFailure, null);
+                await Task.Delay(
+                    attempt == 1 ? 50 : 150, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         var read = TryParseState(bytes, out var state)
@@ -709,6 +757,15 @@ public abstract class DiaryKeyCustodyServiceBase : IDiaryKeyCustodyService
         state = new PersistedState(true, suspended, level, wrapped);
         return true;
     }
+
+    /// <summary>
+    /// Reads the raw state file bytes. Virtual as a test seam for
+    /// transient IO-failure retry classification, mirroring
+    /// <see cref="PersistStateAsync"/>.
+    /// </summary>
+    protected virtual Task<byte[]> ReadStateFileBytesAsync(
+        CancellationToken cancellationToken) =>
+        File.ReadAllBytesAsync(_stateFilePath, cancellationToken);
 
     /// <summary>
     /// Atomic replace: write the whole state to a temp file in the
