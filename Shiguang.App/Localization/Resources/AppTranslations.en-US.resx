@@ -4399,4 +4399,49 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="Window.AiChat" xml:space="preserve">
     <value>Shiguang AI Q&amp;A &amp; Organize</value>
   </data>
+  <data name="Settings.Group.Editor" xml:space="preserve">
+    <value>Editor</value>
+  </data>
+  <data name="Settings.Group.Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings.Group.Data" xml:space="preserve">
+    <value>Data</value>
+  </data>
+  <data name="Settings.InstantApply" xml:space="preserve">
+    <value>Changes apply instantly</value>
+  </data>
+  <data name="Settings.Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Settings.Copied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="Settings.Font.WenKai" xml:space="preserve">
+    <value>LXGW WenKai</value>
+  </data>
+  <data name="Settings.Font.SystemDefault" xml:space="preserve">
+    <value>System default</value>
+  </data>
+  <data name="Settings.Interval.Seconds" xml:space="preserve">
+    <value>{0}s</value>
+  </data>
+  <data name="Settings.Interval.Minute" xml:space="preserve">
+    <value>1 min</value>
+  </data>
+  <data name="Settings.DataDirectory.HintShort" xml:space="preserve">
+    <value>Uninstalling deletes this folder; keep your data via sync or backup</value>
+  </data>
+  <data name="Mobile.Settings.WritingHintShort" xml:space="preserve">
+    <value>Only reminds if you haven't written</value>
+  </data>
+  <data name="Mobile.Settings.OnThisDayHintShort" xml:space="preserve">
+    <value>Morning push of past years' entries</value>
+  </data>
+  <data name="Common.Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Mobile.Settings.IntervalShort" xml:space="preserve">
+    <value>Save interval</value>
+  </data>
 </root>

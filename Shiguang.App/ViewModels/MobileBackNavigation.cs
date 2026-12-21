@@ -318,6 +318,14 @@ public sealed partial class SettingsViewModel
 {
     public bool TryHandleBack()
     {
+        // Inner layers first: an open picker sheet, then the
+        // factory-reset confirmation (About page foot).
+        if (IsAnySheetOpen)
+        {
+            CloseSheet();
+            return true;
+        }
+
         if (!IsFactoryResetConfirming)
         {
             return false;

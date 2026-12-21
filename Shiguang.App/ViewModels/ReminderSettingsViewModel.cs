@@ -35,6 +35,7 @@ public sealed partial class ReminderSettingsViewModel : LocalizedViewModelBase
     private bool _writingEnabled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WritingTimeText))]
     private TimeSpan? _writingTime = TimeSpan.FromMinutes(SettingKeys.DefaultWritingReminderTimeMinutes);
 
     [ObservableProperty]
@@ -44,6 +45,7 @@ public sealed partial class ReminderSettingsViewModel : LocalizedViewModelBase
     private bool _onThisDayEnabled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OnThisDayTimeText))]
     private TimeSpan? _onThisDayTime = TimeSpan.FromMinutes(SettingKeys.DefaultOnThisDayReminderTimeMinutes);
 
     public ReminderSettingsViewModel(
@@ -55,6 +57,13 @@ public sealed partial class ReminderSettingsViewModel : LocalizedViewModelBase
         _settingsService = settingsService;
         _notificationService = notificationService;
     }
+
+    /// <summary>Time-capsule label (mockup: 21:00).</summary>
+    public string WritingTimeText =>
+        (WritingTime ?? TimeSpan.Zero).ToString(@"hh\:mm");
+
+    public string OnThisDayTimeText =>
+        (OnThisDayTime ?? TimeSpan.Zero).ToString(@"hh\:mm");
 
     /// <summary>The whole settings section hides on platforms with no notification channel.</summary>
     public bool IsSupported => _notificationService.Capability == NotificationCapability.Supported;

@@ -442,6 +442,239 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
+    <!-- Settings page (approved mockup v2): warm cards, amber
+         selection, custom switch (no blue, no On/Off text). -->
+    <Style Selector="Button.settings-back">
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.settings-group">
+      <Setter Property="FontFamily" Value="avares://Shiguang.App/Assets/Fonts#LXGW WenKai" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="8,0,10,0" />
+    </Style>
+    <Style Selector="Border.settings-diamond">
+      <Setter Property="Width" Value="5" />
+      <Setter Property="Height" Value="5" />
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="RenderTransform" Value="rotate(45deg)" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.settings-group-line">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource SgHairline}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.settings-card">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="18" />
+    </Style>
+    <Style Selector="Border.settings-sep">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource SgHairline}" />
+      <Setter Property="Margin" Value="47,0,0,0" />
+    </Style>
+    <Style Selector="Button.settings-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="15,4" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-row:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="Button.settings-row:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWashStrong}" />
+    </Style>
+    <Style Selector="TextBlock.settings-label">
+      <Setter Property="FontSize" Value="14.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.settings-value">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.settings-chevron">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+    </Style>
+    <Style Selector="Path.settings-icon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Stroke" Value="{DynamicResource SgChipBorder}" />
+      <Setter Property="StrokeThickness" Value="1.6" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="Fill" Value="Transparent" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Path.settings-icon-sm">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Stroke" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="Fill" Value="Transparent" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.settings-stepper">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-step">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.settings-switch">
+      <Setter Property="Width" Value="47" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="Track" Width="47" Height="28" CornerRadius="14"
+                  Background="{DynamicResource SgControlPressed}">
+            <Border x:Name="Knob" Width="22" Height="22" CornerRadius="11"
+                    Background="{DynamicResource SgTextPrimary}"
+                    HorizontalAlignment="Left" Margin="3,0,0,0" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ToggleButton.settings-switch:checked /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="ToggleButton.settings-switch:checked /template/ Border#Knob">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="Margin" Value="0,0,3,0" />
+      <Setter Property="Background" Value="{DynamicResource SgOnAccentSoft}" />
+    </Style>
+    <Style Selector="Button.settings-chip">
+      <Setter Property="Height" Value="29" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-chip.on">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Grid.settings-dim">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Border.settings-segment-track">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-segment">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-segment.on">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.settings-time">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-time.on">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.settings-copy">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.settings-copy.on">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.settings-copy.on TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Border.settings-path">
+      <Setter Property="Background" Value="{DynamicResource SgInputBackground}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="Border.settings-sheet">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="TextBlock.settings-sheet-title">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="4,0,0,6" />
+    </Style>
+    <Style Selector="Button.settings-sheet-close">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="0,11" />
+      <Setter Property="Margin" Value="0,10,0,0" />
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="*,Auto"
@@ -1359,284 +1592,365 @@
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Sub-page: 设置 (the existing SettingsViewModel controls) -->
+        <!-- Sub-page: 设置 (approved mockup v2, 2026-12-21: one
+             screen, four groups 编辑/外观/每日提醒/数据, instant
+             apply — no Save button, no ready status, no blue
+             switches, no On/Off. About lives on the profile home;
+             factory reset moved to the About page foot so this
+             page stays one screen.) -->
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsSettingsPage}">
-          <Border Padding="8,6"
-                  Background="{DynamicResource SgControlBackground}"
-                  BorderBrush="{DynamicResource SgBackground}"
-                  BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="Auto,*">
-              <Button Content="✓" FontSize="18"
-                      Command="{Binding Profile.BackCommand}" />
-              <TextBlock Grid.Column="1"
-                         Text="{localize:Loc Settings.Title}"
-                         FontSize="16"
-                         FontWeight="SemiBold"
-                         VerticalAlignment="Center"
-                         Margin="8,0,0,0" />
+          <Grid Margin="16,10,16,2"
+                ColumnDefinitions="Auto,*,Auto">
+            <Button Classes="settings-back"
+                    Command="{Binding Profile.BackCommand}">
+              <TextBlock Text="‹" FontSize="22" VerticalAlignment="Center"
+                         HorizontalAlignment="Center" />
+            </Button>
+            <TextBlock Grid.Column="1"
+                       Text="{localize:Loc Settings.Title}"
+                       FontFamily="avares://Shiguang.App/Assets/Fonts#LXGW WenKai"
+                       FontSize="21"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0" />
+            <StackPanel Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        VerticalAlignment="Center">
+              <Border Width="6" Height="6" CornerRadius="3"
+                      Background="{DynamicResource SgAccent}"
+                      VerticalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Settings.InstantApply}"
+                         FontSize="11.5"
+                         Foreground="{DynamicResource SgTextMuted}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Grid>
+
+          <StackPanel Grid.Row="1"
+                      Margin="16,8,16,10"
+                      Spacing="13">
+            <!-- 编辑 -->
+            <Grid ColumnDefinitions="Auto,Auto,*">
+              <Border Classes="settings-diamond" />
+              <TextBlock Grid.Column="1" Classes="settings-group"
+                         Text="{localize:Loc Settings.Group.Editor}" />
+              <Border Grid.Column="2" Classes="settings-group-line" />
             </Grid>
-          </Border>
-          <ScrollViewer Grid.Row="1"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="12,12,12,24"
-                        Spacing="10">
-              <Grid ColumnDefinitions="110,*"
-                    RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
-                    RowSpacing="10">
-                <TextBlock VerticalAlignment="Center"
-                           Text="{localize:Loc Settings.EditorFontFamily}" />
-                <ComboBox Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding Settings.FontFamilies}"
-                          SelectedItem="{Binding Settings.EditorFontFamily, Mode=TwoWay}" />
-                <TextBlock Grid.Row="1"
-                           VerticalAlignment="Center"
-                           Text="{localize:Loc Settings.EditorFontSize}" />
-                <ComboBox Grid.Row="1"
-                          Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding Settings.FontSizes}"
-                          SelectedItem="{Binding Settings.EditorFontSize, Mode=TwoWay}" />
-                <TextBlock Grid.Row="2"
-                           VerticalAlignment="Center"
-                           Text="{localize:Loc Mobile.Settings.AutoSave}" />
-                <ToggleSwitch Grid.Row="2"
-                              Grid.Column="1"
-                              IsChecked="{Binding Settings.AutoSaveEnabled, Mode=TwoWay}" />
-                <TextBlock Grid.Row="3"
-                           VerticalAlignment="Center"
-                           Text="{localize:Loc Mobile.Settings.Interval}" />
-                <ComboBox Grid.Row="3"
-                          Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding AutoSaveIntervalOptions}"
-                          SelectedItem="{Binding Settings.AutoSaveIntervalSeconds, Mode=TwoWay}" />
-                <TextBlock Grid.Row="4"
-                           VerticalAlignment="Center"
-                           Text="{localize:Loc Settings.Theme}" />
-                <StackPanel Grid.Row="4"
-                            Grid.Column="1"
-                            Spacing="2">
-                  <ComboBox HorizontalAlignment="Stretch"
-                            ItemsSource="{Binding Settings.ThemeOptions}"
-                            SelectedItem="{Binding Settings.SelectedThemeOption, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="vm:ThemeOption">
-                        <TextBlock Text="{Binding Display}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <TextBlock Text="{localize:Loc Settings.Theme.Hint}"
-                             FontSize="11"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             TextWrapping="Wrap" />
-                </StackPanel>
-                <TextBlock Grid.Row="5"
-                           VerticalAlignment="Center"
-                           Text="{localize:Loc Settings.Language}" />
-                <StackPanel Grid.Row="5"
-                            Grid.Column="1"
-                            Spacing="2">
-                  <ComboBox HorizontalAlignment="Stretch"
-                            ItemsSource="{Binding Settings.LanguageOptions}"
-                            SelectedItem="{Binding Settings.SelectedLanguageOption, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="vm:LanguageOption">
-                        <TextBlock Text="{Binding DisplayName}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <TextBlock Text="{localize:Loc Settings.Language.Hint}"
-                             FontSize="11"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
-              <Button Content="{localize:Loc Mobile.Settings.Save}"
-                      HorizontalAlignment="Stretch"
-                      Command="{Binding Settings.SaveCommand}" />
-              <TextBlock Text="{Binding StatusMessage}"
-                         Opacity="0.6"
-                         FontSize="12" />
-              <!-- Retention reminders (writing reminder + on-this-day
-                   push): unlike the editor settings above, these persist
-                   and re-arm the moment they change — no Save tap. The
-                   whole card hides where the platform has no
-                   notification channel (Reminders.IsSupported). -->
-              <Border Background="{DynamicResource SgControlBackground}"
-                      CornerRadius="12"
-                      Padding="14"
-                      Margin="0,14,0,0"
-                      IsVisible="{Binding Reminders.IsSupported}">
-                <StackPanel Spacing="10">
-                  <TextBlock Text="{localize:Loc Mobile.Settings.Reminders}"
-                             FontWeight="SemiBold"
-                             FontSize="16" />
-                  <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel VerticalAlignment="Center"
-                                Spacing="1">
-                      <TextBlock Text="{localize:Loc Mobile.Settings.Writing}"
-                                 FontSize="13.5" />
-                      <TextBlock Text="{localize:Loc Mobile.Settings.WritingHint}"
-                                 Foreground="{DynamicResource SgTextMuted}"
-                                 FontSize="11.5"
-                                 TextWrapping="Wrap" />
+            <Border Classes="settings-card">
+              <StackPanel>
+                <Button Classes="settings-row"
+                        Command="{Binding Settings.OpenSheetNamedCommand}"
+                        CommandParameter="font">
+                  <Grid ColumnDefinitions="32,*,Auto,Auto">
+                    <Path Classes="settings-icon"
+                          Data="M4,16 L10,4 L16,16 M6.5,11.5 L13.5,11.5" />
+                    <TextBlock Grid.Column="1" Classes="settings-label"
+                               Text="{localize:Loc Settings.EditorFontFamily}" />
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Settings.EditorFontDisplayName}"
+                                 FontFamily="avares://Shiguang.App/Assets/Fonts#LXGW WenKai"
+                                 FontSize="15"
+                                 HorizontalAlignment="Right" />
+                      <TextBlock Text="{Binding Settings.EditorFontSubName}"
+                                 FontSize="10.5"
+                                 Foreground="{DynamicResource SgTextFaint}"
+                                 HorizontalAlignment="Right"
+                                 IsVisible="{Binding Settings.EditorFontSubName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
-                    <ToggleSwitch Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  IsChecked="{Binding Reminders.WritingEnabled, Mode=TwoWay}" />
-                  </Grid>
-                  <Grid ColumnDefinitions="110,*"
-                        IsVisible="{Binding Reminders.WritingEnabled}">
-                    <TextBlock VerticalAlignment="Center"
-                               Text="{localize:Loc Mobile.Settings.WritingTime}"
-                               FontSize="13.5" />
-                    <TimePicker Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                SelectedTime="{Binding Reminders.WritingTime, Mode=TwoWay}" />
-                  </Grid>
-                  <StackPanel Spacing="4"
-                              IsVisible="{Binding Reminders.WritingEnabled}">
-                    <TextBlock Text="{localize:Loc Mobile.Settings.WritingText}"
-                               FontSize="13.5" />
-                    <TextBox Text="{Binding Reminders.WritingText, Mode=TwoWay}"
-                             PlaceholderText="{Binding Reminders.WritingTextPlaceholder}"
-                             MaxLength="80" />
-                  </StackPanel>
-                  <Border Height="1"
-                          Background="{DynamicResource SgToolbarBackground}" />
-                  <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel VerticalAlignment="Center"
-                                Spacing="1">
-                      <TextBlock Text="{localize:Loc Mobile.Settings.OnThisDay}"
-                                 FontSize="13.5" />
-                      <TextBlock Text="{localize:Loc Mobile.Settings.OnThisDayHint}"
-                                 Foreground="{DynamicResource SgTextMuted}"
-                                 FontSize="11.5"
-                                 TextWrapping="Wrap" />
-                    </StackPanel>
-                    <ToggleSwitch Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  IsChecked="{Binding Reminders.OnThisDayEnabled, Mode=TwoWay}" />
-                  </Grid>
-                  <Grid ColumnDefinitions="110,*"
-                        IsVisible="{Binding Reminders.OnThisDayEnabled}">
-                    <TextBlock VerticalAlignment="Center"
-                               Text="{localize:Loc Mobile.Settings.PushTime}"
-                               FontSize="13.5" />
-                    <TimePicker Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                SelectedTime="{Binding Reminders.OnThisDayTime, Mode=TwoWay}" />
-                  </Grid>
-                  <TextBlock Text="{Binding Reminders.PermissionHint}"
-                             Foreground="{DynamicResource SgAccent}"
-                             FontSize="12"
-                             TextWrapping="Wrap"
-                             IsVisible="{Binding Reminders.HasPermissionHint}" />
-                </StackPanel>
-              </Border>
-              <!-- Data directory: shown verbatim so the user knows
-                   where their data lives, with the external-storage
-                   disclosure (uninstall deletes, other apps can read). -->
-              <Border Background="{DynamicResource SgControlBackground}"
-                      CornerRadius="12"
-                      Padding="14"
-                      Margin="0,14,0,0">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="{localize:Loc Settings.DataDirectory}"
-                             FontWeight="SemiBold"
-                             FontSize="16" />
-                  <SelectableTextBlock Text="{Binding Settings.DataDirectory}"
-                                       FontSize="12.5"
-                                       TextWrapping="Wrap" />
-                  <TextBlock Text="{localize:Loc Settings.DataDirectory.HintExternal}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="11.5"
-                             TextWrapping="Wrap"
-                             IsVisible="{Binding Settings.IsExternalDataDirectory}" />
-                  <TextBlock Text="{localize:Loc Settings.DataDirectory.Hint}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="11.5"
-                             TextWrapping="Wrap"
-                             IsVisible="{Binding !Settings.IsExternalDataDirectory}" />
-                </StackPanel>
-              </Border>
-              <!-- About entry: the plan places the primary 关于时光 entry
-                   at the foot of the settings page (the profile home's
-                   list row leads to the same page). -->
-              <Border Background="{DynamicResource SgControlBackground}"
-                      CornerRadius="12"
-                      Padding="13,2"
-                      Margin="0,14,0,0">
-                <Button Classes="profile-row"
-                        Command="{Binding Profile.OpenAboutCommand}">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="{localize:Loc Settings.About}"
-                               FontSize="13.5"
-                               VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1"
-                               Text="›"
-                               Foreground="{DynamicResource SgTextMuted}"
-                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Classes="settings-chevron" Text="›" />
                   </Grid>
                 </Button>
-              </Border>
-              <!-- Danger zone: factory reset (local erase only; the
-                   server sync library is untouched). -->
-              <Border Background="{DynamicResource SgControlBackground}"
-                      CornerRadius="12"
-                      Padding="14"
-                      Margin="0,14,0,0"
-                      IsVisible="{Binding Settings.IsFactoryResetAvailable}">
-                <StackPanel Spacing="8">
-                  <TextBlock Text="{localize:Loc Settings.FactoryReset.Title}"
-                             FontWeight="SemiBold"
-                             FontSize="16"
-                             Foreground="{DynamicResource SgDanger}" />
-                  <TextBlock Text="{localize:Loc Settings.FactoryReset.Hint}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="12"
-                             TextWrapping="Wrap" />
-                  <Button Content="{localize:Loc Settings.FactoryReset.Title}"
-                          HorizontalAlignment="Stretch"
-                          Foreground="{DynamicResource SgDanger}"
-                          Command="{Binding Settings.BeginFactoryResetCommand}"
-                          IsVisible="{Binding !Settings.IsFactoryResetConfirming}" />
-                  <StackPanel Spacing="8"
-                              IsVisible="{Binding Settings.IsFactoryResetConfirming}">
-                    <Border Background="{DynamicResource SgDangerSurface}"
-                            CornerRadius="8"
-                            Padding="10">
-                      <TextBlock Text="{localize:Loc Settings.FactoryReset.Warning}"
-                                 Foreground="{DynamicResource SgDangerOnSurface}"
-                                 FontSize="12"
-                                 TextWrapping="Wrap" />
+                <Border Classes="settings-sep" />
+                <!-- 拼行: 字号步进器 | 自动保存开关 -->
+                <Grid ColumnDefinitions="*,1,*" MinHeight="48">
+                  <Grid ColumnDefinitions="*,Auto" Margin="15,0,10,0">
+                    <TextBlock Classes="settings-label"
+                               Text="{localize:Loc Settings.EditorFontSize}" />
+                    <Border Grid.Column="1" Classes="settings-stepper">
+                      <Grid ColumnDefinitions="30,28,30">
+                        <Button Classes="settings-step"
+                                Content="−"
+                                Command="{Binding Settings.DecreaseFontSizeCommand}" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding Settings.EditorFontSize}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SgAccent}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Classes="settings-step"
+                                Content="+"
+                                Command="{Binding Settings.IncreaseFontSizeCommand}" />
+                      </Grid>
                     </Border>
-                    <CheckBox Content="{localize:Loc Settings.FactoryReset.Acknowledge}"
-                              IsChecked="{Binding Settings.FactoryResetAcknowledged, Mode=TwoWay}" />
-                    <Grid ColumnDefinitions="*,*"
-                          ColumnSpacing="8">
-                      <Button Content="{localize:Loc Common.Cancel}"
-                              HorizontalAlignment="Stretch"
-                              Command="{Binding Settings.CancelFactoryResetCommand}" />
-                      <Button Grid.Column="1"
-                              Content="{localize:Loc Settings.FactoryReset.Confirm}"
-                              HorizontalAlignment="Stretch"
-                              Background="{DynamicResource SgDangerSurface}"
-                              Foreground="{DynamicResource SgDangerOnSurface}"
-                              Command="{Binding Settings.ConfirmFactoryResetCommand}" />
-                    </Grid>
+                  </Grid>
+                  <Border Grid.Column="1" Background="{DynamicResource SgHairline}" />
+                  <Grid Grid.Column="2" ColumnDefinitions="*,Auto" Margin="15,0,15,0">
+                    <TextBlock Classes="settings-label"
+                               Text="{localize:Loc Mobile.Settings.AutoSave}" />
+                    <ToggleButton Grid.Column="1" Classes="settings-switch"
+                                  IsChecked="{Binding Settings.AutoSaveEnabled, Mode=TwoWay}" />
+                  </Grid>
+                </Grid>
+                <Border Classes="settings-sep" />
+                <Grid ColumnDefinitions="32,*,Auto"
+                      MinHeight="48"
+                      Margin="15,0"
+                      Classes.settings-dim="{Binding !Settings.AutoSaveEnabled}">
+                  <Path Classes="settings-icon"
+                        Data="M10,3 C13.9,3 17,6.1 17,10 C17,13.9 13.9,17 10,17 C6.1,17 3,13.9 3,10 C3,6.1 6.1,3 10,3 Z M10,6.5 L10,10 L13,12" />
+                  <TextBlock Grid.Column="1" Classes="settings-label"
+                             Text="{localize:Loc Mobile.Settings.IntervalShort}" />
+                  <ItemsControl Grid.Column="2"
+                                ItemsSource="{Binding Settings.IntervalChips}"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding Settings.AutoSaveEnabled}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:IntervalChipOption">
+                        <Button Classes="settings-chip"
+                                Classes.on="{Binding IsSelected}"
+                                Content="{Binding Label}"
+                                Command="{Binding $parent[UserControl].DataContext.Settings.SelectIntervalCommand}"
+                                CommandParameter="{Binding Seconds}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- 外观 -->
+            <Grid ColumnDefinitions="Auto,Auto,*">
+              <Border Classes="settings-diamond" />
+              <TextBlock Grid.Column="1" Classes="settings-group"
+                         Text="{localize:Loc Settings.Group.Appearance}" />
+              <Border Grid.Column="2" Classes="settings-group-line" />
+            </Grid>
+            <Border Classes="settings-card">
+              <StackPanel>
+                <Grid ColumnDefinitions="32,*,Auto" MinHeight="48" Margin="15,0">
+                  <Grid Width="20" Height="20" VerticalAlignment="Center">
+                    <Path Classes="settings-icon"
+                          Data="M10,3 C13.9,3 17,6.1 17,10 C17,13.9 13.9,17 10,17 C6.1,17 3,13.9 3,10 C3,6.1 6.1,3 10,3 Z" />
+                    <Path Fill="{DynamicResource SgChipBorder}"
+                          Data="M10,3 C6.1,3 3,6.1 3,10 C3,13.9 6.1,17 10,17 Z" />
+                  </Grid>
+                  <TextBlock Grid.Column="1" Classes="settings-label"
+                             Text="{localize:Loc Settings.Theme}" />
+                  <Border Grid.Column="2" Classes="settings-segment-track">
+                    <ItemsControl ItemsSource="{Binding Settings.ThemeSegments}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ThemeSegmentOption">
+                          <Button Classes="settings-segment"
+                                  Classes.on="{Binding IsSelected}"
+                                  Content="{Binding Display}"
+                                  Command="{Binding $parent[UserControl].DataContext.Settings.SelectThemeCommand}"
+                                  CommandParameter="{Binding Choice}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Border>
+                </Grid>
+                <Border Classes="settings-sep" />
+                <Button Classes="settings-row"
+                        Command="{Binding Settings.OpenSheetNamedCommand}"
+                        CommandParameter="language">
+                  <Grid ColumnDefinitions="32,*,Auto,Auto">
+                    <Path Classes="settings-icon"
+                          Data="M10,3 C13.9,3 17,6.1 17,10 C17,13.9 13.9,17 10,17 C6.1,17 3,13.9 3,10 C3,6.1 6.1,3 10,3 Z M3,10 L17,10 M10,3 C7.5,5.5 7.5,14.5 10,17 C12.5,14.5 12.5,5.5 10,3" />
+                    <TextBlock Grid.Column="1" Classes="settings-label"
+                               Text="{localize:Loc Settings.Language}" />
+                    <TextBlock Grid.Column="2" Classes="settings-value"
+                               Text="{Binding Settings.SelectedLanguageOption.DisplayName}" />
+                    <TextBlock Grid.Column="3" Classes="settings-chevron" Text="›" />
+                  </Grid>
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <!-- 每日提醒 -->
+            <Grid ColumnDefinitions="Auto,Auto,*"
+                  IsVisible="{Binding Reminders.IsSupported}">
+              <Border Classes="settings-diamond" />
+              <TextBlock Grid.Column="1" Classes="settings-group"
+                         Text="{localize:Loc Mobile.Settings.Reminders}" />
+              <Border Grid.Column="2" Classes="settings-group-line" />
+            </Grid>
+            <Border Classes="settings-card"
+                    IsVisible="{Binding Reminders.IsSupported}">
+              <StackPanel>
+                <Grid ColumnDefinitions="32,*,Auto,Auto" MinHeight="52" Margin="15,0">
+                  <Path Classes="settings-icon"
+                        Data="M10,3 C7,3 5.5,5.5 5.5,9 L5.5,13 L4,15.5 L16,15.5 L14.5,13 L14.5,9 C14.5,5.5 13,3 10,3 Z M8,17.5 C8.5,18.5 11.5,18.5 12,17.5" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Classes="settings-label"
+                               Text="{localize:Loc Mobile.Settings.Writing}" />
+                    <TextBlock Text="{localize:Loc Mobile.Settings.WritingHintShort}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SgTextFaint}"
+                               TextTrimming="CharacterEllipsis" />
                   </StackPanel>
-                  <TextBlock Text="{Binding Settings.FactoryResetStatus}"
-                             Foreground="{DynamicResource SgTextMuted}"
-                             FontSize="12"
-                             TextWrapping="Wrap" />
+                  <Button Grid.Column="2" Classes="settings-time"
+                          Classes.on="{Binding Reminders.WritingEnabled}"
+                          Content="{Binding Reminders.WritingTimeText}"
+                          Command="{Binding Settings.OpenSheetNamedCommand}"
+                          CommandParameter="writing-time" />
+                  <ToggleButton Grid.Column="3" Classes="settings-switch"
+                                Margin="10,0,0,0"
+                                IsChecked="{Binding Reminders.WritingEnabled, Mode=TwoWay}" />
+                </Grid>
+                <Border Classes="settings-sep" />
+                <Grid ColumnDefinitions="32,*,Auto,Auto" MinHeight="52" Margin="15,0">
+                  <Path Classes="settings-icon"
+                        Data="M3.5,5 L16.5,5 L16.5,17 L3.5,17 Z M3.5,8.5 L16.5,8.5 M7,3 L7,6.5 M13,3 L13,6.5" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Classes="settings-label"
+                               Text="{localize:Loc Mobile.Settings.OnThisDay}" />
+                    <TextBlock Text="{localize:Loc Mobile.Settings.OnThisDayHintShort}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SgTextFaint}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <Button Grid.Column="2" Classes="settings-time"
+                          Classes.on="{Binding Reminders.OnThisDayEnabled}"
+                          Content="{Binding Reminders.OnThisDayTimeText}"
+                          Command="{Binding Settings.OpenSheetNamedCommand}"
+                          CommandParameter="on-this-day-time" />
+                  <ToggleButton Grid.Column="3" Classes="settings-switch"
+                                Margin="10,0,0,0"
+                                IsChecked="{Binding Reminders.OnThisDayEnabled, Mode=TwoWay}" />
+                </Grid>
+                <TextBlock Text="{Binding Reminders.PermissionHint}"
+                           Foreground="{DynamicResource SgAccent}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="15,0,15,10"
+                           IsVisible="{Binding Reminders.HasPermissionHint}" />
+              </StackPanel>
+            </Border>
+
+            <!-- 数据 -->
+            <Grid ColumnDefinitions="Auto,Auto,*">
+              <Border Classes="settings-diamond" />
+              <TextBlock Grid.Column="1" Classes="settings-group"
+                         Text="{localize:Loc Settings.Group.Data}" />
+              <Border Grid.Column="2" Classes="settings-group-line" />
+            </Grid>
+            <Border Classes="settings-card">
+              <StackPanel Margin="15,10,15,12" Spacing="7">
+                <Grid ColumnDefinitions="32,*,Auto">
+                  <Path Classes="settings-icon"
+                        Data="M3,6 L8,6 L10,8.5 L17,8.5 L17,16 L3,16 Z" />
+                  <TextBlock Grid.Column="1" Classes="settings-label"
+                             Text="{localize:Loc Settings.DataDirectory}" />
+                  <Button Grid.Column="2" Classes="settings-copy"
+                          Classes.on="{Binding Settings.DataDirectoryCopied}"
+                          Command="{Binding Settings.CopyDataDirectoryCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <Path Classes="settings-icon-sm"
+                            Data="M7,7 L16,7 L16,16 L7,16 Z M4,13 L4,4 L13,4" />
+                      <TextBlock Text="{localize:Loc Settings.Copy}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding !Settings.DataDirectoryCopied}" />
+                      <TextBlock Text="{localize:Loc Settings.Copied}"
+                                 FontSize="12"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding Settings.DataDirectoryCopied}" />
+                    </StackPanel>
+                  </Button>
+                </Grid>
+                <Border Classes="settings-path" Margin="32,0,0,0">
+                  <SelectableTextBlock Text="{Binding Settings.DataDirectory}"
+                                       FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                                       FontSize="10.5"
+                                       TextWrapping="Wrap" />
+                </Border>
+                <TextBlock Text="{localize:Loc Settings.DataDirectory.HintShort}"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource SgTextFaint}"
+                           TextWrapping="Wrap"
+                           Margin="32,0,0,0" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- Secondary sheets (font / language / reminder times):
+               in-page overlays, back closes the sheet first. -->
+          <Border Grid.Row="0" Grid.RowSpan="2"
+                  Background="{DynamicResource SgScrim}"
+                  IsVisible="{Binding Settings.IsAnySheetOpen}">
+            <Border Classes="settings-sheet"
+                    VerticalAlignment="Bottom"
+                    Margin="12,0,12,14">
+              <StackPanel Spacing="4">
+                <StackPanel IsVisible="{Binding Settings.IsFontSheetOpen}">
+                  <TextBlock Classes="settings-sheet-title"
+                             Text="{localize:Loc Settings.EditorFontFamily}" />
+                  <ItemsControl ItemsSource="{Binding Settings.FontFamilies}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <Button Classes="sheet-row"
+                                Command="{Binding $parent[UserControl].DataContext.Settings.SelectFontFamilyCommand}"
+                                CommandParameter="{Binding}">
+                          <TextBlock Text="{Binding}" FontSize="15" />
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                 </StackPanel>
-              </Border>
-            </StackPanel>
-          </ScrollViewer>
+                <StackPanel IsVisible="{Binding Settings.IsLanguageSheetOpen}">
+                  <TextBlock Classes="settings-sheet-title"
+                             Text="{localize:Loc Settings.Language}" />
+                  <ItemsControl ItemsSource="{Binding Settings.LanguageOptions}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LanguageOption">
+                        <Button Classes="sheet-row"
+                                Command="{Binding $parent[UserControl].DataContext.Settings.SelectLanguageCommand}"
+                                CommandParameter="{Binding}">
+                          <TextBlock Text="{Binding DisplayName}" FontSize="15" />
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <StackPanel Spacing="8"
+                            IsVisible="{Binding Settings.IsWritingTimeSheetOpen}">
+                  <TextBlock Classes="settings-sheet-title"
+                             Text="{localize:Loc Mobile.Settings.Writing}" />
+                  <TimePicker HorizontalAlignment="Stretch"
+                              SelectedTime="{Binding Reminders.WritingTime, Mode=TwoWay}" />
+                  <TextBlock Text="{localize:Loc Mobile.Settings.WritingText}"
+                             FontSize="13.5" />
+                  <TextBox Text="{Binding Reminders.WritingText, Mode=TwoWay}"
+                           PlaceholderText="{Binding Reminders.WritingTextPlaceholder}"
+                           MaxLength="80" />
+                </StackPanel>
+                <StackPanel Spacing="8"
+                            IsVisible="{Binding Settings.IsOnThisDayTimeSheetOpen}">
+                  <TextBlock Classes="settings-sheet-title"
+                             Text="{localize:Loc Mobile.Settings.OnThisDay}" />
+                  <TimePicker HorizontalAlignment="Stretch"
+                              SelectedTime="{Binding Reminders.OnThisDayTime, Mode=TwoWay}" />
+                </StackPanel>
+                <Button Classes="settings-sheet-close"
+                        Content="{localize:Loc Common.Done}"
+                        Command="{Binding Settings.CloseSheetCommand}" />
+              </StackPanel>
+            </Border>
+          </Border>
         </Grid>
 
         <!-- Sub-page: 日记本管理 (C1: book card + password sections + category management) -->
@@ -1947,7 +2261,7 @@
         </Grid>
 
         <!-- Sub-page: 关于时光 -->
-        <Grid RowDefinitions="Auto,*"
+        <Grid RowDefinitions="Auto,*,Auto"
               IsVisible="{Binding Profile.IsAboutPage}">
           <Border Padding="8,6"
                   Background="{DynamicResource SgControlBackground}"
@@ -1969,6 +2283,59 @@
                own view + view-model, shared with the desktop dialog. -->
           <views:AboutView Grid.Row="1"
                            DataContext="{Binding About}" />
+          <!-- Danger zone: factory reset (local erase only; the
+               server sync library is untouched). -->
+          <Border Grid.Row="2"
+                  Background="{DynamicResource SgControlBackground}"
+                  CornerRadius="12"
+                  Padding="14"
+                  Margin="12,10,12,14"
+                  IsVisible="{Binding Settings.IsFactoryResetAvailable}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{localize:Loc Settings.FactoryReset.Title}"
+                         FontWeight="SemiBold"
+                         FontSize="16"
+                         Foreground="{DynamicResource SgDanger}" />
+              <TextBlock Text="{localize:Loc Settings.FactoryReset.Hint}"
+                         Foreground="{DynamicResource SgTextMuted}"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+              <Button Content="{localize:Loc Settings.FactoryReset.Title}"
+                      HorizontalAlignment="Stretch"
+                      Foreground="{DynamicResource SgDanger}"
+                      Command="{Binding Settings.BeginFactoryResetCommand}"
+                      IsVisible="{Binding !Settings.IsFactoryResetConfirming}" />
+              <StackPanel Spacing="8"
+                          IsVisible="{Binding Settings.IsFactoryResetConfirming}">
+                <Border Background="{DynamicResource SgDangerSurface}"
+                        CornerRadius="8"
+                        Padding="10">
+                  <TextBlock Text="{localize:Loc Settings.FactoryReset.Warning}"
+                             Foreground="{DynamicResource SgDangerOnSurface}"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+                </Border>
+                <CheckBox Content="{localize:Loc Settings.FactoryReset.Acknowledge}"
+                          IsChecked="{Binding Settings.FactoryResetAcknowledged, Mode=TwoWay}" />
+                <Grid ColumnDefinitions="*,*"
+                      ColumnSpacing="8">
+                  <Button Content="{localize:Loc Common.Cancel}"
+                          HorizontalAlignment="Stretch"
+                          Command="{Binding Settings.CancelFactoryResetCommand}" />
+                  <Button Grid.Column="1"
+                          Content="{localize:Loc Settings.FactoryReset.Confirm}"
+                          HorizontalAlignment="Stretch"
+                          Background="{DynamicResource SgDangerSurface}"
+                          Foreground="{DynamicResource SgDangerOnSurface}"
+                          Command="{Binding Settings.ConfirmFactoryResetCommand}" />
+                </Grid>
+              </StackPanel>
+              <TextBlock Text="{Binding Settings.FactoryResetStatus}"
+                         Foreground="{DynamicResource SgTextMuted}"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
         </Grid>
 
         <!-- Sub-page: 回收站 (soft-deleted entries: restore or purge) -->
