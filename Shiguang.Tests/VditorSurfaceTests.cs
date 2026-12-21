@@ -172,6 +172,36 @@ public sealed class VditorSurfaceTests
         Assert.DoesNotContain("setKeyboardSlim", init);
     }
 
+    [Fact]
+    public void InitScript_LongPressPasteGuard_KeepsNativeMenuAlive()
+    {
+        // Device report 2026-12-21: long-pressing an editing line
+        // flashed Android's paste menu and it vanished at once.
+        // The guard must observe the long-press contextmenu
+        // WITHOUT cancelling it (preventDefault there would
+        // suppress the native menu itself), cancel Vditor's
+        // pending 200 ms block-popover rebuild, and swallow the
+        // synthetic mousedown/mouseup/click tail of the same
+        // gesture in the capture phase so the selection the
+        // native popup anchors to is not collapsed under it.
+        var init = VditorShell.LoadInitScript();
+        Assert.Contains("armLongPressPasteGuard();", init);
+        Assert.Contains("addEventListener('contextmenu', armNativeMenu, true)", init);
+        Assert.Contains("clearTimeout(wysiwyg.hlToolbarTimeoutId)", init);
+        Assert.Contains("addEventListener('mousedown', swallowGestureTail, true)", init);
+        Assert.Contains("addEventListener('mouseup', swallowGestureTail, true)", init);
+        Assert.Contains("addEventListener('click', swallowGestureTail, true)", init);
+        // The contextmenu listener itself never preventDefaults:
+        // armNativeMenu only records the time and hides the
+        // Vditor popover.
+        var guardStart = init.IndexOf("function armLongPressPasteGuard()", StringComparison.Ordinal);
+        var guardEnd = init.IndexOf("function applySource", StringComparison.Ordinal);
+        Assert.True(guardStart >= 0 && guardEnd > guardStart);
+        var guard = init[guardStart..guardEnd];
+        var contextMenuLine = guard.IndexOf("'contextmenu'", StringComparison.Ordinal);
+        Assert.DoesNotContain("preventDefault", guard[..contextMenuLine].Split("armNativeMenu = () => {")[1]);
+    }
+
     private static Dictionary<string, string> ExtractJsTable(string script, string tableName)
     {
         var match = Regex.Match(

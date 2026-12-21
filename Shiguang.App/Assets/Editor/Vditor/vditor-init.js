@@ -137,6 +137,89 @@
     });
   }
 
+  // Long-press paste menu (Android): the platform shows its
+  // paste/selection popup on the long-press contextmenu, but the
+  // gesture's tail raced it away — the finger-lift synthesises
+  // mousedown/mouseup/click in the page, Vditor's click handler
+  // schedules its block-popover rebuild 200 ms out
+  // (hlToolbarTimeoutId), and the popover DOM rebuild plus the
+  // synthetic click's caret placement collapse the selection the
+  // native popup is anchored to, so the menu flashed and vanished
+  // before it could be tapped (device report 2026-12-21). Guard:
+  // when a touch long-press opens the native menu (contextmenu,
+  // never preventDefault — that would suppress the menu itself),
+  // cancel any pending popover rebuild, hide the popover, and
+  // swallow the synthetic mouse/click tail of that same gesture
+  // in the capture phase so neither Vditor's click handler nor
+  // the caret placement runs. A plain tap never arms the guard:
+  // it needs a contextmenu or a >=450 ms still touch.
+  function armLongPressPasteGuard() {
+    const surface = wysiwygElement();
+    if (!surface) {
+      return;
+    }
+
+    let touchStartAt = 0;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchMoved = false;
+    let nativeMenuAt = 0;
+
+    const armNativeMenu = () => {
+      nativeMenuAt = Date.now();
+      const wysiwyg = editor && editor.vditor ? editor.vditor.wysiwyg : null;
+      if (wysiwyg) {
+        if (wysiwyg.hlToolbarTimeoutId) {
+          clearTimeout(wysiwyg.hlToolbarTimeoutId);
+          wysiwyg.hlToolbarTimeoutId = 0;
+        }
+        if (wysiwyg.popover) {
+          wysiwyg.popover.style.display = 'none';
+        }
+      }
+    };
+
+    surface.addEventListener('touchstart', event => {
+      const touch = event.changedTouches && event.changedTouches[0];
+      touchStartAt = Date.now();
+      touchStartX = touch ? touch.clientX : 0;
+      touchStartY = touch ? touch.clientY : 0;
+      touchMoved = false;
+    }, { passive: true, capture: true });
+
+    surface.addEventListener('touchmove', event => {
+      const touch = event.changedTouches && event.changedTouches[0];
+      if (touch && Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) > 10) {
+        touchMoved = true;
+      }
+    }, { passive: true, capture: true });
+
+    surface.addEventListener('touchend', () => {
+      if (!touchMoved && touchStartAt && Date.now() - touchStartAt >= 450) {
+        armNativeMenu();
+      }
+      touchStartAt = 0;
+    }, { passive: true, capture: true });
+
+    // Android WebView fires contextmenu for the long press that
+    // opens the paste popup; observe it, never cancel it.
+    surface.addEventListener('contextmenu', armNativeMenu, true);
+
+    const swallowGestureTail = event => {
+      if (nativeMenuAt && Date.now() - nativeMenuAt < 1200) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        if (event.type === 'click') {
+          nativeMenuAt = 0;
+        }
+      }
+    };
+    surface.addEventListener('mousedown', swallowGestureTail, true);
+    surface.addEventListener('mouseup', swallowGestureTail, true);
+    surface.addEventListener('click', swallowGestureTail, true);
+  }
+
   function applySource(source) {
     // A fresh document replaces the undo history wholesale; setValue
     // runs with enableInput:false inside Vditor, so this never echoes
@@ -351,6 +434,7 @@
     after() {
       armPanelReanchoring();
       armTableSelectionReporting();
+      armLongPressPasteGuard();
       armAttachmentOpen();
       if (location.protocol === 'file:') {
         enableMermaidPaste();
