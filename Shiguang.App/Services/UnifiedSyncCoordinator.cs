@@ -20,9 +20,13 @@ namespace Shiguang.App.Services;
 /// - Enable (after disclosure): accounting turns on and syncs,
 ///   diary turns on once joined (join keeps its existing password
 ///   flow), vault runs only if already joined — first vault join
-///   still requires master-password identity verification in the
-///   vault panel (that is identity, not a switch), and a foreign
-///   vault on the server is still hard-refused there.
+///   still requires master-password identity verification (that
+///   is identity, not a switch): the sync center guides it inside
+///   the join/enable flow when the server already holds a vault
+///   (2026-12-21 — hiding it in the vault panel left factory-reset
+///   joins with diary+accounting synced and the vault silently
+///   behind), and a foreign vault on the server is still
+///   hard-refused, never merged.
 /// - Disable: all three lines stop. Server copies are kept;
 ///   re-enabling later does not repeat the disclosure, but the
 ///   vault line needs master-password verification again because
@@ -58,6 +62,15 @@ public sealed class UnifiedSyncCoordinator
 
     public bool DisclosurePending => _state?.DisclosurePending == true;
 
+    /// <summary>
+    /// The server holds a vault this device has not joined yet:
+    /// master-password verification is still owed before the
+    /// vault line can sync. Persisted (SyncMetaKeys.VaultJoinPending)
+    /// so the sync center keeps reminding across restarts instead
+    /// of silently leaving the vault behind after a diary join.
+    /// </summary>
+    public bool VaultJoinPending { get; private set; }
+
     /// <summary>Master on + disclosure satisfied for this line (vault also needs its joined flag).</summary>
     public bool IsLineAllowed(SyncLine line) => _state?.IsLineAllowed(line) == true;
 
@@ -83,6 +96,20 @@ public sealed class UnifiedSyncCoordinator
             }
 
             await ApplyLineFlagsAsync(cancellationToken).ConfigureAwait(false);
+            VaultJoinPending = await _store.GetMetaAsync(
+                SyncMetaKeys.VaultJoinPending, cancellationToken)
+                .ConfigureAwait(false) == "1";
+            if (VaultJoinPending
+                && await _vault.IsEnabledAsync(cancellationToken).ConfigureAwait(false))
+            {
+                // Joined through the vault page meanwhile: the
+                // reminder has done its job.
+                VaultJoinPending = false;
+                await _store.SetMetaAsync(
+                    SyncMetaKeys.VaultJoinPending, null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             Notify();
             if (firstLoad && IsLineAllowed(SyncLine.Accounting))
             {
@@ -181,6 +208,17 @@ public sealed class UnifiedSyncCoordinator
     {
         await EnableAllAsync(disclosureConfirmed, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>Records/clears the vault-join reminder (see <see cref="VaultJoinPending"/>).</summary>
+    public async Task SetVaultJoinPendingAsync(
+        bool pending, CancellationToken cancellationToken = default)
+    {
+        VaultJoinPending = pending;
+        await _store.SetMetaAsync(
+            SyncMetaKeys.VaultJoinPending, pending ? "1" : null,
+            cancellationToken).ConfigureAwait(false);
+        Notify();
     }
 
     /// <summary>One round per line that is allowed and able to run now; failures stay per-line.</summary>

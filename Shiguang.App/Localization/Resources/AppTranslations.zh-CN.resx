@@ -4010,7 +4010,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>同步已关闭：日记、记账、保险库三条线都不会同步。开启后三条线一起开启。</value>
   </data>
   <data name="Sync.Unified.ThirdLineHint" xml:space="preserve">
-    <value>保险库首次加入仍须在保险库页输入主密码验证身份（不是另一个开关）；服务器上已有别的保险库时会被拒绝，不会合并。</value>
+    <value>保险库首次加入须输入主密码验证身份（不是另一个开关）：加入同步或开启同步时会在流程内引导输入；服务器上已有别的保险库时会被拒绝，不会合并。</value>
   </data>
   <data name="Sync.Unified.DisclosurePending" xml:space="preserve">
     <value>你之前只开启了部分同步。确认下面的统一说明后，其余线会自动开启；已开启的线不受影响。</value>
@@ -4095,5 +4095,38 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Sync.Progress.WaitNote" xml:space="preserve">
     <value>请不要关闭应用，完成后会自动进入。</value>
+  </data>
+  <data name="Sync.JoinVault.Title" xml:space="preserve">
+    <value>同步密码保险库</value>
+  </data>
+  <data name="Sync.JoinVault.Body" xml:space="preserve">
+    <value>日记和记账已经同步。服务器上还有一个密码保险库，输入它的主密码，保险库也会一起同步到这台设备。忘记主密码无法加入，服务器上的副本同样解不开。</value>
+  </data>
+  <data name="Sync.JoinVault.Password" xml:space="preserve">
+    <value>保险库主密码</value>
+  </data>
+  <data name="Sync.JoinVault.Action" xml:space="preserve">
+    <value>验证并同步保险库</value>
+  </data>
+  <data name="Sync.JoinVault.Skip" xml:space="preserve">
+    <value>稍后再说</value>
+  </data>
+  <data name="Sync.JoinVault.LocalExists" xml:space="preserve">
+    <value>本机已经有一个密码保险库，不能直接改用服务器上的。请到保险库页解锁后验证加入；若与服务器上的不是同一个保险库，会被拒绝、不会合并（保留本地，或销毁本地改用服务器库，都在保险库页处理）。</value>
+  </data>
+  <data name="Sync.JoinVault.PendingBanner" xml:space="preserve">
+    <value>密码保险库还没有同步：服务器上有保险库，输入主密码验证后会一起同步到这台设备。</value>
+  </data>
+  <data name="Sync.JoinVault.PendingAction" xml:space="preserve">
+    <value>输入主密码同步保险库</value>
+  </data>
+  <data name="Sync.JoinVault.Done" xml:space="preserve">
+    <value>密码保险库已同步到这台设备。</value>
+  </data>
+  <data name="Sync.JoinVault.WrongPassword" xml:space="preserve">
+    <value>主密码不正确，保险库未加入。检查后再试，或点「稍后再说」。</value>
+  </data>
+  <data name="Sync.JoinVault.Failed" xml:space="preserve">
+    <value>保险库同步失败（{0}）。日记和记账不受影响，可稍后在同步中心重试。</value>
   </data>
 </root>

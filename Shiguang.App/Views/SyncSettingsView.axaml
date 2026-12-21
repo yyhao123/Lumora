@@ -232,6 +232,18 @@
             </StackPanel>
           </Border>
 
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding ShowVaultJoinPending}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="sync-body"
+                         Text="{localize:Loc Sync.JoinVault.PendingBanner}" />
+              <Button Classes="sync-secondary"
+                      Content="{localize:Loc Sync.JoinVault.PendingAction}"
+                      Command="{Binding OpenVaultJoinCommand}"
+                      IsEnabled="{Binding !IsBusy}" />
+            </StackPanel>
+          </Border>
+
           <WrapPanel>
             <StackPanel Width="340" Margin="0,0,16,0" Spacing="8">
               <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Title}" />
@@ -734,6 +746,46 @@
                   Command="{Binding AlignPasswordCommand}" IsEnabled="{Binding !IsBusy}" />
           <Button Classes="sync-ghost" Content="{localize:Loc Sync.Align.Later}"
                   Command="{Binding BackToStatusCommand}" />
+        </StackPanel>
+
+        <!-- ============ Join vault: master-password verification in-flow ============ -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsJoinVaultPage}" MaxWidth="520">
+          <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.JoinVault.Title}" />
+          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.JoinVault.Body}"
+                     IsVisible="{Binding !VaultJoinLocalExists}" />
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding VaultJoinLocalExists}">
+            <TextBlock Classes="sync-body"
+                       Text="{localize:Loc Sync.JoinVault.LocalExists}" />
+          </Border>
+          <StackPanel Spacing="10" IsVisible="{Binding !VaultJoinLocalExists}">
+            <TextBlock Classes="sync-group" Text="{localize:Loc Sync.JoinVault.Password}" />
+            <Grid>
+              <TextBox Classes="sync-input" Text="{Binding VaultMasterPassword, Mode=TwoWay}"
+                       PasswordChar="●" RevealPassword="{Binding ShowVaultMasterPassword}"
+                       Padding="14,0,52,0" />
+              <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                      Width="48" Background="Transparent" BorderThickness="0"
+                      AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                      Command="{Binding ToggleShowVaultMasterPasswordCommand}">
+                <Grid Width="24" Height="24">
+                  <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                        StrokeThickness="1.6"
+                        Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                  <Path Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                        StrokeThickness="1.6" Data="M4,4 L20,20"
+                        IsVisible="{Binding ShowVaultMasterPassword}" />
+                </Grid>
+              </Button>
+            </Grid>
+          </StackPanel>
+          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
+                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+          <Button Classes="sync-primary" Content="{localize:Loc Sync.JoinVault.Action}"
+                  Command="{Binding ConfirmVaultJoinCommand}" IsEnabled="{Binding !IsBusy}"
+                  IsVisible="{Binding !VaultJoinLocalExists}" />
+          <Button Classes="sync-ghost" Content="{localize:Loc Sync.JoinVault.Skip}"
+                  Command="{Binding SkipVaultJoinCommand}" IsEnabled="{Binding !IsBusy}" />
         </StackPanel>
 
       </StackPanel>

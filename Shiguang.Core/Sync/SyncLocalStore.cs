@@ -66,6 +66,18 @@ public static class SyncMetaKeys
     public const string UnifiedEnabled = "unifiedSyncEnabled";
     public const string UnifiedDisclosureAcknowledged = "unifiedSyncDisclosureAck";
     public const string UnifiedLegacyLines = "unifiedSyncLegacyLines";
+
+    /// <summary>
+    /// "1" while the server holds a vault this device has not
+    /// joined yet (master-password verification still owed).
+    /// Set when a diary join / master enable detects the server
+    /// vault, cleared once the vault line joins (or the server
+    /// vault is gone). Persisted so the sync center keeps
+    /// reminding instead of silently leaving the vault unsynced
+    /// (2026-12-21: factory-reset join synced diary+accounting
+    /// but not the vault, with no hint anywhere).
+    /// </summary>
+    public const string VaultJoinPending = "vaultJoinPending";
     public const string ClockSkewMinutes = "clockSkewMinutes";
 
     public static string UploadedBytesMonth(string yearMonth) => "uploadedBytes:" + yearMonth;
