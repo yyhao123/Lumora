@@ -13,6 +13,7 @@ public enum SyncTrigger
     DebouncedEdit,
     UnlockResume,
     Foreground,
+    EditorExit,
 }
 
 public enum SyncOutcome
@@ -143,7 +144,7 @@ public static class SyncDebouncePolicy
         // user report) — opening the app must always pull.
         if (trigger is not (SyncTrigger.Manual or SyncTrigger.AppOpen
                 or SyncTrigger.AppClose or SyncTrigger.UnlockResume
-                or SyncTrigger.Foreground)
+                or SyncTrigger.Foreground or SyncTrigger.EditorExit)
             && lastPushAt is { } push)
         {
             var eligible = push + MinimumPushInterval;

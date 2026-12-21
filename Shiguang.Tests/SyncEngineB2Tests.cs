@@ -959,6 +959,16 @@ public sealed class SyncEngineB2Tests
         (allowed, _) = SyncDebouncePolicy.Evaluate(
             SyncTrigger.AppOpen, now, null, null, now.AddMinutes(5));
         Assert.False(allowed); // backoff still binds app-open
+
+        // Editor-exit sync crosses the interval (leaving the
+        // editor is the sync moment in the silent-editing
+        // scheme) but not a rate-limit backoff.
+        (allowed, _) = SyncDebouncePolicy.Evaluate(
+            SyncTrigger.EditorExit, now, now, now, null);
+        Assert.True(allowed);
+        (allowed, _) = SyncDebouncePolicy.Evaluate(
+            SyncTrigger.EditorExit, now, null, null, now.AddMinutes(5));
+        Assert.False(allowed);
     }
 
     [Fact]

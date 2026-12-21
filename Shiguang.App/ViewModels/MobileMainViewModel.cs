@@ -1261,12 +1261,21 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             OnPropertyChanged(nameof(ShowFab));
             OnPropertyChanged(nameof(ShowTabBar));
             OnPropertyChanged(nameof(ShowEditorPage));
-            if (!Editor.IsEditorOpen)
+            if (Editor.IsEditorOpen)
+            {
+                // Editing session: sync stays silent until exit.
+                _syncCoordinator?.SetEditingSession(true);
+            }
+            else
             {
                 // Leaving the editor: if the keyboard is still up (the
                 // user never tapped into the text, or a sheet flow closed
                 // the page), it would linger over the list underneath.
                 _softKeyboardService.HideKeyboard();
+                if (_syncCoordinator is not null)
+                {
+                    _ = _syncCoordinator.NotifyEditorExitedAsync();
+                }
             }
         }
     }
