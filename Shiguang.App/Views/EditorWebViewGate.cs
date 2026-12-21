@@ -90,6 +90,16 @@ public sealed class EditorWebViewGate
     /// <summary>True while an appearance apply is owed (diagnostics/tests).</summary>
     public bool IsAppearanceApplyPending => _appearanceApplyPending;
 
+    /// <summary>
+    /// True while any work is owed. Flush drivers re-check this
+    /// after clearing their flushing flag: a request that arrived
+    /// while the flag was still set saw "already flushing" and
+    /// returned, so without the re-check it would sit pending
+    /// with nobody left to drain it.
+    /// </summary>
+    public bool HasPendingWork =>
+        _documentApplyPending || _appearanceApplyPending || _pendingScripts.Count > 0;
+
     /// <summary>A page finished loading (NavigationCompleted success, or the page's JS ready message).</summary>
     public void MarkPageReady() => IsPageReady = true;
 

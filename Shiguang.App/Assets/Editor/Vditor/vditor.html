@@ -157,6 +157,60 @@
       border-color: var(--sg-vd-divider);
     }
 
+    /* dark.css residuals: the vendored content theme is always
+       the dark one (no light file is shipped), so every colour it
+       hard-codes must be re-pointed at the palette variables or a
+       light theme keeps dark kbd/linkcard/speech blocks. */
+    .vditor-reset a,
+    .vditor-ir__link {
+      color: var(--sg-vd-accent);
+    }
+
+    .vditor-reset iframe {
+      border-color: var(--sg-vd-divider);
+    }
+
+    .vditor-reset kbd {
+      color: var(--sg-vd-fg);
+      background-color: var(--sg-vd-panel);
+      border-color: var(--sg-vd-divider);
+      box-shadow: inset 0 -1px 0 var(--sg-vd-divider);
+    }
+
+    .vditor-reset .language-abc svg,
+    .vditor-reset .language-abc path {
+      color: var(--sg-vd-fg);
+    }
+
+    .vditor-copy svg {
+      color: var(--sg-vd-muted);
+    }
+
+    .vditor-speech {
+      background-color: var(--sg-vd-panel);
+      border-color: var(--sg-vd-divider);
+      color: var(--sg-vd-muted);
+    }
+
+    .vditor-speech--current,
+    .vditor-speech:hover {
+      color: var(--sg-vd-fg);
+    }
+
+    .vditor-linkcard a {
+      background-color: var(--sg-vd-panel);
+    }
+
+    .vditor-linkcard__title,
+    .vditor-linkcard__site {
+      color: var(--sg-vd-fg);
+    }
+
+    .vditor-linkcard__abstract,
+    .vditor-linkcard a:visited .vditor-linkcard__abstract {
+      color: var(--sg-vd-muted);
+    }
+
     /* Tables (phase 1, T5): stock Vditor keeps cells on one line
        (white-space: nowrap) inside a scrolling table; Shiguang
        wraps cells instead so a narrow phone never scrolls the

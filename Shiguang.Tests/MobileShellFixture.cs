@@ -148,7 +148,7 @@ internal sealed class MobileShellFixture
             readerRepository, readerLibrary, new FakeFilePickerService());
 
         var themeService = new AppThemeService(settingsService);
-        var settingsViewModel = new SettingsViewModel(settingsService, LocalizationService.Instance, themeService);
+        var settingsViewModel = new SettingsViewModel(settingsService, LocalizationService.Instance, themeService, new StubFactoryResetService(), exitApplication: () => { });
 
         var vaultSession = new StubVaultSession();
         // C1: diary-book management + first-use wizard wired like
@@ -435,4 +435,11 @@ internal sealed class StubScreenProtectionService : IScreenProtectionService
     public void SetProtected(bool isProtected)
     {
     }
+}
+
+internal sealed class StubFactoryResetService : Shiguang.App.Services.IFactoryResetService
+{
+    public Task<Shiguang.App.Services.FactoryResetResult> ResetAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new Shiguang.App.Services.FactoryResetResult(true, []));
 }

@@ -56,16 +56,18 @@ public sealed class AppThemeService
 
     public async Task SetChoiceAsync(AppThemeChoice choice)
     {
-        if (choice == Choice && _initialized)
-        {
-            Apply();
-            return;
-        }
-
+        // Notify BEFORE persisting, and notify even when the choice
+        // is unchanged (editor-theme incident, 2026-12-21): Apply()
+        // flips the native UI immediately, so subscribers that sync
+        // non-native surfaces (the editor WebView palette) must hear
+        // about it at the same moment — waiting for the settings
+        // write left the editing area dark under a light shell when
+        // the write was slow, and a same-choice re-select (the
+        // user's natural retry) never notified at all.
         Choice = choice;
         Apply();
-        await _settingsService.SetAsync(SettingKeys.AppTheme, choice.ToString()).ConfigureAwait(true);
         ThemeChanged?.Invoke(this, EventArgs.Empty);
+        await _settingsService.SetAsync(SettingKeys.AppTheme, choice.ToString()).ConfigureAwait(true);
     }
 
     /// <summary>The variant actually in effect (resolves the follow-system choice).</summary>

@@ -57,6 +57,57 @@ public sealed class Phase2PackageFTests
     }
 
     [Fact]
+    public async Task ThemeService_NotifiesBeforePersisting_AndOnSameChoiceReselect()
+    {
+        // Editor-theme incident (2026-12-21): the native shell
+        // flipped to light immediately but ThemeChanged waited for
+        // the settings write, so the editor WebView stayed dark;
+        // re-selecting the same choice never notified at all.
+        var settings = new BlockingSettingsService();
+        var service = new AppThemeService(settings);
+        await service.InitializeAsync();
+
+        var notifications = 0;
+        service.ThemeChanged += (_, _) => notifications++;
+
+        var pending = service.SetChoiceAsync(AppThemeChoice.Light);
+        Assert.Equal(1, notifications);
+        Assert.False(pending.IsCompleted);
+        settings.ReleaseWrites();
+        await pending;
+
+        await service.SetChoiceAsync(AppThemeChoice.Light);
+        Assert.Equal(2, notifications);
+    }
+
+    private sealed class BlockingSettingsService : ISettingsService
+    {
+        private readonly TaskCompletionSource _writeGate = new();
+        private bool _released;
+
+        public event EventHandler<string>? SettingsChanged;
+
+        public void ReleaseWrites()
+        {
+            _released = true;
+            _writeGate.TrySetResult();
+        }
+
+        public Task<T> GetAsync<T>(string key, T defaultValue, CancellationToken cancellationToken = default)
+            => Task.FromResult(defaultValue);
+
+        public async Task SetAsync<T>(string key, T value, CancellationToken cancellationToken = default)
+        {
+            if (!_released)
+            {
+                await _writeGate.Task;
+            }
+
+            SettingsChanged?.Invoke(this, key);
+        }
+    }
+
+    [Fact]
     public void EditorScript_SetTheme_SerializesPaletteAsJsonObject()
     {
         var script = EditorScript.SetTheme(EditorPalette.Dark);

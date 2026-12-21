@@ -397,6 +397,11 @@ public partial class MobileMainView : UserControl
             // MarkdownSurfaceSelection.PreferVditor holds; the
             // native surface stays wired as the fallback.
             EditorHost.Content ??= new DiaryEditorView { DataContext = _viewModel.Editor.DiaryEditor, ShowMetaBar = false, ShowFormatBar = false, ShowHeaderBar = false, UsePaperLayout = false, UseNativeMarkdownSurface = true, UseVditorMarkdownSurface = MarkdownSurfaceSelection.PreferVditor };
+            // Reused single instance: re-push the appearance on
+            // every open so a theme change made while the editor
+            // was closed (or a push lost while hidden) is applied
+            // before the user sees the page.
+            (EditorHost.Content as DiaryEditorView)?.RefreshEditorAppearance();
             ApplyKeyboardSlimState();
         }
     }

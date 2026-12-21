@@ -1595,9 +1595,10 @@
         <!-- Sub-page: 设置 (approved mockup v2, 2026-12-21: one
              screen, four groups 编辑/外观/每日提醒/数据, instant
              apply — no Save button, no ready status, no blue
-             switches, no On/Off. About lives on the profile home;
-             factory reset moved to the About page foot so this
-             page stays one screen.) -->
+             switches, no On/Off. About lives on the profile home.
+             Factory reset is the danger row at the foot of the
+             数据 card (user ruling 2026-12-21: it belongs in
+             Settings, not on the About page).) -->
         <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsSettingsPage}">
           <Grid Margin="16,10,16,2"
@@ -1628,9 +1629,11 @@
             </StackPanel>
           </Grid>
 
-          <StackPanel Grid.Row="1"
-                      Margin="16,8,16,10"
-                      Spacing="13">
+          <ScrollViewer Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,8,16,10"
+                      Spacing="11">
             <!-- 编辑 -->
             <Grid ColumnDefinitions="Auto,Auto,*">
               <Border Classes="settings-diamond" />
@@ -1883,9 +1886,64 @@
                            Foreground="{DynamicResource SgTextFaint}"
                            TextWrapping="Wrap"
                            Margin="32,0,0,0" />
+                <!-- Danger zone: factory reset (local erase only;
+                     the server sync library is untouched). -->
+                <Border Classes="settings-sep" Margin="32,2,0,0"
+                        IsVisible="{Binding Settings.IsFactoryResetAvailable}" />
+                <Button Classes="settings-row"
+                        Padding="0"
+                        Command="{Binding Settings.BeginFactoryResetCommand}"
+                        IsVisible="{Binding Settings.IsFactoryResetAvailable}">
+                  <Grid ColumnDefinitions="32,*,Auto" MinHeight="40">
+                    <Path Classes="settings-icon"
+                          Stroke="{DynamicResource SgDanger}"
+                          Data="M10,3.5 L17.5,16.5 L2.5,16.5 Z M10,8.5 L10,12.5 M10,14.8 L10,15" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Classes="settings-label"
+                                 Foreground="{DynamicResource SgDanger}"
+                                 Text="{localize:Loc Settings.FactoryReset.Title}" />
+                      <TextBlock Text="{localize:Loc Settings.FactoryReset.Hint}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource SgTextFaint}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Classes="settings-chevron" Text="›" />
+                  </Grid>
+                </Button>
+                <StackPanel Spacing="8" Margin="32,0,0,0"
+                            IsVisible="{Binding Settings.IsFactoryResetConfirming}">
+                  <Border Background="{DynamicResource SgDangerSurface}"
+                          CornerRadius="8"
+                          Padding="10">
+                    <TextBlock Text="{localize:Loc Settings.FactoryReset.Warning}"
+                               Foreground="{DynamicResource SgDangerOnSurface}"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+                  </Border>
+                  <CheckBox Content="{localize:Loc Settings.FactoryReset.Acknowledge}"
+                            IsChecked="{Binding Settings.FactoryResetAcknowledged, Mode=TwoWay}" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Button Content="{localize:Loc Common.Cancel}"
+                            HorizontalAlignment="Stretch"
+                            Command="{Binding Settings.CancelFactoryResetCommand}" />
+                    <Button Grid.Column="1"
+                            Content="{localize:Loc Settings.FactoryReset.Confirm}"
+                            HorizontalAlignment="Stretch"
+                            Background="{DynamicResource SgDangerSurface}"
+                            Foreground="{DynamicResource SgDangerOnSurface}"
+                            Command="{Binding Settings.ConfirmFactoryResetCommand}" />
+                  </Grid>
+                </StackPanel>
+                <TextBlock Text="{Binding Settings.FactoryResetStatus}"
+                           Foreground="{DynamicResource SgTextMuted}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="32,0,0,0"
+                           IsVisible="{Binding Settings.FactoryResetStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
             </Border>
           </StackPanel>
+          </ScrollViewer>
 
           <!-- Secondary sheets (font / language / reminder times):
                in-page overlays, back closes the sheet first. -->
@@ -2261,7 +2319,7 @@
         </Grid>
 
         <!-- Sub-page: 关于时光 -->
-        <Grid RowDefinitions="Auto,*,Auto"
+        <Grid RowDefinitions="Auto,*"
               IsVisible="{Binding Profile.IsAboutPage}">
           <Border Padding="8,6"
                   Background="{DynamicResource SgControlBackground}"
@@ -2283,59 +2341,6 @@
                own view + view-model, shared with the desktop dialog. -->
           <views:AboutView Grid.Row="1"
                            DataContext="{Binding About}" />
-          <!-- Danger zone: factory reset (local erase only; the
-               server sync library is untouched). -->
-          <Border Grid.Row="2"
-                  Background="{DynamicResource SgControlBackground}"
-                  CornerRadius="12"
-                  Padding="14"
-                  Margin="12,10,12,14"
-                  IsVisible="{Binding Settings.IsFactoryResetAvailable}">
-            <StackPanel Spacing="8">
-              <TextBlock Text="{localize:Loc Settings.FactoryReset.Title}"
-                         FontWeight="SemiBold"
-                         FontSize="16"
-                         Foreground="{DynamicResource SgDanger}" />
-              <TextBlock Text="{localize:Loc Settings.FactoryReset.Hint}"
-                         Foreground="{DynamicResource SgTextMuted}"
-                         FontSize="12"
-                         TextWrapping="Wrap" />
-              <Button Content="{localize:Loc Settings.FactoryReset.Title}"
-                      HorizontalAlignment="Stretch"
-                      Foreground="{DynamicResource SgDanger}"
-                      Command="{Binding Settings.BeginFactoryResetCommand}"
-                      IsVisible="{Binding !Settings.IsFactoryResetConfirming}" />
-              <StackPanel Spacing="8"
-                          IsVisible="{Binding Settings.IsFactoryResetConfirming}">
-                <Border Background="{DynamicResource SgDangerSurface}"
-                        CornerRadius="8"
-                        Padding="10">
-                  <TextBlock Text="{localize:Loc Settings.FactoryReset.Warning}"
-                             Foreground="{DynamicResource SgDangerOnSurface}"
-                             FontSize="12"
-                             TextWrapping="Wrap" />
-                </Border>
-                <CheckBox Content="{localize:Loc Settings.FactoryReset.Acknowledge}"
-                          IsChecked="{Binding Settings.FactoryResetAcknowledged, Mode=TwoWay}" />
-                <Grid ColumnDefinitions="*,*"
-                      ColumnSpacing="8">
-                  <Button Content="{localize:Loc Common.Cancel}"
-                          HorizontalAlignment="Stretch"
-                          Command="{Binding Settings.CancelFactoryResetCommand}" />
-                  <Button Grid.Column="1"
-                          Content="{localize:Loc Settings.FactoryReset.Confirm}"
-                          HorizontalAlignment="Stretch"
-                          Background="{DynamicResource SgDangerSurface}"
-                          Foreground="{DynamicResource SgDangerOnSurface}"
-                          Command="{Binding Settings.ConfirmFactoryResetCommand}" />
-                </Grid>
-              </StackPanel>
-              <TextBlock Text="{Binding Settings.FactoryResetStatus}"
-                         Foreground="{DynamicResource SgTextMuted}"
-                         FontSize="12"
-                         TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
         </Grid>
 
         <!-- Sub-page: 回收站 (soft-deleted entries: restore or purge) -->
