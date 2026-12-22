@@ -91,9 +91,8 @@ public static class SettingKeys
 
     /// <summary>
     /// Daily update check switch (bool, default on). The request
-    /// carries only platform + current version; the server counts
-    /// checks in aggregate and stores no device identifier. Off =
-    /// zero requests. Disclosed on the About page next to the switch.
+    /// carries only platform + current version and stores no device
+    /// identifier. Off = zero requests.
     /// </summary>
     public const string UpdateCheckEnabled = "UpdateCheckEnabled";
 
@@ -105,6 +104,12 @@ public static class SettingKeys
 
     /// <summary>Download URL of that newer release; empty = none.</summary>
     public const string UpdateAvailableUrl = "UpdateAvailableUrl";
+
+    /// <summary>Release notes supplied by the backend for that release; empty = none supplied.</summary>
+    public const string UpdateAvailableNotes = "UpdateAvailableNotes";
+
+    /// <summary>Local date (yyyy-MM-dd) the new-version prompt was last shown.</summary>
+    public const string UpdatePromptLastDate = "UpdatePromptLastDate";
 
     public const bool DefaultUpdateCheckEnabled = true;
 

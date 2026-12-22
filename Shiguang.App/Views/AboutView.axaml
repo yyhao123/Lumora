@@ -115,7 +115,7 @@
             </Border>
 
             <!-- Update check: switch + disclosure + quiet new-version
-                 row (no popup, no auto-download). -->
+                 row (prompt once a day, no auto-download). -->
             <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="12"
                     ClipToBounds="True"

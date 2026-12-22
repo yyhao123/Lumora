@@ -9,7 +9,7 @@ namespace Shiguang.Tests;
 /// Daily update check (user-approved 2026-12-21): once per local day,
 /// request carries only platform + current version, off = zero
 /// requests, failures stay silent and unmarked, only a strictly
-/// newer release surfaces.
+/// newer release surfaces, and its prompt claims one slot per day.
 /// </summary>
 public sealed class UpdateCheckTests
 {
@@ -120,6 +120,35 @@ public sealed class UpdateCheckTests
 
         Assert.Null(await Create(settings, handler).CheckAsync());
     }
+
+
+    [Fact]
+    public async Task Notes_AreParsedCachedAndPromptClaimsOncePerDay()
+    {
+        var settings = new FakeSettings();
+        var handler = new StubHandler(_ => Json(
+            """{"version":"1.1.0","downloadUrl":"/x","notes":["修复同步","新增弹窗"]}"""));
+        var service = Create(settings, handler);
+
+        var update = await service.CheckAsync();
+        Assert.Equal("修复同步\n新增弹窗", update?.Notes);
+        Assert.Equal("修复同步\n新增弹窗",
+            (await service.GetCachedUpdateAsync())?.Notes);
+
+        Assert.True(await service.TryClaimPromptAsync());
+        Assert.False(await service.TryClaimPromptAsync());
+        Assert.Equal("2026-12-21", settings.Values[SettingKeys.UpdatePromptLastDate]);
+    }
+
+    [Theory]
+    [InlineData("""{"version":"1.1.0","releaseNotes":"第一行\n第二行"}""", "第一行\n第二行")]
+    [InlineData("""{"version":"1.1.0","changelog":"单行说明"}""", "单行说明")]
+    [InlineData("""{"version":"1.1.0"}""", null)]
+    [InlineData("""{"version":"1.1.0","notes":"  "}""", null)]
+    public void ParseLatest_NotesOnlyWhenBackendSuppliesThem(
+        string json, string? expected) =>
+        Assert.Equal(expected,
+            UpdateCheckService.ParseLatest(json, "1.0.82")?.Notes);
 
     [Theory]
     [InlineData("1.0.83", "1.0.82", true)]
