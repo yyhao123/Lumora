@@ -70,7 +70,9 @@ public sealed record SyncStatus(
     string? DeviceId,
     string? LibraryId,
     string? Mode,
-    TimeSpan? ClockSkew = null);
+    TimeSpan? ClockSkew = null,
+    int RequestBudget = WebDavRequestGate.FreeTierBudget,
+    DateTimeOffset? BudgetRecoveryAt = null);
 
 public sealed record SyncEngineOptions
 {
@@ -118,6 +120,25 @@ public sealed record SyncEngineOptions
 
     /// <summary>Regenerate after this long if anything changed, however little.</summary>
     public TimeSpan DiarySnapshotMaxStaleness { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Server-GC DELETE cap per round (2026-12-22 request-budget
+    /// pass): a first join into an old library queued ~70
+    /// superseded-version files and deleted them all in the join
+    /// round, eating a large share of the 500/30 min budget.
+    /// Cleanup now drains over later rounds; nothing user-visible
+    /// waits on it.
+    /// </summary>
+    public int GcDeleteBudgetPerRound { get; init; } = 20;
+
+    /// <summary>
+    /// How often an otherwise idle round may re-read the whole
+    /// shard set just to recheck whether pending GC hashes are
+    /// still referenced (orphan shards can pin them for a long
+    /// time). Rounds that pushed or pulled recheck immediately —
+    /// references may have just dropped.
+    /// </summary>
+    public TimeSpan GcReferenceRecheckInterval { get; init; } = TimeSpan.FromDays(1);
 }
 
 /// <summary>
@@ -493,6 +514,8 @@ public sealed partial class SyncEngine
                 SyncMetaKeys.BackoffUntilUtc, cancellationToken).ConfigureAwait(false)),
             WaitingForBudget: _gate?.IsWaitingForBudget ?? false,
             RequestsInWindow: _gate?.RequestsInWindow ?? 0,
+            RequestBudget: _gate?.Budget ?? WebDavRequestGate.FreeTierBudget,
+            BudgetRecoveryAt: _gate?.NextBudgetRecoveryAt,
             UploadedBytesThisMonth: long.TryParse(uploaded, out var bytes) ? bytes : 0,
             MissingAttachments: await _store.GetMissingAttachmentsAsync(cancellationToken)
                 .ConfigureAwait(false),
@@ -590,7 +613,7 @@ public sealed partial class SyncEngine
                 SyncResult result;
                 try
                 {
-                    result = await SyncRoundOnceAsync(progress, cancellationToken)
+                    result = await SyncRoundOnceAsync(trigger, progress, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch
@@ -719,6 +742,7 @@ public sealed partial class SyncEngine
     }
 
     private async Task<SyncResult> SyncRoundOnceAsync(
+        SyncTrigger trigger,
         IProgress<SyncBaselineProgress>? progress, CancellationToken cancellationToken)
     {
         var deviceId = await _store.EnsureDeviceIdAsync(
@@ -1486,15 +1510,37 @@ public sealed partial class SyncEngine
         {
             await SavePendingGcAsync(pendingGc, cancellationToken)
                 .ConfigureAwait(false);
-            (gcDeleted, pendingGc) = await GarbageCollectAsync(
-                gcTombstoneObjects, pendingGc, predecessor, marker, deviceId,
-                roundShardIds, cancellationToken).ConfigureAwait(false);
-            await SavePendingGcAsync(pendingGc, cancellationToken)
-                .ConfigureAwait(false);
-            if (!ancestorSweepDone)
+            // Reference recheck throttle (2026-12-22 budget
+            // pass): pending hashes pinned by an orphan shard
+            // otherwise force a full shard-set re-read on EVERY
+            // round, including idle foreground rounds. A round
+            // that pushed/pulled/applied tombstones may have
+            // dropped references, so it rechecks now; an idle
+            // round rechecks at most once per interval. The
+            // pending set is already persisted above, so
+            // skipping loses nothing.
+            var lastGcRecheck = ParseMetaTime(await _store.GetMetaAsync(
+                "gcReferenceRecheckAtUtc", cancellationToken)
+                .ConfigureAwait(false));
+            var roundMovedData = pushedCount > 0 || pulled > 0
+                || tombstonesApplied > 0 || predecessor != remote;
+            var gcDue = roundMovedData || trigger == SyncTrigger.Manual
+                || lastGcRecheck is null
+                || Now - lastGcRecheck.Value >= _options.GcReferenceRecheckInterval;
+            if (gcDue)
             {
-                await _store.SetMetaAsync("ancestorGcSweepV1", "1", cancellationToken)
+                (gcDeleted, pendingGc) = await GarbageCollectAsync(
+                    gcTombstoneObjects, pendingGc, predecessor, marker, deviceId,
+                    roundShardIds, cancellationToken).ConfigureAwait(false);
+                await SavePendingGcAsync(pendingGc, cancellationToken)
                     .ConfigureAwait(false);
+                await _store.SetMetaAsync("gcReferenceRecheckAtUtc",
+                    Now.ToString("O"), cancellationToken).ConfigureAwait(false);
+                if (!ancestorSweepDone)
+                {
+                    await _store.SetMetaAsync("ancestorGcSweepV1", "1", cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
         }
 
@@ -2431,6 +2477,11 @@ public sealed partial class SyncEngine
         // however the merge adjudicated it, and GC must never
         // delete under a shard it has not seen.
         var deleted = 0;
+        // Per-round DELETE budget: backlog drains over later
+        // rounds instead of eating the join round's request
+        // budget. Undeleted candidates stay in the persisted
+        // pending set / blob candidate list.
+        var deleteBudget = Math.Max(0, _options.GcDeleteBudgetPerRound);
         try
         {
             SyncManifest manifest;
@@ -2506,6 +2557,11 @@ public sealed partial class SyncEngine
             // loser by definition).
             foreach (var (objectType, objectId) in tombstoneObjects)
             {
+                if (deleted >= deleteBudget)
+                {
+                    break; // even the directory listing costs a request
+                }
+
                 if (objectType is not (SyncObjectType.Entry or SyncObjectType.Template)
                     || !Guid.TryParse(objectId, out var id))
                 {
@@ -2532,7 +2588,7 @@ public sealed partial class SyncEngine
                     var hash = child.Name.EndsWith(".json", StringComparison.Ordinal)
                         ? child.Name[..^5]
                         : child.Name;
-                    if (referencedHashes.Contains(hash))
+                    if (referencedHashes.Contains(hash) || deleted >= deleteBudget)
                     {
                         remaining++;
                         continue;
@@ -2577,9 +2633,9 @@ public sealed partial class SyncEngine
 
                 foreach (var hash in hashes.ToList())
                 {
-                    if (referencedHashes.Contains(hash))
+                    if (referencedHashes.Contains(hash) || deleted >= deleteBudget)
                     {
-                        continue; // still referenced; retry later
+                        continue; // still referenced / budget spent; retry later
                     }
 
                     var path = key.Item1 == SyncObjectType.Entry
@@ -2620,6 +2676,11 @@ public sealed partial class SyncEngine
                 var processed = new List<string>();
                 foreach (var candidate in candidates)
                 {
+                    if (deleted >= deleteBudget)
+                    {
+                        break; // stays a candidate for a later round
+                    }
+
                     processed.Add(candidate);
                     if (referenced.Contains(candidate))
                     {

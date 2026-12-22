@@ -481,6 +481,20 @@ public sealed partial class SyncEngine
     {
         try
         {
+            // Hint only, but it used to cost one HEAD after
+            // every successful round. Hourly is plenty for a
+            // status-page skew warning.
+            var lastMeasured = ParseMetaTime(await _store.GetMetaAsync(
+                "clockSkewMeasuredAtUtc", cancellationToken)
+                .ConfigureAwait(false));
+            if (lastMeasured is { } measuredAt
+                && Now - measuredAt < TimeSpan.FromHours(1))
+            {
+                return null;
+            }
+
+            await _store.SetMetaAsync("clockSkewMeasuredAtUtc",
+                Now.ToString("O"), cancellationToken).ConfigureAwait(false);
             var head = await _client.HeadAsync(
                 SyncLayout.LibraryMarkerPath, cancellationToken).ConfigureAwait(false);
             if (head.ServerDate is not { } serverDate)

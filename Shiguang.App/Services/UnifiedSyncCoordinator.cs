@@ -74,6 +74,9 @@ public sealed class UnifiedSyncCoordinator
 
     public bool LastRoundIncomplete { get; private set; }
 
+    /// <summary>Last accounting round outcome (sync-center skip/backoff line).</summary>
+    public Shiguang.Core.Accounting.AccountingSyncResult? LastAccountingResult { get; private set; }
+
     /// <summary>Master on + disclosure satisfied for this line (vault also needs its joined flag).</summary>
     public bool IsLineAllowed(SyncLine line) => _state?.IsLineAllowed(line) == true;
 
@@ -299,7 +302,7 @@ public sealed class UnifiedSyncCoordinator
     /// (sync-center orphan cleanup; manual only, never automatic).
     /// </summary>
     public async Task<IReadOnlyList<SyncDeviceInfo>> ListSyncDevicesAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool detailed = true)
     {
         var accountingId = await _accounting.CurrentDeviceIdAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -311,8 +314,42 @@ public sealed class UnifiedSyncCoordinator
             ? []
             : await SyncDeviceInventory.ListAsync(
                 access.Value.Client, access.Value.DeviceId, accountingId,
-                vaultState.Get(VaultSyncKeys.DeviceId), cancellationToken)
+                vaultState.Get(VaultSyncKeys.DeviceId), cancellationToken, detailed)
                 .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Once per joined library, the sync center proactively
+    /// checks for deletable orphan identities (listing-only)
+    /// and prompts manual cleanup; deletion itself is never
+    /// automatic.
+    /// </summary>
+    public async Task<bool> OrphanPromptPendingAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var libraryId = await _store.GetMetaAsync(
+            SyncMetaKeys.LibraryId, cancellationToken).ConfigureAwait(false);
+        if (libraryId is null)
+        {
+            return false;
+        }
+
+        return await _store.GetMetaAsync(
+            "orphanDevicePromptShownLibrary", cancellationToken)
+            .ConfigureAwait(false) != libraryId;
+    }
+
+    public async Task MarkOrphanPromptShownAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var libraryId = await _store.GetMetaAsync(
+            SyncMetaKeys.LibraryId, cancellationToken).ConfigureAwait(false);
+        if (libraryId is not null)
+        {
+            await _store.SetMetaAsync(
+                "orphanDevicePromptShownLibrary", libraryId, cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>Deletes one user-confirmed orphan accounting/vault identity.</summary>
@@ -342,8 +379,20 @@ public sealed class UnifiedSyncCoordinator
     {
         try
         {
-            return await _accounting.SyncAfterAsync(diary ?? Task.CompletedTask, cancellationToken)
-                .ConfigureAwait(false) is not null;
+            var result = await _accounting.SyncAfterAsync(diary ?? Task.CompletedTask, cancellationToken)
+                .ConfigureAwait(false);
+            if (result is not null)
+            {
+                LastAccountingResult = result;
+                CrashLog.Step(
+                    $"sync-round: line=accounting downloadedBuckets={result.DownloadedBuckets} "
+                    + $"downloadedMirrors={result.DownloadedMirrors} "
+                    + $"uploadedMirrors={result.UploadedMirrors} "
+                    + $"skippedRemote={result.SkippedRemoteRecords} "
+                    + $"scanBackoffUntil={result.ScanBackoffUntil?.ToString("HH:mm") ?? "-"}");
+            }
+
+            return result is not null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

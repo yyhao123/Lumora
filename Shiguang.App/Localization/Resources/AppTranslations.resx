@@ -3058,6 +3058,18 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Budget.Waiting" xml:space="preserve">
     <value>已达本机请求预算，等待窗口恢复后继续。</value>
   </data>
+  <data name="Sync.Budget.Used" xml:space="preserve">
+    <value>本机请求预算：已用 {0}/{1}（近 30 分钟）。</value>
+  </data>
+  <data name="Sync.Budget.UsedRecovering" xml:space="preserve">
+    <value>本机请求预算：已用 {0}/{1}（近 30 分钟），约 {2} 开始恢复。</value>
+  </data>
+  <data name="Sync.Accounting.Skipped" xml:space="preserve">
+    <value>记账有 {0} 条远端记录读不出来，已暂停重复扫描，约 {1} 后自动重试。</value>
+  </data>
+  <data name="Sync.Devices.OrphanHint" xml:space="preserve">
+    <value>发现 {0} 个可清理的旧设备身份（多为重装/恢复出厂留下）。它们会让每次同步多花请求；确认不再使用后，可在下面逐个删除。</value>
+  </data>
   <data name="Sync.NoRevoke.Note" xml:space="preserve">
     <value>请注意：修改口令后，已经加入同步的设备仍可用旧口令打开这本日记。若旧口令已经泄露，只改口令不能收回对方的访问权限。</value>
   </data>

@@ -125,7 +125,8 @@ public sealed record AccountingSyncResult(
     int UnresolvedConflicts,
     int SkippedRemoteRecords = 0,
     int DownloadedMirrors = 0,
-    int UploadedMirrors = 0);
+    int UploadedMirrors = 0,
+    DateTimeOffset? ScanBackoffUntil = null);
 
 /// <summary>
 /// Entry-level merge (vault档， deliberately not diary
@@ -205,13 +206,25 @@ public static class AccountingSyncMerge
 /// <summary>One accounting sync round over the shared WebDAV transport.</summary>
 public sealed class AccountingSyncEngine
 {
+    /// <summary>
+    /// While skipped remote records block confirmation, automatic
+    /// rounds rescan at most this often. A skipped record is
+    /// never acked, so without this every trigger re-downloaded
+    /// every legacy bucket and mirror.
+    /// </summary>
+    public static readonly TimeSpan ScanBackoffInterval = TimeSpan.FromMinutes(30);
+
     private readonly IWebDavClient _client;
     private readonly AccountingService _service;
+    private readonly Func<DateTimeOffset> _now;
 
-    public AccountingSyncEngine(IWebDavClient client, AccountingService service)
+    public AccountingSyncEngine(
+        IWebDavClient client, AccountingService service,
+        Func<DateTimeOffset>? now = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _service = service ?? throw new ArgumentNullException(nameof(service));
+        _now = now ?? (() => DateTimeOffset.UtcNow);
     }
 
     public Task<AccountingSyncResult> SyncAsync(CancellationToken cancellationToken = default) =>
@@ -220,6 +233,40 @@ public sealed class AccountingSyncEngine
     // Only the manifest GET may overlap another line. Even minting a local
     // device id waits until the caller rechecks authorization and binding.
     public async Task<AccountingSyncResult> SyncAfterAsync(
+        Func<Task>? beforeApply, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SyncAfterCoreAsync(beforeApply, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (AccountingSyncManifestException)
+        {
+            // Migration/authentication failures used to rescan
+            // every bucket and mirror on every trigger. Record
+            // the backoff; the next automatic round returns the
+            // stored skip state instead of rescanning. The
+            // failure itself still surfaces this round.
+            var until = _now() + ScanBackoffInterval;
+            await _service.Store.SetKvAsync(
+                AccountingKvKeys.SyncV2ScanBackoffUntil,
+                until.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                CancellationToken.None).ConfigureAwait(false);
+            var existing = await _service.Store.GetKvAsync(
+                AccountingKvKeys.SyncV2SkippedRemote, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (!int.TryParse(existing, out var skipped) || skipped <= 0)
+            {
+                await _service.Store.SetKvAsync(
+                    AccountingKvKeys.SyncV2SkippedRemote, "1",
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<AccountingSyncResult> SyncAfterCoreAsync(
         Func<Task>? beforeApply, CancellationToken cancellationToken)
     {
         if (!_service.IsUnlocked)
@@ -248,6 +295,34 @@ public sealed class AccountingSyncEngine
         var scope = manifest is null ? null : Scope(manifest);
         var confirmed = ownMirrorListed && scope is not null &&
             await store.GetKvAsync(AccountingKvKeys.SyncV2Confirmed, cancellationToken).ConfigureAwait(false) == scope;
+        if (!confirmed)
+        {
+            // Scan backoff: a previous round left skipped remote
+            // records, so confirmation cannot land and a rescan
+            // would re-download everything. Until the backoff
+            // expires this round costs only the manifest GET +
+            // mirror listing above and reports the stored skip
+            // count honestly; nothing is acked or published.
+            var backoffRaw = await store.GetKvAsync(
+                AccountingKvKeys.SyncV2ScanBackoffUntil, cancellationToken)
+                .ConfigureAwait(false);
+            if (DateTimeOffset.TryParse(backoffRaw,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind,
+                    out var backoffUntil)
+                && _now() < backoffUntil
+                && await SkippedMirrorsUnchangedAsync(
+                    store, mirrorEntries, cancellationToken).ConfigureAwait(false))
+            {
+                var storedSkipped = int.TryParse(await store.GetKvAsync(
+                    AccountingKvKeys.SyncV2SkippedRemote, cancellationToken)
+                    .ConfigureAwait(false), out var parsedSkipped)
+                    ? parsedSkipped : 0;
+                return new AccountingSyncResult(0, 0, 0, 0, 0,
+                    storedSkipped, 0, 0, backoffUntil);
+            }
+        }
+
         var checkLegacy = !confirmed && (manifest is null || manifest.SchemaVersion == 2 || manifest.LegacySource != false);
         var legacy = checkLegacy ? await TryReadManifestAsync(cancellationToken).ConfigureAwait(false) : null;
         if (checkLegacy && manifest?.LegacySource == true && legacy is null)
@@ -281,6 +356,26 @@ public sealed class AccountingSyncEngine
 
         // V2 mirrors: one GET per peer whose listing ETag moved
         // (missing/weak ETag = always GET, never skip on a guess).
+        // Mirrors that failed to parse last round are not
+        // re-downloaded while their listing signature is
+        // unchanged and the scan backoff is active; they still
+        // count as skipped (never acked, never merged).
+        var skippedSignatures = new HashSet<string>(StringComparer.Ordinal);
+        var scanBackoffUntil = ParseBackoffUntil(await store.GetKvAsync(
+            AccountingKvKeys.SyncV2ScanBackoffUntil, cancellationToken)
+            .ConfigureAwait(false));
+        if (scanBackoffUntil is { } activeUntil && _now() < activeUntil)
+        {
+            var rawSignatures = await store.GetKvAsync(
+                AccountingKvKeys.SyncV2SkippedMirrors, cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var signature in (rawSignatures ?? string.Empty)
+                         .Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                skippedSignatures.Add(signature);
+            }
+        }
+
         var mirrorTargets = new List<(string DeviceName, string Path,
             string AckKey, string? ListingETag)>();
         foreach (var entry in mirrorEntries)
@@ -302,11 +397,17 @@ public sealed class AccountingSyncEngine
                 continue;
             }
 
+            if (skippedSignatures.Contains(MirrorSignature(path, entry)))
+            {
+                skippedRemote++;
+                continue;
+            }
+
             mirrorTargets.Add((peerId, path, ackKey, entry.ETag));
         }
 
         var fetchedMirrors = new (List<AccountingEnvelopeDto> Records, int Skipped,
-            string AckKey, string? ETag)?[mirrorTargets.Count];
+            string AckKey, string? ETag, string Signature)?[mirrorTargets.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, mirrorTargets.Count),
             new ParallelOptions
@@ -324,7 +425,8 @@ public sealed class AccountingSyncEngine
                 }
                 catch (WebDavSizeLimitException) when (!importing && target.DeviceName != deviceId)
                 {
-                    fetchedMirrors[index] = ([], 1, target.AckKey, null);
+                    fetchedMirrors[index] = ([], 1, target.AckKey, null,
+                        MirrorSignature(target.Path, null, null));
                     return;
                 }
                 catch (WebDavSyncException ex) when (confirmed && ex.Kind == WebDavErrorKind.NotFound)
@@ -341,7 +443,8 @@ public sealed class AccountingSyncEngine
                 if (skipped != 0 && (importing || target.DeviceName == deviceId))
                     throw new AccountingSyncManifestException("Incomplete accounting mirror.");
                 fetchedMirrors[index] = (records, skipped, target.AckKey,
-                    got.ETag ?? target.ListingETag);
+                    got.ETag ?? target.ListingETag,
+                    MirrorSignature(target.Path, target.ListingETag, got.Content.Length));
             }).ConfigureAwait(false);
         foreach (var mirror in fetchedMirrors)
         {
@@ -520,9 +623,25 @@ public sealed class AccountingSyncEngine
         } // shared gate released; publish below is network-only
 
         if (skippedRemote != 0 && !confirmed)
+        {
+            var until = _now() + ScanBackoffInterval;
+            await store.SetKvAsync(AccountingKvKeys.SyncV2ScanBackoffUntil,
+                until.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                cancellationToken).ConfigureAwait(false);
+            await store.SetKvAsync(AccountingKvKeys.SyncV2SkippedRemote,
+                skippedRemote.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                cancellationToken).ConfigureAwait(false);
+            await store.SetKvAsync(AccountingKvKeys.SyncV2SkippedMirrors,
+                string.Join(";", fetchedMirrors
+                    .Where(m => m is { Skipped: > 0 })
+                    .Select(m => m!.Value.Signature)
+                    .Concat(skippedSignatures)
+                    .Distinct(StringComparer.Ordinal)),
+                cancellationToken).ConfigureAwait(false);
             return new AccountingSyncResult(downloaded, 0, merge.Winners.Count, newConflicts,
                 conflictById.Values.Count(c => c.Payload.ConflictState == AccountingConflictState.Unresolved),
-                skippedRemote, downloadedMirrors);
+                skippedRemote, downloadedMirrors, 0, until);
+        }
 
         var publish = merge.Winners.Values
             .Concat(conflictById.Values.Select(c => c.Envelope))
@@ -622,11 +741,46 @@ public sealed class AccountingSyncEngine
             uploadedMirrors = 1;
         }
 
+        if (skippedRemote == 0)
+        {
+            await store.SetKvAsync(
+                AccountingKvKeys.SyncV2ScanBackoffUntil, "", cancellationToken)
+                .ConfigureAwait(false);
+            await store.SetKvAsync(
+                AccountingKvKeys.SyncV2SkippedRemote, "0", cancellationToken)
+                .ConfigureAwait(false);
+            await store.SetKvAsync(
+                AccountingKvKeys.SyncV2SkippedMirrors, "", cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            var until = _now() + ScanBackoffInterval;
+            await store.SetKvAsync(
+                AccountingKvKeys.SyncV2ScanBackoffUntil,
+                until.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                cancellationToken).ConfigureAwait(false);
+            await store.SetKvAsync(
+                AccountingKvKeys.SyncV2SkippedRemote,
+                skippedRemote.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                cancellationToken).ConfigureAwait(false);
+            var signatures = fetchedMirrors
+                .Where(m => m is { Skipped: > 0 })
+                .Select(m => m!.Value.Signature)
+                .Concat(skippedSignatures)
+                .Distinct(StringComparer.Ordinal);
+            await store.SetKvAsync(
+                AccountingKvKeys.SyncV2SkippedMirrors,
+                string.Join(";", signatures), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var unresolved = conflictById.Values.Count(
             c => c.Payload.ConflictState == AccountingConflictState.Unresolved);
         return new AccountingSyncResult(
             downloaded, 0, merge.Winners.Count, newConflicts, unresolved,
-            skippedRemote, downloadedMirrors, uploadedMirrors);
+            skippedRemote, downloadedMirrors, uploadedMirrors,
+            skippedRemote > 0 ? _now() + ScanBackoffInterval : null);
     }
 
     public static Guid ConflictIdFor(AccountingEnvelopeDto loser) =>
@@ -684,6 +838,51 @@ public sealed class AccountingSyncEngine
             return false;
         }
     }
+
+    /// <summary>
+    /// True while every recorded skipped mirror still lists with
+    /// the same signature. A repaired/replaced mirror changes
+    /// its signature and must merge on the next round, backoff
+    /// or not; no recorded signatures (legacy-bucket failure)
+    /// keeps the backoff.
+    /// </summary>
+    private static async Task<bool> SkippedMirrorsUnchangedAsync(
+        IAccountingStore store,
+        IReadOnlyList<WebDavResourceEntry> mirrorEntries,
+        CancellationToken cancellationToken)
+    {
+        var raw = await store.GetKvAsync(
+            AccountingKvKeys.SyncV2SkippedMirrors, cancellationToken)
+            .ConfigureAwait(false);
+        var signatures = (raw ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries);
+        if (signatures.Length == 0)
+        {
+            return true;
+        }
+
+        var current = mirrorEntries
+            .Where(e => !e.IsCollection && MirrorDeviceId(e.Name) is not null)
+            .Select(e => MirrorSignature(
+                AccountingSyncLayout.MirrorPath(MirrorDeviceId(e.Name)!), e))
+            .ToHashSet(StringComparer.Ordinal);
+        return signatures.All(current.Contains);
+    }
+
+    private static string MirrorSignature(
+        string path, WebDavResourceEntry entry) =>
+        MirrorSignature(path, entry.ETag, entry.ContentLength);
+
+    private static string MirrorSignature(
+        string path, string? etag, long? length) =>
+        $"{path}|{etag ?? "-"}|{length?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}";
+
+    private static DateTimeOffset? ParseBackoffUntil(string? raw) =>
+        DateTimeOffset.TryParse(raw,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var until)
+            ? until
+            : null;
 
     private async Task<int> ReadLegacyBucketsAsync(
         IReadOnlyList<WebDavResourceEntry> devices, List<AccountingEnvelopeDto> remote,
