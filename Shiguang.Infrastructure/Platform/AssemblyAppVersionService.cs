@@ -33,7 +33,7 @@ public sealed class AssemblyAppVersionService : IAppVersionService
                 return (plus >= 0 ? informational[..plus] : informational).Trim();
             }
 
-            return _assembly.GetName().Version?.ToString(3) ?? "—";
+            return _assembly.GetName().Version?.ToString() ?? "—";
         }
     }
 }

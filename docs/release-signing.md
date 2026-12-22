@@ -10,13 +10,14 @@ debug 签名，不属于正式线。
 
 | 属性 | 含义 | 规则 |
 | --- | --- | --- |
-| `<Version>` | 四段版本号，如 `1.0.0.0` | 桌面端 About 页原样显示（assembly informational version）；Android `versionName` 自动取前三段（`1.0.0`），在 `Shiguang.Android.csproj` 派生，不要手改 |
+| `<Version>` | 四段版本号，如 `1.0.0.0` | 全栈统一四段（用户裁定 2026-12-21）：桌面端 About 页原样显示（assembly informational version）；Android `versionName` 在 `Shiguang.Android.csproj` 直接绑定 `$(Version)` 原样使用，不要手改 |
 | `<AndroidVersionCode>` | Android `versionCode` | 正式线从 1 起，每次发版 +1 |
 
-更新检查上报的 `current`：Android 为 versionName（三段），桌面为四段；
-客户端版本比较（`UpdateCheckService.IsNewer`）按数值逐段比较，三段与
-四段混排可比（如 `1.0.0.1` > `1.0.0`）。官网后台发布时版本号建议与
-Android versionName 一致填三段。
+更新检查上报的 `current`：双端均为四段（Android 为 versionName，桌面为
+informational version）。客户端版本比较（`UpdateCheckService.IsNewer`）
+按数值逐段比较（如 `1.0.0.1` > `1.0.0.0`）。官网后台发布时版本号填
+四段，与 versionName 一致；后台校验（NuGetVersion）与官网显示均按
+四段走。
 
 ## 正式签名
 

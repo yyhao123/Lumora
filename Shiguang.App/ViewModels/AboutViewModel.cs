@@ -85,7 +85,7 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
 
     public string AppName => AboutLinks.AppDisplayName;
 
-    /// <summary>Runtime-read version, formatted for the identity block ("v1.0.0").</summary>
+    /// <summary>Runtime-read version, formatted for the identity block ("v1.0.0.0").</summary>
     public string VersionText => $"v{_versionService.DisplayVersion}";
 
     // ---- Daily update check (switch + quiet new-version row) ----

@@ -47,6 +47,6 @@ public sealed class AndroidAppVersionService : IAppVersionService
             // Fall through to the assembly fallback below.
         }
 
-        return typeof(AndroidAppVersionService).Assembly.GetName().Version?.ToString(3) ?? "—";
+        return typeof(AndroidAppVersionService).Assembly.GetName().Version?.ToString() ?? "—";
     }
 }

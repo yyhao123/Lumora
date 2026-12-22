@@ -6,10 +6,13 @@
 
        Release version rule (user decision 2026-12-21, formal line
        starts at V1.0.0.0):
-       - <Version> is four-segment (e.g. 1.0.0.0). Desktop shows it
-         as-is via the informational version; Android's versionName
-         is its first three segments (1.0.0), derived in
-         Shiguang.Android.csproj — never hand-edit either.
+       - <Version> is four-segment (e.g. 1.0.0.0) and is used
+         as-is everywhere (user decision 2026-12-21: four segments
+         across the whole stack): desktop About via the
+         informational version, Android versionName bound directly
+         in Shiguang.Android.csproj, update-check reporting, and
+         the official site / admin backend release records — never
+         hand-edit any of them.
        - <AndroidVersionCode> is the Android versionCode, restarting
          at 1 on the formal line; bump by exactly 1 per release.
        - A release bumps ONLY these two values in this file, in the
