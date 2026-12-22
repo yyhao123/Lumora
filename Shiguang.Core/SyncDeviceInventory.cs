@@ -118,6 +118,12 @@ public static class SyncDeviceInventory
 
         await DeleteIfPresentAsync(client, directory, cancellationToken)
             .ConfigureAwait(false);
+        // The V2 mirror is the same identity's other half:
+        // deleting only the buckets would leave the mirror
+        // re-merging every round.
+        await DeleteIfPresentAsync(
+            client, AccountingSyncLayout.MirrorPath(deviceId), cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static async Task<List<SyncDeviceInfo>> ListDiaryAsync(
@@ -182,6 +188,9 @@ public static class SyncDeviceInventory
         IWebDavClient client, string? currentDeviceId,
         CancellationToken cancellationToken)
     {
+        // One identity may have a V1 bucket directory, a V2
+        // mirror, or both (compatibility dual-write): list it
+        // once, with combined file count and bytes.
         var entries = await ListOrEmptyAsync(
             client, AccountingSyncLayout.DevicesDirectory, cancellationToken)
             .ConfigureAwait(false);
@@ -190,9 +199,28 @@ public static class SyncDeviceInventory
                         || AccountingSyncEngine.IsDeviceDirectoryName(e.Name))
             .OrderBy(e => e.Name, StringComparer.Ordinal)
             .ToList();
-        var slots = new SyncDeviceInfo?[deviceEntries.Count];
+        var mirrors = await ListOrEmptyAsync(
+            client, AccountingSyncLayout.V2DevicesDirectory, cancellationToken)
+            .ConfigureAwait(false);
+        var mirrorByDevice = new Dictionary<string, WebDavResourceEntry>(
+            StringComparer.Ordinal);
+        foreach (var mirror in mirrors)
+        {
+            if (!mirror.IsCollection
+                && AccountingSyncEngine.MirrorDeviceId(mirror.Name) is { } id)
+            {
+                mirrorByDevice[id] = mirror;
+            }
+        }
+
+        var deviceIds = deviceEntries.Select(e => e.Name)
+            .Concat(mirrorByDevice.Keys)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+        var slots = new SyncDeviceInfo?[deviceIds.Count];
         await Parallel.ForEachAsync(
-            Enumerable.Range(0, deviceEntries.Count),
+            Enumerable.Range(0, deviceIds.Count),
             new ParallelOptions
             {
                 MaxDegreeOfParallelism = 4,
@@ -200,17 +228,21 @@ public static class SyncDeviceInventory
             },
             async (index, token) =>
             {
-                var entry = deviceEntries[index];
-                var buckets = await ListOrEmptyAsync(
-                    client,
-                    AccountingSyncLayout.DeviceDirectory(entry.Name),
-                    token).ConfigureAwait(false);
+                var deviceId = deviceIds[index];
+                var buckets = deviceEntries.Any(e => e.Name == deviceId)
+                    ? await ListOrEmptyAsync(
+                        client,
+                        AccountingSyncLayout.DeviceDirectory(deviceId),
+                        token).ConfigureAwait(false)
+                    : (IReadOnlyList<WebDavResourceEntry>)[];
+                var hasMirror = mirrorByDevice.TryGetValue(deviceId, out var mirror);
                 slots[index] = new SyncDeviceInfo(
-                    SyncDeviceLine.Accounting, entry.Name,
-                    entry.Name == currentDeviceId, LastActiveUtc: null,
-                    FileCount: buckets.Count,
-                    TotalBytes: buckets.Sum(b => b.ContentLength ?? 0),
-                    CanDelete: entry.Name != currentDeviceId);
+                    SyncDeviceLine.Accounting, deviceId,
+                    deviceId == currentDeviceId, LastActiveUtc: null,
+                    FileCount: buckets.Count + (hasMirror ? 1 : 0),
+                    TotalBytes: buckets.Sum(b => b.ContentLength ?? 0)
+                        + (hasMirror ? mirror!.ContentLength ?? 0 : 0),
+                    CanDelete: deviceId != currentDeviceId);
             }).ConfigureAwait(false);
         return slots.Select(s => s!).ToList();
     }
