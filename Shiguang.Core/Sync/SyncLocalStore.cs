@@ -283,6 +283,26 @@ public interface ISyncLocalStore
     Task ClearGcBlobCandidatesAsync(
         IReadOnlyList<string> hashes, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// P2-C: rebuilds version-file bytes for the requested
+    /// entry/template descriptors from local rows (envelope
+    /// verbatim, exactly as a push would serialize them), for
+    /// packing into the diary bootstrap snapshot. Only objects
+    /// whose local semantic hash still equals the descriptor
+    /// are returned; anything else is omitted and the snapshot
+    /// simply covers fewer objects. Default: unsupported
+    /// (snapshot generation then covers only bytes the engine
+    /// already holds).
+    /// </summary>
+    Task<IReadOnlyDictionary<(string ObjectType, string ObjectId), byte[]>>
+        ExportVersionFileBytesAsync(
+            IReadOnlyList<SyncObjectDescriptor> descriptors,
+            IDiaryEncryptionSession session,
+            string deviceId,
+            CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<(string, string), byte[]>>(
+            new Dictionary<(string, string), byte[]>());
+
     /// <summary>Reads one attachment blob by content hash from local files; null when missing.</summary>
     Task<byte[]?> ReadAttachmentBlobAsync(
         string contentHash, CancellationToken cancellationToken = default);

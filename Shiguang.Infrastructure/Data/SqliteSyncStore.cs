@@ -302,11 +302,70 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         return new SyncPrepareResult(objects, missing, reconciled);
     }
 
+    /// <summary>
+    /// P2-C snapshot export: rebuilds version-file bytes for
+    /// exactly the requested descriptors. An object is only
+    /// returned when its freshly resolved local semantic hash
+    /// still equals the descriptor hash — a locally edited or
+    /// deleted object is omitted rather than packed under a
+    /// version it no longer matches.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<(string ObjectType, string ObjectId), byte[]>>
+        ExportVersionFileBytesAsync(
+            IReadOnlyList<SyncObjectDescriptor> descriptors,
+            IDiaryEncryptionSession session,
+            string deviceId,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(descriptors);
+        ArgumentNullException.ThrowIfNull(session);
+        var result = new Dictionary<(string, string), byte[]>();
+        if (!session.IsUnlocked || descriptors.Count == 0)
+        {
+            return result;
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        var states = await LoadStatesAsync(connection, cancellationToken).ConfigureAwait(false);
+        var tombstoned = (await LoadTombstonesAsync(connection, cancellationToken)
+            .ConfigureAwait(false))
+            .Select(t => (t.ObjectType, t.ObjectId)).ToHashSet();
+        var missing = new List<SyncMissingAttachment>();
+        foreach (var descriptor in descriptors)
+        {
+            if (!Guid.TryParse(descriptor.ObjectId, out var id))
+            {
+                continue;
+            }
+
+            LocalSyncObject? obj = descriptor.ObjectType switch
+            {
+                SyncObjectType.Entry => (await PrepareEntryAsync(
+                    connection, session, deviceId, id, states, tombstoned,
+                    missing, cancellationToken, forceVersionBytes: true)
+                    .ConfigureAwait(false)).Item1,
+                SyncObjectType.Template => (await PrepareTemplateAsync(
+                    connection, session, deviceId, id, states, tombstoned,
+                    cancellationToken, forceVersionBytes: true)
+                    .ConfigureAwait(false)).Item1,
+                _ => null,
+            };
+            if (obj?.VersionFileBytes is { } bytes
+                && string.Equals(obj.SemanticHash, descriptor.SemanticHash,
+                    StringComparison.Ordinal))
+            {
+                result[(descriptor.ObjectType, descriptor.ObjectId)] = bytes;
+            }
+        }
+
+        return result;
+    }
+
     private async Task<(LocalSyncObject?, bool)> PrepareEntryAsync(
         SqliteConnection connection, IDiaryEncryptionSession session, string deviceId,
         Guid entryId, Dictionary<(string, string), StateRow> states,
         HashSet<(string, string)> tombstoned, List<SyncMissingAttachment> missing,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool forceVersionBytes = false)
     {
         var objectId = entryId.ToString("D").ToLowerInvariant();
         if (tombstoned.Contains((SyncObjectType.Entry, objectId)))
@@ -465,7 +524,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             cancellationToken).ConfigureAwait(false);
 
         byte[]? versionBytes = null;
-        if (dirty || !string.Equals(hash, state?.LastSyncedHash, StringComparison.Ordinal))
+        if (forceVersionBytes || dirty || !string.Equals(hash, state?.LastSyncedHash, StringComparison.Ordinal))
         {
             var payload = new SyncEntryPayload
             {
@@ -629,7 +688,8 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
     private async Task<(LocalSyncObject?, bool)> PrepareTemplateAsync(
         SqliteConnection connection, IDiaryEncryptionSession session, string deviceId,
         Guid templateId, Dictionary<(string, string), StateRow> states,
-        HashSet<(string, string)> tombstoned, CancellationToken cancellationToken)
+        HashSet<(string, string)> tombstoned, CancellationToken cancellationToken,
+        bool forceVersionBytes = false)
     {
         var objectId = templateId.ToString("D").ToLowerInvariant();
         if (tombstoned.Contains((SyncObjectType.Template, objectId)))
@@ -673,7 +733,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             cancellationToken).ConfigureAwait(false);
 
         byte[]? versionBytes = null;
-        if (dirty || !string.Equals(hash, state?.LastSyncedHash, StringComparison.Ordinal))
+        if (forceVersionBytes || dirty || !string.Equals(hash, state?.LastSyncedHash, StringComparison.Ordinal))
         {
             // M7: template body encrypted inside the DTO, AAD =
             // template Id (same envelope construction as entries);

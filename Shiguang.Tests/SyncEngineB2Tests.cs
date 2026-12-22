@@ -103,7 +103,8 @@ public sealed class SyncEngineB2Tests
         IWebDavClient server,
         Device? copyKeyFrom = null,
         SyncEngineOptions? optionsOverride = null,
-        IWebDavRequestGate? gate = null)
+        IWebDavRequestGate? gate = null,
+        bool diarySnapshotEnabled = true)
     {
         var directory = Path.Combine(
             Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
@@ -118,6 +119,7 @@ public sealed class SyncEngineB2Tests
             NoBackupDirectory = Path.Combine(directory, "no-backup"),
             DelayAsync = (_, _) => Task.CompletedTask,
             EngineOwnsGating = gate is not null,
+            DiarySnapshotEnabled = diarySnapshotEnabled,
         };
         var device = new Device
         {
@@ -151,13 +153,14 @@ public sealed class SyncEngineB2Tests
         return device;
     }
 
-    private static async Task<(Device A, Device B)> CreatePairAsync(IWebDavClient server)
+    private static async Task<(Device A, Device B)> CreatePairAsync(
+        IWebDavClient server, bool diarySnapshotEnabled = true)
     {
-        var a = await CreateDeviceAsync(server);
+        var a = await CreateDeviceAsync(server, diarySnapshotEnabled: diarySnapshotEnabled);
         var init = await a.Engine.InitializeLibraryAsync();
         Assert.True(init.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
             $"init: {init.Outcome} {init.Detail}");
-        var b = await CreateDeviceAsync(server, copyKeyFrom: a);
+        var b = await CreateDeviceAsync(server, copyKeyFrom: a, diarySnapshotEnabled: diarySnapshotEnabled);
         var adopt = await b.Engine.AdoptLibraryBindingAsync();
         Assert.Equal(SyncOutcome.Completed, adopt.Outcome);
         var sync = await b.SyncAsync();
@@ -930,7 +933,10 @@ public sealed class SyncEngineB2Tests
     public async Task SlowHead_RefillsButAppliesInOrder()
     {
         var meter = new MeasuredDavClient(new FakeWebDavServer());
-        var (a, b) = await CreatePairAsync(meter);
+        // P2-C snapshot off: this test exercises the per-entry
+        // pull pipeline the snapshot cache bypasses (covered
+        // separately by DiarySnapshotTests).
+        var (a, b) = await CreatePairAsync(meter, diarySnapshotEnabled: false);
         using var source = a;
         using var target = b;
         for (var i = 0; i < 12; i++) await a.WriteEntryAsync($"e{i}", "test");
@@ -1026,7 +1032,7 @@ public sealed class SyncEngineB2Tests
     public async Task ConcurrentPull_ManyEntries_OverlapAndAllArrive()
     {
         var server = new FakeWebDavServer();
-        var (a, b) = await CreatePairAsync(server);
+        var (a, b) = await CreatePairAsync(server, diarySnapshotEnabled: false);
         using var _a = a;
         using var _b = b;
 
@@ -1055,7 +1061,7 @@ public sealed class SyncEngineB2Tests
     public async Task ConcurrentPull_RateLimitedMidPull_StopsWholeRound()
     {
         var server = new FakeWebDavServer();
-        var (a, b) = await CreatePairAsync(server);
+        var (a, b) = await CreatePairAsync(server, diarySnapshotEnabled: false);
         using var _a = a;
         using var _b = b;
 
