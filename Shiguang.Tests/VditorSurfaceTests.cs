@@ -172,6 +172,41 @@ public sealed class VditorSurfaceTests
         Assert.DoesNotContain("setKeyboardSlim", init);
     }
 
+    [Fact]
+    public void InitScript_SelectionToolbar_OwnsLongPressMenu()
+    {
+        // Device evidence 2026-12-21 (1.0.86 log): every long
+        // press selected one character, the surface blurred
+        // within ~20ms, the selection collapsed, and the native
+        // floating ActionMode finished 9ms after starting.
+        // Guarding the native menu (v1-v3) could not survive
+        // the host/page focus flap inside Avalonia's Android
+        // NativeWebView, so v4 owns the menu in-page: touch
+        // contextmenu is cancelled, the range is snapshotted,
+        // and an own toolbar + drag handles operate on it.
+        // Clipboard goes through the host bridge. Mouse
+        // contextmenu (desktop) keeps the native menu.
+        var init = VditorShell.LoadInitScript();
+        Assert.Contains("armSelectionToolbar();", init);
+        Assert.DoesNotContain("armLongPressPasteGuard", init);
+        // Touch-only takeover: recent touch required.
+        Assert.Contains("Date.now() - lastTouchAt >= 3000", init);
+        Assert.Contains("sg-selection-bar", init);
+        Assert.Contains("sg-selection-handle", init);
+        Assert.Contains("caretRangeFromPoint", init);
+        // Clipboard bridge both ways.
+        Assert.Contains("VditorClipboardCopy: 'vditor-clipboard-copy'", init);
+        Assert.Contains("VditorClipboardPaste: 'vditor-clipboard-paste'", init);
+        Assert.Contains("pasteText(value)", init);
+        // Snapshot re-applied while the bar is up (blur flap).
+        Assert.Contains("savedRange = range.cloneRange()", init);
+        Assert.Contains("selection-bar show", init);
+        // Buttons run on touchend: preventDefault on touchstart
+        // suppresses the synthetic click (1.0.87 dead buttons).
+        Assert.Contains("button.addEventListener('touchend'", init);
+        Assert.Contains("selection-bar action=", init);
+    }
+
     private static Dictionary<string, string> ExtractJsTable(string script, string tableName)
     {
         var match = Regex.Match(

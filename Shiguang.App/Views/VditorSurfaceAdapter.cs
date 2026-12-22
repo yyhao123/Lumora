@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core.Attachments;
@@ -313,6 +314,50 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         // it must land even when no view-model is bound yet, or the
         // owed document apply stays pending forever behind a page
         // that already loaded (blank-editor incident 2026-12-18).
+        // Page diagnostics (long-press selection timeline) go
+        // straight to the log, view-model or not; metadata only,
+        // length-capped so a page bug cannot flood the log.
+        if (message.Type == VditorBridgeMessages.VditorDiagnostic)
+        {
+            if (!string.IsNullOrWhiteSpace(message.Detail))
+            {
+                var detail = message.Detail.Length > 200
+                    ? message.Detail[..200]
+                    : message.Detail;
+                CrashLog.Step($"vditor-diag: {detail}");
+            }
+
+            return;
+        }
+
+        // Selection-toolbar clipboard: the page cannot read or
+        // reliably write the system clipboard from WebView, so
+        // the host does it through the TopLevel clipboard.
+        if (message.Type == VditorBridgeMessages.VditorClipboardCopy)
+        {
+            var clipboard = TopLevel.GetTopLevel(_webView)?.Clipboard;
+            CrashLog.Step($"vditor-clipboard: copy len={message.Text?.Length ?? 0} clipboard={(clipboard is null ? "null" : "ok")}");
+            if (clipboard is not null && !string.IsNullOrEmpty(message.Text))
+            {
+                await clipboard.SetTextAsync(message.Text);
+            }
+
+            return;
+        }
+
+        if (message.Type == VditorBridgeMessages.VditorClipboardPaste)
+        {
+            var clipboard = TopLevel.GetTopLevel(_webView)?.Clipboard;
+            var text = clipboard is null ? null : await clipboard.TryGetTextAsync();
+            CrashLog.Step($"vditor-clipboard: paste len={text?.Length ?? 0} clipboard={(clipboard is null ? "null" : "ok")}");
+            if (!string.IsNullOrEmpty(text))
+            {
+                await ExecuteScriptAsync(VditorScript.PasteText(text));
+            }
+
+            return;
+        }
+
         if (message.Type == VditorBridgeMessages.VditorReady)
         {
             CrashLog.Step("vditor-apply: vditor-ready");
