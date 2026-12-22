@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.UpdatePromptView"
+             x:DataType="vm:UpdatePromptViewModel">
+  <Grid>
+    <Border Background="{DynamicResource SgScrim}" />
+    <Border Background="{DynamicResource SgSurface}"
+            BorderBrush="{DynamicResource SgControlHover}"
+            BorderThickness="1"
+            CornerRadius="16"
+            Padding="24,22"
+            Margin="24"
+            MaxWidth="420"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+      <StackPanel Spacing="14">
+        <Border Width="52"
+                Height="52"
+                CornerRadius="26"
+                Background="{DynamicResource SgAccentWash}"
+                HorizontalAlignment="Center">
+          <Path Data="M12,3 L12,15 M6,10 L12,16 L18,10 M4,20 L20,20"
+                Width="26"
+                Height="26"
+                Stretch="Uniform"
+                Stroke="{DynamicResource SgAccent}"
+                StrokeThickness="2"
+                StrokeLineCap="Round"
+                StrokeJoin="Round"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center" />
+        </Border>
+
+        <StackPanel Spacing="5">
+          <TextBlock Text="{localize:Loc UpdatePrompt.Title}"
+                     FontFamily="avares://Shiguang.App/Assets/Fonts#LXGW WenKai"
+                     FontSize="21"
+                     FontWeight="SemiBold"
+                     HorizontalAlignment="Center"
+                     TextAlignment="Center" />
+          <TextBlock Text="{Binding VersionText}"
+                     FontSize="17"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource SgAccent}"
+                     HorizontalAlignment="Center"
+                     TextAlignment="Center" />
+          <TextBlock Text="{Binding CurrentVersionText}"
+                     FontSize="12.5"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     HorizontalAlignment="Center"
+                     TextAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel Spacing="8"
+                    IsVisible="{Binding HasNotes}">
+          <TextBlock Text="{localize:Loc UpdatePrompt.Notes}"
+                     FontSize="13"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource SgTextMuted}" />
+          <ScrollViewer MaxHeight="168"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding NoteLines}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="14,*"
+                        Margin="0,2">
+                    <TextBlock Text="•"
+                               FontSize="14"
+                               Foreground="{DynamicResource SgAccent}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding}"
+                               FontSize="14"
+                               LineHeight="21"
+                               Foreground="{DynamicResource SgTextPrimary}"
+                               TextWrapping="Wrap" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,*"
+              ColumnSpacing="10"
+              Margin="0,4,0,0">
+          <Button Content="{localize:Loc UpdatePrompt.Later}"
+                  Command="{Binding LaterCommand}"
+                  Background="{DynamicResource SgControlBackground}"
+                  Foreground="{DynamicResource SgTextPrimary}"
+                  CornerRadius="10"
+                  Padding="16,11"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" />
+          <Button Grid.Column="1"
+                  Content="{localize:Loc UpdatePrompt.Download}"
+                  Command="{Binding DownloadCommand}"
+                  Background="{DynamicResource SgAccent}"
+                  Foreground="White"
+                  FontWeight="SemiBold"
+                  CornerRadius="10"
+                  Padding="16,11"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" />
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

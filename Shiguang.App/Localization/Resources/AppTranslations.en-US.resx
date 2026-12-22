@@ -1951,19 +1951,37 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Check for updates automatically</value>
   </data>
   <data name="About.UpdateCheck.Hint" xml:space="preserve">
-    <value>Checks once a day. The server only counts versions and checks; no device or diary content is recorded. Turning this off stops all such requests.</value>
+    <value>Checks for a new version once a day and prompts when one is available. Turning this off stops update checks.</value>
   </data>
   <data name="About.UpdateCheck.Available" xml:space="preserve">
     <value>Version v{0} is available — tap to download</value>
   </data>
   <data name="About.Privacy.UpdateCheck" xml:space="preserve">
-    <value>Update checks. Shiguang checks for a new version at most once a day. The request carries only the platform and current version; the server counts checks in aggregate by date, platform and version, and records no device, no account, and no diary content. The count only tells us roughly how many devices are in use. There is a switch on the About page; off means zero requests.</value>
+    <value>Update checks. Shiguang checks for a new version at most once a day. The request carries only the platform and current version, and no diary content. There is a switch on the About page; off stops update checks.</value>
   </data>
   <data name="About.Faq.UpdateCheck.Question" xml:space="preserve">
     <value>Does checking for updates upload my data?</value>
   </data>
   <data name="About.Faq.UpdateCheck.Answer" xml:space="preserve">
-    <value>No. The check runs at most once a day and carries only the platform and current version. The server counts checks in aggregate by date, platform and version, and records no device, no account, and no diary content. To stop it, turn off “Check for updates automatically” on the About page; off means zero requests.</value>
+    <value>No. The check runs at most once a day and carries only the platform and current version, with no diary content. To stop it, turn off “Check for updates automatically” on the About page.</value>
+  </data>
+  <data name="UpdatePrompt.Title" xml:space="preserve">
+    <value>A new version is available</value>
+  </data>
+  <data name="UpdatePrompt.Version" xml:space="preserve">
+    <value>v{0}</value>
+  </data>
+  <data name="UpdatePrompt.CurrentVersion" xml:space="preserve">
+    <value>Current version v{0}</value>
+  </data>
+  <data name="UpdatePrompt.Notes" xml:space="preserve">
+    <value>What’s new</value>
+  </data>
+  <data name="UpdatePrompt.Download" xml:space="preserve">
+    <value>Download from the official site</value>
+  </data>
+  <data name="UpdatePrompt.Later" xml:space="preserve">
+    <value>Later</value>
   </data>
   <data name="Ssh.Card.None" xml:space="preserve">
     <value>No vault yet · credentials are stored encrypted</value>

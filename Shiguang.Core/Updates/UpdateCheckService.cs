@@ -6,7 +6,7 @@ using Shiguang.Core.Services;
 namespace Shiguang.Core.Updates;
 
 /// <summary>A newer published release than the running build.</summary>
-public sealed record UpdateInfo(string Version, string DownloadUrl);
+public sealed record UpdateInfo(string Version, string DownloadUrl, string? Notes = null);
 
 public interface IUpdateCheckService
 {
@@ -20,17 +20,23 @@ public interface IUpdateCheckService
 
     /// <summary>The cached newer release from the last successful check, if any.</summary>
     Task<UpdateInfo?> GetCachedUpdateAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Claims today's one new-version prompt. Returns false when it
+    /// was already shown today (including after “稍后”); the next
+    /// local day may prompt again.
+    /// </summary>
+    Task<bool> TryClaimPromptAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>
 /// Daily update check against the official release API
 /// (user-approved 2026-12-21). The request carries only the platform
-/// and the current version — the server aggregates check counts by
-/// date + platform + version and stores no device identifier, no IP,
-/// no account (there is no account system), and nothing from the
-/// diary. The About page switch turns it off completely: disabled
-/// means zero requests. No popup, no auto-download: a newer release
-/// only surfaces as a quiet row on the About page.
+/// and the current version — no device identifier, no account, and
+/// nothing from the diary. The About page switch turns it off
+/// completely: disabled means zero requests. A newer release shows
+/// a prompt at most once per local day and a quiet About-page row;
+/// it never auto-downloads.
 /// </summary>
 public sealed class UpdateCheckService : IUpdateCheckService
 {
@@ -116,8 +122,7 @@ public sealed class UpdateCheckService : IUpdateCheckService
 
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                // Nothing published yet: the check still counted
-                // server-side, and there is no update to show.
+                // Nothing published yet: no update to show.
                 await MarkCheckedAsync(today, null, cancellationToken);
                 return null;
             }
@@ -146,9 +151,36 @@ public sealed class UpdateCheckService : IUpdateCheckService
             SettingKeys.UpdateAvailableVersion, string.Empty, cancellationToken);
         var url = await _settings.GetAsync(
             SettingKeys.UpdateAvailableUrl, string.Empty, cancellationToken);
+        var notes = await _settings.GetAsync(
+            SettingKeys.UpdateAvailableNotes, string.Empty, cancellationToken);
         return string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(url)
             ? null
-            : new UpdateInfo(version, url);
+            : new UpdateInfo(
+                version, url,
+                string.IsNullOrWhiteSpace(notes) ? null : notes);
+    }
+
+    public async Task<bool> TryClaimPromptAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var today = _today().ToString("yyyy-MM-dd");
+            var last = await _settings.GetAsync(
+                SettingKeys.UpdatePromptLastDate, string.Empty, cancellationToken);
+            if (last == today)
+            {
+                return false;
+            }
+
+            await _settings.SetAsync(
+                SettingKeys.UpdatePromptLastDate, today, cancellationToken);
+            return true;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task MarkCheckedAsync(
@@ -159,6 +191,8 @@ public sealed class UpdateCheckService : IUpdateCheckService
             SettingKeys.UpdateAvailableVersion, update?.Version ?? string.Empty, cancellationToken);
         await _settings.SetAsync(
             SettingKeys.UpdateAvailableUrl, update?.DownloadUrl ?? string.Empty, cancellationToken);
+        await _settings.SetAsync(
+            SettingKeys.UpdateAvailableNotes, update?.Notes ?? string.Empty, cancellationToken);
     }
 
     /// <summary>
@@ -188,7 +222,46 @@ public sealed class UpdateCheckService : IUpdateCheckService
             downloadUrl = ApiBaseUrl + downloadUrl;
         }
 
-        return new UpdateInfo(version.Trim(), downloadUrl);
+        return new UpdateInfo(version.Trim(), downloadUrl, ParseNotes(root));
+    }
+
+    /// <summary>
+    /// Backend release notes, when supplied. Accepts the likely
+    /// field spellings and either one string or an array of lines;
+    /// absent/blank means the prompt omits the notes section rather
+    /// than inventing content.
+    /// </summary>
+    private static string? ParseNotes(JsonElement root)
+    {
+        foreach (var name in new[] { "notes", "releaseNotes", "changelog" })
+        {
+            if (!root.TryGetProperty(name, out var element))
+            {
+                continue;
+            }
+
+            if (element.ValueKind == JsonValueKind.String
+                && element.GetString() is { } text
+                && !string.IsNullOrWhiteSpace(text))
+            {
+                return text.Trim();
+            }
+
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                var lines = element.EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString()?.Trim())
+                    .Where(line => !string.IsNullOrWhiteSpace(line))
+                    .ToArray();
+                if (lines.Length > 0)
+                {
+                    return string.Join("\n", lines);
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Numeric dotted-version compare; unparseable = not newer.</summary>

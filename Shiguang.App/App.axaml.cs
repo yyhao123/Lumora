@@ -1,10 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Shiguang.App.Bootstrap;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
 using Shiguang.Core.Updates;
 using Shiguang.App.Diagnostics;
@@ -17,6 +20,8 @@ public partial class App : Application
 {
     private ServiceProvider? _serviceProvider;
     private MobileMainViewModel? _mobileViewModel;
+    private Control? _mobileMainView;
+    private Window? _desktopMainWindow;
 
     public override void Initialize()
     {
@@ -54,15 +59,6 @@ public partial class App : Application
             // choice and apply it before the first window appears.
             // Fire-and-forget: a settings read failure leaves the
             // XAML-declared Dark default in place.
-            // Daily update check: fire-and-forget, at most once per
-            // local day, silent on failure; a newer release only
-            // surfaces on the About page. Off switch = zero requests.
-            var updateCheck = _serviceProvider.GetService<IUpdateCheckService>();
-            if (updateCheck is not null)
-            {
-                _ = updateCheck.CheckAsync();
-            }
-
             var themeService = _serviceProvider.GetService<Theming.AppThemeService>();
             if (themeService is not null)
             {
@@ -151,7 +147,15 @@ public partial class App : Application
                 {
                     DataContext = mainViewModel
                 };
+                _desktopMainWindow = desktop.MainWindow;
                 WireDesktopCloseSync(desktop.MainWindow);
+                StartUpdatePrompt(
+                    () => _desktopMainWindow,
+                    () => mainViewModel.BookGateState is BookGateState.NoEncryption
+                        or BookGateState.Unlocked or BookGateState.Deferred
+                        or BookGateState.Locking
+                        && _serviceProvider?.GetService<Services.SyncCoordinator>()
+                            is not { IsEditingSession: true });
                 CrashLog.Step("desktop MainWindow created");
             }
             else if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
@@ -166,6 +170,9 @@ public partial class App : Application
                 CrashLog.Step("MobileMainViewModel resolved");
                 activityLifetime.MainViewFactory = () => CreateMobileMainView(mobileViewModel);
                 CrashLog.Step("activity MainViewFactory registered");
+                StartUpdatePrompt(
+                    () => _mobileMainView,
+                    () => IsMobileMainUiReady(mobileViewModel));
             }
             else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewPlatform)
             {
@@ -174,6 +181,9 @@ public partial class App : Application
                 CrashLog.Step("MobileMainViewModel resolved");
                 singleViewPlatform.MainView = CreateMobileMainView(mobileViewModel);
                 CrashLog.Step("single-view MobileMainView assigned");
+                StartUpdatePrompt(
+                    () => _mobileMainView,
+                    () => IsMobileMainUiReady(mobileViewModel));
             }
             else
             {
@@ -197,7 +207,7 @@ public partial class App : Application
     /// (XAML, WebView adapter, …) into the crash fallback surface instead of
     /// a dead process.
     /// </summary>
-    private static Control CreateMobileMainView(MobileMainViewModel mobileViewModel)
+    private Control CreateMobileMainView(MobileMainViewModel mobileViewModel)
     {
         try
         {
@@ -207,6 +217,7 @@ public partial class App : Application
                 DataContext = mobileViewModel
             };
             CrashLog.Step("MobileMainView created");
+            _mobileMainView = view;
             return view;
         }
         catch (Exception ex)
@@ -214,6 +225,121 @@ public partial class App : Application
             CrashLog.WriteCrash("MobileMainView creation", ex);
             CrashLog.Step("MobileMainView creation failed; showing crash fallback view");
             return new CrashView(BuildCrashMessage(ex));
+        }
+    }
+
+    private static bool IsMobileMainUiReady(MobileMainViewModel viewModel) =>
+        viewModel.AppLock.IsInitialized
+        && !viewModel.AppLock.IsLocked
+        && viewModel.ShowBookContent
+        && !viewModel.IsBookSetupWizardOpen
+        && !viewModel.Editor.IsEditorOpen
+        && !viewModel.IsVaultOpen
+        && !viewModel.IsTerminalOpen
+        && !viewModel.IsAiChatOpen;
+
+    /// <summary>
+    /// Daily update check + new-version prompt (approved mockup
+    /// 2026-12-21). The check itself runs at startup, at most once
+    /// per local day and silent on failure; the prompt waits until
+    /// the main UI is actually reached — never over PIN/book login
+    /// and never mid-edit — and claims its one slot for the day
+    /// before showing, so “稍后” means tomorrow. Off switch = zero
+    /// requests and no prompt.
+    /// </summary>
+    private void StartUpdatePrompt(Func<Control?> host, Func<bool> isMainUiReady)
+    {
+        var updateCheck = _serviceProvider?.GetService<IUpdateCheckService>();
+        if (updateCheck is null)
+        {
+            return;
+        }
+
+        _ = ShowUpdatePromptWhenReadyAsync(updateCheck, host, isMainUiReady);
+    }
+
+    private async Task ShowUpdatePromptWhenReadyAsync(
+        IUpdateCheckService updateCheck,
+        Func<Control?> host,
+        Func<bool> isMainUiReady)
+    {
+        try
+        {
+            var update = await updateCheck.CheckAsync();
+            if (update is null)
+            {
+                return;
+            }
+
+            while (true)
+            {
+                var shown = false;
+                await Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (!isMainUiReady() || host() is not { } control)
+                    {
+                        return;
+                    }
+
+                    var overlay = OverlayLayer.GetOverlayLayer(control);
+                    if (overlay is null)
+                    {
+                        return;
+                    }
+
+                    // Re-check the switch at show time: turning it
+                    // off while waiting must suppress the prompt.
+                    if (await updateCheck.CheckAsync() is null
+                        || !await updateCheck.TryClaimPromptAsync())
+                    {
+                        shown = true; // Claimed already today / disabled: done.
+                        return;
+                    }
+
+                    var linkService = _serviceProvider?
+                        .GetService<IExternalLinkService>();
+                    var versionService = _serviceProvider?
+                        .GetService<IAppVersionService>();
+                    UpdatePromptView? prompt = null;
+                    var viewModel = new UpdatePromptViewModel(
+                        update,
+                        versionService?.DisplayVersion ?? string.Empty,
+                        async () =>
+                        {
+                            if (linkService is not null)
+                            {
+                                await linkService.OpenUrlAsync(
+                                    UpdatePromptViewModel.OfficialDownloadUrl);
+                            }
+                        },
+                        () =>
+                        {
+                            if (prompt is not null)
+                            {
+                                overlay.Children.Remove(prompt);
+                            }
+                        });
+                    prompt = new UpdatePromptView
+                    {
+                        DataContext = viewModel,
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+                    };
+                    overlay.Children.Add(prompt);
+                    shown = true;
+                });
+
+                if (shown)
+                {
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("update prompt", ex);
         }
     }
 
