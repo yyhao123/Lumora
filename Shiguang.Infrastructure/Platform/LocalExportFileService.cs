@@ -26,4 +26,21 @@ public sealed class LocalExportFileService : IExportFileService
             return null;
         }
     }
+
+    public async Task<string?> SaveBinaryFileAsync(string fileName, byte[] bytes, string mimeType, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var directory = Path.Combine(appData, "Shiguang", "exports");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, fileName);
+            await File.WriteAllBytesAsync(path, bytes, cancellationToken).ConfigureAwait(false);
+            return path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }

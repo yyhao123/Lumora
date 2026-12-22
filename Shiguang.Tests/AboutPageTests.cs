@@ -1,4 +1,9 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Shiguang.App.ViewModels;
+using Shiguang.App.Views;
 using Shiguang.Core.About;
 using Shiguang.Core.Platform;
 using Shiguang.Infrastructure.Platform;
@@ -55,6 +60,20 @@ public sealed class AboutViewModelTests
         {
             CopiedTexts.Add(text);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeExportService : IExportFileService
+    {
+        public List<(string FileName, int Bytes, string Mime)> Saved { get; } = [];
+
+        public Task<string?> SaveTextFileAsync(string fileName, string content, CancellationToken cancellationToken = default)
+            => Task.FromResult<string?>(fileName);
+
+        public Task<string?> SaveBinaryFileAsync(string fileName, byte[] bytes, string mimeType, CancellationToken cancellationToken = default)
+        {
+            Saved.Add((fileName, bytes.Length, mimeType));
+            return Task.FromResult<string?>($"Pictures/Shiguang/{fileName}");
         }
     }
 
@@ -166,6 +185,89 @@ public sealed class AboutViewModelTests
         Assert.Equal("⌄", item.Indicator);
         item.ToggleCommand.Execute(null);
         Assert.False(item.IsExpanded);
+    }
+
+    [Fact]
+    public async Task Donate_EntrySectionAfdianAndSaveQr()
+    {
+        var links = new FakeExternalLinkService();
+        var export = new FakeExportService();
+        var viewModel = new AboutViewModel(
+            new FakeAppVersionService(), links, new FakeClipboardService(), export: export);
+        string? toast = null;
+        viewModel.ToastRequested += message => toast = message;
+
+        viewModel.OpenDonateCommand.Execute(null);
+        Assert.True(viewModel.IsDonateSection);
+        Assert.True(viewModel.TryHandleBack());
+        Assert.True(viewModel.IsHomeSection);
+        viewModel.OpenDonateCommand.Execute(null);
+
+        await viewModel.OpenAfdianCommand.ExecuteAsync(null);
+        Assert.Equal(["https://ifdian.net/a/shiguangapp"], links.OpenedUrls);
+
+        // Save-QR reads the Avalonia asset, so it is asserted in
+        // the hosted render test below (AssetLoader needs the app).
+        _ = export;
+        _ = toast;
+    }
+
+    [HostedFact]
+    public void DonatePage_RendersQrAndCopy()
+    {
+        var session = HeadlessUnitTestSession.StartNew(typeof(LongPressShellAppBuilder));
+        session.Dispatch(async () =>
+        {
+            var export = new FakeExportService();
+            var viewModel = new AboutViewModel(
+                new FakeAppVersionService(), new FakeExternalLinkService(),
+                new FakeClipboardService(), export: export);
+            var view = new AboutView { DataContext = viewModel };
+            var window = new Window { Content = view, Width = 390, Height = 844 };
+            window.Show();
+            Pump(300);
+            var homeTexts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsVisible).Select(block => block.Text).ToList();
+            Assert.Contains("支持时光", homeTexts);
+
+            viewModel.OpenDonateCommand.Execute(null);
+            Pump(300);
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsVisible).Select(block => block.Text).ToList();
+            Assert.Contains(texts, text => text is not null && text.Contains("谢谢你愿意支持时光"));
+            Assert.Contains(texts, text => text is not null && text.Contains("收款人：小福"));
+            Assert.DoesNotContain(texts, text => text is not null && text.Contains("服务器成本"));
+            var qr = view.GetVisualDescendants().OfType<Image>()
+                .Single(image => image.IsVisible && image.Bounds.Width >= 200);
+            Assert.NotNull(qr.Source);
+
+            await viewModel.SaveWechatQrCommand.ExecuteAsync(null);
+            var saved = Assert.Single(export.Saved);
+            Assert.Equal("shiguang-wechat-zanshang.jpg", saved.FileName);
+            Assert.Equal("image/jpeg", saved.Mime);
+            Assert.True(saved.Bytes > 10_000, $"QR asset too small: {saved.Bytes}");
+
+            var shotDir = Environment.GetEnvironmentVariable("SHIGUANG_SCREENSHOT_DIR");
+            if (!string.IsNullOrEmpty(shotDir))
+            {
+                Directory.CreateDirectory(shotDir);
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame.Save(Path.Combine(shotDir, "mobile-about-donate-390.png"));
+            }
+
+            window.Close();
+        }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(milliseconds);
+        while (DateTime.UtcNow < until)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
     }
 
     [Fact]

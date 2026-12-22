@@ -16,6 +16,7 @@ public enum AboutSection
     Changelog,
     Faq,
     Privacy,
+    Donate,
     Licenses,
     LicenseDetail
 }
@@ -36,6 +37,7 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
     private readonly IExternalLinkService _linkService;
     private readonly ISecureClipboardService _clipboardService;
     private readonly ISettingsService? _settings;
+    private readonly IExportFileService? _export;
     private readonly IUpdateCheckService? _updateCheck;
     private bool _updateCheckLoaded;
     private string _messageTitleKey = string.Empty;
@@ -63,13 +65,15 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
         ISecureClipboardService clipboardService,
         IFuXLocalizer? localizer = null,
         ISettingsService? settings = null,
-        IUpdateCheckService? updateCheck = null)
+        IUpdateCheckService? updateCheck = null,
+        IExportFileService? export = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _versionService = versionService;
         _linkService = linkService;
         _clipboardService = clipboardService;
         _settings = settings;
+        _export = export;
         _updateCheck = updateCheck;
         FaqItems = new ObservableCollection<FaqItemViewModel>();
         _ = LoadUpdateCheckAsync();
@@ -211,6 +215,8 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
 
     public bool IsPrivacySection => CurrentSection == AboutSection.Privacy;
 
+    public bool IsDonateSection => CurrentSection == AboutSection.Donate;
+
     public bool IsLicensesSection => CurrentSection == AboutSection.Licenses;
 
     public bool IsLicenseDetailSection => CurrentSection == AboutSection.LicenseDetail;
@@ -223,6 +229,7 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
         AboutSection.Changelog => Localizer.GetString("About.Changelog"),
         AboutSection.Faq => Localizer.GetString("About.Faq"),
         AboutSection.Privacy => Localizer.GetString("About.Privacy"),
+        AboutSection.Donate => Localizer.GetString("About.Donate"),
         AboutSection.Licenses => Localizer.GetString("About.Licenses"),
         AboutSection.LicenseDetail => SelectedLicense?.Name ?? Localizer.GetString("About.License.Detail"),
         _ => Localizer.GetString("About.Section.Home"),
@@ -241,6 +248,7 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsChangelogSection));
         OnPropertyChanged(nameof(IsFaqSection));
         OnPropertyChanged(nameof(IsPrivacySection));
+        OnPropertyChanged(nameof(IsDonateSection));
         OnPropertyChanged(nameof(IsLicensesSection));
         OnPropertyChanged(nameof(IsLicenseDetailSection));
         OnPropertyChanged(nameof(IsInnerSection));
@@ -264,6 +272,47 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
 
     [RelayCommand]
     private void OpenPrivacy() => CurrentSection = AboutSection.Privacy;
+
+    [RelayCommand]
+    private void OpenDonate() => CurrentSection = AboutSection.Donate;
+
+    [RelayCommand]
+    private async Task OpenAfdianAsync()
+    {
+        await _linkService.OpenUrlAsync(AboutLinks.AfdianUrl);
+    }
+
+    /// <summary>
+    /// Saves the bundled WeChat appreciation QR where the album can
+    /// see it (Android: Pictures/Shiguang), so the user can scan it
+    /// from WeChat's album picker; desktop writes the exports folder
+    /// and the screen code itself is scannable by phone.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveWechatQrAsync()
+    {
+        string? saved = null;
+        try
+        {
+            if (_export is not null)
+            {
+                using var stream = Avalonia.Platform.AssetLoader.Open(
+                    new Uri("avares://Shiguang.App/Assets/wechat-zanshang.jpg"));
+                using var memory = new MemoryStream();
+                await stream.CopyToAsync(memory);
+                saved = await _export.SaveBinaryFileAsync(
+                    "shiguang-wechat-zanshang.jpg", memory.ToArray(), "image/jpeg");
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.CrashLog.WriteCrash("AboutViewModel.SaveWechatQr", ex);
+        }
+
+        ToastRequested?.Invoke(saved is null
+            ? Localizer.GetString("About.Donate.SaveFailed")
+            : Localizer.GetFormatString("About.Donate.Saved", saved));
+    }
 
     [RelayCommand]
     private void OpenLicenses() => CurrentSection = AboutSection.Licenses;

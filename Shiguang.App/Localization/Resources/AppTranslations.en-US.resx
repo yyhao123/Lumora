@@ -1911,6 +1911,42 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
   <data name="About.Privacy.Sync" xml:space="preserve">
     <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood, category/tag names and attachment originals are plaintext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
   </data>
+  <data name="About.Donate" xml:space="preserve">
+    <value>Support Shiguang</value>
+  </data>
+  <data name="About.Donate.EntryHint" xml:space="preserve">
+    <value>Free to use · voluntary, unlocks nothing</value>
+  </data>
+  <data name="About.Donate.Title" xml:space="preserve">
+    <value>Thank you for supporting Shiguang</value>
+  </data>
+  <data name="About.Donate.Body" xml:space="preserve">
+    <value>Shiguang is free and has no ads. A tip unlocks nothing; every feature is open to everyone.
+
+Tips mainly support Shiguang's continued development and maintenance.</value>
+  </data>
+  <data name="About.Donate.Recipient" xml:space="preserve">
+    <value>WeChat appreciation · recipient: Xiaofu (the developer)</value>
+  </data>
+  <data name="About.Donate.ScanHint" xml:space="preserve">
+    <value>On your phone: save the image, then scan it from WeChat's album picker.
+On a computer: scan the code on screen with WeChat.</value>
+  </data>
+  <data name="About.Donate.SaveImage" xml:space="preserve">
+    <value>Save image</value>
+  </data>
+  <data name="About.Donate.Saved" xml:space="preserve">
+    <value>Saved to {0}</value>
+  </data>
+  <data name="About.Donate.SaveFailed" xml:space="preserve">
+    <value>Save failed, please retry</value>
+  </data>
+  <data name="About.Donate.Afdian" xml:space="preserve">
+    <value>Afdian</value>
+  </data>
+  <data name="About.Donate.AfdianHint" xml:space="preserve">
+    <value>9.9 coffee · 29.9 a meal · 99 big support; pick 1 month, no auto-renewal</value>
+  </data>
   <data name="About.UpdateCheck" xml:space="preserve">
     <value>Check for updates automatically</value>
   </data>

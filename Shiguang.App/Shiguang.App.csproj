@@ -21,11 +21,12 @@
          and the template's avalonia-logo.ico is excluded so the
          default blue-circle icon no longer ships. -->
     <AvaloniaResource Include="Assets\**"
-                      Exclude="Assets\Fonts\*.b64.*.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2;Assets\*.b64.*.txt;Assets\shiguang.ico;Assets\avalonia-logo.ico" />
+                      Exclude="Assets\Fonts\*.b64.*.txt;Assets\Fonts\*.ttf;Assets\Fonts\*.woff2;Assets\*.b64.*.txt;Assets\shiguang.ico;Assets\wechat-zanshang.jpg;Assets\avalonia-logo.ico" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Medium.ttf" />
     <AvaloniaResource Include="Assets\Fonts\LXGWWenKai-Regular.woff2" />
     <AvaloniaResource Include="Assets\shiguang.ico" />
+    <AvaloniaResource Include="Assets\wechat-zanshang.jpg" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Regular.ttf" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Medium.ttf" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Regular.woff2" />
@@ -89,6 +90,19 @@
     </ItemGroup>
     <DecodeBase64File Sources="@(_ShiguangIco)"
                       Destination="Assets\shiguang.ico" />
+  </Target>
+
+  <!-- WeChat appreciation QR (real code, user-provided 2026-12-21):
+       same b64-shard scheme as the fonts/icon above. -->
+  <Target Name="DecodeWechatZanshang"
+          BeforeTargets="PrepareForBuild"
+          Inputs="Assets\wechat-zanshang.jpg.b64.*.txt"
+          Outputs="Assets\wechat-zanshang.jpg">
+    <ItemGroup>
+      <_WechatZanshang Include="Assets\wechat-zanshang.jpg.b64.*.txt" />
+    </ItemGroup>
+    <DecodeBase64File Sources="@(_WechatZanshang)"
+                      Destination="Assets\wechat-zanshang.jpg" />
   </Target>
 
   <!-- The WebView editor shell (Phase 2 package A) is loaded through
