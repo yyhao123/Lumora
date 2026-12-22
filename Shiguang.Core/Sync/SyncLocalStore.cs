@@ -425,6 +425,15 @@ public sealed class GatedWebDavClient(IWebDavClient inner, IWebDavRequestGate ga
     private readonly IWebDavClient _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IWebDavRequestGate _gate = gate ?? throw new ArgumentNullException(nameof(gate));
 
+    public string ServerBindingFingerprint => _inner.ServerBindingFingerprint;
+
+    public async Task<WebDavGetResult> GetBoundedAsync(
+        string path, int maxBytes, CancellationToken cancellationToken = default)
+    {
+        using var lease = await _gate.AcquireAsync(cancellationToken).ConfigureAwait(false);
+        return await _inner.GetBoundedAsync(path, maxBytes, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<WebDavGetResult> GetAsync(string path, CancellationToken cancellationToken = default)
     {
         using var lease = await _gate.AcquireAsync(cancellationToken).ConfigureAwait(false);

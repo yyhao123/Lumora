@@ -112,6 +112,48 @@ public sealed class WebDavClientAdapter : IWebDavClient, IDisposable
 
     public string ServerBindingFingerprint { get; }
 
+    // Request headers only so HttpClient cannot buffer a chunked response before the cap.
+    public async Task<WebDavGetResult> GetBoundedAsync(
+        string path, int maxBytes, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+        using var lease = await _gate.AcquireAsync(cancellationToken).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_http.Timeout);
+        try
+        {
+            var relative = string.Join("/", path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
+            using var response = await _http.GetAsync(new Uri(Endpoint, relative),
+                HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var status = (int)response.StatusCode;
+                throw new WebDavSyncException(WebDavSyncException.ClassifyStatus(status),
+                    "GET", status, ParseRetryAfter(response.Headers.RetryAfter?.ToString()));
+            }
+
+            if (response.Content.Headers.ContentLength > maxBytes) throw new WebDavSizeLimitException();
+            using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[65536];
+            while (true)
+            {
+                int limit = (int)Math.Min(chunk.Length, maxBytes - buffer.Length + 1);
+                int count = await stream.ReadAsync(chunk.AsMemory(0, limit), timeout.Token).ConfigureAwait(false);
+                if (count == 0) break;
+                if (buffer.Length + count > maxBytes) throw new WebDavSizeLimitException();
+                buffer.Write(chunk, 0, count);
+            }
+
+            return new WebDavGetResult(buffer.ToArray(), response.Headers.ETag?.ToString());
+        }
+        catch (Exception ex) when (ex is not (WebDavSyncException or WebDavSizeLimitException)
+                                   && !cancellationToken.IsCancellationRequested)
+        {
+            throw MapException(ex, "GET");
+        }
+    }
+
     public async Task<WebDavGetResult> GetAsync(
         string path, CancellationToken cancellationToken = default)
     {

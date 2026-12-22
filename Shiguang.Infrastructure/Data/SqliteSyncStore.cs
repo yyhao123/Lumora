@@ -132,6 +132,16 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
     public async Task SetMetaAsync(string key, string? value, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        if (key is SyncMetaKeys.LibraryId or SyncMetaKeys.ServerBindingFingerprint
+            && await SyncJournal.GetMetaAsync(connection, null, key, cancellationToken).ConfigureAwait(false) != value)
+        {
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            var tx = (SqliteTransaction)transaction;
+            await ExecuteAsync(connection, tx, ResetTransferState, cancellationToken).ConfigureAwait(false);
+            await SyncJournal.SetMetaAsync(connection, tx, key, value, cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
         await SyncJournal.SetMetaAsync(connection, null, key, value, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -2382,6 +2392,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                      "DELETE FROM DiaryCategories;",
                      "DELETE FROM DiaryTemplates WHERE IsBuiltIn = 0;",
                      "UPDATE DiaryTemplates SET IsDefault = 0 WHERE IsDefault = 1;",
+                     ResetTransferState,
                      "DELETE FROM SyncState;",
                      "DELETE FROM SyncTombstones;",
                      "DELETE FROM SyncConflicts;",
@@ -2441,6 +2452,14 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         }
     }
 
+    // Only disposable transfer metadata. Preserve device identity, preferences and ledger rows.
+    private const string ResetTransferState = """
+        DELETE FROM SyncMeta WHERE Key LIKE 'snapshot.%';
+        DELETE FROM AccountingKv WHERE Key LIKE 'accounting.sync.v2.%'
+            OR Key LIKE 'accounting.sync.ackEtag.%' OR Key LIKE 'accounting.sync.publishHash.%'
+            OR Key IN ('accounting.sync.collectionsReady', 'accounting.sync.v2Only');
+        """;
+
     public async Task ClearSyncBaselinesAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -2449,6 +2468,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         var tx = (SqliteTransaction)transaction;
         foreach (var sql in new[]
                  {
+                     ResetTransferState,
                      "DELETE FROM SyncState;",
                      "DELETE FROM SyncTombstones;",
                      "DELETE FROM SyncConflicts;",

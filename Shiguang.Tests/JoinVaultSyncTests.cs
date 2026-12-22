@@ -270,7 +270,7 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
             await reads.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(3, seen.Count);
             Assert.Contains("PROPFIND " + SyncLayout.ShardsDirectory, seen);
-            Assert.Contains("GET " + AccountingSyncLayout.ManifestPath, seen);
+            Assert.Contains("GET " + AccountingSyncLayout.V2ManifestPath, seen);
             Assert.Contains("PROPFIND " + VaultSyncLayout.ShardsDirectory, seen);
             if (changeBinding) await phone.Custody.ClearAsync();
         }
@@ -279,6 +279,23 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
         Assert.Equal(changeBinding, phone.Unified.LastRoundIncomplete);
         Assert.InRange(meter.Peak, 3, 4);
         Assert.Equal(0, meter.Active);
+    }
+
+    [Fact]
+    public async Task ForgetServer_ResetsTransferStateOnly()
+    {
+        var server = new FakeWebDavServer();
+        using var phone = await CreatePhoneWithVaultAsync(server);
+        await phone.Unified.SyncAllAsync();
+        var accounting = phone.Accounting.Store;
+        var id = await phone.Accounting.DeviceIdAsync();
+        var count = (await accounting.LoadAllAsync()).Count;
+        Assert.NotNull(await accounting.GetKvAsync(AccountingKvKeys.SyncV2PublishHash));
+        await phone.Coordinator.ForgetServerAsync();
+        Assert.Null(await accounting.GetKvAsync(AccountingKvKeys.SyncV2PublishHash));
+        Assert.Null(await accounting.GetKvAsync(AccountingKvKeys.SyncV2Confirmed));
+        Assert.Equal(id, await phone.Accounting.DeviceIdAsync());
+        Assert.Equal(count, (await accounting.LoadAllAsync()).Count);
     }
 
     [Fact]
@@ -329,6 +346,22 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
         meter.Start();
         await fresh.Unified.SyncAllAsync();
         meter.Report("edit", output);
+        var transaction = new AccountingPayloadDto
+        {
+            LedgerId = AccountingService.DefaultLedgerId,
+            TxType = AccountingTxType.Expense, AmountMinor = 100,
+            OccurredOn = "2026-12-22", CategoryId = AccountingService.SeedCategoryId("food"),
+            AccountId = AccountingService.DefaultAccountId,
+        };
+        var saved = await fresh.Accounting.SaveAsync(AccountingRecordKind.Transaction, null, transaction);
+        meter.Start();
+        await fresh.Unified.SyncAllAsync();
+        meter.Report("account-seed-and-diary-maintenance", output);
+        transaction.AmountMinor = 101;
+        await fresh.Accounting.SaveAsync(AccountingRecordKind.Transaction, saved.Id, transaction);
+        meter.Start();
+        await fresh.Unified.SyncAllAsync();
+        meter.Report("account-edit", output);
 
         using var copy = await CreateDeviceAsync(meter, false, phone);
         meter.Start();
@@ -350,7 +383,7 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
         var server = new FakeWebDavServer();
         var meter = new MeasuredDavClient(server);
         using var phone = await CreatePhoneWithVaultAsync(meter);
-        meter.Before = (method, path, _) => path == AccountingSyncLayout.ManifestPath
+        meter.Before = (method, path, _) => path == AccountingSyncLayout.V2ManifestPath
             ? Task.FromException(new WebDavSyncException(WebDavErrorKind.Forbidden, method, 403))
             : Task.CompletedTask;
         await phone.Unified.SyncAllAsync();

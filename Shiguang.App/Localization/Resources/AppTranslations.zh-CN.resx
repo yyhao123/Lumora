@@ -3884,7 +3884,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>尚未配置 WebDAV，先在同步设置里配置。</value>
   </data>
   <data name="Accounting.SyncDone" xml:space="preserve">
-    <value>同步完成：上传 {0} 个分片，下载 {1} 个，待裁决冲突 {2}。</value>
+    <value>同步完成：上传 {0} 个镜像，下载 {1} 个，待裁决冲突 {2}。</value>
   </data>
   <data name="Accounting.SyncSchemaGate" xml:space="preserve">
     <value>服务器上的记账数据来自更新版本，记账同步已暂停（日记与保险库同步不受影响）。请升级应用。</value>

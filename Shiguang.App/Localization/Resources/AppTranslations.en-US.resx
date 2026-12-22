@@ -3884,7 +3884,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>WebDAV is not configured yet — set it up in sync settings first.</value>
   </data>
   <data name="Accounting.SyncDone" xml:space="preserve">
-    <value>Synced: {0} shards up, {1} down, {2} conflicts waiting.</value>
+    <value>Synced: {0} mirrors up, {1} down, {2} conflicts waiting.</value>
   </data>
   <data name="Accounting.SyncSchemaGate" xml:space="preserve">
     <value>Server accounting data is from a newer version; accounting sync is paused (diary/vault sync unaffected). Please update the app.</value>

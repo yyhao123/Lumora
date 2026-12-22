@@ -494,9 +494,9 @@ public sealed class AccountingTests
         var tx = await serviceA.SaveAsync(AccountingRecordKind.Transaction, null,
             Tx(AccountingTxType.Expense, 1_000, note: "orig"));
         var firstSync = await engineA.SyncAsync();
-        Assert.True(firstSync.UploadedBuckets > 0);
+        Assert.True(firstSync.UploadedMirrors > 0);
         Assert.Contains(server.RequestLog,
-            entry => entry.Contains("shiguang-sync/accounting/v1"));
+            entry => entry.Contains("shiguang-sync/accounting/v2"));
 
         await engineB.SyncAsync();
         var snapshotB = await serviceB.LoadAsync();
@@ -504,7 +504,7 @@ public sealed class AccountingTests
 
         // Incremental: nothing changed, nothing uploads.
         var idle = await engineA.SyncAsync();
-        Assert.Equal(0, idle.UploadedBuckets);
+        Assert.Equal(0, idle.UploadedMirrors);
 
         // Concurrent edits of the same row on both devices.
         var payloadA = Tx(AccountingTxType.Expense, 2_000, note: "from-a");
@@ -564,11 +564,11 @@ public sealed class AccountingTests
             Tx(AccountingTxType.Expense, 1_000, note: "phone"));
 
         var upA = await engineA.SyncAsync();
-        Assert.True(upA.UploadedBuckets > 0);
+        Assert.True(upA.UploadedMirrors > 0);
         var downB = await engineB.SyncAsync();
-        Assert.True(downB.DownloadedBuckets > 0);
+        Assert.True(downB.DownloadedMirrors > 0);
         var downA = await engineA.SyncAsync();
-        Assert.True(downA.DownloadedBuckets > 0);
+        Assert.True(downA.DownloadedMirrors > 0);
 
         var snapshotA = await serviceA.LoadAsync();
         var snapshotB = await serviceB.LoadAsync();
@@ -809,7 +809,7 @@ public sealed class AccountingTests
         await serviceA.SaveAsync(
             AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
         await engineA.SyncAsync();
-        var manifestBefore = server.ReadRaw(AccountingSyncLayout.ManifestPath);
+        var manifestBefore = server.ReadRaw(AccountingSyncLayout.V2ManifestPath);
 
         // A different diary book pointing at the same WebDAV folder.
         var (foreignSession, _) = await NewSessionAsync();
@@ -823,7 +823,7 @@ public sealed class AccountingTests
         var round = server.RequestLog.Skip(logBefore).ToList();
         Assert.Single(round);
         Assert.StartsWith("GET", round[0]);
-        Assert.Equal(manifestBefore, server.ReadRaw(AccountingSyncLayout.ManifestPath));
+        Assert.Equal(manifestBefore, server.ReadRaw(AccountingSyncLayout.V2ManifestPath));
         Assert.Empty((await foreign.LoadAsync()).Transactions);
     }
 
@@ -877,7 +877,7 @@ public sealed class AccountingTests
         var meter = new MeasuredDavClient(server);
         meter.Before = (method, path, _) =>
         {
-            if (method == "MKCOL" && path.StartsWith(AccountingSyncLayout.DevicesDirectory + "/")
+            if (method == "PUT" && path.StartsWith(AccountingSyncLayout.V2DevicesDirectory + "/")
                 && ++attempts == 1)
             {
                 throw new WebDavSyncException(WebDavSyncException.ClassifyStatus(status), method, status);
@@ -887,7 +887,7 @@ public sealed class AccountingTests
         var joining = new AccountingSyncEngine(meter, b);
         if (status is 404 or 409)
         {
-            Assert.True((await joining.SyncAsync()).UploadedBuckets > 0);
+            Assert.True((await joining.SyncAsync()).UploadedMirrors > 0);
             Assert.Equal(2, attempts);
             Assert.Single(server.RequestLog.Skip(before), r => r == "MKCOL " + SyncLayout.Root);
         }
@@ -902,7 +902,7 @@ public sealed class AccountingTests
     }
 
     [Fact]
-    public async Task Sync_IdleRound_AtMostFourRequests_NoMkcolNoPut()
+    public async Task Sync_IdleRound_TwoRequests_NoMkcolNoPut()
     {
         var server = new FakeWebDavServer();
         var (serviceA, _, engineA, _) = await TwoDevicesAsync(server);
@@ -914,11 +914,9 @@ public sealed class AccountingTests
         var before = server.RequestLog.Count;
         var idle = await engineA.SyncAsync();
         var round = server.RequestLog.Skip(before).ToList();
-        Assert.Equal(0, idle.UploadedBuckets);
-        Assert.Equal(0, idle.DownloadedBuckets);
-        // P2-B compatibility: manifest GET + V2 mirror listing +
-        // V1 devices listing + own directory listing.
-        Assert.True(round.Count <= 4, string.Join("; ", round));
+        Assert.Equal(0, idle.UploadedMirrors);
+        Assert.Equal(0, idle.DownloadedMirrors);
+        Assert.Equal(2, round.Count);
         Assert.DoesNotContain(round, r => r.StartsWith("MKCOL"));
         Assert.DoesNotContain(round, r => r.StartsWith("PUT"));
     }
@@ -939,7 +937,7 @@ public sealed class AccountingTests
             AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
         await engineA.SyncAsync();
         var joined = await engineB.SyncAsync();
-        Assert.True(joined.DownloadedBuckets > 0);
+        Assert.True(joined.DownloadedMirrors > 0);
         Assert.Equal(
             1_000,
             new AccountingAnalyticsService()
@@ -948,18 +946,16 @@ public sealed class AccountingTests
         var before = server.RequestLog.Count;
         var idle = await engineB.SyncAsync();
         var round = server.RequestLog.Skip(before).ToList();
-        Assert.Equal(0, idle.DownloadedBuckets);
-        Assert.Equal(0, idle.UploadedBuckets);
+        Assert.Equal(0, idle.DownloadedMirrors);
+        Assert.Equal(0, idle.UploadedMirrors);
         Assert.DoesNotContain(round, r => r.StartsWith("MKCOL"));
         Assert.DoesNotContain(round, r => r.StartsWith("PUT"));
         Assert.DoesNotContain(round, r => r.Contains("bucket-"));
-        // manifest GET + V2 mirror listing + devices +
-        // other-device dir + own dir.
-        Assert.True(round.Count <= 5, string.Join("; ", round));
+        Assert.Equal(2, round.Count);
     }
 
     [Fact]
-    public async Task Sync_Publish_BucketVanishedServerSide_Reuploads()
+    public async Task Sync_Publish_MirrorVanishedServerSide_Reuploads()
     {
         var server = new FakeWebDavServer();
         var (serviceA, _, engineA, _) = await TwoDevicesAsync(server);
@@ -968,14 +964,13 @@ public sealed class AccountingTests
             AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
         await engineA.SyncAsync();
         var deviceId = await serviceA.DeviceIdAsync();
-        var bucketPath = AccountingSyncLayout.BucketPath(
-            deviceId, AccountingSyncLayout.BucketOf(tx.Id));
-        Assert.True(server.Exists(bucketPath));
+        var mirrorPath = AccountingSyncLayout.MirrorPath(deviceId);
+        Assert.True(server.Exists(mirrorPath));
 
-        await server.DeleteAsync(bucketPath);
+        await server.DeleteAsync(mirrorPath);
         var round = await engineA.SyncAsync();
-        Assert.True(round.UploadedBuckets >= 1);
-        Assert.True(server.Exists(bucketPath));
+        Assert.True(round.UploadedMirrors >= 1);
+        Assert.True(server.Exists(mirrorPath));
     }
 
     [Fact]
@@ -999,16 +994,16 @@ public sealed class AccountingTests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new AccountingSyncEngine(server, serviceB).SyncAsync());
         Assert.DoesNotContain(
-            storeB.Kv.Keys, k => k.StartsWith(AccountingKvKeys.SyncAckEtagPrefix));
+            storeB.Kv.Keys, k => k.StartsWith(AccountingKvKeys.SyncV2AckEtagPrefix));
 
         storeB.UpsertHook = null;
         var recovered = await new AccountingSyncEngine(server, serviceB).SyncAsync();
-        Assert.True(recovered.DownloadedBuckets > 0);
+        Assert.True(recovered.DownloadedMirrors > 0);
         Assert.Single((await serviceB.LoadAsync()).Transactions);
     }
 
     [Fact]
-    public async Task Sync_RemoteShapeValidation_SkipsMalformed()
+    public async Task Sync_RemoteShapeValidation_RejectsMalformedMigration()
     {
         var server = new FakeWebDavServer();
         var (serviceA, serviceB, engineA, engineB) = await TwoDevicesAsync(server);
@@ -1017,12 +1012,14 @@ public sealed class AccountingTests
             AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
         await engineA.SyncAsync();
 
+        await server.DeleteAsync(AccountingSyncLayout.V2ManifestPath);
+        await AccountingV2SyncTests.SeedLegacyAsync(server, serviceA);
         // A malformed bucket from a third "device": wrong format
         // device, empty version, record in the wrong bucket.
-        server.SeedCollection(AccountingSyncLayout.DeviceDirectory("fake-device"));
+        server.SeedCollection(AccountingSyncLayout.DeviceDirectory("12345678901234567890123456789012"));
         var badBucket = new AccountingBucketDto
         {
-            DeviceId = "fake-device",
+            DeviceId = "12345678901234567890123456789012",
             Bucket = 0,
             Records =
             [
@@ -1031,23 +1028,23 @@ public sealed class AccountingTests
                     Id = Guid.NewGuid(),
                     Kind = AccountingRecordKind.Transaction,
                     VersionId = string.Empty,
-                    DeviceId = "fake-device",
+                    DeviceId = "12345678901234567890123456789012",
                     Cipher = "AAAA",
                 },
             ],
         };
         server.SeedFile(
-            AccountingSyncLayout.BucketPath("fake-device", 0),
+            AccountingSyncLayout.BucketPath("12345678901234567890123456789012", 0),
             JsonSerializer.SerializeToUtf8Bytes(
                 badBucket, AccountingJsonContext.Default.AccountingBucketDto));
         server.SeedFile(
-            AccountingSyncLayout.BucketPath("fake-device", 1),
+            AccountingSyncLayout.BucketPath("12345678901234567890123456789012", 1),
             Encoding.UTF8.GetBytes("{broken"));
 
-        var result = await engineB.SyncAsync();
-        Assert.True(result.SkippedRemoteRecords >= 2);
+        await Assert.ThrowsAsync<AccountingSyncManifestException>(() => engineB.SyncAsync());
+        Assert.False(server.Exists(AccountingSyncLayout.V2ManifestPath));
         var snapshot = await serviceB.LoadAsync();
-        Assert.Single(snapshot.Transactions);
+        Assert.Empty(snapshot.Transactions);
         Assert.Equal(0, snapshot.UndecryptableCount);
     }
 
@@ -1303,7 +1300,7 @@ public sealed class AccountingTests
         await viewModel.PrepareAsync();
         Assert.NotNull(viewModel.PendingAutoSync);
         await viewModel.PendingAutoSync!;
-        Assert.True(server.Exists(AccountingSyncLayout.ManifestPath));
+        Assert.True(server.Exists(AccountingSyncLayout.V2ManifestPath));
         Assert.False(string.IsNullOrWhiteSpace(viewModel.SyncStatusText));
     }
 
@@ -1320,9 +1317,8 @@ public sealed class AccountingTests
         store.Rows[tx.Id].Deleted = true; // AAD tamper
         var result = await new AccountingSyncEngine(server, service).SyncAsync();
         var deviceId = await service.DeviceIdAsync();
-        var bucketPath = AccountingSyncLayout.BucketPath(
-            deviceId, AccountingSyncLayout.BucketOf(tx.Id));
-        var raw = server.ReadRaw(bucketPath);
+        var mirrorPath = AccountingSyncLayout.MirrorPath(deviceId);
+        var raw = server.ReadRaw(mirrorPath);
         if (raw is not null)
         {
             Assert.DoesNotContain(tx.Id.ToString(), Encoding.UTF8.GetString(raw));

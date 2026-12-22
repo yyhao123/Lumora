@@ -242,6 +242,9 @@ public sealed record SyncManifest
     // picking a different winner.
     public const int MaxSupportedSchemaVersion = 2;
 
+    // Same gate for adoption, key alignment and publication. V1 reads upgrade on write.
+    public static bool SupportsSchema(int schema) => schema is >= 1 and <= MaxSupportedSchemaVersion;
+
     public int SchemaVersion { get; init; } = MaxSupportedSchemaVersion;
     public string LibraryId { get; init; } = "";
     public string Mode { get; init; } = SyncMode.Central;
@@ -295,7 +298,7 @@ public sealed record SyncLibraryMarker
     [JsonPropertyName("libraryId")] public string LibraryId { get; init; } = "";
     [JsonPropertyName("keyFingerprint")] public string KeyFingerprint { get; init; } = "";
     [JsonPropertyName("mode")] public string Mode { get; init; } = SyncMode.Central;
-    [JsonPropertyName("schemaVersion")] public int SchemaVersion { get; init; } = SyncManifest.MaxSupportedSchemaVersion;
+    [JsonRequired, JsonPropertyName("schemaVersion")] public int SchemaVersion { get; init; } = SyncManifest.MaxSupportedSchemaVersion;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -741,7 +744,7 @@ public static class SyncManifestValidator
             return new ManifestValidationResult(ManifestAcceptance.RejectedHmacMismatch);
         }
 
-        if (manifest.SchemaVersion > SyncManifest.MaxSupportedSchemaVersion)
+        if (!SyncManifest.SupportsSchema(manifest.SchemaVersion))
         {
             return new ManifestValidationResult(
                 ManifestAcceptance.AcceptedReadOnlyUnknownSchema);

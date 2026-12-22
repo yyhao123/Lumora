@@ -372,6 +372,36 @@ public sealed class WebDavCustodyPolicyGateAdapterTests : IDisposable
         Assert.EndsWith("shiguang-sync/manifest.json", handler.Requests[0].Uri);
     }
 
+    private sealed class CountingStream : MemoryStream
+    {
+        public int Total { get; private set; }
+        public override bool CanSeek => false;
+        public override ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            var count = Math.Min(1000000 - Total, destination.Length);
+            Total += count;
+            return ValueTask.FromResult(count);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(10L)]
+    public async Task BoundedGet_StopsAtFirstExcessByte(long? declared)
+    {
+        var stream = new CountingStream();
+        var handler = new FakeHandler(_ =>
+        {
+            var content = new StreamContent(stream);
+            content.Headers.ContentLength = declared;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        });
+        using var adapter = new WebDavClientAdapter(Credentials, handlerOverride: handler);
+        await Assert.ThrowsAsync<WebDavSizeLimitException>(() => adapter.GetBoundedAsync("test.bin", 70000));
+        Assert.Equal(70001, stream.Total);
+    }
+
     [Fact]
     public async Task Adapter_GetReturnsBytesAndETag()
     {

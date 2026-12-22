@@ -18,18 +18,14 @@ public static class AccountingKvKeys
 {
     public const string DeviceId = "accounting.deviceId";
     public const string SyncEnabled = "accounting.sync.enabled";
-    public const string SyncPublishHashPrefix = "accounting.sync.publishHash.";
-    public const string SyncAckEtagPrefix = "accounting.sync.ackEtag.";
-    public const string SyncCollectionsReady = "accounting.sync.collectionsReady";
-
     // V2 mirror state is isolated from V1 ack/publish state:
     // a V1 ack must never suppress a mirror download or vice versa.
     public const string SyncV2PublishHash = "accounting.sync.v2.publishHash";
     public const string SyncV2AckEtagPrefix = "accounting.sync.v2.ackEtag.";
     public const string SyncV2CollectionsReady = "accounting.sync.v2.collectionsReady";
 
-    /// <summary>"1" = publish mirror only (all devices upgraded); absent/other = compatibility dual-write.</summary>
-    public const string SyncV2Only = "accounting.sync.v2Only";
+    public const string SyncV2ImportPending = "accounting.sync.v2.importPending.";
+    public const string SyncV2Confirmed = "accounting.sync.v2.confirmed";
     public const string HideAmounts = "accounting.hideAmounts";
 
     // Values are AES-GCM ciphertext (see AccountingService last-used

@@ -1290,8 +1290,8 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
                 ? Localizer.GetString("Accounting.SyncNotConfigured")
                 : Localizer.GetFormatString(
                       "Accounting.SyncDone",
-                      result.UploadedBuckets,
-                      result.DownloadedBuckets,
+                      result.UploadedMirrors,
+                      result.DownloadedMirrors,
                       result.UnresolvedConflicts)
                   + (result.SkippedRemoteRecords > 0
                       ? Localizer.GetFormatString(

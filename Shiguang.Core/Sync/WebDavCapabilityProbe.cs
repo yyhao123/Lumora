@@ -610,10 +610,10 @@ public static class WebDavCapabilityProbe
     /// itself rests on the If-Match double assertion.
     /// </summary>
     public static bool IsStrongETag(string? etag) =>
-        etag is { Length: >= 2 }
+        etag is { Length: >= 3 }
         && etag[0] == '"'
         && etag[^1] == '"'
-        && !etag.StartsWith("W/", StringComparison.Ordinal);
+        && etag[1..^1].All(c => c is '!' or (>= '#' and <= '~') or (>= '\u0080' and <= '\u00ff'));
 }
 
 /// <summary>Mutable cleanup outcome shared between the probe steps and the finally path.</summary>

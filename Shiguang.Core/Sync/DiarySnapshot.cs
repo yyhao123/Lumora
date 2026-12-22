@@ -50,8 +50,8 @@ public sealed record DiarySnapshotIndexEntry
 /// <summary>Per-device snapshot head; HMACed with the diary sync key like the manifest.</summary>
 public sealed record DiarySnapshotHead
 {
-    [JsonPropertyName("format")] public string Format { get; init; } = DiarySnapshot.FormatName;
-    [JsonPropertyName("version")] public int Version { get; init; } = DiarySnapshot.FormatVersion;
+    [JsonRequired, JsonPropertyName("format")] public string Format { get; init; } = DiarySnapshot.FormatName;
+    [JsonRequired, JsonPropertyName("version")] public int Version { get; init; } = DiarySnapshot.FormatVersion;
     [JsonPropertyName("libraryId")] public string LibraryId { get; init; } = "";
     [JsonPropertyName("keyFingerprint")] public string KeyFingerprint { get; init; } = "";
     [JsonPropertyName("deviceId")] public string DeviceId { get; init; } = "";
@@ -78,8 +78,8 @@ public static class DiarySnapshot
 
     public static string PackFileName(string packSha256) => $"pack-{packSha256}.bin";
 
-    public static bool IsPackFileName(string name) =>
-        name.Length == 5 + 64 + 4
+    public static bool IsPackFileName(string? name) =>
+        name is { Length: 73 }
         && name.StartsWith("pack-", StringComparison.Ordinal)
         && name.EndsWith(".bin", StringComparison.Ordinal)
         && IsLowerHex(name.AsSpan(5, 64));
@@ -98,7 +98,7 @@ public static class DiarySnapshot
     }
 
     private static bool IsSemanticHash(string? value) =>
-        value is { Length: >= 16 and <= 128 }
+        value is { Length: 22 or 43 }
         && value.All(c => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
             or (>= '0' and <= '9') or '-' or '_');
 
@@ -154,7 +154,7 @@ public static class DiarySnapshot
         ReadOnlySpan<byte> pack, IReadOnlyList<DiarySnapshotIndexEntry> index)
     {
         if (pack.Length < Magic.Length + 4 || pack.Length > MaxPackBytes
-            || index.Count > MaxObjects
+            || index is null || index.Count > MaxObjects
             || !pack[..Magic.Length].SequenceEqual(Magic))
         {
             return null;
@@ -169,7 +169,7 @@ public static class DiarySnapshot
         var expected = new Dictionary<(string, string), DiarySnapshotIndexEntry>();
         foreach (var entry in index)
         {
-            if (!expected.TryAdd((entry.ObjectType, entry.ObjectId), entry))
+            if (entry is null || !expected.TryAdd((entry.ObjectType, entry.ObjectId), entry))
             {
                 return null;
             }
@@ -221,7 +221,14 @@ public static class DiarySnapshot
         DiarySnapshotHead head, string expectedLibraryId,
         string expectedKeyFingerprint, string directoryDeviceId)
     {
-        if (!string.Equals(head.Format, FormatName, StringComparison.Ordinal)
+        if (head is null || head.Objects is null
+            || !Guid.TryParse(head.LibraryId, out var library) || library == Guid.Empty
+            || !Guid.TryParse(head.DeviceId, out var device) || device == Guid.Empty
+            || head.KeyFingerprint is not { Length: 22 } || !IsSemanticHash(head.KeyFingerprint)
+            || head.Hmac is not { Length: 43 } || !IsSemanticHash(head.Hmac)
+            || !DateTimeOffset.TryParseExact(head.CreatedAtUtc, "O",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)
+            || !string.Equals(head.Format, FormatName, StringComparison.Ordinal)
             || head.Version != FormatVersion
             || !string.Equals(head.LibraryId, expectedLibraryId, StringComparison.Ordinal)
             || !string.Equals(head.KeyFingerprint, expectedKeyFingerprint, StringComparison.Ordinal)
@@ -234,29 +241,30 @@ public static class DiarySnapshot
             return false;
         }
 
-        var seen = new HashSet<(string, string)>();
-        long total = 0;
+        var seen = new HashSet<(string, Guid)>();
+        long total = Magic.Length + 4;
         foreach (var entry in head.Objects)
         {
-            if (entry.ObjectType is not (SyncObjectType.Entry or SyncObjectType.Template)
-                || !Guid.TryParse(entry.ObjectId, out _)
-                || !IsSemanticHash(entry.SemanticHash)
+            if (entry is null || entry.ObjectType is not (SyncObjectType.Entry or SyncObjectType.Template)
+                || !Guid.TryParse(entry.ObjectId, out var id) || id == Guid.Empty
+                || entry.SemanticHash is not { Length: 43 } || !IsSemanticHash(entry.SemanticHash)
                 || entry.Length <= 0 || entry.Length > MaxObjectBytes
-                || entry.PayloadSha256.Length != 64
+                || entry.PayloadSha256 is not { Length: 64 }
                 || !IsLowerHex(entry.PayloadSha256)
-                || !seen.Add((entry.ObjectType, entry.ObjectId)))
+                || !seen.Add((entry.ObjectType, id)))
             {
                 return false;
             }
 
-            total += entry.Length;
+            // Three one-byte string lengths, a 32-bit payload length and SHA-256.
+            total += entry.Length + 39L + entry.ObjectType.Length + entry.ObjectId.Length + entry.SemanticHash.Length;
             if (total > MaxPackBytes)
             {
                 return false;
             }
         }
 
-        return true;
+        return total == head.PackBytes;
     }
 
     /// <summary>Canonical head bytes for HMAC: sorted index, hmac blanked.</summary>

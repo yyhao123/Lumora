@@ -84,6 +84,8 @@ public sealed partial class SyncEngine
             // local book before it can be initialized.
             var existing = await _transport.ReadLibraryMarkerAsync(cancellationToken)
                 .ConfigureAwait(false);
+            if (existing is not null && !SyncManifest.SupportsSchema(existing.SchemaVersion))
+                return new SyncJoinAssessment(SyncJoinCase.UpgradeRequired, inventory, existing.Mode, null, false);
             if (read is not null) read.Marker = existing;
             if (existing is null)
             {
@@ -120,7 +122,7 @@ public sealed partial class SyncEngine
                 SyncJoinCase.Initialize, inventory, null, 0, false);
         }
 
-        if (marker.SchemaVersion > SyncManifest.MaxSupportedSchemaVersion)
+        if (!SyncManifest.SupportsSchema(marker.SchemaVersion))
         {
             return new SyncJoinAssessment(
                 SyncJoinCase.UpgradeRequired, inventory, marker.Mode, null, false,
@@ -131,6 +133,8 @@ public sealed partial class SyncEngine
             _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
         var (manifest, _, shardDeviceIds) = await ReadRemoteViewAsync(
             marker, deviceIdForRead, cancellationToken).ConfigureAwait(false);
+        if (manifest is not null && !SyncManifest.SupportsSchema(manifest.SchemaVersion))
+            return new SyncJoinAssessment(SyncJoinCase.UpgradeRequired, inventory, marker.Mode, null, false);
         if (read is not null)
         {
             read.Marker = marker;
@@ -219,6 +223,8 @@ public sealed partial class SyncEngine
     {
         var marker = read?.Marker ?? await _transport.ReadLibraryMarkerAsync(cancellationToken)
             .ConfigureAwait(false);
+        if (marker is not null && !SyncManifest.SupportsSchema(marker.SchemaVersion))
+            return (null, null, null, new SyncResult(SyncOutcome.UpgradeRequired));
         var material = read?.Material;
         if (marker is not null && material is null)
         {
@@ -226,6 +232,8 @@ public sealed partial class SyncEngine
                 _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
             var (view, _, _) = await ReadRemoteViewAsync(
                 marker, deviceId, cancellationToken).ConfigureAwait(false);
+            if (view is not null && !SyncManifest.SupportsSchema(view.SchemaVersion))
+                return (null, null, null, new SyncResult(SyncOutcome.UpgradeRequired));
             material = view?.KeyMaterial;
         }
 
@@ -416,6 +424,8 @@ public sealed partial class SyncEngine
 
         var marker = await _transport.ReadLibraryMarkerAsync(cancellationToken)
             .ConfigureAwait(false);
+        if (marker is not null && !SyncManifest.SupportsSchema(marker.SchemaVersion))
+            return new SyncResult(SyncOutcome.UpgradeRequired);
         SyncKeyMaterial? material = null;
         if (marker is not null)
         {
@@ -423,6 +433,8 @@ public sealed partial class SyncEngine
                 _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
             var (view, _, _) = await ReadRemoteViewAsync(
                 marker, deviceId, cancellationToken).ConfigureAwait(false);
+            if (view is not null && !SyncManifest.SupportsSchema(view.SchemaVersion))
+                return new SyncResult(SyncOutcome.UpgradeRequired);
             material = view?.KeyMaterial;
         }
 

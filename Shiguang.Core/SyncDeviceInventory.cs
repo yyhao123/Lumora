@@ -107,9 +107,16 @@ public static class SyncDeviceInventory
             return;
         }
 
+        if (line != SyncDeviceLine.Accounting || !AccountingSyncEngine.IsDeviceDirectoryName(deviceId)
+            || string.IsNullOrWhiteSpace(currentDeviceId)
+            || string.Equals(deviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Cannot verify accounting orphan identity.");
+
         var directory = AccountingSyncLayout.DeviceDirectory(deviceId);
-        foreach (var entry in await ListOrEmptyAsync(client, directory, cancellationToken)
-                     .ConfigureAwait(false))
+        var entries = await ListOrEmptyAsync(client, directory, cancellationToken).ConfigureAwait(false);
+        if (entries.Any(e => !AccountingSyncEngine.IsBucketFileName(e.Name) || e.IsCollection))
+            throw new InvalidOperationException("Unexpected files in legacy accounting directory.");
+        foreach (var entry in entries)
         {
             await DeleteIfPresentAsync(
                 client, $"{directory}/{entry.Name}", cancellationToken)
@@ -189,14 +196,13 @@ public static class SyncDeviceInventory
         CancellationToken cancellationToken)
     {
         // One identity may have a V1 bucket directory, a V2
-        // mirror, or both (compatibility dual-write): list it
+        // mirror, or both after migration: list it
         // once, with combined file count and bytes.
         var entries = await ListOrEmptyAsync(
             client, AccountingSyncLayout.DevicesDirectory, cancellationToken)
             .ConfigureAwait(false);
         var deviceEntries = entries
-            .Where(e => e.IsCollection
-                        || AccountingSyncEngine.IsDeviceDirectoryName(e.Name))
+            .Where(e => AccountingSyncEngine.IsDeviceDirectoryName(e.Name))
             .OrderBy(e => e.Name, StringComparer.Ordinal)
             .ToList();
         var mirrors = await ListOrEmptyAsync(
@@ -242,7 +248,8 @@ public static class SyncDeviceInventory
                     FileCount: buckets.Count + (hasMirror ? 1 : 0),
                     TotalBytes: buckets.Sum(b => b.ContentLength ?? 0)
                         + (hasMirror ? mirror!.ContentLength ?? 0 : 0),
-                    CanDelete: deviceId != currentDeviceId);
+                    CanDelete: !string.IsNullOrWhiteSpace(currentDeviceId)
+                        && !string.Equals(deviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase));
             }).ConfigureAwait(false);
         return slots.Select(s => s!).ToList();
     }

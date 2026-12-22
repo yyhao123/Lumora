@@ -5,28 +5,7 @@ using Shiguang.Core.Sync;
 namespace Shiguang.Core.Accounting;
 
 /// <summary>
-/// Server layout: <c>shiguang-sync/accounting/v1/</c> — its own
-/// subtree under the shared WebDAV root, independent opt-in,
-/// reusing the diary-sync WebDAV configuration and transport
-/// (including the坚果云 degraded tier: every file below is
-/// single-writer, so no conditional write is ever needed).
-/// Records shard into 32 buckets by id hash under each device's
-/// own directory; an incremental round uploads only changed
-/// buckets (typically 1) and downloads only buckets whose ETag
-/// moved. Bucket files carry envelopes verbatim — payloads stay
-/// AES-256-GCM ciphertext, the server sees counts/sizes only,
-/// and bucketing hides the date distribution.
-///
-/// Round order (PR #57 review): manifest schema+fingerprint gate
-/// FIRST (before any MKCOL/merge), then download, merge+persist
-/// under the shared service gate (network phases stay outside it
-/// so quick entry never waits on WebDAV), ETag acks only after the merge is
-/// durable, then publish (verifying own buckets still exist on
-/// the server before trusting the publish hash). Collections are
-/// created once and remembered in kv; a 404 anywhere clears the
-/// marker and rebuilds. Steady-state idle round = manifest GET +
-/// devices PROPFIND + own-directory PROPFIND (+1 PROPFIND per
-/// other device directory).
+/// V2 single-writer mirrors. V1 paths are read-only migration inputs.
 /// </summary>
 public static class AccountingSyncLayout
 {
@@ -35,23 +14,17 @@ public static class AccountingSyncLayout
     public const string ManifestPath = V1Directory + "/manifest.json";
     public const string DevicesDirectory = V1Directory + "/devices";
     public const int BucketCount = 32;
-    public const int SupportedSchemaVersion = 1;
+    public const int LegacySchemaVersion = 1;
     public const string ManifestFormat = "shiguang-accounting-sync/v1";
     public const string BucketFormat = "shiguang-accounting-bucket/v1";
 
-    // V2 (P2-B): one complete mirror file per device under
-    // accounting/v2/devices/{deviceId}.json — still single-writer
-    // (only the owning device writes its mirror), so no CAS or
-    // shared mutable index is introduced. The default mode is
-    // compatibility dual-read/dual-write; pure V2 (write mirror
-    // only) is opt-in once every device is upgraded, because an
-    // old client cannot see mirror-only writes.
     public const string V2Directory = Root + "/v2";
     public const string V2ManifestPath = V2Directory + "/manifest.json";
     public const string V2DevicesDirectory = V2Directory + "/devices";
     public const string V2ManifestFormat = "shiguang-accounting-sync/v2";
     public const string MirrorFormat = "shiguang-accounting-mirror/v2";
-    public const int MirrorSchemaVersion = 2;
+    // Schema 2 is P2-B. Schema 3 requires mirror-only writers and full legacy import.
+    public const int MirrorSchemaVersion = 3;
 
     /// <summary>Hard cap for one mirror download; larger = corrupt/foreign, never merged.</summary>
     public const int MaxMirrorBytes = 64 * 1024 * 1024;
@@ -71,8 +44,12 @@ public static class AccountingSyncLayout
 
 public sealed class AccountingManifestDto
 {
+    // Only a freshly initialized V2 tree can assert there was no legacy source.
+    public bool? LegacySource { get; set; }
+    [System.Text.Json.Serialization.JsonRequired]
     public string Format { get; set; } = AccountingSyncLayout.ManifestFormat;
-    public int SchemaVersion { get; set; } = AccountingSyncLayout.SupportedSchemaVersion;
+    [System.Text.Json.Serialization.JsonRequired]
+    public int SchemaVersion { get; set; } = AccountingSyncLayout.LegacySchemaVersion;
 
     /// <summary>HKDF fingerprint of the ledger key; empty/mismatched = hard reject before merge.</summary>
     public string Fingerprint { get; set; } = string.Empty;
@@ -83,10 +60,13 @@ public sealed class AccountingManifestDto
 
 public sealed class AccountingBucketDto
 {
+    [System.Text.Json.Serialization.JsonRequired]
     public string Format { get; set; } = AccountingSyncLayout.BucketFormat;
     public string DeviceId { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonRequired]
     public int Bucket { get; set; }
     public long Generation { get; set; }
+    [System.Text.Json.Serialization.JsonRequired]
     public List<AccountingEnvelopeDto> Records { get; set; } = [];
 }
 
@@ -100,30 +80,18 @@ public sealed class AccountingBucketDto
 /// </summary>
 public sealed class AccountingMirrorDto
 {
+    [System.Text.Json.Serialization.JsonRequired]
     public string Format { get; set; } = AccountingSyncLayout.MirrorFormat;
+    [System.Text.Json.Serialization.JsonRequired]
     public int SchemaVersion { get; set; } = AccountingSyncLayout.MirrorSchemaVersion;
     public string DeviceId { get; set; } = string.Empty;
     public string Fingerprint { get; set; } = string.Empty;
     public long Generation { get; set; }
+    [System.Text.Json.Serialization.JsonRequired]
     public int RecordCount { get; set; }
     public string ContentHash { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonRequired]
     public List<AccountingEnvelopeDto> Records { get; set; } = [];
-}
-
-/// <summary>
-/// Compatibility (default): dual-read V1 buckets + V2 mirrors,
-/// dual-write both, so old clients keep reading new writes and
-/// old writes stay visible. V2Only: still dual-read (V1 buckets
-/// only for devices without a mirror — old-only devices), but
-/// publish only the mirror; enable only when every device runs
-/// a V2-capable client, since old clients cannot see
-/// mirror-only writes (their data is not lost: it merges on
-/// upgrade, possibly as conflict copies).
-/// </summary>
-public enum AccountingSyncMode
-{
-    Compatibility,
-    V2Only,
 }
 
 /// <summary>
@@ -131,7 +99,7 @@ public enum AccountingSyncMode
 /// accounting line only — diary and vault sync keep running.
 /// </summary>
 public sealed class AccountingSyncSchemaException(int remoteSchemaVersion)
-    : Exception($"Accounting sync schema v{remoteSchemaVersion} is newer than supported v{AccountingSyncLayout.SupportedSchemaVersion}.")
+    : Exception($"Accounting sync schema v{remoteSchemaVersion} is unsupported.")
 {
     public int RemoteSchemaVersion { get; } = remoteSchemaVersion;
 }
@@ -239,15 +207,11 @@ public sealed class AccountingSyncEngine
 {
     private readonly IWebDavClient _client;
     private readonly AccountingService _service;
-    private readonly AccountingSyncMode _mode;
 
-    public AccountingSyncEngine(
-        IWebDavClient client, AccountingService service,
-        AccountingSyncMode mode = AccountingSyncMode.Compatibility)
+    public AccountingSyncEngine(IWebDavClient client, AccountingService service)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _service = service ?? throw new ArgumentNullException(nameof(service));
-        _mode = mode;
     }
 
     public Task<AccountingSyncResult> SyncAsync(CancellationToken cancellationToken = default) =>
@@ -264,189 +228,56 @@ public sealed class AccountingSyncEngine
                 "Accounting sync runs only inside an unlocked session.");
         }
 
-        var manifest = await TryReadManifestAsync(cancellationToken).ConfigureAwait(false);
-        var v1ManifestPresent = manifest is not null;
-        if (beforeApply is not null)
-        {
-            await beforeApply().ConfigureAwait(false);
-            if (manifest is not null) ValidateManifest(manifest);
-        }
+        var manifest = await TryReadV2ManifestAsync(cancellationToken).ConfigureAwait(false);
+        if (beforeApply is not null) await beforeApply().ConfigureAwait(false);
+        if (manifest is not null && !string.Equals(manifest.Fingerprint, _service.Fingerprint(),
+                StringComparison.OrdinalIgnoreCase))
+            throw new AccountingSyncFingerprintException();
 
         var store = _service.Store;
-        var deviceId = await _service.DeviceIdAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var deviceId = await _service.DeviceIdAsync(cancellationToken).ConfigureAwait(false);
+        var (mirrorEntries, mirrorTreeMissing) =
+            await ListMirrorsAsync(cancellationToken).ConfigureAwait(false);
+        var ownMirrorListed = mirrorEntries.Any(e => !e.IsCollection && MirrorDeviceId(e.Name) == deviceId);
 
-        // Schema + fingerprint gate precedes any MKCOL or merge.
-        // A pure-V2 library has no V1 manifest: in V2Only mode the
-        // V2 manifest is the gate instead of creating a V1 tree.
-        // Compatibility mode always creates/uses the V1 manifest
-        // (old clients must find their gate), and mirrors carry
-        // their own fingerprint check.
-        if (manifest is null && _mode == AccountingSyncMode.V2Only)
+        // Never infer V1 coverage from another writer's mirror. Old trees need one
+        // complete scan per local identity, including our own and mirrored devices.
+        string Scope(AccountingManifestDto m) => SyncKeyDerivation.Sha256Hex(
+            System.Text.Encoding.UTF8.GetBytes(
+                $"{_client.ServerBindingFingerprint}|{deviceId}|{m.Fingerprint}|{m.DeviceId}|{m.UpdatedAt:O}|{m.SchemaVersion}"));
+        var scope = manifest is null ? null : Scope(manifest);
+        var confirmed = ownMirrorListed && scope is not null &&
+            await store.GetKvAsync(AccountingKvKeys.SyncV2Confirmed, cancellationToken).ConfigureAwait(false) == scope;
+        var checkLegacy = !confirmed && (manifest is null || manifest.SchemaVersion == 2 || manifest.LegacySource != false);
+        var legacy = checkLegacy ? await TryReadManifestAsync(cancellationToken).ConfigureAwait(false) : null;
+        if (checkLegacy && manifest?.LegacySource == true && legacy is null)
+            throw new AccountingSyncManifestException("Legacy accounting manifest missing.");
+
+        if (checkLegacy && legacy is null)
         {
-            manifest = await TryReadV2ManifestAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (manifest is null)
+            // A lost gate must not turn an existing V1 tree into a fresh V2 library.
+            try
             {
-                await EnsureV2CollectionsAsync(force: false, treeExists: false, cancellationToken)
-                    .ConfigureAwait(false);
-                manifest = await CreateV2ManifestAsync(deviceId, cancellationToken)
-                    .ConfigureAwait(false);
+                if ((await _client.ListAsync(AccountingSyncLayout.DevicesDirectory, cancellationToken)
+                        .ConfigureAwait(false)).Count > 0)
+                    throw new AccountingSyncManifestException("Accounting buckets exist without a legacy manifest.");
             }
+            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound) { }
         }
-        else if (manifest is null)
-        {
-            await EnsureCollectionsAsync(deviceId, force: false, cancellationToken)
-                .ConfigureAwait(false);
-            manifest = await CreateManifestAsync(deviceId, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        // 2. Download other devices' changed buckets. Acks are
-        //    collected, not written: they land only after the
-        //    merge below is durable (must-fix 3), so a crash
-        //    mid-round re-downloads instead of losing the merge.
+        var devices = legacy is null ? Array.Empty<WebDavResourceEntry>()
+            : await _client.ListAsync(AccountingSyncLayout.DevicesDirectory, cancellationToken).ConfigureAwait(false);
+        var importing = legacy is not null || (mirrorEntries.Count > 0 && checkLegacy);
+        var pendingScope = importing ? manifest ?? legacy : null;
+        var pendingKey = pendingScope is null ? null : AccountingKvKeys.SyncV2ImportPending + Scope(pendingScope);
+        var retryOwnUpload = pendingKey is not null &&
+            await store.GetKvAsync(pendingKey, cancellationToken).ConfigureAwait(false) == "1";
         var remote = new List<AccountingEnvelopeDto>();
         var pendingAcks = new List<(string Key, string ETag)>();
         var downloaded = 0;
         var downloadedMirrors = 0;
         var skippedRemote = 0;
-        // V2 mirror listing first: in V2Only mode a peer with a
-        // mirror is read from the mirror alone (its V1 buckets
-        // are a stale subset), while old-only peers (no mirror)
-        // are still read bucket by bucket. Compatibility mode
-        // reads both for every peer, so a downgraded old client
-        // writing buckets under a mirrored identity stays visible.
-        var (mirrorEntries, mirrorTreeMissing) =
-            await ListMirrorsAsync(cancellationToken).ConfigureAwait(false);
-        var mirroredDevices = mirrorEntries
-            .Select(e => MirrorDeviceId(e.Name))
-            .Where(id => id is not null)
-            .Select(id => id!)
-            .ToHashSet(StringComparer.Ordinal);
-        var ownMirrorListed = mirroredDevices.Contains(deviceId);
-        // Pure-V2 library (no V1 manifest at round start): do not
-        // list (and thereby create) the V1 tree. If an old client
-        // creates it later, the next round's manifest GET finds it
-        // and its buckets are read then.
-        var devices = _mode == AccountingSyncMode.V2Only && !v1ManifestPresent
-            ? (IReadOnlyList<WebDavResourceEntry>)[]
-            : await ListDevicesAsync(deviceId, cancellationToken)
-                .ConfigureAwait(false);
-        // Device directories are recognized by name shape as
-        // well as the collection flag: a server whose PROPFIND
-        // hrefs omit the trailing slash (and whose resourcetype
-        // the adapter could not read) must not make every other
-        // device invisible — that failure mode reports a clean
-        // 0/0 round while the ledgers never converge
-        // (2026-12-19). The devices/ tree contains nothing but
-        // device directories, so a 32-hex name IS a device.
-        // Collect changed buckets first (ack checks are local),
-        // then download concurrently: a first sync can face all
-        // 32 buckets of another device, and serial GETs made it
-        // wait one round trip per bucket (2026-12-21). Results
-        // land in indexed slots so merge input order is stable;
-        // acks still write only after the merge is durable.
-        var targets = new List<(string DeviceName, string BucketName,
-            string Path, string AckKey, string? ListingETag)>();
-        // Other-device directory listings are independent
-        // PROPFINDs: run them concurrently (the shared request
-        // gate caps in-flight HTTP) instead of one round trip
-        // per device on first join (2026-12-21 perf pass).
-        // Indexed slots keep target order stable; ack checks
-        // below stay sequential local reads.
-        var otherDevices = devices.Where(d =>
-                d.Name != deviceId
-                && (d.IsCollection || IsDeviceDirectoryName(d.Name))
-                && (_mode == AccountingSyncMode.Compatibility
-                    || !mirroredDevices.Contains(d.Name)))
-            .ToList();
-        var deviceBuckets =
-            new IReadOnlyList<WebDavResourceEntry>[otherDevices.Count];
-        await Parallel.ForEachAsync(
-            Enumerable.Range(0, otherDevices.Count),
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = 4,
-                CancellationToken = cancellationToken,
-            },
-            async (index, token) =>
-            {
-                deviceBuckets[index] = await ListOrEmptyAsync(
-                    AccountingSyncLayout.DeviceDirectory(otherDevices[index].Name),
-                    token).ConfigureAwait(false);
-            }).ConfigureAwait(false);
-        for (var deviceIndex = 0; deviceIndex < otherDevices.Count; deviceIndex++)
-        {
-            var device = otherDevices[deviceIndex];
-            var buckets = deviceBuckets[deviceIndex];
-            foreach (var bucketFile in buckets.Where(b =>
-                         !b.IsCollection || IsBucketFileName(b.Name)))
-            {
-                var path = $"{AccountingSyncLayout.DeviceDirectory(device.Name)}/{bucketFile.Name}";
-                var ackKey = AccountingKvKeys.SyncAckEtagPrefix + path;
-                var ackedEtag = await store.GetKvAsync(ackKey, cancellationToken)
-                    .ConfigureAwait(false);
-                if (bucketFile.ETag is not null && bucketFile.ETag == ackedEtag)
-                {
-                    continue;
-                }
-
-                targets.Add((device.Name, bucketFile.Name, path, ackKey, bucketFile.ETag));
-            }
-        }
-
-        var fetched = new (List<AccountingEnvelopeDto> Records, int Skipped,
-            string AckKey, string? ETag)?[targets.Count];
-        await Parallel.ForEachAsync(
-            Enumerable.Range(0, targets.Count),
-            new ParallelOptions
-            {
-                // The shared request gate caps in-flight HTTP
-                // below this; the window only keeps it fed.
-                MaxDegreeOfParallelism = 4,
-                CancellationToken = cancellationToken,
-            },
-            async (index, token) =>
-            {
-                var target = targets[index];
-                WebDavGetResult got;
-                try
-                {
-                    got = await _client.GetAsync(target.Path, token).ConfigureAwait(false);
-                }
-                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-                {
-                    return;
-                }
-
-                var (records, skipped) = ParseBucket(
-                    got.Content, target.DeviceName, target.BucketName);
-                // 坚果云 GET carries no ETag; the PROPFIND getetag
-                // is the ack token (device-proven diary behaviour).
-                fetched[index] = (records, skipped, target.AckKey,
-                    got.ETag ?? target.ListingETag);
-            }).ConfigureAwait(false);
-        foreach (var bucket in fetched)
-        {
-            if (bucket is not { } present)
-            {
-                continue;
-            }
-
-            downloaded++;
-            remote.AddRange(present.Records);
-            skippedRemote += present.Skipped;
-            // Ack only a cleanly parsed bucket: acking a bucket
-            // whose records were skipped (undecryptable /
-            // malformed) would suppress every future download of
-            // it and strand those records forever behind a
-            // successful-looking 0/0 round.
-            if (present.ETag is not null && present.Skipped == 0)
-            {
-                pendingAcks.Add((present.AckKey, present.ETag));
-            }
-        }
+        if (legacy is not null)
+            downloaded = await ReadLegacyBucketsAsync(devices, remote, cancellationToken).ConfigureAwait(false);
 
         // V2 mirrors: one GET per peer whose listing ETag moved
         // (missing/weak ETag = always GET, never skip on a guess).
@@ -455,16 +286,18 @@ public sealed class AccountingSyncEngine
         foreach (var entry in mirrorEntries)
         {
             var peerId = MirrorDeviceId(entry.Name);
-            if (peerId is null || peerId == deviceId || entry.IsCollection)
+            if (importing && (peerId is null || entry.IsCollection))
+                throw new AccountingSyncManifestException("Invalid mirror listing.");
+            if (peerId is null || (peerId == deviceId && confirmed) || entry.IsCollection)
             {
                 continue;
             }
 
             var path = AccountingSyncLayout.MirrorPath(peerId);
-            var ackKey = AccountingKvKeys.SyncV2AckEtagPrefix + path;
+            var ackKey = AccountingKvKeys.SyncV2AckEtagPrefix + scope + "." + path;
             var ackedEtag = await store.GetKvAsync(ackKey, cancellationToken)
                 .ConfigureAwait(false);
-            if (entry.ETag is not null && entry.ETag == ackedEtag)
+            if (confirmed && WebDavCapabilityProbe.IsStrongETag(entry.ETag) && entry.ETag == ackedEtag)
             {
                 continue;
             }
@@ -487,14 +320,26 @@ public sealed class AccountingSyncEngine
                 WebDavGetResult got;
                 try
                 {
-                    got = await _client.GetAsync(target.Path, token).ConfigureAwait(false);
+                    got = await _client.GetBoundedAsync(target.Path, AccountingSyncLayout.MaxMirrorBytes, token).ConfigureAwait(false);
                 }
-                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+                catch (WebDavSizeLimitException) when (!importing && target.DeviceName != deviceId)
+                {
+                    fetchedMirrors[index] = ([], 1, target.AckKey, null);
+                    return;
+                }
+                catch (WebDavSyncException ex) when (confirmed && ex.Kind == WebDavErrorKind.NotFound)
                 {
                     return;
                 }
 
                 var (records, skipped) = ParseMirror(got.Content, target.DeviceName);
+                // A torn PUT can leave a truncated file. Only our own interrupted
+                // import has already persisted its complete input before the PUT.
+                if (skipped != 0 && target.DeviceName == deviceId && retryOwnUpload
+                    && IsTruncatedJson(got.Content))
+                    return;
+                if (skipped != 0 && (importing || target.DeviceName == deviceId))
+                    throw new AccountingSyncManifestException("Incomplete accounting mirror.");
                 fetchedMirrors[index] = (records, skipped, target.AckKey,
                     got.ETag ?? target.ListingETag);
             }).ConfigureAwait(false);
@@ -508,13 +353,12 @@ public sealed class AccountingSyncEngine
             downloadedMirrors++;
             remote.AddRange(present.Records);
             skippedRemote += present.Skipped;
-            if (present.ETag is not null && present.Skipped == 0)
+            if (present.ETag is not null && WebDavCapabilityProbe.IsStrongETag(present.ETag) && present.Skipped == 0)
             {
                 pendingAcks.Add((present.AckKey, present.ETag));
             }
         }
 
-        var skippedBeforeMerge = skippedRemote;
 
         // 3. Merge local + remote under the shared service gate:
         //    merge-persist is mutually exclusive with local writes
@@ -529,6 +373,10 @@ public sealed class AccountingSyncEngine
         using (await _service.AcquireGateAsync(cancellationToken).ConfigureAwait(false))
         {
         var local = await store.LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (importing && local.Concat(remote).Any(e => !IsValidEnvelopeShape(e)
+            || !_service.TryDecrypt(e, out var record)
+            || (record.Payload.ConflictLoser is { } loser && !IsValidEnvelopeShape(loser))))
+            throw new AccountingSyncManifestException("Cannot authenticate every migration record.");
         var localConflicts = new List<AccountingRecord>();
         foreach (var envelope in local.Where(e => e.Kind == AccountingRecordKind.Conflict))
         {
@@ -564,11 +412,6 @@ public sealed class AccountingSyncEngine
         }
 
         merge = AccountingSyncMerge.Merge(candidates);
-        foreach (var winner in merge.Winners.Values)
-        {
-            await store.UpsertAsync(winner, cancellationToken).ConfigureAwait(false);
-        }
-
         // Conflict copies: union local + remote by deterministic id;
         // resolved beats unresolved; then add freshly detected losers.
         conflictById = new Dictionary<Guid, AccountingRecord>();
@@ -656,12 +499,18 @@ public sealed class AccountingSyncEngine
                 .ConfigureAwait(false);
         }
 
+        // Preserve a local loser before replacing it. Interrupted writes can safely replay.
+        foreach (var winner in merge.Winners.Values)
+        {
+            await store.UpsertAsync(winner, cancellationToken).ConfigureAwait(false);
+        }
+
         // Merge is durable — only now ack the downloaded ETags.
         // If any remote record was skipped during merge
         // (undecryptable), ack nothing: the next round must
         // re-download rather than strand those records behind
         // an acked ETag.
-        if (skippedRemote == skippedBeforeMerge)
+        if (skippedRemote == 0 && !importing && scope is not null)
         {
             foreach (var (key, etag) in pendingAcks)
             {
@@ -670,123 +519,19 @@ public sealed class AccountingSyncEngine
         }
         } // shared gate released; publish below is network-only
 
-        // 4. Publish own buckets (winners + conflict copies),
-        //    changed only — but first list the own device
-        //    directory: if a bucket vanished server-side (wipe /
-        //    manual cleanup) the publish hash must not suppress
-        //    the re-upload (must-fix 3).
+        if (skippedRemote != 0 && !confirmed)
+            return new AccountingSyncResult(downloaded, 0, merge.Winners.Count, newConflicts,
+                conflictById.Values.Count(c => c.Payload.ConflictState == AccountingConflictState.Unresolved),
+                skippedRemote, downloadedMirrors);
+
         var publish = merge.Winners.Values
             .Concat(conflictById.Values.Select(c => c.Envelope))
             .ToList();
-        var uploaded = 0;
         var uploadedMirrors = 0;
-        if (_mode == AccountingSyncMode.Compatibility)
-        {
-        var ownBuckets = await ListOwnBucketsAsync(deviceId,
-            devices.Any(d => d.Name == deviceId), cancellationToken)
-            .ConfigureAwait(false);
-        // Bucket PUTs are independent (single writer, one file
-        // per bucket): collect the changed buckets first, then
-        // upload concurrently — first join previously paid one
-        // serial round trip per bucket (2026-12-21 perf pass).
-        // Publish hashes are written back sequentially after
-        // the uploads land; a failed round simply re-uploads.
-        var uploadJobs = new List<(int Bucket, byte[] Bytes, string Hash,
-            string HashKey)>();
-        foreach (var group in publish.GroupBy(e => AccountingSyncLayout.BucketOf(e.Id)))
-        {
-            var records = group.OrderBy(e => e.Id).ToList();
-            var bucket = new AccountingBucketDto
-            {
-                DeviceId = deviceId,
-                Bucket = group.Key,
-                Generation = records.Max(e => e.LogicalClock),
-                Records = records,
-            };
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(
-                bucket, AccountingJsonContext.Default.AccountingBucketDto);
-            var hash = Convert.ToHexString(SHA256.HashData(bytes));
-            var hashKey = AccountingKvKeys.SyncPublishHashPrefix + group.Key;
-            var bucketName = $"bucket-{group.Key:00}.json";
-            if (ownBuckets.Contains(bucketName)
-                && await store.GetKvAsync(hashKey, cancellationToken).ConfigureAwait(false) == hash)
-            {
-                continue;
-            }
-
-            uploadJobs.Add((group.Key, bytes, hash, hashKey));
-        }
-
-        if (uploadJobs.Count > 0)
-        {
-            // Directory rebuild on a vanished own directory is
-            // serialised and done at most once per round, even
-            // if several concurrent PUTs 404 together.
-            using var ensureLock = new SemaphoreSlim(1, 1);
-            var collectionsRebuilt = false;
-            await Parallel.ForEachAsync(
-                uploadJobs,
-                new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = 4,
-                    CancellationToken = cancellationToken,
-                },
-                async (job, token) =>
-                {
-                    try
-                    {
-                        await _client.PutAsync(
-                            AccountingSyncLayout.BucketPath(deviceId, job.Bucket),
-                            job.Bytes,
-                            WebDavWriteCondition.None,
-                            "application/json",
-                            token).ConfigureAwait(false);
-                    }
-                    catch (WebDavSyncException ex)
-                        when (ex.Kind == WebDavErrorKind.NotFound || ex.StatusCode == 409)
-                    {
-                        await ensureLock.WaitAsync(token).ConfigureAwait(false);
-                        try
-                        {
-                            if (!collectionsRebuilt)
-                            {
-                                await EnsureCollectionsAsync(
-                                    deviceId, force: true, token)
-                                    .ConfigureAwait(false);
-                                collectionsRebuilt = true;
-                            }
-                        }
-                        finally
-                        {
-                            ensureLock.Release();
-                        }
-
-                        await _client.PutAsync(
-                            AccountingSyncLayout.BucketPath(deviceId, job.Bucket),
-                            job.Bytes,
-                            WebDavWriteCondition.None,
-                            "application/json",
-                            token).ConfigureAwait(false);
-                    }
-                }).ConfigureAwait(false);
-            foreach (var job in uploadJobs)
-            {
-                await store.SetKvAsync(job.HashKey, job.Hash, cancellationToken)
-                    .ConfigureAwait(false);
-                uploaded++;
-            }
-        }
-
-        } // compatibility V1 publish
-
-        // Publish the V2 mirror (both modes). In compatibility
-        // mode this runs after the buckets: a mirror PUT failure
-        // throws with V1 hashes already recorded, so the retry
-        // re-sends only the mirror (dual-write partial failure is
-        // recoverable, merge is idempotent). The publish hash is
-        // recorded only after the PUT lands, and a mirror deleted
-        // server-side is re-sent because existence comes from
-        // this round's listing, not the hash.
+        if (publish.Count > AccountingSyncLayout.MaxMirrorRecords
+            || publish.Any(e => !IsValidEnvelopeShape(e))
+            || publish.Select(e => e.Id).Distinct().Count() != publish.Count)
+            throw new AccountingSyncManifestException("Accounting mirror exceeds reader limits.");
         var mirrorRecords = publish
             .OrderBy(e => e.Id).ThenBy(e => e.VersionId, StringComparer.Ordinal)
             .ToList();
@@ -802,12 +547,27 @@ public sealed class AccountingSyncEngine
         };
         var mirrorBytes = JsonSerializer.SerializeToUtf8Bytes(
             mirrorDto, AccountingJsonContext.Default.AccountingMirrorDto);
+        if (mirrorBytes.Length > AccountingSyncLayout.MaxMirrorBytes)
+            throw new AccountingSyncManifestException("Accounting mirror exceeds reader byte limit.");
         var mirrorHash = Convert.ToHexString(SHA256.HashData(mirrorBytes));
-        if (!ownMirrorListed
-            || await store.GetKvAsync(
-                AccountingKvKeys.SyncV2PublishHash, cancellationToken)
-                .ConfigureAwait(false) != mirrorHash)
+        var published = await store.GetKvAsync(AccountingKvKeys.SyncV2PublishHash, cancellationToken)
+            .ConfigureAwait(false);
+        if (!confirmed || published != scope + ":" + mirrorHash)
         {
+            if (confirmed)
+            {
+                // A copied identity, rollback or future writer may have replaced our file.
+                // Only pay this GET on a changed publication, never on an idle round.
+                var previous = await _client.GetBoundedAsync(AccountingSyncLayout.MirrorPath(deviceId),
+                    AccountingSyncLayout.MaxMirrorBytes, cancellationToken).ConfigureAwait(false);
+                var previousHash = Convert.ToHexString(SHA256.HashData(previous.Content));
+                if (previousHash != mirrorHash && published != scope + ":" + previousHash)
+                {
+                    await store.SetKvAsync(AccountingKvKeys.SyncV2Confirmed, "", cancellationToken)
+                        .ConfigureAwait(false);
+                    throw new AccountingSyncManifestException("Own mirror changed unexpectedly; retry full merge.");
+                }
+            }
             // Create the V2 tree explicitly (kv-remembered, so
             // steady-state rounds spend zero MKCOLs) instead of
             // relying on the PUT failing first.
@@ -816,6 +576,13 @@ public sealed class AccountingSyncEngine
             await EnsureV2CollectionsAsync(
                 force: mirrorTreeMissing, treeExists: !mirrorTreeMissing,
                 cancellationToken).ConfigureAwait(false);
+            if (manifest is null && !importing)
+            {
+                manifest = await CreateV2ManifestAsync(deviceId, false, cancellationToken).ConfigureAwait(false);
+                scope = Scope(manifest);
+            }
+            if (pendingKey is not null)
+                await store.SetKvAsync(pendingKey, "1", cancellationToken).ConfigureAwait(false);
             try
             {
                 await _client.PutAsync(
@@ -834,16 +601,31 @@ public sealed class AccountingSyncEngine
                     cancellationToken).ConfigureAwait(false);
             }
 
+            if (importing)
+            {
+                var readBack = await _client.GetBoundedAsync(AccountingSyncLayout.MirrorPath(deviceId),
+                    mirrorBytes.Length, cancellationToken).ConfigureAwait(false);
+                if (!mirrorBytes.AsSpan().SequenceEqual(readBack.Content)
+                    || ParseMirror(readBack.Content, deviceId).Skipped != 0)
+                    throw new AccountingSyncManifestException("Accounting migration read-back failed.");
+                manifest ??= await CreateV2ManifestAsync(deviceId, legacy is not null, cancellationToken)
+                    .ConfigureAwait(false);
+                scope = Scope(manifest);
+            }
             await store.SetKvAsync(
-                AccountingKvKeys.SyncV2PublishHash, mirrorHash, cancellationToken)
+                AccountingKvKeys.SyncV2PublishHash, scope + ":" + mirrorHash, cancellationToken)
                 .ConfigureAwait(false);
+            if (pendingKey is not null)
+                await store.SetKvAsync(pendingKey, "", cancellationToken).ConfigureAwait(false);
+            if (skippedRemote == 0)
+                await store.SetKvAsync(AccountingKvKeys.SyncV2Confirmed, scope!, cancellationToken).ConfigureAwait(false);
             uploadedMirrors = 1;
         }
 
         var unresolved = conflictById.Values.Count(
             c => c.Payload.ConflictState == AccountingConflictState.Unresolved);
         return new AccountingSyncResult(
-            downloaded, uploaded, merge.Winners.Count, newConflicts, unresolved,
+            downloaded, 0, merge.Winners.Count, newConflicts, unresolved,
             skippedRemote, downloadedMirrors, uploadedMirrors);
     }
 
@@ -887,6 +669,83 @@ public sealed class AccountingSyncEngine
         {
             return false;
         }
+    }
+
+    private static bool IsTruncatedJson(byte[] bytes)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(bytes, isFinalBlock: false, state: default);
+            while (reader.Read()) { }
+            return reader.CurrentDepth > 0 || reader.TokenType == JsonTokenType.None;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<int> ReadLegacyBucketsAsync(
+        IReadOnlyList<WebDavResourceEntry> devices, List<AccountingEnvelopeDto> remote,
+        CancellationToken cancellationToken)
+    {
+        var targets = new List<(string DeviceName, string BucketName, string Path)>();
+        if (devices.Any(d => !IsDeviceDirectoryName(d.Name)))
+            throw new AccountingSyncManifestException("Unexpected legacy device directory.");
+        var deviceBuckets =
+            new IReadOnlyList<WebDavResourceEntry>[devices.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, devices.Count),
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = cancellationToken,
+            },
+            async (index, token) =>
+            {
+                deviceBuckets[index] = await _client.ListAsync(
+                    AccountingSyncLayout.DeviceDirectory(devices[index].Name),
+                    token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        for (var deviceIndex = 0; deviceIndex < devices.Count; deviceIndex++)
+        {
+            var device = devices[deviceIndex];
+            var buckets = deviceBuckets[deviceIndex];
+            foreach (var bucketFile in buckets)
+            {
+                if (!IsBucketFileName(bucketFile.Name))
+                    throw new AccountingSyncManifestException("Unexpected legacy bucket.");
+                var path = $"{AccountingSyncLayout.DeviceDirectory(device.Name)}/{bucketFile.Name}";
+                targets.Add((device.Name, bucketFile.Name, path));
+            }
+        }
+
+        // Never reuse V1 acks (even strong ones) across an interrupted import.
+        var fetched = new List<AccountingEnvelopeDto>[targets.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, targets.Count),
+            new ParallelOptions
+            {
+                // The shared request gate caps in-flight HTTP
+                // below this; the window only keeps it fed.
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = cancellationToken,
+            },
+            async (index, token) =>
+            {
+                var target = targets[index];
+                var got = await _client.GetBoundedAsync(target.Path, AccountingSyncLayout.MaxMirrorBytes, token).ConfigureAwait(false);
+                var (records, skipped) = ParseBucket(got.Content, target.DeviceName, target.BucketName);
+                if (skipped != 0)
+                    throw new AccountingSyncManifestException("Invalid legacy bucket; migration incomplete.");
+                fetched[index] = records;
+            }).ConfigureAwait(false);
+        foreach (var bucket in fetched)
+        {
+            remote.AddRange(bucket);
+        }
+
+        return fetched.Length;
     }
 
     private (List<AccountingEnvelopeDto> Records, int Skipped) ParseBucket(
@@ -986,7 +845,6 @@ public sealed class AccountingSyncEngine
         }
 
         if (mirror is not null
-            && mirror.Format == AccountingSyncLayout.MirrorFormat
             && mirror.SchemaVersion > AccountingSyncLayout.MirrorSchemaVersion)
         {
             throw new AccountingSyncSchemaException(mirror.SchemaVersion);
@@ -994,7 +852,7 @@ public sealed class AccountingSyncEngine
 
         if (mirror is null
             || mirror.Format != AccountingSyncLayout.MirrorFormat
-            || mirror.SchemaVersion < 1
+            || mirror.SchemaVersion < 2
             || mirror.DeviceId != deviceName
             || string.IsNullOrWhiteSpace(mirror.Fingerprint)
             || !string.Equals(mirror.Fingerprint, _service.Fingerprint(),
@@ -1009,10 +867,11 @@ public sealed class AccountingSyncEngine
         }
 
         var records = new List<AccountingEnvelopeDto>();
+        var ids = new HashSet<Guid>();
         var skipped = 0;
         foreach (var envelope in mirror.Records)
         {
-            if (IsValidEnvelopeShape(envelope))
+            if (IsValidEnvelopeShape(envelope) && ids.Add(envelope.Id))
             {
                 records.Add(envelope);
             }
@@ -1022,7 +881,7 @@ public sealed class AccountingSyncEngine
             }
         }
 
-        return (records, skipped);
+        return skipped == 0 ? (records, 0) : ([], skipped);
     }
 
     private async Task<(IReadOnlyList<WebDavResourceEntry> Entries, bool Missing)>
@@ -1106,7 +965,7 @@ public sealed class AccountingSyncEngine
                 "Accounting sync V2 manifest has an unexpected format; sync stopped.");
         }
 
-        if (manifest.SchemaVersion < 1
+        if (manifest.SchemaVersion < 2
             || manifest.SchemaVersion > AccountingSyncLayout.MirrorSchemaVersion)
         {
             throw new AccountingSyncSchemaException(manifest.SchemaVersion);
@@ -1123,10 +982,11 @@ public sealed class AccountingSyncEngine
     }
 
     private async Task<AccountingManifestDto> CreateV2ManifestAsync(
-        string deviceId, CancellationToken cancellationToken)
+        string deviceId, bool legacySource, CancellationToken cancellationToken)
     {
         var created = new AccountingManifestDto
         {
+            LegacySource = legacySource,
             Format = AccountingSyncLayout.V2ManifestFormat,
             SchemaVersion = AccountingSyncLayout.MirrorSchemaVersion,
             Fingerprint = _service.Fingerprint(),
@@ -1195,7 +1055,7 @@ public sealed class AccountingSyncEngine
         }
 
         if (manifest.SchemaVersion < 1
-            || manifest.SchemaVersion > AccountingSyncLayout.SupportedSchemaVersion)
+            || manifest.SchemaVersion > AccountingSyncLayout.LegacySchemaVersion)
         {
             throw new AccountingSyncSchemaException(manifest.SchemaVersion);
         }
@@ -1206,170 +1066,6 @@ public sealed class AccountingSyncEngine
                 StringComparison.OrdinalIgnoreCase))
         {
             throw new AccountingSyncFingerprintException();
-        }
-    }
-
-    private async Task<AccountingManifestDto> CreateManifestAsync(
-        string deviceId, CancellationToken cancellationToken)
-    {
-        var created = new AccountingManifestDto
-        {
-            Fingerprint = _service.Fingerprint(),
-            UpdatedAt = DateTimeOffset.Now,
-            DeviceId = deviceId,
-        };
-        try
-        {
-            await _client.PutAsync(
-                AccountingSyncLayout.ManifestPath,
-                JsonSerializer.SerializeToUtf8Bytes(
-                    created, AccountingJsonContext.Default.AccountingManifestDto),
-                WebDavWriteCondition.CreateOnly,
-                "application/json",
-                cancellationToken).ConfigureAwait(false);
-            return created;
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.PreconditionFailed)
-        {
-            // Racing first device won: re-read and run the full
-            // gate on ITS manifest before merging anything.
-            var raced = await TryReadManifestAsync(cancellationToken).ConfigureAwait(false);
-            return raced ?? throw new AccountingSyncManifestException(
-                "Accounting sync manifest vanished during creation; sync stopped.");
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            // Collections marker was stale (server wipe): rebuild
-            // the tree and create the manifest once more. If a
-            // racing device created it meanwhile, the create-only
-            // precondition routes through the re-read gate above
-            // on the next round.
-            await EnsureCollectionsAsync(deviceId, force: true, cancellationToken)
-                .ConfigureAwait(false);
-            try
-            {
-                await _client.PutAsync(
-                    AccountingSyncLayout.ManifestPath,
-                    JsonSerializer.SerializeToUtf8Bytes(
-                        created, AccountingJsonContext.Default.AccountingManifestDto),
-                    WebDavWriteCondition.CreateOnly,
-                    "application/json",
-                    cancellationToken).ConfigureAwait(false);
-                return created;
-            }
-            catch (WebDavSyncException retryEx)
-                when (retryEx.Kind == WebDavErrorKind.PreconditionFailed)
-            {
-                var raced = await TryReadManifestAsync(cancellationToken)
-                    .ConfigureAwait(false);
-                return raced ?? throw new AccountingSyncManifestException(
-                    "Accounting sync manifest vanished during creation; sync stopped.");
-            }
-        }
-    }
-
-    /// <summary>
-    /// Creates the collection tree once, remembered in kv so idle
-    /// rounds spend zero MKCOLs. A 404 later (server wipe) clears
-    /// the marker via <paramref name="force"/> and rebuilds.
-    /// </summary>
-    private async Task EnsureCollectionsAsync(
-        string deviceId, bool force, CancellationToken cancellationToken)
-    {
-        var store = _service.Store;
-        if (!force
-            && await store.GetKvAsync(
-                AccountingKvKeys.SyncCollectionsReady, cancellationToken)
-                .ConfigureAwait(false) == deviceId)
-        {
-            return;
-        }
-
-        await _client.CreateCollectionAsync(SyncLayout.Root, cancellationToken).ConfigureAwait(false);
-        await _client.CreateCollectionAsync(AccountingSyncLayout.Root, cancellationToken).ConfigureAwait(false);
-        await _client.CreateCollectionAsync(AccountingSyncLayout.V1Directory, cancellationToken).ConfigureAwait(false);
-        await _client.CreateCollectionAsync(AccountingSyncLayout.DevicesDirectory, cancellationToken).ConfigureAwait(false);
-        await _client.CreateCollectionAsync(
-            AccountingSyncLayout.DeviceDirectory(deviceId), cancellationToken).ConfigureAwait(false);
-        await store.SetKvAsync(
-            AccountingKvKeys.SyncCollectionsReady, deviceId, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    private async Task<IReadOnlyList<WebDavResourceEntry>> ListDevicesAsync(
-        string deviceId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await _client.ListAsync(
-                AccountingSyncLayout.DevicesDirectory, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            // Manifest existed but the tree is gone (partial wipe):
-            // rebuild collections, then list again.
-            await EnsureCollectionsAsync(deviceId, force: true, cancellationToken)
-                .ConfigureAwait(false);
-            return await _client.ListAsync(
-                AccountingSyncLayout.DevicesDirectory, cancellationToken)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private async Task<HashSet<string>> ListOwnBucketsAsync(
-        string deviceId, bool listed, CancellationToken cancellationToken)
-    {
-        if (!listed)
-        {
-            await CreateDeviceDirectoryAsync(deviceId, cancellationToken).ConfigureAwait(false);
-            return [];
-        }
-
-        try
-        {
-            var entries = await _client.ListAsync(
-                AccountingSyncLayout.DeviceDirectory(deviceId), cancellationToken)
-                .ConfigureAwait(false);
-            return entries
-                .Where(e => !e.IsCollection || IsBucketFileName(e.Name))
-                .Select(e => e.Name)
-                .ToHashSet(StringComparer.Ordinal);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            await CreateDeviceDirectoryAsync(deviceId, cancellationToken).ConfigureAwait(false);
-            return [];
-        }
-    }
-
-    private async Task CreateDeviceDirectoryAsync(string deviceId, CancellationToken cancellationToken)
-    {
-        // devices/ was listed in this round. Only rebuild ancestors if the
-        // child MKCOL itself reports a missing parent.
-        try
-        {
-            await _client.CreateCollectionAsync(
-                AccountingSyncLayout.DeviceDirectory(deviceId), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound || ex.StatusCode == 409)
-        {
-            await EnsureCollectionsAsync(deviceId, force: true, cancellationToken)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private async Task<IReadOnlyList<WebDavResourceEntry>> ListOrEmptyAsync(
-        string path, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await _client.ListAsync(path, cancellationToken).ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            return [];
         }
     }
 

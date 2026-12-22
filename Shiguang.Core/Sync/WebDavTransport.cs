@@ -222,6 +222,16 @@ public sealed record WebDavResourceEntry(string Name, bool IsCollection, string?
 /// </summary>
 public interface IWebDavClient
 {
+    string ServerBindingFingerprint => "";
+
+    async Task<WebDavGetResult> GetBoundedAsync(
+        string path, int maxBytes, CancellationToken cancellationToken = default)
+    {
+        var result = await GetAsync(path, cancellationToken).ConfigureAwait(false);
+        if (result.Content.Length > maxBytes) throw new WebDavSizeLimitException();
+        return result;
+    }
+
     Task<WebDavGetResult> GetAsync(string path, CancellationToken cancellationToken = default);
 
     Task<WebDavPutResult> PutAsync(
@@ -294,3 +304,5 @@ public static class SyncLayout
     public static string ProbeDirectory(Guid probeId) =>
         $"{Root}/.probe-{probeId:N}";
 }
+
+public sealed class WebDavSizeLimitException() : IOException("WebDAV download exceeds size limit.");

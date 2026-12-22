@@ -80,12 +80,7 @@ public sealed class AccountingSyncCoordinator
             var client = _clientFactory(credentials, allowInsecureHttp);
             try
             {
-                var mode = await _service.Store.GetKvAsync(
-                    AccountingKvKeys.SyncV2Only, cancellationToken)
-                    .ConfigureAwait(false) == "1"
-                ? AccountingSyncMode.V2Only
-                : AccountingSyncMode.Compatibility;
-            var engine = new AccountingSyncEngine(client, _service, mode);
+                var engine = new AccountingSyncEngine(client, _service);
                 if (diary.IsCompletedSuccessfully)
                 {
                     return await engine.SyncAsync(cancellationToken).ConfigureAwait(false);

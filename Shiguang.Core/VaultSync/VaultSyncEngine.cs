@@ -647,7 +647,7 @@ public sealed class VaultSyncEngine
                 highWaterWrites[VaultSyncKeys.HighWater(shard.DeviceId)] =
                     $"{shard.Generation}:{rawHash}";
                 if (downloaded.ETag is not null
-                    && !downloaded.ETag.StartsWith("W/", StringComparison.Ordinal))
+                    && WebDavCapabilityProbe.IsStrongETag(downloaded.ETag))
                 {
                     // Recorded in the same atomic apply as the
                     // merge below: next round may skip this shard
@@ -1377,7 +1377,7 @@ public sealed class VaultSyncEngine
             var deviceId = entry.Name[..^".json".Length];
             var cache = state is not null
                 && entry.ETag is not null
-                && !entry.ETag.StartsWith("W/", StringComparison.Ordinal)
+                && WebDavCapabilityProbe.IsStrongETag(entry.ETag)
                 && deviceId != ownDeviceId
                 ? TryParseShardCache(state.Get(VaultSyncKeys.ShardCache(deviceId)))
                 : null;

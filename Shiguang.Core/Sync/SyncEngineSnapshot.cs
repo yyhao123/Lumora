@@ -83,9 +83,8 @@ public sealed partial class SyncEngine
                 DiarySnapshotHead? head;
                 try
                 {
-                    var got = await _client.GetAsync(
-                        SyncLayout.BootstrapHeadPath(child.Name), cancellationToken)
-                        .ConfigureAwait(false);
+                    var got = await _client.GetBoundedAsync(
+                        SyncLayout.BootstrapHeadPath(child.Name), DiarySnapshot.MaxHeadBytes, cancellationToken).ConfigureAwait(false);
                     head = DiarySnapshot.TryDeserializeHead(got.Content);
                 }
                 catch (WebDavSyncException ex) when (
@@ -123,9 +122,9 @@ public sealed partial class SyncEngine
                 return empty;
             }
 
-            var pack = await _client.GetAsync(
+            var pack = await _client.GetBoundedAsync(
                 SyncLayout.BootstrapPackPath(best.DeviceId, best.PackFile),
-                cancellationToken).ConfigureAwait(false);
+                (int)best.PackBytes, cancellationToken).ConfigureAwait(false);
             if (pack.Content.LongLength != best.PackBytes
                 || !string.Equals(
                     SyncKeyDerivation.Sha256Hex(pack.Content), best.PackSha256,
@@ -148,6 +147,10 @@ public sealed partial class SyncEngine
                                    StringComparison.Ordinal))
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
         }
+        catch (WebDavSizeLimitException)
+        {
+            return empty;
+        }
         catch (WebDavSyncException ex) when (
             ex.Kind is not (WebDavErrorKind.Unauthorized
                 or WebDavErrorKind.TooManyRequests
@@ -165,9 +168,8 @@ public sealed partial class SyncEngine
     /// End-of-round snapshot generation. Runs only after the
     /// authoritative round fully succeeded (manifest commit,
     /// tombstones, GC), so the packed set is the verified
-    /// final descriptor set. Failures never fail the round —
-    /// the snapshot is a cache — except cancellation, which
-    /// keeps its usual meaning. A device that just pulled a
+    /// final descriptor set. Authentication, rate limits and
+    /// cancellation retain normal round semantics. A device that just pulled a
     /// large library does not immediately re-upload it as a
     /// pack; its first generation waits for a later round.
     /// </summary>
@@ -209,9 +211,18 @@ public sealed partial class SyncEngine
         await _store.SetMetaAsync(SnapshotAuthoredChangesKey,
             authoredChanges.ToString(CultureInfo.InvariantCulture), cancellationToken)
             .ConfigureAwait(false);
+        // Persist join provenance so an idle follow-up does not duplicate the source pack.
+        const string joinedKey = "snapshot.joinedLibrary";
+        var joining = pulledThisRound > 0 && !localObjects.Values.Any(o =>
+            o.LastSyncedHash is not null && o.ObjectType is SyncObjectType.Entry or SyncObjectType.Template);
+        if (generatedAt is null && joining)
+        {
+            await _store.SetMetaAsync(joinedKey, marker.LibraryId, cancellationToken).ConfigureAwait(false);
+        }
         if (generatedAt is null
-            && (pulledThisRound >= _options.DiarySnapshotMinObjects
-                || authoredChanges < _options.DiarySnapshotMinChangedObjects))
+            && (joining
+                || (authoredChanges < _options.DiarySnapshotMinChangedObjects
+                    && await _store.GetMetaAsync(joinedKey, cancellationToken).ConfigureAwait(false) == marker.LibraryId)))
         {
             // Fresh joiner (or a device that has barely authored
             // anything): remember the changes, generate once
@@ -241,9 +252,10 @@ public sealed partial class SyncEngine
             await _store.GetMetaAsync(SnapshotAttemptAtKey, cancellationToken)
                 .ConfigureAwait(false));
         if (attemptAt is { } lastAttempt
-            && Now - lastAttempt < _options.DiarySnapshotMinInterval
-            && generatedAt is not null)
+            && Now - lastAttempt < _options.DiarySnapshotMinInterval)
         {
+            await _store.SetMetaAsync(SnapshotChangesKey,
+                changes.ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -333,6 +345,7 @@ public sealed partial class SyncEngine
             }
 
             var (packBytes, index) = DiarySnapshot.BuildPack(packObjects);
+            if (packBytes.Length > DiarySnapshot.MaxPackBytes) return;
             var packSha = SyncKeyDerivation.Sha256Hex(packBytes);
             var packFile = DiarySnapshot.PackFileName(packSha);
             var previousPackFile = await _store.GetMetaAsync(
@@ -369,8 +382,8 @@ public sealed partial class SyncEngine
 
             if (head.ContentLength is null)
             {
-                var readBack = await _client.GetAsync(
-                    SyncLayout.BootstrapPackPath(deviceId, packFile), cancellationToken)
+                var readBack = await _client.GetBoundedAsync(
+                    SyncLayout.BootstrapPackPath(deviceId, packFile), packBytes.Length, cancellationToken)
                     .ConfigureAwait(false);
                 if (!string.Equals(
                         SyncKeyDerivation.Sha256Hex(readBack.Content), packSha,
@@ -397,14 +410,14 @@ public sealed partial class SyncEngine
                     DiarySnapshot.CanonicalHeadBytes(snapshotHead)),
             };
             var headBytes = DiarySnapshot.SerializeHead(snapshotHead);
+            if (headBytes.Length > DiarySnapshot.MaxHeadBytes) return;
             await _client.PutAsync(
                 SyncLayout.BootstrapHeadPath(deviceId), headBytes,
                 WebDavWriteCondition.None, "application/json", cancellationToken)
                 .ConfigureAwait(false);
             AddUploadedBytes(headBytes.Length);
-            var headReadBack = await _client.GetAsync(
-                SyncLayout.BootstrapHeadPath(deviceId), cancellationToken)
-                .ConfigureAwait(false);
+            var headReadBack = await _client.GetBoundedAsync(
+                SyncLayout.BootstrapHeadPath(deviceId), DiarySnapshot.MaxHeadBytes, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(
                     SyncKeyDerivation.Sha256Hex(headReadBack.Content),
                     SyncKeyDerivation.Sha256Hex(headBytes), StringComparison.Ordinal))
@@ -426,6 +439,11 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (WebDavSyncException ex) when (ex.Kind is WebDavErrorKind.Unauthorized
+            or WebDavErrorKind.Forbidden or WebDavErrorKind.TooManyRequests)
         {
             throw;
         }
@@ -484,7 +502,8 @@ public sealed partial class SyncEngine
                 }
             }
         }
-        catch (WebDavSyncException)
+        catch (WebDavSyncException ex) when (ex.Kind is not (WebDavErrorKind.Unauthorized
+            or WebDavErrorKind.Forbidden or WebDavErrorKind.TooManyRequests))
         {
             // Best-effort: a leftover pack is inert.
         }

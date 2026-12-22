@@ -407,6 +407,9 @@ public sealed partial class SyncEngine
             return new SyncResult(SyncOutcome.NotInitialized);
         }
 
+        if (!SyncManifest.SupportsSchema(marker.SchemaVersion))
+            return new SyncResult(SyncOutcome.UpgradeRequired);
+
         if (!string.Equals(marker.KeyFingerprint, _session.SyncKeyFingerprint,
                 StringComparison.Ordinal))
         {
@@ -753,7 +756,7 @@ public sealed partial class SyncEngine
                 Detail: "同步目录属于另一把日记钥匙，拒绝合并。");
         }
 
-        if (marker.SchemaVersion > SyncManifest.MaxSupportedSchemaVersion)
+        if (!SyncManifest.SupportsSchema(marker.SchemaVersion))
         {
             return new SyncResult(SyncOutcome.UpgradeRequired,
                 Detail: "同步库 schema 高于本端支持版本，请升级应用。");
@@ -1546,7 +1549,7 @@ public sealed partial class SyncEngine
             return ManifestAcceptance.RejectedHmacMismatch;
         }
 
-        if (manifest.SchemaVersion > SyncManifest.MaxSupportedSchemaVersion)
+        if (!SyncManifest.SupportsSchema(manifest.SchemaVersion))
         {
             return ManifestAcceptance.AcceptedReadOnlyUnknownSchema;
         }
@@ -2200,6 +2203,20 @@ public sealed partial class SyncEngine
     private List<string> VerifyDownloadedPayload(
         SyncObjectDescriptor descriptor, byte[] bytes)
     {
+        try
+        {
+            return ParseAndVerifyPayload(descriptor, bytes);
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or OverflowException)
+        {
+            // Cached bytes can be retried against the source. Malformed source bytes
+            // stop the round without exposing any payload in the diagnostic.
+            throw new SyncIntegrityException("Invalid diary version payload; stopping sync.");
+        }
+    }
+
+    private List<string> ParseAndVerifyPayload(SyncObjectDescriptor descriptor, byte[] bytes)
+    {
         if (descriptor.ObjectType == SyncObjectType.Entry)
         {
             var payload = JsonSerializer.Deserialize(
@@ -2210,6 +2227,11 @@ public sealed partial class SyncEngine
                 throw new SyncIntegrityException(
                     "Refusing a non-encrypted entry payload (alg:\"none\").");
             }
+
+            if (payload.Attachments is null || payload.Attachments.Any(a => a is null)
+                || payload.Tags is null || payload.Tags.Any(t => t is null)
+                || payload.ContentEnvelope is null || payload.Title is null)
+                throw new SyncIntegrityException("Invalid entry payload fields.");
 
             var entryId = Guid.Parse(payload.Id);
             string plaintext;
@@ -2257,6 +2279,8 @@ public sealed partial class SyncEngine
                 "Refusing a non-encrypted template payload (alg:\"none\").");
         }
 
+        if (template.Name is null || template.ContentEnvelope is null)
+            throw new SyncIntegrityException("Invalid template payload fields.");
         var templateId = Guid.Parse(template.Id);
         string body;
         try
