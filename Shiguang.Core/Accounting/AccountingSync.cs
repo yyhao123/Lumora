@@ -90,6 +90,16 @@ public sealed class AccountingMirrorDto
     [System.Text.Json.Serialization.JsonRequired]
     public int RecordCount { get; set; }
     public string ContentHash { get; set; } = string.Empty;
+
+    /// <summary>
+    /// When the owning device last synced (activity stamp for
+    /// automatic orphan cleanup, refreshed at most weekly on
+    /// idle rounds and piggybacking content publishes). Null
+    /// on mirrors written by older versions; older readers
+    /// ignore the field. Not covered by <see cref="ContentHash"/>,
+    /// which hashes records only.
+    /// </summary>
+    public DateTimeOffset? LastSeen { get; set; }
     [System.Text.Json.Serialization.JsonRequired]
     public List<AccountingEnvelopeDto> Records { get; set; } = [];
 }
@@ -654,6 +664,7 @@ public sealed class AccountingSyncEngine
         var mirrorRecords = publish
             .OrderBy(e => e.Id).ThenBy(e => e.VersionId, StringComparer.Ordinal)
             .ToList();
+        var mirrorContentHash = MirrorContentHash(mirrorRecords);
         var mirrorDto = new AccountingMirrorDto
         {
             DeviceId = deviceId,
@@ -661,7 +672,10 @@ public sealed class AccountingSyncEngine
             Generation = mirrorRecords.Count == 0
                 ? 0 : mirrorRecords.Max(e => e.LogicalClock),
             RecordCount = mirrorRecords.Count,
-            ContentHash = MirrorContentHash(mirrorRecords),
+            ContentHash = mirrorContentHash,
+            LastSeen = await ResolveMirrorLastSeenAsync(
+                store, mirrorContentHash, cancellationToken)
+                .ConfigureAwait(false),
             Records = mirrorRecords,
         };
         var mirrorBytes = JsonSerializer.SerializeToUtf8Bytes(
@@ -1015,6 +1029,49 @@ public sealed class AccountingSyncEngine
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             records.ToList(),
             AccountingJsonContext.Default.ListAccountingEnvelopeDto)));
+
+    /// <summary>
+    /// Own mirror activity stamp: stable while content is
+    /// unchanged and the stamp is under a week old (idle
+    /// rounds publish nothing), refreshed when content moves
+    /// (free — the mirror is being rewritten anyway) or the
+    /// stamp ages past a week (one heartbeat rewrite). The
+    /// kv write lands before the publish; a failed PUT leaves
+    /// a stamp at most one round optimistic, which only ever
+    /// delays orphan cleanup of this identity.
+    /// </summary>
+    private async Task<DateTimeOffset> ResolveMirrorLastSeenAsync(
+        IAccountingStore store, string contentHash,
+        CancellationToken cancellationToken)
+    {
+        var now = _now();
+        var raw = await store.GetKvAsync(
+            AccountingKvKeys.SyncV2LastSeen, cancellationToken)
+            .ConfigureAwait(false);
+        if (raw is not null)
+        {
+            var separator = raw.IndexOf('|');
+            if (separator > 0
+                && string.Equals(
+                    raw[..separator], contentHash, StringComparison.Ordinal)
+                && DateTimeOffset.TryParse(
+                    raw[(separator + 1)..],
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind,
+                    out var stored)
+                && now - stored < TimeSpan.FromDays(7))
+            {
+                return stored;
+            }
+        }
+
+        await store.SetKvAsync(
+            AccountingKvKeys.SyncV2LastSeen,
+            contentHash + "|" + now.ToString(
+                "O", System.Globalization.CultureInfo.InvariantCulture),
+            cancellationToken).ConfigureAwait(false);
+        return now;
+    }
 
     /// <summary>
     /// Parses one peer mirror. Corrupt/truncated/oversized/

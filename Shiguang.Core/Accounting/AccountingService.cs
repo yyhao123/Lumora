@@ -32,6 +32,11 @@ public static class AccountingKvKeys
     public const string SyncV2ScanBackoffUntil = "accounting.sync.v2.scanBackoffUntil";
     public const string SyncV2SkippedRemote = "accounting.sync.v2.skippedRemote";
     public const string SyncV2SkippedMirrors = "accounting.sync.v2.skippedMirrors";
+    // Own mirror activity stamp state: "contentHash|lastSeenIso".
+    // The stamp refreshes at most weekly on idle rounds so the
+    // mirror bytes (and publish hash) stay stable between
+    // heartbeats; a content change refreshes it for free.
+    public const string SyncV2LastSeen = "accounting.sync.v2.lastSeen";
     public const string HideAmounts = "accounting.hideAmounts";
 
     // Values are AES-GCM ciphertext (see AccountingService last-used

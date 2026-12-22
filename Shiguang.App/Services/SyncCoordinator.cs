@@ -271,6 +271,12 @@ public sealed class SyncCoordinator : IDisposable
                 .ConfigureAwait(false);
             if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
             {
+                // Background housekeeping: observe shard
+                // activity and, at most once a day, retire one
+                // provably inactive old shard. Fire-and-forget;
+                // the unified coordinator joins the same task
+                // when it needs the verdict for mirror cleanup.
+                _ = RunAutoHousekeepingAsync();
                 if (trackClock is null)
                 {
                     _ = engine.MeasureClockSkewAsync(CancellationToken.None);
@@ -647,42 +653,65 @@ public sealed class SyncCoordinator : IDisposable
         return (_engineClient, deviceId);
     }
 
-    /// <summary>
-    /// Retires one old diary shard (adopt → verify equivalence
-    /// → delete; manual confirmation lives in the sync center).
-    /// The engine runs a successful sync round first and
-    /// serializes against ordinary rounds on its round lock.
-    /// </summary>
-    public async Task<DiaryShardRetirementResult?> RetireDiaryShardAsync(
-        string targetDeviceId, CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
-        {
-            return null;
-        }
+    /// <summary>Request-gate usage for housekeeping budget checks.</summary>
+    public int BudgetUsed => _gate.RequestsInWindow;
 
-        IsSyncing = true;
-        Notify();
-        try
+    public int Budget => _gate.Budget;
+
+    private readonly object _housekeepingLock = new();
+    private Task<AutoRetirementHousekeepingResult?>? _housekeepingTask;
+
+    /// <summary>
+    /// Background automatic old-shard retirement after a
+    /// successful round (user ruling 2026-12-22: never ask the
+    /// user to retire anything). Single-flight: the unified
+    /// coordinator awaiting housekeeping joins the background
+    /// run the diary round already started instead of racing
+    /// it. Deliberately does not set <see cref="IsSyncing"/> —
+    /// the user should not see a spinner for housekeeping —
+    /// and failures only log; the engine backs off and retries
+    /// on a later check.
+    /// </summary>
+    public Task<AutoRetirementHousekeepingResult?> RunAutoHousekeepingAsync(
+        CancellationToken cancellationToken = default)
+    {
+        lock (_housekeepingLock)
         {
-            var result = await engine.RetireDiaryShardAsync(
-                targetDeviceId, cancellationToken).ConfigureAwait(false);
-            CrashLog.Step(
-                $"diary-shard-retire: retired={result.Retired} "
-                + $"adopted={result.AdoptedDescriptors} "
-                + $"adoptedTombstones={result.AdoptedTombstones}");
-            if (result.Retired)
+            if (_housekeepingTask is { IsCompleted: false } running)
             {
-                RaiseLocalDataChanged();
+                return running;
             }
 
+            _housekeepingTask = RunAutoHousekeepingCoreAsync(cancellationToken);
+            return _housekeepingTask;
+        }
+    }
+
+    private async Task<AutoRetirementHousekeepingResult?>
+        RunAutoHousekeepingCoreAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var engine = await EnsureEngineAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (engine is null)
+            {
+                return null;
+            }
+
+            var result = await engine.RunAutoRetirementHousekeepingAsync(
+                cancellationToken).ConfigureAwait(false);
+            CrashLog.Step(
+                $"auto-retire: acted={result.Acted} reason={result.Reason} "
+                + $"elected={result.Elected} "
+                + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget}");
             return result;
         }
-        finally
+        catch (Exception ex) when (
+            ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            IsSyncing = false;
-            Notify();
+            CrashLog.WriteCrash("SyncCoordinator.AutoHousekeeping", ex);
+            return null;
         }
     }
 

@@ -34,6 +34,8 @@ namespace Shiguang.Core.Sync;
 [JsonSerializable(typeof(DiarySnapshotHead))]
 [JsonSerializable(typeof(DiarySnapshotIndexEntry))]
 [JsonSerializable(typeof(List<DiarySnapshotIndexEntry>))]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(List<AutoCleanupObservation>))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
