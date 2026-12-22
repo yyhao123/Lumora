@@ -460,3 +460,6 @@ Shiguang.App/Assets/Fonts/*.woff2
 
 # Decoded desktop app icon (source of truth: shiguang.ico.b64.00.txt)
 Shiguang.App/Assets/shiguang.ico
+
+# Decoded donation QR image (source of truth: wechat-zanshang.jpg.b64.*.txt)
+Shiguang.App/Assets/wechat-zanshang.jpg

@@ -5,10 +5,15 @@
     <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ApplicationId>com.shiguang.app</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <!-- Bound to the single version source in Directory.Build.props:
-         the About page reads this back through the package info. -->
-    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- versionCode and versionName both derive from the single
+         version source in Directory.Build.props (release rule there):
+         versionCode is $(AndroidVersionCode); versionName is the
+         first three segments of the four-segment $(Version)
+         (1.0.0.0 -> 1.0.0). The About page and the update check read
+         versionName back through the package info. Never hand-edit
+         either value here. -->
+    <ApplicationVersion>$(AndroidVersionCode)</ApplicationVersion>
+    <ApplicationDisplayVersion>$([System.Version]::Parse($(Version)).ToString(3))</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
     <!-- HTTP handler explicitly pinned, not left to the
