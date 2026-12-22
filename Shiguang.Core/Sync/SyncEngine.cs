@@ -97,6 +97,27 @@ public sealed record SyncEngineOptions
     /// with the same gate instance (one spend per request).
     /// </summary>
     public bool EngineOwnsGating { get; init; }
+
+    /// <summary>
+    /// P2-C diary bootstrap snapshot cache (disposable
+    /// acceleration for first join; never authoritative).
+    /// Disabling stops both generation and consumption, which
+    /// is also the rollback switch: existing packs on the
+    /// server are simply ignored.
+    /// </summary>
+    public bool DiarySnapshotEnabled { get; init; } = true;
+
+    /// <summary>Minimum entry/template objects before a snapshot is worth generating or probing.</summary>
+    public int DiarySnapshotMinObjects { get; init; } = 8;
+
+    /// <summary>Changed objects since the last generation before regenerating (with the interval below).</summary>
+    public int DiarySnapshotMinChangedObjects { get; init; } = 4;
+
+    /// <summary>Minimum time between snapshot generations on one device.</summary>
+    public TimeSpan DiarySnapshotMinInterval { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>Regenerate after this long if anything changed, however little.</summary>
+    public TimeSpan DiarySnapshotMaxStaleness { get; init; } = TimeSpan.FromHours(24);
 }
 
 /// <summary>
@@ -1213,8 +1234,17 @@ public sealed partial class SyncEngine
         // the default pointer. A serial pull made first sync on
         // a new device wait one round trip per entry
         // (2026-12-21 user report).
+        // P2-C: adjudication above is authoritative; the
+        // snapshot cache only supplies bytes for versions the
+        // merge already decided to pull (exact hash match,
+        // same verification as a direct GET).
+        var snapshotCache = await TryLoadSnapshotCacheAsync(
+            pulls, marker, deviceId, cancellationToken).ConfigureAwait(false);
+        var pulledBytes =
+            new Dictionary<(string, string), (string SemanticHash, byte[] Payload)>();
         var pulled = await PullObjectsAsync(
-            pulls.OrderBy(PullOrder).ToList(), cancellationToken)
+            pulls.OrderBy(PullOrder).ToList(), snapshotCache, pulledBytes,
+            cancellationToken)
             .ConfigureAwait(false);
 
         var tombstonesApplied = 0;
@@ -1464,6 +1494,14 @@ public sealed partial class SyncEngine
                     .ConfigureAwait(false);
             }
         }
+
+        // P2-C generation: after the authoritative round has
+        // fully landed (commit, tombstones, GC). Best-effort
+        // cache maintenance; never changes the outcome.
+        await MaybeGenerateSnapshotAsync(
+            finalDescriptors, localObjects, pulledBytes, marker, deviceId,
+            pushedCount + pulled + tombstonesApplied, pulled, pushedCount, cancellationToken)
+            .ConfigureAwait(false);
 
         var pending = await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false);
         var outcome = pushedCount == 0 && pulled == 0 && tombstonesApplied == 0
@@ -1973,7 +2011,10 @@ public sealed partial class SyncEngine
     private const long PullBufferBytes = 8 * 1024 * 1024;
 
     private async Task<int> PullObjectsAsync(
-        List<SyncObjectDescriptor> ordered, CancellationToken cancellationToken)
+        List<SyncObjectDescriptor> ordered,
+        IReadOnlyDictionary<(string, string), (string SemanticHash, byte[] Payload)> snapshotCache,
+        Dictionary<(string, string), (string SemanticHash, byte[] Payload)> pulledBytes,
+        CancellationToken cancellationToken)
     {
         using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var active = new Dictionary<int, Task<DownloadedPull>>();
@@ -2012,7 +2053,7 @@ public sealed partial class SyncEngine
                 while (!blocked && next < ordered.Count && active.Count < PullDownloadWindow
                     && next - pulled < 2 * PullDownloadWindow && buffered < PullBufferBytes)
                 {
-                    var task = DownloadPullAsync(ordered[next], window.Token);
+                    var task = DownloadPullAsync(ordered[next], snapshotCache, window.Token);
                     active.Add(next, task);
                     waiting.Add(task);
                     next++;
@@ -2029,6 +2070,12 @@ public sealed partial class SyncEngine
                 foreach (var hash in item.DownloadedBlobHashes)
                 {
                     await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (item.VersionBytes is { } pulledVersionBytes)
+                {
+                    pulledBytes[(item.Descriptor.ObjectType, item.Descriptor.ObjectId)] =
+                        (item.Descriptor.SemanticHash, pulledVersionBytes);
                 }
 
                 await _store.ApplyRemoteObjectAsync(
@@ -2049,7 +2096,9 @@ public sealed partial class SyncEngine
     }
 
     private async Task<DownloadedPull> DownloadPullAsync(
-        SyncObjectDescriptor descriptor, CancellationToken cancellationToken)
+        SyncObjectDescriptor descriptor,
+        IReadOnlyDictionary<(string, string), (string SemanticHash, byte[] Payload)> snapshotCache,
+        CancellationToken cancellationToken)
     {
         byte[]? versionBytes = null;
         var blobs = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(
@@ -2062,10 +2111,34 @@ public sealed partial class SyncEngine
             var path = descriptor.ObjectType == SyncObjectType.Entry
                 ? SyncLayout.EntryVersionPath(id, descriptor.SemanticHash)
                 : SyncLayout.TemplateVersionPath(id, descriptor.SemanticHash);
-            var downloaded = await _client.GetAsync(path, cancellationToken)
-                .ConfigureAwait(false);
-            versionBytes = downloaded.Content;
-            var attachmentHashes = VerifyDownloadedPayload(descriptor, versionBytes);
+            List<string>? attachmentHashes = null;
+            if (snapshotCache.TryGetValue(
+                    (descriptor.ObjectType, descriptor.ObjectId), out var cached)
+                && string.Equals(cached.SemanticHash, descriptor.SemanticHash,
+                    StringComparison.Ordinal))
+            {
+                try
+                {
+                    attachmentHashes = VerifyDownloadedPayload(descriptor, cached.Payload);
+                    versionBytes = cached.Payload;
+                }
+                catch (SyncIntegrityException)
+                {
+                    // Corrupt cache entry: fall through to the
+                    // authoritative version file, whose own
+                    // verification below still decides.
+                    attachmentHashes = null;
+                    versionBytes = null;
+                }
+            }
+
+            if (attachmentHashes is null)
+            {
+                var downloaded = await _client.GetAsync(path, cancellationToken)
+                    .ConfigureAwait(false);
+                versionBytes = downloaded.Content;
+                attachmentHashes = VerifyDownloadedPayload(descriptor, versionBytes);
+            }
             await Parallel.ForEachAsync(
                 attachmentHashes,
                 new ParallelOptions

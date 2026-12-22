@@ -272,6 +272,24 @@ public static class SyncLayout
     public static string AttachmentPath(string contentHash) =>
         $"{AttachmentsDirectory}/{contentHash}";
 
+    /// <summary>
+    /// P2-C diary bootstrap snapshot cache. Deliberately
+    /// outside every directory older clients scan (manifests,
+    /// entries, templates, attachments), so old clients ignore
+    /// it entirely. Each device single-writes only its own
+    /// subdirectory; there is no shared pointer file.
+    /// </summary>
+    public const string BootstrapDirectory = Root + "/bootstrap";
+
+    public static string BootstrapDeviceDirectory(string deviceId) =>
+        $"{BootstrapDirectory}/{deviceId}";
+
+    public static string BootstrapHeadPath(string deviceId) =>
+        $"{BootstrapDeviceDirectory(deviceId)}/head.json";
+
+    public static string BootstrapPackPath(string deviceId, string packFile) =>
+        $"{BootstrapDeviceDirectory(deviceId)}/{packFile}";
+
     /// <summary>Probe scratch directory (plan §四): created per probe run, always cleaned up.</summary>
     public static string ProbeDirectory(Guid probeId) =>
         $"{Root}/.probe-{probeId:N}";
