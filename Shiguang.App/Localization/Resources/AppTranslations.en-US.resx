@@ -3430,6 +3430,9 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Outcome.Upgrade" xml:space="preserve">
     <value>The server sync format is newer than this build; upgrade the app to sync.</value>
   </data>
+  <data name="Sync.Unified.Partial" xml:space="preserve">
+    <value>Some sync steps are still pending.</value>
+  </data>
   <data name="Sync.Outcome.Failed" xml:space="preserve">
     <value>Sync failed: {0}</value>
   </data>

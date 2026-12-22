@@ -57,8 +57,20 @@ public sealed partial class SyncEngine
     /// integrity is proven by the fingerprint check at unwrap
     /// time. Nothing is written.
     /// </summary>
-    public async Task<SyncJoinAssessment> AssessJoinAsync(
-        CancellationToken cancellationToken = default)
+    public Task<SyncJoinAssessment> AssessJoinAsync(
+        CancellationToken cancellationToken = default) =>
+        AssessJoinCoreAsync(null, cancellationToken);
+
+    // Stack-scoped to a single confirmation. Never retain a pre-password
+    // view for a later device check, key adoption or formal sync round.
+    private sealed class JoinRead
+    {
+        public SyncLibraryMarker? Marker;
+        public SyncKeyMaterial? Material;
+    }
+
+    private async Task<SyncJoinAssessment> AssessJoinCoreAsync(
+        JoinRead? read, CancellationToken cancellationToken)
     {
         var inventory = await _store.GetLocalInventoryAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -72,6 +84,7 @@ public sealed partial class SyncEngine
             // local book before it can be initialized.
             var existing = await _transport.ReadLibraryMarkerAsync(cancellationToken)
                 .ConfigureAwait(false);
+            if (read is not null) read.Marker = existing;
             if (existing is null)
             {
                 return new SyncJoinAssessment(
@@ -118,6 +131,11 @@ public sealed partial class SyncEngine
             _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
         var (manifest, _, shardDeviceIds) = await ReadRemoteViewAsync(
             marker, deviceIdForRead, cancellationToken).ConfigureAwait(false);
+        if (read is not null)
+        {
+            read.Marker = marker;
+            read.Material = manifest?.KeyMaterial;
+        }
         var remoteEntries = manifest?.Descriptors
             .Count(d => d.ObjectType == SyncObjectType.Entry);
         var sameKey = string.Equals(
@@ -164,14 +182,15 @@ public sealed partial class SyncEngine
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(libraryPassword);
-        var assessment = await AssessJoinAsync(cancellationToken).ConfigureAwait(false);
+        var read = new JoinRead();
+        var assessment = await AssessJoinCoreAsync(read, cancellationToken).ConfigureAwait(false);
         if (assessment.Case != SyncJoinCase.EmptyBookJoin)
         {
             return new SyncResult(OutcomeFor(assessment.Case), Detail: assessment.Detail);
         }
 
         var (marker, material, record, failure) =
-            await ReadLibraryMaterialAsync(cancellationToken).ConfigureAwait(false);
+            await ReadLibraryMaterialAsync(cancellationToken, read).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -196,12 +215,12 @@ public sealed partial class SyncEngine
         SyncKeyMaterial? Material,
         DiaryEncryptionMetaRecord? Record,
         SyncResult? Failure)> ReadLibraryMaterialAsync(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, JoinRead? read = null)
     {
-        var marker = await _transport.ReadLibraryMarkerAsync(cancellationToken)
+        var marker = read?.Marker ?? await _transport.ReadLibraryMarkerAsync(cancellationToken)
             .ConfigureAwait(false);
-        SyncKeyMaterial? material = null;
-        if (marker is not null)
+        var material = read?.Material;
+        if (marker is not null && material is null)
         {
             var deviceId = await _store.EnsureDeviceIdAsync(
                 _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
@@ -555,14 +574,6 @@ public sealed partial class SyncEngine
         IReadOnlyList<string> ShardDeviceIds)> ReadRemoteViewAsync(
         SyncLibraryMarker marker, string deviceId, CancellationToken cancellationToken)
     {
-        var cacheKey = marker.LibraryId + "|" + marker.Mode + "|" + deviceId;
-        if (_wizardRemoteView is { } cached
-            && cached.Key == cacheKey
-            && Now - cached.At < TimeSpan.FromSeconds(60))
-        {
-            return cached.Result;
-        }
-
         (SyncManifest? View, RemoteManifest? Predecessor,
             IReadOnlyList<string> ShardDeviceIds) result;
         if (marker.Mode == SyncMode.Sharded)
@@ -579,7 +590,6 @@ public sealed partial class SyncEngine
             result = (remote?.Manifest, remote, []);
         }
 
-        _wizardRemoteView = (cacheKey, Now, result);
         return result;
     }
 

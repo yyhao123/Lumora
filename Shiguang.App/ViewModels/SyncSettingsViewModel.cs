@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Services;
 using Shiguang.Core;
@@ -11,32 +10,8 @@ using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
 using Shiguang.Core.Sync;
-using Shiguang.Core.VaultSync;
 
 namespace Shiguang.App.ViewModels;
-
-/// <summary>Pages of the sync settings/wizard surface (visual spec 01–13).</summary>
-public enum SyncPage
-{
-    Status,
-    Configure,
-    Disclosure,
-    JoinInitialize,
-    JoinEmpty,
-    JoinMerge,
-    JoinDifferent,
-    WipeConfirm,
-    Expired,
-    AlignPassword,
-
-    /// <summary>
-    /// Diary join/enable done, server also holds a vault this
-    /// device has not joined: master-password verification step
-    /// inside the same flow (2026-12-21), skippable with a
-    /// persistent reminder on the status page.
-    /// </summary>
-    JoinVault,
-}
 
 /// <summary>One disclosure line rendered from <see cref="SyncDisclosure"/>.</summary>
 public sealed record SyncDisclosureLine(string Text);
@@ -86,8 +61,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     private readonly IDiaryTagRepository _tagRepository;
     private readonly IExportFileService _exportFileService;
     private readonly UnifiedSyncCoordinator? _unified;
-    private readonly VaultSyncCoordinator? _vaultSync;
-    private readonly IVaultSession? _vaultSession;
     private bool _disclosureConfirmedInWizard;
     private SyncJoinAssessment? _assessment;
     private SyncStatus? _status;
@@ -159,62 +132,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _wipePhrase = string.Empty;
 
-    // Join-vault step (master-password verification in-flow)
-    [ObservableProperty]
-    private string _vaultMasterPassword = string.Empty;
-
-    [ObservableProperty]
-    private bool _showVaultMasterPassword;
-
-    /// <summary>
-    /// A local vault already exists: joining from the server is
-    /// not a password entry here — the vault page owns unlock +
-    /// verify / foreign-vault adjudication. The step explains
-    /// and offers skip; the reminder stays on the status page.
-    /// </summary>
-    [ObservableProperty]
-    private bool _vaultJoinLocalExists;
-
     // Status confirmations
     [ObservableProperty]
     private bool _confirmingDisable;
 
     [ObservableProperty]
     private bool _confirmingForget;
-
-    public SyncSettingsViewModel(
-        SyncCoordinator coordinator,
-        IDiaryEncryptionSession session,
-        IDiaryRepository diaryRepository,
-        IDiaryTagRepository tagRepository,
-        IExportFileService exportFileService,
-        IFuXLocalizer? localizer = null,
-        UnifiedSyncCoordinator? unifiedSync = null,
-        VaultSyncCoordinator? vaultSync = null,
-        IVaultSession? vaultSession = null)
-        : base(localizer ?? LocalizationService.Instance)
-    {
-        _coordinator = coordinator;
-        _session = session;
-        _diaryRepository = diaryRepository;
-        _tagRepository = tagRepository;
-        _exportFileService = exportFileService;
-        _unified = unifiedSync;
-        _vaultSync = vaultSync;
-        _vaultSession = vaultSession;
-        // Coordinator/session events fire off the UI thread
-        // (probe/sync chains ConfigureAwait(false)); marshal
-        // before touching bound properties.
-        if (_unified is not null)
-        {
-            _unified.StateChanged += (_, _) =>
-                PostToUiThread(() => OnPropertyChanged(string.Empty));
-        }
-        _coordinator.StateChanged += (_, _) =>
-            PostToUiThread(() => _ = RefreshStatusAsync());
-        _session.StateChanged += (_, _) =>
-            PostToUiThread(() => OnPropertyChanged(string.Empty));
-    }
 
     public event Action<string>? ToastRequested;
 
@@ -263,16 +186,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool IsWipeConfirmPage => Page == SyncPage.WipeConfirm;
     public bool IsExpiredPage => Page == SyncPage.Expired;
     public bool IsAlignPasswordPage => Page == SyncPage.AlignPassword;
-    public bool IsJoinVaultPage => Page == SyncPage.JoinVault;
-
-    /// <summary>
-    /// Status-page reminder: server vault not yet joined on this
-    /// device. Shown only while the master switch is on — with
-    /// sync off there is nothing to remind about.
-    /// </summary>
-    public bool ShowVaultJoinPending =>
-        _unified?.VaultJoinPending == true && IsEnabled;
-
     public bool HasError => ErrorMessage.Length > 0;
 
     /// <summary>
@@ -343,6 +256,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                     Localizer.GetString("Sync.Status.PendingHeadline"),
                 SyncStatusKind.Backoff =>
                     Localizer.GetString("Sync.Status.BackoffHeadline"),
+                _ when IsPartial => Localizer.GetString("Sync.Unified.Partial"),
                 _ => Localizer.GetString("Sync.Status.Synced"),
             };
         }
@@ -562,23 +476,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public string ExpiredHeroText => Localizer.GetFormatString(
         "Sync.Expired.Hero", ExpiredItems.Count);
 
-    partial void OnPageChanged(SyncPage value)
-    {
-        ErrorMessage = string.Empty;
-        foreach (var name in new[]
-                 {
-                     nameof(IsStatusPage), nameof(IsConfigurePage),
-                     nameof(IsDisclosurePage), nameof(IsJoinInitializePage),
-                     nameof(IsJoinEmptyPage), nameof(IsJoinMergePage),
-                     nameof(IsJoinDifferentPage), nameof(IsWipeConfirmPage),
-                     nameof(IsExpiredPage), nameof(IsAlignPasswordPage),
-                     nameof(IsJoinVaultPage),
-                 })
-        {
-            OnPropertyChanged(name);
-        }
-    }
-
     partial void OnErrorMessageChanged(string value) =>
         OnPropertyChanged(nameof(HasError));
 
@@ -619,7 +516,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         await OnShownAsync().ConfigureAwait(true);
         if (IsJoined)
         {
-            if (await TryRouteToVaultJoinAsync().ConfigureAwait(true))
+            if (await TryContinueJoinAsync().ConfigureAwait(true))
             {
                 return;
             }
@@ -700,7 +597,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             await _unified.EnableAllAsync(disclosureConfirmed: false)
                 .ConfigureAwait(true);
             await RefreshStatusAsync().ConfigureAwait(true);
-            await TryRouteToVaultJoinAsync().ConfigureAwait(true);
+            await TryContinueJoinAsync().ConfigureAwait(true);
             return;
         }
 
@@ -895,7 +792,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             var credentials = new WebDavCredentials(
                 ServerUrl.Trim(), Username.Trim(), AppPassword);
             var result = await _coordinator.ConfigureAsync(
-                credentials, HttpAcknowledged).ConfigureAwait(true);
+                credentials, HttpAcknowledged, deferAssessment: true).ConfigureAwait(true);
             if (!result.Success)
             {
                 ErrorMessage = result.ErrorKind switch
@@ -961,7 +858,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             {
                 Page = SyncPage.Status;
                 StatusMessage = Localizer.GetString("Sync.Unified.EnabledAll");
-                await TryRouteToVaultJoinAsync().ConfigureAwait(true);
+                await TryContinueJoinAsync().ConfigureAwait(true);
                 return;
             }
         }
@@ -972,7 +869,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             await RefreshStatusAsync().ConfigureAwait(true);
             Page = SyncPage.Status;
             StatusMessage = Localizer.GetString("Sync.Unified.EnabledAll");
-            await TryRouteToVaultJoinAsync().ConfigureAwait(true);
+            await TryContinueJoinAsync().ConfigureAwait(true);
             return;
         }
 
@@ -1186,7 +1083,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             await RefreshStatusAsync().ConfigureAwait(true);
             await HandleResultAsync(_coordinator.LastResult).ConfigureAwait(true);
             if (IsJoined
-                && !await TryRouteToVaultJoinAsync().ConfigureAwait(true))
+                && !await TryContinueJoinAsync().ConfigureAwait(true))
             {
                 JoinCompleted?.Invoke(this, EventArgs.Empty);
             }
@@ -1243,163 +1140,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }).ConfigureAwait(true);
     }
 
-    // ---- join vault step (in-flow master-password verification) ----
-
-    /// <summary>
-    /// After a diary join / master enable: if the server also
-    /// holds a vault this device has not joined, route into the
-    /// master-password step instead of finishing — one switch
-    /// means everything syncs, and the vault must not be left
-    /// behind silently (2026-12-21 factory-reset join). Returns
-    /// true when routed (caller must not fire JoinCompleted yet;
-    /// confirm/skip fire it). No server vault, vault already
-    /// joined, or unified sync unwired: false, flow unchanged.
-    /// An assessment failure never blocks the diary join: the
-    /// pending reminder is recorded and the status page offers
-    /// the retry entry.
-    /// </summary>
-    private async Task<bool> TryRouteToVaultJoinAsync()
-    {
-        if (_unified is null || _vaultSync is null || !_unified.MasterEnabled)
-        {
-            return false;
-        }
-
-        try
-        {
-            if (await _vaultSync.IsEnabledAsync().ConfigureAwait(true))
-            {
-                await _unified.SetVaultJoinPendingAsync(false)
-                    .ConfigureAwait(true);
-                return false;
-            }
-
-            var assessment = await _vaultSync.AssessServerAsync()
-                .ConfigureAwait(true);
-            if (!assessment.HasServerVault)
-            {
-                await _unified.SetVaultJoinPendingAsync(false)
-                    .ConfigureAwait(true);
-                return false;
-            }
-
-            if (_vaultSession is not null)
-            {
-                await _vaultSession.InitializeAsync().ConfigureAwait(true);
-                VaultJoinLocalExists = _vaultSession.HasVault;
-            }
-            else
-            {
-                VaultJoinLocalExists = false;
-            }
-
-            await _unified.SetVaultJoinPendingAsync(true).ConfigureAwait(true);
-            VaultMasterPassword = string.Empty;
-            ShowVaultMasterPassword = false;
-            Page = SyncPage.JoinVault;
-            OnPropertyChanged(nameof(ShowVaultJoinPending));
-            return true;
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Step(
-                $"vault-join: assess skipped ({ex.GetType().Name})");
-            try
-            {
-                await _unified.SetVaultJoinPendingAsync(true)
-                    .ConfigureAwait(true);
-                OnPropertyChanged(nameof(ShowVaultJoinPending));
-            }
-            catch (Exception)
-            {
-                // Reminder persistence is best-effort here; the
-                // diary join outcome stands either way.
-            }
-
-            return false;
-        }
-    }
-
-    [RelayCommand]
-    private void ToggleShowVaultMasterPassword() =>
-        ShowVaultMasterPassword = !ShowVaultMasterPassword;
-
-    /// <summary>Status-page reminder entry: re-assess and route into the step.</summary>
-    [RelayCommand]
-    private async Task OpenVaultJoinAsync()
-    {
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Progress.Assessing");
-            if (!await TryRouteToVaultJoinAsync().ConfigureAwait(true))
-            {
-                await RefreshStatusAsync().ConfigureAwait(true);
-                OnPropertyChanged(nameof(ShowVaultJoinPending));
-            }
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task ConfirmVaultJoinAsync()
-    {
-        if (_vaultSync is null || VaultJoinLocalExists
-            || VaultMasterPassword.Length == 0)
-        {
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Progress.Joining");
-            var password = VaultMasterPassword;
-            try
-            {
-                await _vaultSync.JoinAsync(password).ConfigureAwait(true);
-            }
-            catch (VaultSyncException ex)
-            {
-                // Wrong password (or meta conflict / tamper): stay
-                // on the step, nothing joined, skip still offered.
-                ErrorMessage = ex.Kind == VaultSyncErrorKind.WrongPassword
-                    ? Localizer.GetString("Sync.JoinVault.WrongPassword")
-                    : Localizer.GetFormatString(
-                        "Sync.JoinVault.Failed", ex.Kind.ToString());
-                return;
-            }
-            finally
-            {
-                VaultMasterPassword = string.Empty;
-            }
-
-            if (_unified is not null)
-            {
-                await _unified.SetVaultJoinPendingAsync(false)
-                    .ConfigureAwait(true);
-            }
-
-            Page = SyncPage.Status;
-            StatusMessage = Localizer.GetString("Sync.JoinVault.Done");
-            _statusMessageIsCompletion = true;
-            ToastRequested?.Invoke(StatusMessage);
-            OnPropertyChanged(nameof(ShowVaultJoinPending));
-            JoinCompleted?.Invoke(this, EventArgs.Empty);
-        }).ConfigureAwait(true);
-    }
-
-    /// <summary>
-    /// Skip for now: diary+accounting keep syncing, the pending
-    /// reminder stays on the status page until the vault joins.
-    /// </summary>
-    [RelayCommand]
-    private void SkipVaultJoin()
-    {
-        VaultMasterPassword = string.Empty;
-        Page = SyncPage.Status;
-        OnPropertyChanged(nameof(ShowVaultJoinPending));
-        JoinCompleted?.Invoke(this, EventArgs.Empty);
-        _ = RefreshStatusAsync();
-    }
-
     // ---- helpers ----
 
     /// <summary>
@@ -1426,6 +1166,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     private async Task HandleJoinResultAsync(SyncResult? result)
     {
+        UnifiedSyncCoordinator.JoinDiscovery? discovery = null;
         await RefreshStatusAsync().ConfigureAwait(true);
         if (result?.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
         {
@@ -1434,19 +1175,19 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 // Joining is the enable act: all three lines turn
                 // on and run one round (third line only if already
                 // identity-verified + unlocked).
-                await _unified.OnDiaryJoinedAsync(
+                discovery = await _unified.OnDiaryJoinedAsync(
                     _disclosureConfirmedInWizard
-                    || _unified.DisclosureAcknowledged).ConfigureAwait(true);
+                    || _unified.DisclosureAcknowledged, diaryDone: true).ConfigureAwait(true);
                 await RefreshStatusAsync().ConfigureAwait(true);
             }
 
             Page = SyncPage.Status;
-            StatusMessage = OutcomeText(result);
-            ToastRequested?.Invoke(StatusMessage);
-            if (await TryRouteToVaultJoinAsync().ConfigureAwait(true))
+            if (await TryContinueJoinAsync(discovery).ConfigureAwait(true))
             {
                 return;
             }
+            StatusMessage = OutcomeText(result);
+            ToastRequested?.Invoke(StatusMessage);
 
             JoinCompleted?.Invoke(this, EventArgs.Empty);
             return;
@@ -1469,13 +1210,13 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             // the single entry without another tap.
             if (_unified is not null)
             {
-                await _unified.OnDiaryJoinedAsync(
+                discovery = await _unified.OnDiaryJoinedAsync(
                     _disclosureConfirmedInWizard
                     || _unified.DisclosureAcknowledged).ConfigureAwait(true);
                 await RefreshStatusAsync().ConfigureAwait(true);
             }
 
-            if (await TryRouteToVaultJoinAsync().ConfigureAwait(true))
+            if (await TryContinueJoinAsync(discovery).ConfigureAwait(true))
             {
                 return;
             }
@@ -1504,8 +1245,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         StatusMessage = OutcomeText(result);
     }
 
+    private bool IsPartial => _unified is { LastRoundIncomplete: true } or { VaultJoinPending: true };
+
     private string OutcomeText(SyncResult result) => result.Outcome switch
     {
+        SyncOutcome.Completed or SyncOutcome.NoChange when IsPartial =>
+            Localizer.GetString("Sync.Unified.Partial"),
         SyncOutcome.Completed => Localizer.GetString("Sync.Outcome.Completed"),
         SyncOutcome.NoChange => Localizer.GetString("Sync.Outcome.NoChange"),
         SyncOutcome.LockedPaused => Localizer.GetFormatString(

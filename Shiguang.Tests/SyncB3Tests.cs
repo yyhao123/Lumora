@@ -281,6 +281,29 @@ public sealed class SyncB3Tests
     }
 
     [Fact]
+    public async Task PasswordChangedWhileWizardWaits_RejectsStaleGeneration()
+    {
+        var server = new FakeWebDavServer();
+        using var a = await CreateInitializedAsync(server);
+        using var b = await CreateDeviceAsync(server, PasswordB);
+        await b.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinEmpty, b.ViewModel.Page);
+        Assert.True(await a.Session.ChangePasswordAsync(PasswordA, "new library password", FastParameters()));
+        await a.Store.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, "1");
+        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
+
+        b.ViewModel.LibraryPassword = PasswordA;
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.True(b.ViewModel.HasError);
+        Assert.False(b.ViewModel.IsJoined);
+        Assert.Empty(await b.Diary.ListAsync());
+        b.ViewModel.LibraryPassword = "new library password";
+        await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
+        Assert.Single(await b.Diary.ListAsync());
+    }
+
+    [Fact]
     public async Task Join_EmptyBook_WrongPasswordChangesNothing_RightPasswordJoinsAndRetains()
     {
         var server = new FakeWebDavServer();

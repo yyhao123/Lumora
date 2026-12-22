@@ -3,10 +3,12 @@ using Shiguang.App.Services;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.Entities;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
 using Shiguang.Core.Sync;
 using Shiguang.Core.Vault;
+using Shiguang.Core.VaultSync;
 using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
 
@@ -23,7 +25,7 @@ namespace Shiguang.Tests;
 /// reminder), and a server without a vault changes nothing.
 /// </summary>
 [Collection("SyncEngineB2")]
-public sealed class JoinVaultSyncTests
+public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string DiaryPassword = "library password alpha";
     private const string MasterPassword = "vault master password 42!";
@@ -76,6 +78,8 @@ public sealed class JoinVaultSyncTests
     private sealed class Device : IDisposable
     {
         public required string DirectoryPath { get; init; }
+        public required FakeCustody Custody { get; init; }
+        public required AccountingService Accounting { get; init; }
         public required SqliteDiaryRepository Diary { get; init; }
         public required DiaryEncryptionSession Session { get; init; }
         public required SqliteSyncStore Store { get; init; }
@@ -117,7 +121,7 @@ public sealed class JoinVaultSyncTests
     }
 
     private static async Task<Device> CreateDeviceAsync(
-        FakeWebDavServer server, bool setupBook)
+        IWebDavClient server, bool setupBook, Device? source = null)
     {
         var directory = Path.Combine(
             Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
@@ -137,8 +141,9 @@ public sealed class JoinVaultSyncTests
         var vaultSync = new VaultSyncCoordinator(
             new SqliteVaultSyncStore(storage), vaultRepository, vaultSession,
             custody, store, (_, _) => server);
+        var service = new AccountingService(new SqliteAccountingStore(storage), session);
         var accounting = new AccountingSyncCoordinator(
-            new AccountingService(new SqliteAccountingStore(storage), session),
+            service,
             custody, _ => Task.FromResult(false), (_, _) => server);
         var unified = new UnifiedSyncCoordinator(
             store, coordinator, accounting, vaultSync);
@@ -146,6 +151,8 @@ public sealed class JoinVaultSyncTests
         {
             DirectoryPath = directory,
             Diary = diary,
+            Accounting = service,
+            Custody = custody,
             Session = session,
             Store = store,
             Coordinator = coordinator,
@@ -162,7 +169,13 @@ public sealed class JoinVaultSyncTests
         };
         device.WatchJoinCompleted();
 
-        if (setupBook)
+        if (source is not null)
+        {
+            await diary.SaveMetaAsync((await source.Diary.GetMetaAsync())!);
+            await session.InitializeAsync();
+            Assert.Equal(DiaryUnlockResult.Success, await session.UnlockAsync(DiaryPassword));
+        }
+        else if (setupBook)
         {
             await session.SetupAsync(DiaryPassword, FastDiaryParameters());
         }
@@ -177,7 +190,7 @@ public sealed class JoinVaultSyncTests
     }
 
     /// <summary>Phone: diary library initialized + vault created, enabled, published.</summary>
-    private static async Task<Device> CreatePhoneWithVaultAsync(FakeWebDavServer server)
+    private static async Task<Device> CreatePhoneWithVaultAsync(IWebDavClient server)
     {
         var phone = await CreateDeviceAsync(server, setupBook: true);
         await phone.Diary.SaveAsync(new DiaryEntry
@@ -230,6 +243,122 @@ public sealed class JoinVaultSyncTests
         fresh.ViewModel.LibraryPassword = DiaryPassword;
         await fresh.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
         return fresh;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThreeLines_OnlyTwoSpeculativeReads_RecheckBinding(bool changeBinding)
+    {
+        var server = new FakeWebDavServer { IgnoreIfMatch = true, OmitAllETags = true };
+        var meter = new MeasuredDavClient(server);
+        using var phone = await CreatePhoneWithVaultAsync(meter);
+        var reads = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seen = new System.Collections.Concurrent.ConcurrentBag<string>();
+        meter.Start();
+        meter.Before = async (method, path, token) =>
+        {
+            if (release.Task.IsCompleted) return;
+            seen.Add(method + " " + path);
+            if (seen.Count == 3) reads.TrySetResult();
+            await release.Task.WaitAsync(token);
+        };
+        var round = phone.Unified.SyncAllAsync();
+        try
+        {
+            await reads.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(3, seen.Count);
+            Assert.Contains("PROPFIND " + SyncLayout.ShardsDirectory, seen);
+            Assert.Contains("GET " + AccountingSyncLayout.ManifestPath, seen);
+            Assert.Contains("PROPFIND " + VaultSyncLayout.ShardsDirectory, seen);
+            if (changeBinding) await phone.Custody.ClearAsync();
+        }
+        finally { release.TrySetResult(); }
+        await round;
+        Assert.Equal(changeBinding, phone.Unified.LastRoundIncomplete);
+        Assert.InRange(meter.Peak, 3, 4);
+        Assert.Equal(0, meter.Active);
+    }
+
+    [Fact]
+    public async Task MeasureWizard()
+    {
+        var server = new FakeWebDavServer
+        {
+            IgnoreIfMatch = true, IgnoreIfNoneMatch = true, OmitAllETags = true,
+        };
+        using var phone = await CreatePhoneWithVaultAsync(server);
+        for (var i = 1; i < 40; i++)
+        {
+            await phone.Diary.SaveAsync(new DiaryEntry
+            {
+                Title = $"entry {i}", Content = "<p>test</p>", DiaryDate = new DateOnly(2026, 12, 14),
+            });
+        }
+        await phone.Accounting.SetBudgetAsync(Guid.Empty, "2026-12", 100);
+        await phone.Unified.SyncAllAsync();
+        var meter = new MeasuredDavClient(server, simulateLatency: true);
+        using var fresh = await CreateDeviceAsync(meter, false);
+        meter.Start();
+        await fresh.ConfigureWizardAsync();
+        EventHandler? onReady = null;
+        onReady = (_, _) =>
+        {
+            fresh.Coordinator.LocalDataChanged -= onReady;
+            meter.Report("diary-local", output, reset: false);
+        };
+        fresh.Coordinator.LocalDataChanged += onReady;
+        meter.Report("configure", output);
+        fresh.ViewModel.LibraryPassword = DiaryPassword;
+        await fresh.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinVault, fresh.ViewModel.Page);
+        meter.Report("diary-ready", output);
+        fresh.ViewModel.VaultMasterPassword = MasterPassword;
+        await fresh.ViewModel.ConfirmVaultJoinCommand.ExecuteAsync(null);
+        Assert.True(fresh.JoinCompletedFired);
+        meter.Report("vault-done", output);
+        var rows = await fresh.Diary.ListAsync();
+        Assert.Equal(40, rows.Count);
+        meter.Start();
+        await fresh.Unified.SyncAllAsync();
+        meter.Report("unchanged", output);
+        var entry = (await fresh.Diary.GetByIdAsync(rows[0].Id))!;
+        entry.Content = "<p>edited</p>";
+        await fresh.Diary.SaveAsync(entry);
+        meter.Start();
+        await fresh.Unified.SyncAllAsync();
+        meter.Report("edit", output);
+
+        using var copy = await CreateDeviceAsync(meter, false, phone);
+        meter.Start();
+        await copy.ConfigureWizardAsync();
+        Assert.Equal(SyncPage.JoinMerge, copy.ViewModel.Page);
+        meter.Report("merge-config", output);
+        await copy.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.JoinVault, copy.ViewModel.Page);
+        meter.Report("merge-ready", output);
+        copy.ViewModel.VaultMasterPassword = MasterPassword;
+        await copy.ViewModel.ConfirmVaultJoinCommand.ExecuteAsync(null);
+        Assert.True(copy.JoinCompletedFired);
+        meter.Report("merge-done", output);
+    }
+
+    [Fact]
+    public async Task AccountingDenied_DoesNotReportUnifiedCompletion()
+    {
+        var server = new FakeWebDavServer();
+        var meter = new MeasuredDavClient(server);
+        using var phone = await CreatePhoneWithVaultAsync(meter);
+        meter.Before = (method, path, _) => path == AccountingSyncLayout.ManifestPath
+            ? Task.FromException(new WebDavSyncException(WebDavErrorKind.Forbidden, method, 403))
+            : Task.CompletedTask;
+        await phone.Unified.SyncAllAsync();
+        Assert.True(phone.Unified.LastRoundIncomplete);
+        Assert.Equal(0, meter.Active);
+        meter.Before = null;
+        await phone.Unified.SyncAllAsync();
+        Assert.False(phone.Unified.LastRoundIncomplete);
     }
 
     [Fact]

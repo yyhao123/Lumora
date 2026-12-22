@@ -72,6 +72,8 @@ public sealed class UnifiedSyncCoordinator
     /// </summary>
     public bool VaultJoinPending { get; private set; }
 
+    public bool LastRoundIncomplete { get; private set; }
+
     /// <summary>Master on + disclosure satisfied for this line (vault also needs its joined flag).</summary>
     public bool IsLineAllowed(SyncLine line) => _state?.IsLineAllowed(line) == true;
 
@@ -147,6 +149,12 @@ public sealed class UnifiedSyncCoordinator
     public async Task EnableAllAsync(
         bool disclosureConfirmed, CancellationToken cancellationToken = default)
     {
+        await EnableLinesAsync(disclosureConfirmed, cancellationToken).ConfigureAwait(false);
+        await SyncAllAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EnableLinesAsync(bool disclosureConfirmed, CancellationToken cancellationToken)
+    {
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -167,8 +175,6 @@ public sealed class UnifiedSyncCoordinator
         {
             _lock.Release();
         }
-
-        await SyncAllAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Confirm the one-time disclosure for a migrated device and un-hold the remaining lines.</summary>
@@ -198,17 +204,15 @@ public sealed class UnifiedSyncCoordinator
         }
     }
 
-    /// <summary>
-    /// Diary join just completed (existing password flow): if the
-    /// master switch is on — or this join is the enable act itself
-    /// after disclosure — turn everything on and run one round per
-    /// line. Called by the sync center after a successful join.
-    /// </summary>
-    public async Task OnDiaryJoinedAsync(
-        bool disclosureConfirmed, CancellationToken cancellationToken = default)
+    public sealed record JoinDiscovery(bool? HasServerVault, bool Failed);
+
+    // A successful join has already completed its diary round. A deferred
+    // join still goes through the normal retry/backoff gate.
+    public async Task<JoinDiscovery> OnDiaryJoinedAsync(
+        bool disclosureConfirmed, CancellationToken cancellationToken = default, bool diaryDone = false)
     {
-        await EnableAllAsync(disclosureConfirmed, cancellationToken)
-            .ConfigureAwait(false);
+        await EnableLinesAsync(disclosureConfirmed, cancellationToken).ConfigureAwait(false);
+        return await RunLinesAsync(diaryDone, discover: true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Records/clears the vault-join reminder (see <see cref="VaultJoinPending"/>).</summary>
@@ -230,33 +234,64 @@ public sealed class UnifiedSyncCoordinator
             await InitializeAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        if (IsLineAllowed(SyncLine.Diary) && _diary.IsEnabled)
+        await RunLinesAsync(false, false, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JoinDiscovery> RunLinesAsync(
+        bool diaryDone, bool discover, CancellationToken token)
+    {
+        // At most two speculative reads: one manifest and one listing.
+        // Neither can fan out or write until all predecessors have finished.
+        // The clock hint runs alongside the other lines. Observe it before
+        // returning, including when cancellation stops a sibling request.
+        var clock = diaryDone ? _diary.MeasureJoinClockSkewAsync(token) : Task.CompletedTask;
+        // Let the two read-only probes open their local state before the
+        // diary reconciliation transaction contends for the same SQLite DB.
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var diary = !diaryDone && IsLineAllowed(SyncLine.Diary) && _diary.IsEnabled
+            ? RunDiaryAsync()
+            : Task.CompletedTask;
+        var accounting = IsLineAllowed(SyncLine.Accounting)
+            ? RunAccountingRoundAsync(token, diary)
+            : Task.FromResult(true);
+        var predecessors = Task.WhenAll(diary, accounting);
+        var vault = RunVaultAsync();
+        start.SetResult();
+        try
         {
-            await _diary.SyncNowAsync(SyncTrigger.Manual, cancellationToken)
+            await Task.WhenAll(predecessors, vault).ConfigureAwait(false);
+        }
+        finally
+        {
+            await clock.ConfigureAwait(false);
+        }
+        var discovery = await vault.ConfigureAwait(false);
+        LastRoundIncomplete = discovery.Failed || !await accounting.ConfigureAwait(false)
+            || (_diary.IsEnabled && _diary.LastResult?.Outcome is not (SyncOutcome.Completed or SyncOutcome.NoChange));
+        Notify();
+        return discovery;
+
+        async Task RunDiaryAsync()
+        {
+            await start.Task.ConfigureAwait(false);
+            await _diary.SyncCoreAsync(SyncTrigger.Manual, token, hint => clock = hint)
                 .ConfigureAwait(false);
         }
 
-        if (IsLineAllowed(SyncLine.Accounting))
-        {
-            await RunAccountingRoundAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        if (IsLineAllowed(SyncLine.Vault)
-            && await _vault.IsEnabledAsync(cancellationToken).ConfigureAwait(false))
+        async Task<JoinDiscovery> RunVaultAsync()
         {
             try
             {
-                await _vault.SyncNowAsync(cancellationToken).ConfigureAwait(false);
+                var assessment = await _vault.RunAfterAsync(predecessors, discover,
+                    () => IsLineAllowed(SyncLine.Vault), token).ConfigureAwait(false);
+                return new JoinDiscovery(assessment?.HasServerVault, false);
             }
             catch (VaultSyncException ex)
             {
-                // Locked vault / foreign vault etc. surface in the
-                // vault panel; the other lines already ran.
                 CrashLog.Step($"unified-sync: vault round skipped ({ex.Kind})");
+                return new JoinDiscovery(null, true);
             }
         }
-
-        Notify();
     }
 
     /// <summary>
@@ -302,19 +337,21 @@ public sealed class UnifiedSyncCoordinator
         Notify();
     }
 
-    private async Task RunAccountingRoundAsync(
-        CancellationToken cancellationToken = default)
+    private async Task<bool> RunAccountingRoundAsync(
+        CancellationToken cancellationToken = default, Task? diary = null)
     {
         try
         {
-            await _accounting.SyncNowAsync(cancellationToken).ConfigureAwait(false);
+            return await _accounting.SyncAfterAsync(diary ?? Task.CompletedTask, cancellationToken)
+                .ConfigureAwait(false) is not null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Schema/fingerprint gates stop the accounting line
             // alone and surface in the accounting panel.
             CrashLog.Step(
                 $"unified-sync: accounting round skipped ({ex.GetType().Name})");
+            return false;
         }
     }
 

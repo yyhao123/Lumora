@@ -54,8 +54,11 @@ public sealed class AccountingSyncCoordinator
     }
 
     /// <summary>Null when disabled, unconfigured or locked — callers surface the reason separately.</summary>
-    public async Task<AccountingSyncResult?> SyncNowAsync(
-        CancellationToken cancellationToken = default)
+    public Task<AccountingSyncResult?> SyncNowAsync(CancellationToken cancellationToken = default) =>
+        SyncAfterAsync(Task.CompletedTask, cancellationToken);
+
+    internal async Task<AccountingSyncResult?> SyncAfterAsync(
+        Task diary, CancellationToken cancellationToken)
     {
         if (!_service.IsUnlocked || !await IsEnabledAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -78,7 +81,24 @@ public sealed class AccountingSyncCoordinator
             try
             {
                 var engine = new AccountingSyncEngine(client, _service);
-                return await engine.SyncAsync(cancellationToken).ConfigureAwait(false);
+                if (diary.IsCompletedSuccessfully)
+                {
+                    return await engine.SyncAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                var fingerprint = _service.Fingerprint();
+                return await engine.SyncAfterAsync(async () =>
+                {
+                    await diary.ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!_service.IsUnlocked || !await IsEnabledAsync(cancellationToken).ConfigureAwait(false)
+                        || fingerprint != _service.Fingerprint()
+                        || (await _custody.TryRetrieveAsync(cancellationToken).ConfigureAwait(false)).Credentials != credentials
+                        || await _allowInsecureHttp(cancellationToken).ConfigureAwait(false) != allowInsecureHttp)
+                    {
+                        throw new InvalidOperationException("Accounting sync configuration changed.");
+                    }
+                }, cancellationToken).ConfigureAwait(false);
             }
             finally
             {

@@ -207,8 +207,12 @@ public sealed class SyncCoordinator : IDisposable
         await SyncNowAsync(SyncTrigger.AppClose, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<SyncResult?> SyncNowAsync(
-        SyncTrigger trigger, CancellationToken cancellationToken = default)
+    public Task<SyncResult?> SyncNowAsync(
+        SyncTrigger trigger, CancellationToken cancellationToken = default) =>
+        SyncCoreAsync(trigger, cancellationToken, null);
+
+    internal async Task<SyncResult?> SyncCoreAsync(
+        SyncTrigger trigger, CancellationToken cancellationToken, Action<Task>? trackClock)
     {
         if (IsEditingSession && trigger is SyncTrigger.DebouncedEdit
                 or SyncTrigger.UnlockResume or SyncTrigger.Foreground)
@@ -240,7 +244,14 @@ public sealed class SyncCoordinator : IDisposable
                 .ConfigureAwait(false);
             if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
             {
-                _ = engine.MeasureClockSkewAsync(CancellationToken.None);
+                if (trackClock is null)
+                {
+                    _ = engine.MeasureClockSkewAsync(CancellationToken.None);
+                }
+                else
+                {
+                    trackClock(engine.MeasureClockSkewAsync(cancellationToken));
+                }
             }
 
             if (result.Outcome == SyncOutcome.Completed)
@@ -273,7 +284,8 @@ public sealed class SyncCoordinator : IDisposable
     public async Task<SyncConfigureResult> ConfigureAsync(
         WebDavCredentials credentials,
         bool allowInsecureHttp,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool deferAssessment = false)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         WebDavEndpointAssessment assessment;
@@ -374,7 +386,9 @@ public sealed class SyncCoordinator : IDisposable
 
         await _engine!.SaveProbeResultAsync(probe, cancellationToken)
             .ConfigureAwait(false);
-        var join = await _engine.AssessJoinAsync(cancellationToken)
+        // The wizard always re-assesses after disclosure. Avoid downloading a
+        // view here that would be stale by the time the user confirms.
+        var join = deferAssessment ? null : await _engine.AssessJoinAsync(cancellationToken)
             .ConfigureAwait(false);
         // Configuration counts as initialization for trigger
         // purposes: unlock-resume and the debounce timer must
@@ -428,6 +442,9 @@ public sealed class SyncCoordinator : IDisposable
 
         Notify();
     }
+
+    internal Task MeasureJoinClockSkewAsync(CancellationToken token) =>
+        _engine is { } engine ? engine.MeasureClockSkewAsync(token) : Task.CompletedTask;
 
     public async Task<SyncStatus?> GetStatusAsync(
         CancellationToken cancellationToken = default)

@@ -100,7 +100,7 @@ public sealed class SyncEngineB2Tests
     }
 
     private static async Task<Device> CreateDeviceAsync(
-        FakeWebDavServer server,
+        IWebDavClient server,
         Device? copyKeyFrom = null,
         SyncEngineOptions? optionsOverride = null,
         IWebDavRequestGate? gate = null)
@@ -151,7 +151,7 @@ public sealed class SyncEngineB2Tests
         return device;
     }
 
-    private static async Task<(Device A, Device B)> CreatePairAsync(FakeWebDavServer server)
+    private static async Task<(Device A, Device B)> CreatePairAsync(IWebDavClient server)
     {
         var a = await CreateDeviceAsync(server);
         var init = await a.Engine.InitializeLibraryAsync();
@@ -171,6 +171,16 @@ public sealed class SyncEngineB2Tests
         SyncManifestCodec.Deserialize(server.ReadRaw(SyncLayout.ManifestPath)!);
 
     // ---- migration ----
+
+    private static void ReleaseDatabase(string directory)
+    {
+        // Windows keeps pooled SQLite file handles open after Dispose.
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory, "shiguang.db"),
+        }.ToString());
+        SqliteConnection.ClearPool(connection);
+    }
 
     [Fact]
     public async Task MigrationV14_FreshAndUpgrade_Idempotent()
@@ -204,6 +214,7 @@ public sealed class SyncEngineB2Tests
         }
         finally
         {
+            ReleaseDatabase(directory);
             System.IO.Directory.Delete(directory, recursive: true);
         }
     }
@@ -916,6 +927,102 @@ public sealed class SyncEngineB2Tests
     }
 
     [Fact]
+    public async Task SlowHead_RefillsButAppliesInOrder()
+    {
+        var meter = new MeasuredDavClient(new FakeWebDavServer());
+        var (a, b) = await CreatePairAsync(meter);
+        using var source = a;
+        using var target = b;
+        for (var i = 0; i < 12; i++) await a.WriteEntryAsync($"e{i}", "test");
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var filled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<Guid>();
+        meter.Before = async (method, path, token) =>
+        {
+            if (method != "GET" || !path.StartsWith(SyncLayout.EntriesDirectory + "/")) return;
+            order.Add(Guid.Parse(path.Split('/')[^2]));
+            if (order.Count == 1) await release.Task.WaitAsync(token);
+            else if (order.Count == 8) filled.SetResult();
+        };
+        var round = b.SyncAsync();
+        try
+        {
+            await filled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Empty(await b.Diary.ListAsync());
+            Assert.Equal(8, order.Count);
+        }
+        finally { release.TrySetResult(); }
+        Assert.Equal(SyncOutcome.Completed, (await round).Outcome);
+        Assert.Equal(12, order.Count);
+        var applied = b.RawScalar("SELECT group_concat(Id) FROM (SELECT Id FROM DiaryEntries ORDER BY rowid)");
+        Assert.Equal(order, applied.Split(',').Select(Guid.Parse));
+        Assert.Equal(0, meter.Active);
+    }
+
+    [Fact]
+    public async Task SlowUpload_RefillsAndDrainsWithoutPublishingOnFailure()
+    {
+        var server = new FakeWebDavServer();
+        var meter = new MeasuredDavClient(server);
+        using var a = await CreateDeviceAsync(meter);
+        await a.Engine.InitializeLibraryAsync();
+        var previous = server.ReadRaw(SyncLayout.ManifestPath);
+        for (var i = 0; i < 9; i++) await a.WriteEntryAsync($"e{i}", "test");
+        var fifth = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var puts = 0;
+        meter.Before = async (method, path, token) =>
+        {
+            if (method != "PUT" || !path.StartsWith(SyncLayout.EntriesDirectory + "/")) return;
+            switch (Interlocked.Increment(ref puts))
+            {
+                case 1:
+                    await fifth.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                    throw new WebDavSyncException(WebDavErrorKind.Unauthorized, "PUT", 401);
+                case 5:
+                    fifth.SetResult();
+                    await Task.Delay(Timeout.Infinite, token);
+                    break;
+            }
+        };
+        Assert.Equal(SyncOutcome.Unauthorized, (await a.SyncAsync()).Outcome);
+        Assert.Equal(0, meter.Active);
+        Assert.Equal(previous, server.ReadRaw(SyncLayout.ManifestPath));
+        meter.Before = null;
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+        Assert.Equal(9, ReadManifest(server).Descriptors.Count(d => d.ObjectType == SyncObjectType.Entry));
+    }
+
+    [Fact]
+    public async Task NestedAttachments_CancellationDrainsAndRetryRestoresAll()
+    {
+        var meter = new MeasuredDavClient(new FakeWebDavServer());
+        var (a, b) = await CreatePairAsync(meter);
+        using var source = a;
+        using var target = b;
+        for (byte i = 0; i < 6; i++) await WriteImageEntryAsync(a, $"e{i}", [i, 2, 3]);
+        Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var downloads = 0;
+        meter.Before = async (method, path, token) =>
+        {
+            if (method != "GET" || !path.StartsWith(SyncLayout.AttachmentsDirectory + "/")) return;
+            if (Interlocked.Increment(ref downloads) == 4) cancel.Cancel();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            b.Engine.SyncAsync(SyncTrigger.Manual, cancellationToken: cancel.Token));
+        Assert.Equal(4, downloads);
+        Assert.Equal(4, meter.Peak);
+        Assert.Equal(0, meter.Active);
+        Assert.Empty(await b.Diary.ListAsync());
+        meter.Before = null;
+        Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
+        Assert.Equal(6, (await b.Diary.ListAsync()).Count);
+    }
+
+    [Fact]
     public async Task ConcurrentPull_ManyEntries_OverlapAndAllArrive()
     {
         var server = new FakeWebDavServer();
@@ -1062,6 +1169,7 @@ public sealed class SyncEngineB2Tests
         }
         finally
         {
+            ReleaseDatabase(copyDirectory);
             System.IO.Directory.Delete(copyDirectory, recursive: true);
         }
     }

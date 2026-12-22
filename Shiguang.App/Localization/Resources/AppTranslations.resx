@@ -3430,6 +3430,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Outcome.Upgrade" xml:space="preserve">
     <value>服务端同步格式高于本版本，请升级应用后再同步。</value>
   </data>
+  <data name="Sync.Unified.Partial" xml:space="preserve">
+    <value>部分同步尚未完成</value>
+  </data>
   <data name="Sync.Outcome.Failed" xml:space="preserve">
     <value>同步失败：{0}</value>
   </data>

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
+using Shiguang.Core.Sync;
 using Shiguang.Core.Vault;
 using Shiguang.Core.VaultSync;
 
@@ -230,6 +231,42 @@ public sealed class VaultSyncEngineTests
             return PasswordEntryPayload.Deserialize(
                 Session.DecryptPayload(row.CipherBlob)).Password;
         }
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(409)]
+    [InlineData(403)]
+    [InlineData(429)]
+    public async Task ListedDirectory_PutFailureOnlyRebuildsMissingParent(int status)
+    {
+        var server = new FakeWebDavServer();
+        var phone = Device.Create(server);
+        await phone.CreateVaultAsync();
+        await phone.Engine.EnableAsync(MasterPassword);
+        var before = server.RequestCount;
+        var puts = 0;
+        var meter = new MeasuredDavClient(server);
+        meter.Before = async (method, path, token) =>
+        {
+            if (method != "PUT" || ++puts != 1) return;
+            if (status is 404 or 409) await server.DeleteAsync(VaultSyncLayout.ShardsDirectory, token);
+            throw new WebDavSyncException(WebDavSyncException.ClassifyStatus(status), method, status);
+        };
+        var fresh = Device.Create(server, meter);
+        if (status is 404 or 409)
+        {
+            Assert.True((await fresh.Engine.JoinAsync(MasterPassword)).Published);
+            Assert.Equal(2, puts);
+            Assert.Equal(4, server.RequestLog.Skip(before).Count(r => r.StartsWith("MKCOL")));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<VaultSyncException>(() => fresh.Engine.JoinAsync(MasterPassword));
+            Assert.Equal(1, puts);
+            Assert.DoesNotContain(server.RequestLog.Skip(before), r => r.StartsWith("MKCOL"));
+        }
+        Assert.Equal(0, meter.Active);
     }
 
     [Fact]

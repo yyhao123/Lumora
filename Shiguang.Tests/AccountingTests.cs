@@ -860,6 +860,47 @@ public sealed class AccountingTests
             expected, () => new AccountingSyncEngine(server, service).SyncAsync());
     }
 
+    [Theory]
+    [InlineData(404)]
+    [InlineData(409)]
+    [InlineData(403)]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task DeviceDirectory_OnlyMissingParentRebuildsOnce(int status)
+    {
+        var server = new FakeWebDavServer();
+        var (a, b, engine, _) = await TwoDevicesAsync(server);
+        await a.LoadAsync();
+        await engine.SyncAsync();
+        var before = server.RequestCount;
+        var attempts = 0;
+        var meter = new MeasuredDavClient(server);
+        meter.Before = (method, path, _) =>
+        {
+            if (method == "MKCOL" && path.StartsWith(AccountingSyncLayout.DevicesDirectory + "/")
+                && ++attempts == 1)
+            {
+                throw new WebDavSyncException(WebDavSyncException.ClassifyStatus(status), method, status);
+            }
+            return Task.CompletedTask;
+        };
+        var joining = new AccountingSyncEngine(meter, b);
+        if (status is 404 or 409)
+        {
+            Assert.True((await joining.SyncAsync()).UploadedBuckets > 0);
+            Assert.Equal(2, attempts);
+            Assert.Single(server.RequestLog.Skip(before), r => r == "MKCOL " + SyncLayout.Root);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<WebDavSyncException>(() => joining.SyncAsync());
+            Assert.Equal(status, error.StatusCode);
+            Assert.Equal(1, attempts);
+            Assert.DoesNotContain(server.RequestLog.Skip(before), r => r.StartsWith("MKCOL") || r.StartsWith("PUT"));
+        }
+        Assert.Equal(0, meter.Active);
+    }
+
     [Fact]
     public async Task Sync_IdleRound_AtMostThreeRequests_NoMkcolNoPut()
     {

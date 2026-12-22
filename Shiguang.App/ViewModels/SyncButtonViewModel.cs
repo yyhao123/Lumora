@@ -33,7 +33,8 @@ public sealed partial class SyncButtonViewModel : ObservableObject
 
     // Null until the first status read lands (see SyncButtonPolicy).
     private bool? _isJoined;
-    private bool _refreshRunning;
+    private readonly object _refreshLock = new();
+    private TaskCompletionSource? _refresh;
     private bool _refreshQueued;
 
     [ObservableProperty]
@@ -127,6 +128,12 @@ public sealed partial class SyncButtonViewModel : ObservableObject
             if (_unified is not null)
             {
                 await _unified.SyncAllAsync().ConfigureAwait(true);
+                if (_unified.LastRoundIncomplete
+                    && _coordinator?.LastResult?.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
+                {
+                    _reportMessage(_localizer.GetString("Sync.Unified.Partial"));
+                    return;
+                }
             }
             else if (_coordinator is not null)
             {
@@ -195,39 +202,50 @@ public sealed partial class SyncButtonViewModel : ObservableObject
     /// Coalesced: StateChanged can fire in bursts during a
     /// round, and one trailing re-read settles the badge.
     /// </summary>
-    public async Task RefreshPendingAsync()
+    public Task RefreshPendingAsync()
     {
-        if (_coordinator is null)
-        {
-            return;
-        }
+        if (_coordinator is null) return Task.CompletedTask;
 
-        if (_refreshRunning)
+        TaskCompletionSource completion;
+        lock (_refreshLock)
         {
-            _refreshQueued = true;
-            return;
-        }
-
-        _refreshRunning = true;
-        try
-        {
-            do
+            if (_refresh is not null)
             {
-                _refreshQueued = false;
-                var status = await _coordinator.GetStatusAsync()
-                    .ConfigureAwait(true);
+                _refreshQueued = true;
+                return _refresh.Task;
+            }
+
+            completion = _refresh = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        _ = RefreshUntilCurrentAsync(completion);
+        return completion.Task;
+    }
+
+    private async Task RefreshUntilCurrentAsync(TaskCompletionSource completion)
+    {
+        while (true)
+        {
+            try
+            {
+                var status = await _coordinator!.GetStatusAsync().ConfigureAwait(true);
                 PendingCount = status?.PendingCount ?? 0;
                 _isJoined = status?.LibraryId is not null;
             }
-            while (_refreshQueued);
-        }
-        catch (Exception ex)
-        {
-            CrashLog.WriteCrash("SyncButtonViewModel.RefreshPendingAsync", ex);
-        }
-        finally
-        {
-            _refreshRunning = false;
+            catch (Exception ex)
+            {
+                CrashLog.WriteCrash("SyncButtonViewModel.RefreshPendingAsync", ex);
+            }
+
+            lock (_refreshLock)
+            {
+                if (!_refreshQueued)
+                {
+                    _refresh = null;
+                    completion.SetResult();
+                    return;
+                }
+                _refreshQueued = false;
+            }
         }
     }
 }

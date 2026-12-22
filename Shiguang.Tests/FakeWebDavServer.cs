@@ -15,7 +15,7 @@ internal sealed class FakeWebDavServer : IWebDavClient
 {
     private sealed record Entry(byte[] Content, string ETag, bool IsCollection);
 
-    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly object _lock = new();
     private int _etagCounter;
     private int _inFlightGets;
@@ -149,20 +149,24 @@ internal sealed class FakeWebDavServer : IWebDavClient
         Log("PUT", path);
         ThrowIfForced("PUT");
         var key = Normalize(path);
-        var exists = _entries.TryGetValue(key, out var existing) && !existing.IsCollection;
-        switch (condition)
+        string etag;
+        lock (_lock)
         {
-            case WebDavWriteCondition.IfMatch match
-                when !IgnoreIfMatch
-                     && (!exists || !string.Equals(existing!.ETag, match.ETag, StringComparison.Ordinal)):
-                throw Error(412, "PUT");
-            case WebDavWriteCondition.IfNoneMatchStar
-                when !IgnoreIfNoneMatch && exists:
-                throw Error(412, "PUT");
-        }
+            var exists = _entries.TryGetValue(key, out var existing) && !existing.IsCollection;
+            switch (condition)
+            {
+                case WebDavWriteCondition.IfMatch match
+                    when !IgnoreIfMatch
+                         && (!exists || !string.Equals(existing!.ETag, match.ETag, StringComparison.Ordinal)):
+                    throw Error(412, "PUT");
+                case WebDavWriteCondition.IfNoneMatchStar
+                    when !IgnoreIfNoneMatch && exists:
+                    throw Error(412, "PUT");
+            }
 
-        var etag = NextETag();
-        _entries[key] = new Entry(content.ToArray(), etag, IsCollection: false);
+            etag = NextETag();
+            _entries[key] = new Entry(content.ToArray(), etag, IsCollection: false);
+        }
         AfterPut?.Invoke(key);
         return Task.FromResult(new WebDavPutResult(OmitAllETags ? null : etag));
     }
@@ -181,7 +185,7 @@ internal sealed class FakeWebDavServer : IWebDavClient
                      .Where(k => k == key || k.StartsWith(key + "/", StringComparison.Ordinal))
                      .ToList())
         {
-            _entries.Remove(victim);
+            _entries.TryRemove(victim, out _);
         }
 
         return Task.CompletedTask;
@@ -250,7 +254,7 @@ internal sealed class FakeWebDavServer : IWebDavClient
 
     private string NextETag()
     {
-        var value = $"\"etag-{++_etagCounter}\"";
+        var value = $"\"etag-{Interlocked.Increment(ref _etagCounter)}\"";
         return WeakETags ? "W/" + value : value;
     }
 

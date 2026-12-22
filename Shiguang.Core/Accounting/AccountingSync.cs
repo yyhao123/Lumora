@@ -187,7 +187,13 @@ public sealed class AccountingSyncEngine
         _service = service ?? throw new ArgumentNullException(nameof(service));
     }
 
-    public async Task<AccountingSyncResult> SyncAsync(CancellationToken cancellationToken = default)
+    public Task<AccountingSyncResult> SyncAsync(CancellationToken cancellationToken = default) =>
+        SyncAfterAsync(null, cancellationToken);
+
+    // Only the manifest GET may overlap another line. Even minting a local
+    // device id waits until the caller rechecks authorization and binding.
+    public async Task<AccountingSyncResult> SyncAfterAsync(
+        Func<Task>? beforeApply, CancellationToken cancellationToken)
     {
         if (!_service.IsUnlocked)
         {
@@ -195,12 +201,18 @@ public sealed class AccountingSyncEngine
                 "Accounting sync runs only inside an unlocked session.");
         }
 
+        var manifest = await TryReadManifestAsync(cancellationToken).ConfigureAwait(false);
+        if (beforeApply is not null)
+        {
+            await beforeApply().ConfigureAwait(false);
+            if (manifest is not null) ValidateManifest(manifest);
+        }
+
         var store = _service.Store;
         var deviceId = await _service.DeviceIdAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        // 1. Schema + fingerprint gate BEFORE any MKCOL or merge.
-        var manifest = await TryReadManifestAsync(cancellationToken).ConfigureAwait(false);
+        // Schema + fingerprint gate precedes any MKCOL or merge.
         if (manifest is null)
         {
             await EnsureCollectionsAsync(deviceId, force: false, cancellationToken)
@@ -496,7 +508,8 @@ public sealed class AccountingSyncEngine
         var publish = merge.Winners.Values
             .Concat(conflictById.Values.Select(c => c.Envelope))
             .ToList();
-        var ownBuckets = await ListOwnBucketsAsync(deviceId, cancellationToken)
+        var ownBuckets = await ListOwnBucketsAsync(deviceId,
+            devices.Any(d => d.Name == deviceId), cancellationToken)
             .ConfigureAwait(false);
         // Bucket PUTs are independent (single writer, one file
         // per bucket): collect the changed buckets first, then
@@ -557,7 +570,7 @@ public sealed class AccountingSyncEngine
                             token).ConfigureAwait(false);
                     }
                     catch (WebDavSyncException ex)
-                        when (ex.Kind == WebDavErrorKind.NotFound)
+                        when (ex.Kind == WebDavErrorKind.NotFound || ex.StatusCode == 409)
                     {
                         await ensureLock.WaitAsync(token).ConfigureAwait(false);
                         try
@@ -855,15 +868,21 @@ public sealed class AccountingSyncEngine
             // rebuild collections, then list again.
             await EnsureCollectionsAsync(deviceId, force: true, cancellationToken)
                 .ConfigureAwait(false);
-            return await ListOrEmptyAsync(
+            return await _client.ListAsync(
                 AccountingSyncLayout.DevicesDirectory, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
 
     private async Task<HashSet<string>> ListOwnBucketsAsync(
-        string deviceId, CancellationToken cancellationToken)
+        string deviceId, bool listed, CancellationToken cancellationToken)
     {
+        if (!listed)
+        {
+            await CreateDeviceDirectoryAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return [];
+        }
+
         try
         {
             var entries = await _client.ListAsync(
@@ -876,9 +895,25 @@ public sealed class AccountingSyncEngine
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
+            await CreateDeviceDirectoryAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return [];
+        }
+    }
+
+    private async Task CreateDeviceDirectoryAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        // devices/ was listed in this round. Only rebuild ancestors if the
+        // child MKCOL itself reports a missing parent.
+        try
+        {
+            await _client.CreateCollectionAsync(
+                AccountingSyncLayout.DeviceDirectory(deviceId), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound || ex.StatusCode == 409)
+        {
             await EnsureCollectionsAsync(deviceId, force: true, cancellationToken)
                 .ConfigureAwait(false);
-            return [];
         }
     }
 

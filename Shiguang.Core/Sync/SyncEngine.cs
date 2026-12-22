@@ -228,14 +228,6 @@ public sealed partial class SyncEngine
     // attempt; a fresh process/configure always re-verifies.
     private SyncLibraryMarker? _verifiedMarker;
 
-    // Wizard remote-view cache (2026-12-21 perf pass): the
-    // join flow assesses, re-assesses, then reads key material
-    // — three full shard-set downloads before the formal round
-    // re-reads for adjudication. Cache the wizard view briefly;
-    // the formal sync round never uses it.
-    private (string Key, DateTimeOffset At,
-        (SyncManifest? View, RemoteManifest? Predecessor,
-            IReadOnlyList<string> ShardDeviceIds) Result)? _wizardRemoteView;
     private long _pendingUploadedBytes;
     private int _spendsSinceWindowPersist;
 
@@ -243,7 +235,6 @@ public sealed partial class SyncEngine
     {
         _ensuredCollections.Clear();
         _verifiedMarker = null;
-        _wizardRemoteView = null;
     }
 
     public SyncEngine(
@@ -411,6 +402,7 @@ public sealed partial class SyncEngine
         SyncLibraryMarker marker, string? serverBindingFingerprint,
         CancellationToken cancellationToken)
     {
+        _verifiedMarker = null; // Rebinding starts a new verification scope.
         await _store.SetMetaAsync(SyncMetaKeys.LibraryId, marker.LibraryId, cancellationToken)
             .ConfigureAwait(false);
         await _store.SetMetaAsync(SyncMetaKeys.Mode, marker.Mode, cancellationToken)
@@ -1215,7 +1207,7 @@ public sealed partial class SyncEngine
 
         // ---- pulls (verify, then raw-apply) ----
         // Downloads run concurrently in a bounded window (the
-        // request gate still caps in-flight HTTP at 3), applies
+        // request gate still caps in-flight HTTP at 4), applies
         // stay serial in PullOrder: small objects first so
         // entries find their category/book, templates before
         // the default pointer. A serial pull made first sync on
@@ -1301,43 +1293,36 @@ public sealed partial class SyncEngine
             }
 
             var chunk = new List<(LocalSyncObject Object, SyncObjectDescriptor Descriptor)>();
-            // Uploads run in bounded parallel windows (the
-            // request gate caps in-flight HTTP); checkpoint
-            // count/interval still bound each manifest commit,
-            // checked between windows. Version files are
-            // content-addressed create-only PUTs, so concurrent
-            // uploads cannot corrupt each other — the manifest
-            // commit after the chunk remains the single
-            // publish point (2026-12-21 perf pass: first-push
-            // was one serial MKCOL+PUT round trip per entry).
-            while (index < pushDescriptors.Count
-                   && chunk.Count < _options.CheckpointObjectCount)
+            // Parallel.ForEachAsync serializes MoveNext and drains its workers
+            // before returning. Stop admitting objects at the checkpoint, then
+            // commit the admitted prefix in its original order.
+            IEnumerable<LocalSyncObject> NextUploads()
             {
-                var windowSize = Math.Min(
-                    PushUploadWindow,
-                    Math.Min(_options.CheckpointObjectCount - chunk.Count,
-                        pushDescriptors.Count - index));
-                var window = pushDescriptors.GetRange(index, windowSize);
-                index += windowSize;
-                await Parallel.ForEachAsync(
-                    window,
-                    new ParallelOptions
-                    {
-                        MaxDegreeOfParallelism = PushUploadWindow,
-                        CancellationToken = cancellationToken,
-                    },
-                    async (item, token) =>
-                    {
-                        await UploadObjectFilesAsync(
-                            item.Object, remoteBlobHashes, token)
-                            .ConfigureAwait(false);
-                    }).ConfigureAwait(false);
-                chunk.AddRange(window);
-                if (Now - chunkStart >= _options.CheckpointInterval
-                    && index < pushDescriptors.Count)
+                while (index < pushDescriptors.Count
+                    && chunk.Count < _options.CheckpointObjectCount
+                    && (chunk.Count == 0 || Now - chunkStart < _options.CheckpointInterval))
                 {
-                    break;
+                    var item = pushDescriptors[index++];
+                    chunk.Add(item);
+                    yield return item.Object;
                 }
+            }
+
+            await Parallel.ForEachAsync(NextUploads(), new ParallelOptions
+            {
+                MaxDegreeOfParallelism = PushUploadWindow,
+                CancellationToken = cancellationToken,
+            }, async (obj, token) =>
+                await UploadObjectFilesAsync(obj, remoteBlobHashes, token)
+                    .ConfigureAwait(false)).ConfigureAwait(false);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_session.IsUnlocked)
+            {
+                return new SyncResult(SyncOutcome.LockedPaused,
+                    Pushed: pushedCount, Pulled: pulled,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false));
             }
 
             foreach (var (obj, descriptor) in chunk)
@@ -1977,79 +1962,90 @@ public sealed partial class SyncEngine
         SyncObjectDescriptor Descriptor,
         byte[]? VersionBytes,
         Dictionary<string, byte[]> Blobs,
-        List<string> DownloadedBlobHashes);
+        List<string> DownloadedBlobHashes)
+    {
+        public long Size => (VersionBytes?.LongLength ?? 0) + Blobs.Values.Sum(b => b.LongLength);
+    }
 
-    /// <summary>
-    /// Bounded-concurrency pull pipeline: up to
-    /// <see cref="PullDownloadWindow"/> downloads in flight,
-    /// applies serial in the given (dependency) order, so at
-    /// most one window of payloads is held in memory. The
-    /// first failure cancels the rest of the window and stops
-    /// the round — 429 and integrity stops keep their
-    /// whole-round semantics, with at most a window of extra
-    /// requests spent instead of the whole library.
-    /// </summary>
+    // No reliable sizes before GET. Bound speculative retention separately
+    // from the four active downloads. Already started responses can exceed
+    // the byte threshold, but never wait for space to deliver the head.
+    private const long PullBufferBytes = 8 * 1024 * 1024;
+
     private async Task<int> PullObjectsAsync(
         List<SyncObjectDescriptor> ordered, CancellationToken cancellationToken)
     {
         using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var inFlight = new Queue<Task<DownloadedPull>>();
+        var active = new Dictionary<int, Task<DownloadedPull>>();
+        var ready = new Dictionary<int, DownloadedPull>();
         var next = 0;
         var pulled = 0;
-
-        void FillWindow()
+        var waiting = new List<Task<DownloadedPull>>(PullDownloadWindow);
+        long buffered = 0;
+        try
         {
-            while (next < ordered.Count && inFlight.Count < PullDownloadWindow)
+            while (pulled < ordered.Count)
             {
-                inFlight.Enqueue(DownloadPullAsync(ordered[next++], window.Token));
-            }
-        }
-
-        FillWindow();
-        while (inFlight.Count > 0)
-        {
-            DownloadedPull downloaded;
-            try
-            {
-                downloaded = await inFlight.Dequeue().ConfigureAwait(false);
-            }
-            catch
-            {
-                window.Cancel();
-                // Observe the rest of the window so no fault goes
-                // unobserved and no request outlives the round.
-                foreach (var pending in inFlight)
+                cancellationToken.ThrowIfCancellationRequested();
+                waiting.Clear();
+                var blocked = false;
+                foreach (var (index, task) in active.ToArray())
                 {
-                    try
+                    if (!task.IsCompleted)
                     {
-                        await pending.ConfigureAwait(false);
+                        waiting.Add(task);
+                        continue;
                     }
-                    catch
+                    var result = await task.ConfigureAwait(false);
+                    // Large out-of-order responses keep their original slot.
+                    // The next apply is always allowed to bypass this cap.
+                    if (index != pulled && result.Size > PullBufferBytes - buffered)
                     {
-                        // The first failure is the round's verdict.
+                        blocked = true;
+                        continue;
                     }
+                    active.Remove(index);
+                    ready.Add(index, result);
+                    buffered += result.Size;
                 }
 
-                throw;
-            }
+                while (!blocked && next < ordered.Count && active.Count < PullDownloadWindow
+                    && next - pulled < 2 * PullDownloadWindow && buffered < PullBufferBytes)
+                {
+                    var task = DownloadPullAsync(ordered[next], window.Token);
+                    active.Add(next, task);
+                    waiting.Add(task);
+                    next++;
+                }
 
-            // Serial section: blob bookkeeping is a
-            // read-modify-write on SyncMeta and applies must
-            // land in dependency order.
-            foreach (var hash in downloaded.DownloadedBlobHashes)
-            {
-                await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
-            }
+                if (!ready.Remove(pulled, out var item))
+                {
+                    // Exclude parked completions to avoid spinning. The head
+                    // is either ready above or already admitted in waiting.
+                    await Task.WhenAny(waiting).ConfigureAwait(false);
+                    continue;
+                }
 
-            await _store.ApplyRemoteObjectAsync(
-                downloaded.Descriptor, downloaded.VersionBytes,
-                downloaded.Blobs, _session, cancellationToken)
-                .ConfigureAwait(false);
-            pulled++;
-            FillWindow();
+                foreach (var hash in item.DownloadedBlobHashes)
+                {
+                    await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
+                }
+
+                await _store.ApplyRemoteObjectAsync(
+                    item.Descriptor, item.VersionBytes, item.Blobs, _session, cancellationToken)
+                    .ConfigureAwait(false);
+                buffered -= item.Size;
+                pulled++;
+            }
+            return pulled;
         }
-
-        return pulled;
+        catch
+        {
+            window.Cancel();
+            try { await Task.WhenAll(active.Values).ConfigureAwait(false); }
+            catch { /* Preserve the original transfer, bookkeeping or apply failure. */ }
+            throw;
+        }
     }
 
     private async Task<DownloadedPull> DownloadPullAsync(

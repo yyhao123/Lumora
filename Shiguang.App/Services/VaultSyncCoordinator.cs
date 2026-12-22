@@ -43,6 +43,7 @@ public sealed class VaultSyncCoordinator : IDisposable
     private string? _engineFingerprint;
     private Timer? _debounceTimer;
     private bool _disposed;
+    private readonly AsyncLocal<bool> _joining = new();
 
     public VaultSyncCoordinator(
         IVaultSyncLocalStore store,
@@ -142,9 +143,18 @@ public sealed class VaultSyncCoordinator : IDisposable
     public Task<VaultSyncResult> JoinAsync(
         string masterPassword, string? chosenMetaHash = null,
         CancellationToken cancellationToken = default) =>
-        RunAsync(
-            engine => engine.JoinAsync(masterPassword, chosenMetaHash, cancellationToken),
-            cancellationToken);
+        RunAsync(async engine =>
+        {
+            // Adoption raises StateChanged synchronously. The joining engine
+            // already runs the authenticated pull under this operation lock.
+            _joining.Value = true;
+            try
+            {
+                return await engine.JoinAsync(masterPassword, chosenMetaHash, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally { _joining.Value = false; }
+        }, cancellationToken);
 
     public Task<VaultSyncResult> DestroyLocalAndJoinAsync(
         string masterPassword, string localMasterPassword,
@@ -157,6 +167,44 @@ public sealed class VaultSyncCoordinator : IDisposable
 
     public Task<VaultSyncResult> SyncNowAsync(CancellationToken cancellationToken = default) =>
         RunAsync(engine => engine.SyncNowAsync(cancellationToken), cancellationToken);
+
+    // Borrow one request slot for the listing only. Keep the operation
+    // lock so another local round cannot publish against this snapshot.
+    internal async Task<VaultSyncServerAssessment?> RunAfterAsync(
+        Task predecessors, bool discover, Func<bool> allowed, CancellationToken token)
+    {
+        await _operationLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!allowed()) return null;
+            var enabled = await IsEnabledAsync(token).ConfigureAwait(false);
+            if (!enabled && !discover) return null;
+            var engine = await RequireEngineAsync(token).ConfigureAwait(false);
+            async Task ResumeAsync()
+            {
+                await predecessors.ConfigureAwait(false);
+                if (!allowed() || engine != await EnsureEngineAsync(token).ConfigureAwait(false)
+                    || enabled != await IsEnabledAsync(token).ConfigureAwait(false))
+                {
+                    throw new VaultSyncException(VaultSyncErrorKind.Disabled, "configuration-changed");
+                }
+            }
+
+            if (!enabled)
+            {
+                return await engine.AssessServerAfterAsync(ResumeAsync, token).ConfigureAwait(false);
+            }
+
+            if (!_session.IsUnlocked)
+            {
+                throw new VaultSyncException(VaultSyncErrorKind.Locked, "locked");
+            }
+            await RunLockedAsync(current => current.SyncAfterAsync(ResumeAsync, token), token, engine)
+                .ConfigureAwait(false);
+            return null;
+        }
+        finally { _operationLock.Release(); }
+    }
 
     public async Task ResolveConflictAsync(
         string conflictId, bool keepLoser, CancellationToken cancellationToken = default)
@@ -276,9 +324,9 @@ public sealed class VaultSyncCoordinator : IDisposable
 
     private async Task<VaultSyncResult> RunLockedAsync(
         Func<VaultSyncEngine, Task<VaultSyncResult>> operation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, VaultSyncEngine? engine = null)
     {
-        var engine = await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
+        engine ??= await RequireEngineAsync(cancellationToken).ConfigureAwait(false);
         IsSyncing = true;
         Notify();
         try
@@ -305,7 +353,7 @@ public sealed class VaultSyncCoordinator : IDisposable
     private void OnSessionStateChanged(object? sender, EventArgs e)
     {
         Notify();
-        if (_session.IsUnlocked && !_disposed)
+        if (_session.IsUnlocked && !_disposed && !_joining.Value)
         {
             // Unlock pull: the only background trigger, and only
             // while the vault key is in memory.
