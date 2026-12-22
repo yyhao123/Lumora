@@ -260,6 +260,7 @@ public sealed class AccountingSnapshot
 [JsonSerializable(typeof(List<AccountingEnvelopeDto>))]
 [JsonSerializable(typeof(AccountingBucketDto))]
 [JsonSerializable(typeof(AccountingManifestDto))]
+[JsonSerializable(typeof(AccountingMirrorDto))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

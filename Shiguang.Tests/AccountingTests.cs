@@ -902,7 +902,7 @@ public sealed class AccountingTests
     }
 
     [Fact]
-    public async Task Sync_IdleRound_AtMostThreeRequests_NoMkcolNoPut()
+    public async Task Sync_IdleRound_AtMostFourRequests_NoMkcolNoPut()
     {
         var server = new FakeWebDavServer();
         var (serviceA, _, engineA, _) = await TwoDevicesAsync(server);
@@ -916,7 +916,9 @@ public sealed class AccountingTests
         var round = server.RequestLog.Skip(before).ToList();
         Assert.Equal(0, idle.UploadedBuckets);
         Assert.Equal(0, idle.DownloadedBuckets);
-        Assert.True(round.Count <= 3, string.Join("; ", round));
+        // P2-B compatibility: manifest GET + V2 mirror listing +
+        // V1 devices listing + own directory listing.
+        Assert.True(round.Count <= 4, string.Join("; ", round));
         Assert.DoesNotContain(round, r => r.StartsWith("MKCOL"));
         Assert.DoesNotContain(round, r => r.StartsWith("PUT"));
     }
@@ -951,8 +953,9 @@ public sealed class AccountingTests
         Assert.DoesNotContain(round, r => r.StartsWith("MKCOL"));
         Assert.DoesNotContain(round, r => r.StartsWith("PUT"));
         Assert.DoesNotContain(round, r => r.Contains("bucket-"));
-        // manifest GET + devices + other-device dir + own dir.
-        Assert.True(round.Count <= 4, string.Join("; ", round));
+        // manifest GET + V2 mirror listing + devices +
+        // other-device dir + own dir.
+        Assert.True(round.Count <= 5, string.Join("; ", round));
     }
 
     [Fact]
