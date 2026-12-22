@@ -166,6 +166,16 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
     /// extension bag from the own shard only — ext is
     /// per-shard state, never merged across writers.
     /// </summary>
+    /// <summary>
+    /// The S4 merged view of an explicit shard subset — shard
+    /// retirement simulates the post-deletion view with the
+    /// retiring shard removed and compares it against the
+    /// pre-retirement view before deleting anything.
+    /// </summary>
+    internal static SyncManifest? MergeShards(
+        IReadOnlyList<RemoteManifest> shards, RemoteManifest? own) =>
+        shards.Count == 0 ? null : Merge(shards.ToList(), own).Merged;
+
     private static (SyncManifest Merged, List<SyncObjectDescriptor> Losers) Merge(
         List<RemoteManifest> shards, RemoteManifest? own)
     {
@@ -293,7 +303,8 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
         SyncManifest manifest,
         RemoteManifest? predecessor,
         string ownDeviceId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool predecessorMayBeAbsent = false)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentException.ThrowIfNullOrWhiteSpace(ownDeviceId);
@@ -353,7 +364,12 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
-            if (predecessor is not null)
+            // predecessorMayBeAbsent is the revived-after-
+            // retirement write: the predecessor file was adopted
+            // and deleted, and this write continues its chain.
+            // A file that reappeared in the meantime still fails
+            // the hash check above.
+            if (predecessor is not null && !predecessorMayBeAbsent)
             {
                 throw new WebDavSyncException(
                     WebDavErrorKind.PreconditionFailed, "PUT");

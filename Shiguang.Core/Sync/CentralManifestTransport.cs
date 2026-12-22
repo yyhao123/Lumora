@@ -1,10 +1,19 @@
 namespace Shiguang.Core.Sync;
 
 /// <summary>A manifest as read from the server: parsed form, raw file bytes, and the ETag the next conditional write must match.</summary>
-public sealed record RemoteManifest(SyncManifest Manifest, byte[] FileBytes, string? ETag)
+public sealed record RemoteManifest(
+    SyncManifest Manifest, byte[] FileBytes, string? ETag,
+    string? FileSha256Override = null)
 {
-    /// <summary>SHA-256 hex of the raw file bytes — the prevManifestHash / watermark value (S2).</summary>
-    public string FileSha256Hex => SyncKeyDerivation.Sha256Hex(FileBytes);
+    /// <summary>
+    /// SHA-256 hex of the raw file bytes — the prevManifestHash /
+    /// watermark value (S2). The override exists for exactly one
+    /// case: a revived device whose shard was retired and
+    /// deleted continues its revision chain from the retired
+    /// file's recorded hash, which it no longer holds bytes for.
+    /// </summary>
+    public string FileSha256Hex =>
+        FileSha256Override ?? SyncKeyDerivation.Sha256Hex(FileBytes);
 }
 
 /// <summary>

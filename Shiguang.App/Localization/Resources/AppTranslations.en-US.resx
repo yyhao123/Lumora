@@ -3068,7 +3068,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>{0} remote accounting records could not be read; rescanning is paused and will retry automatically at about {1}.</value>
   </data>
   <data name="Sync.Devices.OrphanHint" xml:space="preserve">
-    <value>Found {0} removable old device identities (usually left by reinstalls or factory resets). They cost extra requests on every sync; delete them below once you are sure they are no longer used.</value>
+    <value>Found {0} removable old device identities (usually left by reinstalls or factory resets). They cost extra requests on every sync; clean them up below once you are sure they are no longer used.</value>
   </data>
   <data name="Sync.NoRevoke.Note" xml:space="preserve">
     <value>Please note: after you change the diary password, devices that have already joined sync can still open this diary with the old password. If the old password has been exposed, changing it alone will not revoke that access.</value>
@@ -4535,7 +4535,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Sync devices</value>
   </data>
   <data name="Sync.Devices.Hint" xml:space="preserve">
-    <value>Reinstalls and factory resets leave old device identities on the server that every sync round re-downloads. Once a device is retired, you can manually delete its accounting and vault copies; diary shards are kept so other devices do not misread a missing shard.</value>
+    <value>Reinstalls and factory resets leave old device identities on the server that every sync round re-downloads. Once a device is retired, you can manually delete its accounting and vault copies; an old diary shard can be retire-deleted — this device adopts its entries first, then deletes it.</value>
   </data>
   <data name="Sync.Devices.Load" xml:space="preserve">
     <value>View sync devices</value>
@@ -4568,7 +4568,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>{0} files · {1}</value>
   </data>
   <data name="Sync.Devices.DiaryKept" xml:space="preserve">
-    <value>diary shard kept</value>
+    <value>this device's shard is kept</value>
   </data>
   <data name="Sync.Devices.Delete" xml:space="preserve">
     <value>Delete this device's copy</value>
@@ -4578,5 +4578,23 @@ On a computer: scan the code on screen with WeChat.</value>
   </data>
   <data name="Sync.Devices.DeleteYes" xml:space="preserve">
     <value>Delete</value>
+  </data>
+  <data name="Sync.Devices.Retire" xml:space="preserve">
+    <value>Retire-delete this device's old diary shard</value>
+  </data>
+  <data name="Sync.Devices.RetireConfirm" xml:space="preserve">
+    <value>This device first adopts the entries under that old shard (content unchanged), verifies nothing is lost, then deletes it. If that old device is still syncing, its shard will reappear and can be retired again. Upgrade your other devices to a version with this feature first, or they will pause syncing. Retire-delete?</value>
+  </data>
+  <data name="Sync.Devices.RetireYes" xml:space="preserve">
+    <value>Retire-delete</value>
+  </data>
+  <data name="Sync.Devices.Retiring" xml:space="preserve">
+    <value>Adopting and retiring the old diary shard…</value>
+  </data>
+  <data name="Sync.Devices.RetireDone" xml:space="preserve">
+    <value>Old diary shard retired and deleted.</value>
+  </data>
+  <data name="Sync.Devices.RetireFailed" xml:space="preserve">
+    <value>Retirement did not complete: {0}</value>
   </data>
 </root>

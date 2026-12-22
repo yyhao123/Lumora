@@ -810,6 +810,15 @@ public sealed partial class SyncEngine
         IReadOnlyList<SyncObjectDescriptor> shardLosers = [];
         var shardMaxSeq = 0L;
         HashSet<string> roundShardIds = new(StringComparer.Ordinal);
+        // Retired-shard union read this round (sharded only):
+        // carried forward in the own shard's ext on the next
+        // write so the record outlives the retiring device.
+        IReadOnlyList<RetiredShardEntry> retiredShards = [];
+        // Revived-after-retirement: own shard was adopted and
+        // deleted by another device; the write predecessor is
+        // the retired file's recorded revision/hash, absent on
+        // the server by design.
+        RemoteManifest? retiredOwnPredecessor = null;
         var binding = new SyncServerBinding(
             await _store.GetMetaAsync(SyncMetaKeys.ServerBindingFingerprint, cancellationToken)
                 .ConfigureAwait(false) ?? "",
@@ -818,23 +827,11 @@ public sealed partial class SyncEngine
         {
             var shardSet = await _shardedTransport.ReadAllAsync(deviceId, cancellationToken)
                 .ConfigureAwait(false);
-            var missingShards = await CheckKnownShardsAsync(
-                marker.LibraryId, shardSet, cancellationToken).ConfigureAwait(false);
-            if (missingShards.Count > 0)
-            {
-                // Stale enumeration: adjudicating, writing or
-                // GC-ing over a partial shard set can overwrite
-                // the own shard, misjudge an expired device, or
-                // delete version files a missing shard still
-                // references. Abort retryably, nothing written.
-                return new SyncResult(SyncOutcome.Deferred,
-                    PendingCount: await _store.PendingCountAsync(cancellationToken)
-                        .ConfigureAwait(false),
-                    Detail: "服务端分片列表不完整（已知分片缺失），本轮已推迟重试。");
-            }
-
-            roundShardIds = shardSet.Shards
-                .Select(s => s.Manifest.ShardDeviceId!).ToHashSet(StringComparer.Ordinal);
+            // Validate every shard BEFORE the known-shard gate:
+            // the retired-shard list that lets the gate prune a
+            // missing shard is only trusted from HMAC-verified
+            // shards. Watermarks are saved after the gate so a
+            // deferred round persists nothing, as before.
             foreach (var shard in shardSet.Shards)
             {
                 if (!SyncManifestValidator.IsConsistentWithLibrary(
@@ -860,7 +857,33 @@ public sealed partial class SyncEngine
                     throw new SyncIntegrityException(
                         $"Shard integrity check failed: {validation}.");
                 }
+            }
 
+            retiredShards = RetiredShards.Union(
+                shardSet.Shards.Select(s => s.Manifest));
+            var missingShards = await CheckKnownShardsAsync(
+                marker.LibraryId, shardSet, retiredShards, cancellationToken)
+                .ConfigureAwait(false);
+            if (missingShards.Count > 0)
+            {
+                // Stale enumeration: adjudicating, writing or
+                // GC-ing over a partial shard set can overwrite
+                // the own shard, misjudge an expired device, or
+                // delete version files a missing shard still
+                // references. Abort retryably, nothing written.
+                // A missing shard on the retired list is not
+                // missing — it was adopted and deleted on
+                // purpose, and the gate prunes it instead.
+                return new SyncResult(SyncOutcome.Deferred,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    Detail: "服务端分片列表不完整（已知分片缺失），本轮已推迟重试。");
+            }
+
+            roundShardIds = shardSet.Shards
+                .Select(s => s.Manifest.ShardDeviceId!).ToHashSet(StringComparer.Ordinal);
+            foreach (var shard in shardSet.Shards)
+            {
                 await SaveShardWatermarkAsync(
                     marker.LibraryId, shard.Manifest.ShardDeviceId!,
                     new ManifestWatermark(
@@ -869,6 +892,28 @@ public sealed partial class SyncEngine
             }
 
             remote = shardSet.OwnShard;
+            if (remote is null
+                && retiredShards.FirstOrDefault(e => e.DeviceId == deviceId)
+                    is { } ownRetirement)
+            {
+                // This device's shard was retired while it was
+                // away. Continue the revision chain from the
+                // retired file instead of restarting at 1,
+                // which every peer's watermark would reject as
+                // a rollback. (The gate above already refused
+                // to prune when the local watermark is newer
+                // than the retirement record.)
+                retiredOwnPredecessor = new RemoteManifest(
+                    new SyncManifest
+                    {
+                        LibraryId = marker.LibraryId,
+                        Mode = SyncMode.Sharded,
+                        ShardDeviceId = deviceId,
+                        KeyFingerprint = marker.KeyFingerprint,
+                        ManifestRevision = ownRetirement.Revision,
+                    },
+                    [], null, ownRetirement.FileSha256Hex);
+            }
             manifest = shardSet.Merged;
             shardLosers = shardSet.LoserCandidates;
             shardMaxSeq = shardSet.MaxPublishSeq;
@@ -1310,8 +1355,24 @@ public sealed partial class SyncEngine
                 !finalDescriptors.TryGetValue((d.ObjectType, d.ObjectId), out var final)
                 || !string.Equals(final.SemanticHash, d.SemanticHash,
                     StringComparison.Ordinal));
+        // Retired-shard list propagation: the union read from
+        // every shard is carried into the own shard's ext, so
+        // the record survives any single device (including the
+        // retiring one) disappearing. One rewrite per device
+        // after a retirement, then stable.
+        var extensionToWrite = sharded
+            ? RetiredShards.WithEntries(
+                manifest?.Extension ?? new Dictionary<string, JsonElement>(),
+                retiredShards)
+            : manifest?.Extension ?? new Dictionary<string, JsonElement>();
+        var retiredListStale = sharded
+            && !RetiredShards.Matches(
+                remote?.Manifest.Extension
+                    ?? new Dictionary<string, JsonElement>(),
+                retiredShards);
 
         var manifestChanged = keyMaterialChanged
+            || retiredListStale
             // Only rewrite when OUR predecessor still carries
             // legacy conflicts; a copy stranded in an absent
             // device's shard must not churn every device's
@@ -1332,7 +1393,7 @@ public sealed partial class SyncEngine
             // 即新建分片）, even when it only pulled.
             || (sharded && remote is null);
 
-        var predecessor = remote;
+        var predecessor = retiredOwnPredecessor ?? remote;
         var pushedCount = 0;
         var pushedDescriptors = new List<SyncObjectDescriptor>();
         var chunkStart = Now;
@@ -1394,11 +1455,13 @@ public sealed partial class SyncEngine
                 predecessor = await WriteManifestAsync(
                     marker, predecessor, deviceId, finalDescriptors.Values.ToList(),
                     allTombstones.Values.ToList(), [],
-                    resolvedToWrite, manifest?.Extension ?? new(),
+                    resolvedToWrite, extensionToWrite,
                     horizon, keyMaterial, cancellationToken,
                     ancestorSources: remoteDescriptors.Values.Concat(shardLosers).ToList(),
                     baselines: localObjects.ToDictionary(
-                        pair => pair.Key, pair => pair.Value.LastSyncedHash))
+                        pair => pair.Key, pair => pair.Value.LastSyncedHash),
+                    predecessorMayBeAbsent: retiredOwnPredecessor is not null
+                        && ReferenceEquals(predecessor, retiredOwnPredecessor))
                     .ConfigureAwait(false);
                 manifestChanged = false;
                 await _store.MarkSyncedAsync(pushedDescriptors, cancellationToken)
@@ -1425,11 +1488,13 @@ public sealed partial class SyncEngine
             predecessor = await WriteManifestAsync(
                 marker, predecessor, deviceId, finalDescriptors.Values.ToList(),
                 allTombstones.Values.ToList(), [],
-                resolvedToWrite, manifest?.Extension ?? new(),
+                resolvedToWrite, extensionToWrite,
                 horizon, keyMaterial, cancellationToken,
                 ancestorSources: remoteDescriptors.Values.Concat(shardLosers).ToList(),
                 baselines: localObjects.ToDictionary(
-                    pair => pair.Key, pair => pair.Value.LastSyncedHash))
+                    pair => pair.Key, pair => pair.Value.LastSyncedHash),
+                predecessorMayBeAbsent: retiredOwnPredecessor is not null
+                    && ReferenceEquals(predecessor, retiredOwnPredecessor))
                 .ConfigureAwait(false);
             if (pendingGeneration is { } generation)
             {
@@ -1632,7 +1697,8 @@ public sealed partial class SyncEngine
         Dictionary<string, JsonElement> extension, long horizon,
         SyncKeyMaterial? keyMaterial, CancellationToken cancellationToken,
         IReadOnlyList<SyncObjectDescriptor>? ancestorSources = null,
-        IReadOnlyDictionary<(string, string), string?>? baselines = null)
+        IReadOnlyDictionary<(string, string), string?>? baselines = null,
+        bool predecessorMayBeAbsent = false)
     {
         var sharded = marker.Mode == SyncMode.Sharded;
         // Ancestor chain stamps in BOTH tiers (central winners
@@ -1684,7 +1750,8 @@ public sealed partial class SyncEngine
         };
         var written = sharded
             ? await _shardedTransport.WriteOwnShardAsync(
-                next, predecessor, deviceId, cancellationToken).ConfigureAwait(false)
+                next, predecessor, deviceId, cancellationToken,
+                predecessorMayBeAbsent).ConfigureAwait(false)
             : await _transport.WriteAsync(next, predecessor, cancellationToken)
                 .ConfigureAwait(false);
         AddUploadedBytes(written.FileBytes.Length);
@@ -2877,15 +2944,24 @@ public sealed partial class SyncEngine
     }
 
     /// <summary>
-    /// Known-shard completeness gate (M2 review): shards are
-    /// never deleted, so the set of shard ids ever seen in
-    /// this library only grows. Returns the known ids missing
-    /// from this enumeration (stale listing); when complete,
-    /// persists the union. Callers must not adjudicate, write
+    /// Known-shard completeness gate (M2 review): the set of
+    /// shard ids ever seen in this library only grows, so a
+    /// known id missing from the enumeration means a stale
+    /// listing — except a shard on the retired list, which was
+    /// adopted by another device and deleted on purpose
+    /// (2026-12-22 shard retirement). A retired id is pruned
+    /// from the known set only when this device has not seen
+    /// a newer revision of it than the retirement record: a
+    /// device that revived and wrote past its retirement is
+    /// a live shard again, and its absence defers as before.
+    /// Returns the still-missing ids; when empty, persists
+    /// the pruned union. Callers must not adjudicate, write
     /// or GC when the result is non-empty.
     /// </summary>
     private async Task<List<string>> CheckKnownShardsAsync(
-        string libraryId, ShardSet shardSet, CancellationToken cancellationToken)
+        string libraryId, ShardSet shardSet,
+        IReadOnlyList<RetiredShardEntry> retiredShards,
+        CancellationToken cancellationToken)
     {
         var present = shardSet.Shards
             .Select(s => s.Manifest.ShardDeviceId!)
@@ -2896,18 +2972,38 @@ public sealed partial class SyncEngine
             ? new HashSet<string>(StringComparer.Ordinal)
             : raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .ToHashSet(StringComparer.Ordinal);
-        var missing = known.Where(id => !present.Contains(id)).ToList();
+        var retiredById = retiredShards.ToDictionary(
+            e => e.DeviceId, StringComparer.Ordinal);
+        var missing = new List<string>();
+        var pruned = new List<string>();
+        foreach (var id in known.Where(id => !present.Contains(id)))
+        {
+            if (retiredById.TryGetValue(id, out var entry))
+            {
+                var watermark = await LoadShardWatermarkAsync(
+                    libraryId, id, cancellationToken).ConfigureAwait(false);
+                if (watermark is null || watermark.Revision <= entry.Revision)
+                {
+                    pruned.Add(id);
+                    continue;
+                }
+            }
+
+            missing.Add(id);
+        }
+
         if (missing.Count > 0)
         {
             return missing;
         }
 
-        if (!present.IsSubsetOf(known))
+        var updated = known.Except(pruned).Union(present)
+            .ToHashSet(StringComparer.Ordinal);
+        if (!updated.SetEquals(known))
         {
-            known.UnionWith(present);
             await _store.SetMetaAsync(
                 SyncMetaKeys.KnownShards(libraryId),
-                string.Join(",", known.OrderBy(id => id, StringComparer.Ordinal)),
+                string.Join(",", updated.OrderBy(id => id, StringComparer.Ordinal)),
                 cancellationToken).ConfigureAwait(false);
         }
 

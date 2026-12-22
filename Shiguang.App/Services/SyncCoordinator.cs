@@ -647,6 +647,45 @@ public sealed class SyncCoordinator : IDisposable
         return (_engineClient, deviceId);
     }
 
+    /// <summary>
+    /// Retires one old diary shard (adopt → verify equivalence
+    /// → delete; manual confirmation lives in the sync center).
+    /// The engine runs a successful sync round first and
+    /// serializes against ordinary rounds on its round lock.
+    /// </summary>
+    public async Task<DiaryShardRetirementResult?> RetireDiaryShardAsync(
+        string targetDeviceId, CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null)
+        {
+            return null;
+        }
+
+        IsSyncing = true;
+        Notify();
+        try
+        {
+            var result = await engine.RetireDiaryShardAsync(
+                targetDeviceId, cancellationToken).ConfigureAwait(false);
+            CrashLog.Step(
+                $"diary-shard-retire: retired={result.Retired} "
+                + $"adopted={result.AdoptedDescriptors} "
+                + $"adoptedTombstones={result.AdoptedTombstones}");
+            if (result.Retired)
+            {
+                RaiseLocalDataChanged();
+            }
+
+            return result;
+        }
+        finally
+        {
+            IsSyncing = false;
+            Notify();
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
