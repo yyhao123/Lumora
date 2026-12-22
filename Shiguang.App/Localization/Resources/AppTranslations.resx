@@ -1911,6 +1911,42 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="About.Privacy.Sync" xml:space="preserve">
     <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签名、附件原文件等为明文，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
   </data>
+  <data name="About.Donate" xml:space="preserve">
+    <value>支持时光</value>
+  </data>
+  <data name="About.Donate.EntryHint" xml:space="preserve">
+    <value>免费使用 · 自愿赞赏，不解锁任何功能</value>
+  </data>
+  <data name="About.Donate.Title" xml:space="preserve">
+    <value>谢谢你愿意支持时光</value>
+  </data>
+  <data name="About.Donate.Body" xml:space="preserve">
+    <value>时光免费使用，没有广告。赞赏不会解锁任何功能，所有功能对所有人一样开放。
+
+赞赏主要用来支持时光的持续开发和维护。</value>
+  </data>
+  <data name="About.Donate.Recipient" xml:space="preserve">
+    <value>微信赞赏 · 收款人：小福（开发者本人）</value>
+  </data>
+  <data name="About.Donate.ScanHint" xml:space="preserve">
+    <value>手机上：保存图片后，打开微信扫一扫，从相册选这张图。
+电脑上：直接用微信扫屏幕上的码。</value>
+  </data>
+  <data name="About.Donate.SaveImage" xml:space="preserve">
+    <value>保存图片</value>
+  </data>
+  <data name="About.Donate.Saved" xml:space="preserve">
+    <value>已保存到 {0}</value>
+  </data>
+  <data name="About.Donate.SaveFailed" xml:space="preserve">
+    <value>保存失败，请重试</value>
+  </data>
+  <data name="About.Donate.Afdian" xml:space="preserve">
+    <value>爱发电</value>
+  </data>
+  <data name="About.Donate.AfdianHint" xml:space="preserve">
+    <value>9.9 请喝杯咖啡 · 29.9 请吃顿饭 · 99 大力支持，选 1 个月即可，不会自动扣费</value>
+  </data>
   <data name="About.UpdateCheck" xml:space="preserve">
     <value>自动检查更新</value>
   </data>

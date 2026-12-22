@@ -84,6 +84,36 @@
                          Margin="0,3,0,0" />
             </StackPanel>
 
+            <!-- Support Shiguang: amber entry under the brand block,
+                 before every other row (approved mockup 2026-12-21).
+                 Pure support, unlocks nothing; no nagging anywhere. -->
+            <Border Background="{DynamicResource SgAccentWash}"
+                    BorderBrush="{DynamicResource SgAccent}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    ClipToBounds="True">
+              <Button Classes="about-row"
+                      Command="{Binding OpenDonateCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{localize:Loc About.Donate}"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SgAccent}" />
+                    <TextBlock Text="{localize:Loc About.Donate.EntryHint}"
+                               FontSize="12"
+                               Foreground="{DynamicResource SgTextMuted}"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1"
+                             Text="›"
+                             FontSize="15"
+                             Foreground="{DynamicResource SgAccent}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </Border>
+
             <!-- Update check: switch + disclosure + quiet new-version
                  row (no popup, no auto-download). -->
             <Border Background="{DynamicResource SgControlBackground}"
@@ -356,6 +386,69 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+          </StackPanel>
+
+          <!-- ===== 支持时光（赞赏） ===== -->
+          <StackPanel Margin="20,14,20,28"
+                      Spacing="14"
+                      IsVisible="{Binding IsDonateSection}">
+            <TextBlock Text="{localize:Loc About.Donate.Title}"
+                       FontSize="18"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{localize:Loc About.Donate.Body}"
+                       Classes="about-body" />
+            <Border Background="White"
+                    CornerRadius="14"
+                    Padding="14"
+                    HorizontalAlignment="Center">
+              <Image Source="avares://Shiguang.App/Assets/wechat-zanshang.jpg"
+                     Width="240"
+                     Height="240"
+                     Stretch="Uniform" />
+            </Border>
+            <TextBlock Text="{localize:Loc About.Donate.Recipient}"
+                       FontSize="13"
+                       Foreground="{DynamicResource SgTextMuted}"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="{localize:Loc About.Donate.ScanHint}"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource SgTextMuted}"
+                       TextWrapping="Wrap"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center" />
+            <Button Content="{localize:Loc About.Donate.SaveImage}"
+                    Command="{Binding SaveWechatQrCommand}"
+                    Background="{DynamicResource SgAccent}"
+                    Foreground="White"
+                    FontWeight="SemiBold"
+                    CornerRadius="10"
+                    Padding="18,11"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" />
+            <Border Background="{DynamicResource SgControlBackground}"
+                    CornerRadius="12"
+                    ClipToBounds="True"
+                    Padding="0,2">
+              <Button Classes="about-row"
+                      Command="{Binding OpenAfdianCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{localize:Loc About.Donate.Afdian}"
+                               FontSize="14"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{localize:Loc About.Donate.AfdianHint}"
+                               FontSize="12"
+                               Foreground="{DynamicResource SgTextMuted}"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1"
+                             Text="›"
+                             FontSize="15"
+                             Foreground="{DynamicResource SgAccent}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </Border>
           </StackPanel>
 
           <!-- ===== 开源许可与致谢：列表 ===== -->

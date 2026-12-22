@@ -27,6 +27,9 @@ public static class AboutLinks
     /// </summary>
     public static string OfficialWeiboUrl => "https://weibo.com/u/7341924127";
 
+    /// <summary>Afdian page (secondary donation channel; pure support, unlocks nothing).</summary>
+    public static string AfdianUrl => "https://ifdian.net/a/shiguangapp";
+
     /// <summary>Support mailbox for the feedback dialog (provided by the user 2026-12-06).</summary>
     public const string SupportEmail = "2582182034@qq.com";
 

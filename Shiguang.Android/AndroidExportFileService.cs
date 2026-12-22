@@ -22,10 +22,65 @@ public sealed class AndroidExportFileService : IExportFileService
     public Task<string?> SaveTextFileAsync(string fileName, string content, CancellationToken cancellationToken = default)
     {
         var bytes = Encoding.UTF8.GetBytes(content);
-        return Task.FromResult(SaveViaMediaStore(fileName, bytes) ?? SaveToExternalFiles(fileName, bytes));
+        return Task.FromResult(SaveViaMediaStore(fileName, bytes, "text/markdown", "Download/ShiguangExports")
+            ?? SaveToExternalFiles(fileName, bytes));
     }
 
-    private static string? SaveViaMediaStore(string fileName, byte[] bytes)
+    /// <summary>
+    /// Images land in Pictures/Shiguang through MediaStore.Images so
+    /// the album (and WeChat's scan-from-album) can see them; the
+    /// appreciation QR is useless if only Downloads holds it.
+    /// </summary>
+    public Task<string?> SaveBinaryFileAsync(string fileName, byte[] bytes, string mimeType, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(SaveImageViaMediaStore(fileName, bytes, mimeType)
+            ?? SaveViaMediaStore(fileName, bytes, mimeType, "Download/ShiguangExports")
+            ?? SaveToExternalFiles(fileName, bytes));
+    }
+
+    private static string? SaveImageViaMediaStore(string fileName, byte[] bytes, string mimeType)
+    {
+        try
+        {
+            if (Build.VERSION.SdkInt < BuildVersionCodes.Q)
+            {
+                return null;
+            }
+
+            var context = Application.Context;
+            var values = new ContentValues();
+            values.Put("_display_name", fileName);
+            values.Put("mime_type", mimeType);
+            values.Put("relative_path", "Pictures/Shiguang");
+            var collection = MediaStore.Images.Media.ExternalContentUri;
+            if (collection is null)
+            {
+                return null;
+            }
+
+            var uri = context.ContentResolver?.Insert(collection, values);
+            if (uri is null)
+            {
+                return null;
+            }
+
+            using var stream = context.ContentResolver?.OpenOutputStream(uri, "w");
+            if (stream is null)
+            {
+                return null;
+            }
+
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush();
+            return $"Pictures/Shiguang/{fileName}";
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? SaveViaMediaStore(string fileName, byte[] bytes, string mimeType, string relativePath)
     {
         try
         {
@@ -38,8 +93,8 @@ public sealed class AndroidExportFileService : IExportFileService
             var context = Application.Context;
             var values = new ContentValues();
             values.Put("_display_name", fileName);
-            values.Put("mime_type", "text/markdown");
-            values.Put("relative_path", "Download/ShiguangExports");
+            values.Put("mime_type", mimeType);
+            values.Put("relative_path", relativePath);
             var collection = MediaStore.Files.GetContentUri("external");
             if (collection is null)
             {
@@ -60,7 +115,7 @@ public sealed class AndroidExportFileService : IExportFileService
 
             stream.Write(bytes, 0, bytes.Length);
             stream.Flush();
-            return $"Download/ShiguangExports/{fileName}";
+            return $"{relativePath}/{fileName}";
         }
         catch
         {

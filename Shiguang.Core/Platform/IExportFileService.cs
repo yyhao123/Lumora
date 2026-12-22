@@ -1,7 +1,7 @@
 namespace Shiguang.Core.Platform;
 
 /// <summary>
-/// Persists an exported text file (e.g. a single entry exported as
+/// Persists an exported file (e.g. a single entry exported as
 /// Markdown) to a user-retrievable location and returns a display path
 /// describing where it went (shown to the user in a toast). On Android the
 /// platform implementation writes into the public Download/ShiguangExports
@@ -11,4 +11,12 @@ namespace Shiguang.Core.Platform;
 public interface IExportFileService
 {
     Task<string?> SaveTextFileAsync(string fileName, string content, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Binary sibling for images (the WeChat appreciation QR the user
+    /// saves to scan from the album). Default: unsupported (null);
+    /// platform implementations override.
+    /// </summary>
+    Task<string?> SaveBinaryFileAsync(string fileName, byte[] bytes, string mimeType, CancellationToken cancellationToken = default)
+        => Task.FromResult<string?>(null);
 }
