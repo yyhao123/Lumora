@@ -62,13 +62,17 @@ public interface IWebDavRequestGate
 /// under the server's 600 for the probe and retries; the user
 /// can switch to a paid-tier budget in settings (B3) by
 /// constructing the gate with a larger budget. Concurrency is
-/// capped at 2–4 in flight (plan M12), default 3.
+/// capped at 2–4 in flight (plan M12), default 4 — the cap
+/// itself, so first-join downloads/uploads keep the gate fed
+/// instead of serialising behind a narrower window
+/// (2026-12-21 first-sync performance pass; the rolling
+/// request budget above is unchanged).
 /// </summary>
 public sealed class WebDavRequestGate : IWebDavRequestGate
 {
     public const int FreeTierBudget = 500;
     public static readonly TimeSpan DefaultWindow = TimeSpan.FromMinutes(30);
-    public const int DefaultMaxConcurrency = 3;
+    public const int DefaultMaxConcurrency = 4;
 
     private readonly int _budget;
     private readonly TimeSpan _window;

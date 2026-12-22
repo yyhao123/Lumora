@@ -41,6 +41,12 @@ public sealed class AccountingSyncCoordinator
             AccountingKvKeys.SyncEnabled, enabled ? "1" : "0", cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>This device's accounting identity, if minted; never creates one.</summary>
+    public async Task<string?> CurrentDeviceIdAsync(
+        CancellationToken cancellationToken = default) =>
+        await _service.Store.GetKvAsync(AccountingKvKeys.DeviceId, cancellationToken)
+            .ConfigureAwait(false);
+
     public async Task<bool> IsConfiguredAsync(CancellationToken cancellationToken = default)
     {
         var retrieved = await _custody.TryRetrieveAsync(cancellationToken).ConfigureAwait(false);

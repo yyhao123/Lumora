@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Services;
+using Shiguang.Core;
 using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -51,6 +52,18 @@ public sealed partial class SyncExpiredItemViewModel : ObservableObject
     /// <summary>Checked = 移入回收站 (safe default); unchecked = 重新上传.</summary>
     [ObservableProperty]
     private bool _toRecycleBin = true;
+}
+
+/// <summary>One server-side device identity row (orphan cleanup).</summary>
+public sealed partial class SyncDeviceItemViewModel : ObservableObject
+{
+    public required SyncDeviceInfo Info { get; init; }
+    public required string Title { get; init; }
+    public required string Detail { get; init; }
+    public bool CanDelete => Info.CanDelete;
+
+    [ObservableProperty]
+    private bool _confirmingDelete;
 }
 
 /// <summary>
@@ -218,6 +231,13 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public event EventHandler? JoinCompleted;
 
     public ObservableCollection<SyncExpiredItemViewModel> ExpiredItems { get; } = [];
+
+    public ObservableCollection<SyncDeviceItemViewModel> SyncDevices { get; } = [];
+
+    [ObservableProperty]
+    private bool _syncDevicesLoaded;
+
+    public bool HasSyncDevices => SyncDevices.Count > 0;
 
     /// <summary>Book exists but is locked. No-book first run is NOT locked — see HasNoBook.</summary>
     public bool IsLocked => _session.HasEncryption && !_session.IsUnlocked;
@@ -737,6 +757,95 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         await _coordinator.ForgetServerAsync().ConfigureAwait(true);
         _assessment = null;
         await RefreshStatusAsync().ConfigureAwait(true);
+    }
+
+    [RelayCommand]
+    private async Task LoadSyncDevicesAsync()
+    {
+        if (_unified is null)
+        {
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            BusyStageText = Localizer.GetString("Sync.Devices.Loading");
+            var devices = await _unified.ListSyncDevicesAsync()
+                .ConfigureAwait(true);
+            SyncDevices.Clear();
+            foreach (var device in devices)
+            {
+                SyncDevices.Add(new SyncDeviceItemViewModel
+                {
+                    Info = device,
+                    Title = DeviceTitle(device),
+                    Detail = DeviceDetail(device),
+                });
+            }
+
+            SyncDevicesLoaded = true;
+            OnPropertyChanged(nameof(HasSyncDevices));
+        }).ConfigureAwait(true);
+    }
+
+    [RelayCommand]
+    private void AskDeleteSyncDevice(SyncDeviceItemViewModel item) =>
+        item.ConfirmingDelete = true;
+
+    [RelayCommand]
+    private void CancelDeleteSyncDevice(SyncDeviceItemViewModel item) =>
+        item.ConfirmingDelete = false;
+
+    [RelayCommand]
+    private async Task ConfirmDeleteSyncDeviceAsync(SyncDeviceItemViewModel item)
+    {
+        if (_unified is null || !item.CanDelete)
+        {
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            BusyStageText = Localizer.GetString("Sync.Devices.Deleting");
+            await _unified.DeleteSyncDeviceAsync(item.Info).ConfigureAwait(true);
+            SyncDevices.Remove(item);
+            OnPropertyChanged(nameof(HasSyncDevices));
+        }).ConfigureAwait(true);
+    }
+
+    private string DeviceTitle(SyncDeviceInfo device)
+    {
+        var line = Localizer.GetString(device.Line switch
+        {
+            SyncDeviceLine.Diary => "Sync.Devices.Diary",
+            SyncDeviceLine.Accounting => "Sync.Devices.Accounting",
+            _ => "Sync.Devices.Passwords",
+        });
+        var shortId = device.DeviceId.Length > 8
+            ? device.DeviceId[..8]
+            : device.DeviceId;
+        return device.IsCurrent
+            ? Localizer.GetFormatString(
+                "Sync.Devices.CurrentTitle", line, shortId)
+            : $"{line} · {shortId}";
+    }
+
+    private string DeviceDetail(SyncDeviceInfo device)
+    {
+        var activity = device.LastActiveUtc is { } at
+            ? Localizer.GetFormatString(
+                "Sync.Devices.LastActive",
+                at.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))
+            : Localizer.GetString("Sync.Devices.UnknownActivity");
+        var size = device.TotalBytes >= 1024 * 1024
+            ? $"{device.TotalBytes / 1024.0 / 1024.0:0.0} MB"
+            : $"{Math.Max(1, device.TotalBytes / 1024)} KB";
+        var files = Localizer.GetFormatString(
+            "Sync.Devices.Files", device.FileCount, size);
+        return device.Line == SyncDeviceLine.Diary
+            ? $"{activity} · {files} · "
+              + Localizer.GetString("Sync.Devices.DiaryKept")
+            : $"{activity} · {files}";
     }
 
     [RelayCommand]

@@ -690,12 +690,15 @@ public sealed class SyncB4GateTests
             foreach (var line in File.ReadLines(file))
             {
                 // Sanctioned mentions only: the unified-disclosure
-                // line naming the vault line, and UnifiedSyncState
+                // line naming the vault line, the VaultJoinPending
+                // join-flow flag (coordination vocabulary, no vault
+                // data), and UnifiedSyncState
                 // (the single-switch state model — coordination
                 // vocabulary, no vault data or engine participation;
                 // the diary engine paths themselves stay zero).
                 if (line.Contains("Vault", StringComparison.Ordinal)
                     && !line.Contains("VaultIncluded", StringComparison.Ordinal)
+                    && !line.Contains("VaultJoinPending", StringComparison.Ordinal)
                     && !file.EndsWith("UnifiedSyncState.cs", StringComparison.Ordinal))
                 {
                     hits.Add($"{Path.GetRelativePath(root, file)}: {line.Trim()}");

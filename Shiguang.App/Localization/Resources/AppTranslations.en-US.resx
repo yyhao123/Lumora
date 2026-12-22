@@ -4516,4 +4516,52 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Mobile.Settings.IntervalShort" xml:space="preserve">
     <value>Save interval</value>
   </data>
+  <data name="Sync.Devices.Title" xml:space="preserve">
+    <value>Sync devices</value>
+  </data>
+  <data name="Sync.Devices.Hint" xml:space="preserve">
+    <value>Reinstalls and factory resets leave old device identities on the server that every sync round re-downloads. Once a device is retired, you can manually delete its accounting and vault copies; diary shards are kept so other devices do not misread a missing shard.</value>
+  </data>
+  <data name="Sync.Devices.Load" xml:space="preserve">
+    <value>View sync devices</value>
+  </data>
+  <data name="Sync.Devices.Loading" xml:space="preserve">
+    <value>Loading sync devices…</value>
+  </data>
+  <data name="Sync.Devices.Deleting" xml:space="preserve">
+    <value>Deleting…</value>
+  </data>
+  <data name="Sync.Devices.Diary" xml:space="preserve">
+    <value>Diary</value>
+  </data>
+  <data name="Sync.Devices.Accounting" xml:space="preserve">
+    <value>Accounting</value>
+  </data>
+  <data name="Sync.Devices.Passwords" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="Sync.Devices.CurrentTitle" xml:space="preserve">
+    <value>{0} · {1} (this device)</value>
+  </data>
+  <data name="Sync.Devices.LastActive" xml:space="preserve">
+    <value>Last active {0}</value>
+  </data>
+  <data name="Sync.Devices.UnknownActivity" xml:space="preserve">
+    <value>Activity unknown</value>
+  </data>
+  <data name="Sync.Devices.Files" xml:space="preserve">
+    <value>{0} files · {1}</value>
+  </data>
+  <data name="Sync.Devices.DiaryKept" xml:space="preserve">
+    <value>diary shard kept</value>
+  </data>
+  <data name="Sync.Devices.Delete" xml:space="preserve">
+    <value>Delete this device's copy</value>
+  </data>
+  <data name="Sync.Devices.DeleteConfirm" xml:space="preserve">
+    <value>This clears the device's copy on the server. If it is still in use, its next sync recreates it; data no other device has pulled yet may be lost. Delete?</value>
+  </data>
+  <data name="Sync.Devices.DeleteYes" xml:space="preserve">
+    <value>Delete</value>
+  </data>
 </root>

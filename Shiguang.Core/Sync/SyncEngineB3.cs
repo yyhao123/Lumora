@@ -555,16 +555,32 @@ public sealed partial class SyncEngine
         IReadOnlyList<string> ShardDeviceIds)> ReadRemoteViewAsync(
         SyncLibraryMarker marker, string deviceId, CancellationToken cancellationToken)
     {
+        var cacheKey = marker.LibraryId + "|" + marker.Mode + "|" + deviceId;
+        if (_wizardRemoteView is { } cached
+            && cached.Key == cacheKey
+            && Now - cached.At < TimeSpan.FromSeconds(60))
+        {
+            return cached.Result;
+        }
+
+        (SyncManifest? View, RemoteManifest? Predecessor,
+            IReadOnlyList<string> ShardDeviceIds) result;
         if (marker.Mode == SyncMode.Sharded)
         {
             var shardSet = await _shardedTransport.ReadAllAsync(
                 deviceId, cancellationToken).ConfigureAwait(false);
-            return (shardSet.Merged, shardSet.OwnShard,
+            result = (shardSet.Merged, shardSet.OwnShard,
                 shardSet.Shards.Select(s => s.Manifest.ShardDeviceId!).ToList());
         }
+        else
+        {
+            var remote = await _transport.ReadAsync(cancellationToken)
+                .ConfigureAwait(false);
+            result = (remote?.Manifest, remote, []);
+        }
 
-        var remote = await _transport.ReadAsync(cancellationToken).ConfigureAwait(false);
-        return (remote?.Manifest, remote, []);
+        _wizardRemoteView = (cacheKey, Now, result);
+        return result;
     }
 
     private static DiaryEncryptionMetaRecord? MetaRecordFrom(SyncKeyMaterial material)

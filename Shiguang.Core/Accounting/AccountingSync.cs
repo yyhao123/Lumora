@@ -235,13 +235,35 @@ public sealed class AccountingSyncEngine
         // acks still write only after the merge is durable.
         var targets = new List<(string DeviceName, string BucketName,
             string Path, string AckKey, string? ListingETag)>();
-        foreach (var device in devices.Where(d =>
-                     d.Name != deviceId
-                     && (d.IsCollection || IsDeviceDirectoryName(d.Name))))
+        // Other-device directory listings are independent
+        // PROPFINDs: run them concurrently (the shared request
+        // gate caps in-flight HTTP) instead of one round trip
+        // per device on first join (2026-12-21 perf pass).
+        // Indexed slots keep target order stable; ack checks
+        // below stay sequential local reads.
+        var otherDevices = devices.Where(d =>
+                d.Name != deviceId
+                && (d.IsCollection || IsDeviceDirectoryName(d.Name)))
+            .ToList();
+        var deviceBuckets =
+            new IReadOnlyList<WebDavResourceEntry>[otherDevices.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, otherDevices.Count),
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = cancellationToken,
+            },
+            async (index, token) =>
+            {
+                deviceBuckets[index] = await ListOrEmptyAsync(
+                    AccountingSyncLayout.DeviceDirectory(otherDevices[index].Name),
+                    token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        for (var deviceIndex = 0; deviceIndex < otherDevices.Count; deviceIndex++)
         {
-            var buckets = await ListOrEmptyAsync(
-                AccountingSyncLayout.DeviceDirectory(device.Name), cancellationToken)
-                .ConfigureAwait(false);
+            var device = otherDevices[deviceIndex];
+            var buckets = deviceBuckets[deviceIndex];
             foreach (var bucketFile in buckets.Where(b =>
                          !b.IsCollection || IsBucketFileName(b.Name)))
             {
@@ -476,7 +498,14 @@ public sealed class AccountingSyncEngine
             .ToList();
         var ownBuckets = await ListOwnBucketsAsync(deviceId, cancellationToken)
             .ConfigureAwait(false);
-        var uploaded = 0;
+        // Bucket PUTs are independent (single writer, one file
+        // per bucket): collect the changed buckets first, then
+        // upload concurrently — first join previously paid one
+        // serial round trip per bucket (2026-12-21 perf pass).
+        // Publish hashes are written back sequentially after
+        // the uploads land; a failed round simply re-uploads.
+        var uploadJobs = new List<(int Bucket, byte[] Bytes, string Hash,
+            string HashKey)>();
         foreach (var group in publish.GroupBy(e => AccountingSyncLayout.BucketOf(e.Id)))
         {
             var records = group.OrderBy(e => e.Id).ToList();
@@ -498,31 +527,68 @@ public sealed class AccountingSyncEngine
                 continue;
             }
 
-            try
-            {
-                await _client.PutAsync(
-                    AccountingSyncLayout.BucketPath(deviceId, group.Key),
-                    bytes,
-                    WebDavWriteCondition.None,
-                    "application/json",
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-            {
-                // Own directory vanished between list and put:
-                // rebuild collections and retry once.
-                await EnsureCollectionsAsync(deviceId, force: true, cancellationToken)
-                    .ConfigureAwait(false);
-                await _client.PutAsync(
-                    AccountingSyncLayout.BucketPath(deviceId, group.Key),
-                    bytes,
-                    WebDavWriteCondition.None,
-                    "application/json",
-                    cancellationToken).ConfigureAwait(false);
-            }
+            uploadJobs.Add((group.Key, bytes, hash, hashKey));
+        }
 
-            await store.SetKvAsync(hashKey, hash, cancellationToken).ConfigureAwait(false);
-            uploaded++;
+        var uploaded = 0;
+        if (uploadJobs.Count > 0)
+        {
+            // Directory rebuild on a vanished own directory is
+            // serialised and done at most once per round, even
+            // if several concurrent PUTs 404 together.
+            using var ensureLock = new SemaphoreSlim(1, 1);
+            var collectionsRebuilt = false;
+            await Parallel.ForEachAsync(
+                uploadJobs,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = 4,
+                    CancellationToken = cancellationToken,
+                },
+                async (job, token) =>
+                {
+                    try
+                    {
+                        await _client.PutAsync(
+                            AccountingSyncLayout.BucketPath(deviceId, job.Bucket),
+                            job.Bytes,
+                            WebDavWriteCondition.None,
+                            "application/json",
+                            token).ConfigureAwait(false);
+                    }
+                    catch (WebDavSyncException ex)
+                        when (ex.Kind == WebDavErrorKind.NotFound)
+                    {
+                        await ensureLock.WaitAsync(token).ConfigureAwait(false);
+                        try
+                        {
+                            if (!collectionsRebuilt)
+                            {
+                                await EnsureCollectionsAsync(
+                                    deviceId, force: true, token)
+                                    .ConfigureAwait(false);
+                                collectionsRebuilt = true;
+                            }
+                        }
+                        finally
+                        {
+                            ensureLock.Release();
+                        }
+
+                        await _client.PutAsync(
+                            AccountingSyncLayout.BucketPath(deviceId, job.Bucket),
+                            job.Bytes,
+                            WebDavWriteCondition.None,
+                            "application/json",
+                            token).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false);
+            foreach (var job in uploadJobs)
+            {
+                await store.SetKvAsync(job.HashKey, job.Hash, cancellationToken)
+                    .ConfigureAwait(false);
+                uploaded++;
+            }
         }
 
         var unresolved = conflictById.Values.Count(
