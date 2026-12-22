@@ -213,6 +213,8 @@ public sealed partial class SyncEngine
     private readonly SemaphoreSlim _roundLock = new(1, 1);
     private bool _gateRestored;
     private readonly HashSet<string> _ensuredCollections = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _ensureCollectionLock = new(1, 1);
+    private readonly SemaphoreSlim _rememberBlobLock = new(1, 1);
 
     // B4 request economy (plan S6② steady state ≈ 3+k+a):
     // collections once ensured and the library marker once
@@ -225,6 +227,15 @@ public sealed partial class SyncEngine
     // deleted collections) are re-discovered on the next
     // attempt; a fresh process/configure always re-verifies.
     private SyncLibraryMarker? _verifiedMarker;
+
+    // Wizard remote-view cache (2026-12-21 perf pass): the
+    // join flow assesses, re-assesses, then reads key material
+    // — three full shard-set downloads before the formal round
+    // re-reads for adjudication. Cache the wizard view briefly;
+    // the formal sync round never uses it.
+    private (string Key, DateTimeOffset At,
+        (SyncManifest? View, RemoteManifest? Predecessor,
+            IReadOnlyList<string> ShardDeviceIds) Result)? _wizardRemoteView;
     private long _pendingUploadedBytes;
     private int _spendsSinceWindowPersist;
 
@@ -232,6 +243,7 @@ public sealed partial class SyncEngine
     {
         _ensuredCollections.Clear();
         _verifiedMarker = null;
+        _wizardRemoteView = null;
     }
 
     public SyncEngine(
@@ -960,6 +972,36 @@ public sealed partial class SyncEngine
             QueueGcHash(loser.ObjectType, loser.ObjectId, loser.SemanticHash);
         }
 
+        // Superseded-version GC (2026-12-21 perf pass): normal
+        // edits leave every previous version file on the server
+        // forever (184 files for a handful of entries on the
+        // user's 坚果云). Last-sync-wins never restores them, so
+        // they are collectable through the same reference-
+        // checked GC as conflict losers. Transitions below queue
+        // each newly superseded hash; this one-time sweep queues
+        // the ancestor chains current descriptors already declare
+        // so the historical backlog drains too. The flag is set
+        // only after a GC pass actually ran, and pending hashes
+        // persist until every shard stops referencing them.
+        var ancestorSweepDone = await _store.GetMetaAsync(
+            "ancestorGcSweepV1", cancellationToken).ConfigureAwait(false) == "1";
+        if (!ancestorSweepDone)
+        {
+            foreach (var descriptor in remoteDescriptors.Values
+                         .Concat(shardLosers))
+            {
+                foreach (var ancestor in SyncMergeCore.AncestorHashes(descriptor))
+                {
+                    if (!string.Equals(ancestor, descriptor.SemanticHash,
+                            StringComparison.Ordinal))
+                    {
+                        QueueGcHash(
+                            descriptor.ObjectType, descriptor.ObjectId, ancestor);
+                    }
+                }
+            }
+        }
+
         // Publish-seq stamping state: observed maximum across
         // every candidate this round can see, plus locally
         // persisted stamps (retry reuses, never re-stamps).
@@ -1103,9 +1145,14 @@ public sealed partial class SyncEngine
                     break;
                 case MergeClassification.FastForwardPush:
                     pushes.Add(local);
+                    // The remote version is now an ancestor of
+                    // the pushed one: its file is collectable
+                    // once no shard references it.
+                    QueueGcHash(key.Item1, key.Item2, remoteDescriptor.SemanticHash);
                     break;
                 case MergeClassification.FastForwardPull:
                     pulls.Add(remoteDescriptor);
+                    QueueGcHash(key.Item1, key.Item2, local.SemanticHash);
                     break;
                 case MergeClassification.ConvergedBothChanged:
                     alignBaselines.Add(remoteDescriptor);
@@ -1118,6 +1165,7 @@ public sealed partial class SyncEngine
                         // remote winner: a late republication
                         // must not roll back its descendant.
                         pulls.Add(remoteDescriptor);
+                        QueueGcHash(key.Item1, key.Item2, local.SemanticHash);
                         break;
                     }
 
@@ -1140,6 +1188,7 @@ public sealed partial class SyncEngine
                     {
                         pulls.Add(remoteDescriptor);
                         finalDescriptors[key] = remoteDescriptor;
+                        QueueGcHash(key.Item1, key.Item2, local.SemanticHash);
                     }
 
                     break;
@@ -1252,13 +1301,38 @@ public sealed partial class SyncEngine
             }
 
             var chunk = new List<(LocalSyncObject Object, SyncObjectDescriptor Descriptor)>();
+            // Uploads run in bounded parallel windows (the
+            // request gate caps in-flight HTTP); checkpoint
+            // count/interval still bound each manifest commit,
+            // checked between windows. Version files are
+            // content-addressed create-only PUTs, so concurrent
+            // uploads cannot corrupt each other — the manifest
+            // commit after the chunk remains the single
+            // publish point (2026-12-21 perf pass: first-push
+            // was one serial MKCOL+PUT round trip per entry).
             while (index < pushDescriptors.Count
                    && chunk.Count < _options.CheckpointObjectCount)
             {
-                var item = pushDescriptors[index++];
-                await UploadObjectFilesAsync(item.Object, remoteBlobHashes, cancellationToken)
-                    .ConfigureAwait(false);
-                chunk.Add(item);
+                var windowSize = Math.Min(
+                    PushUploadWindow,
+                    Math.Min(_options.CheckpointObjectCount - chunk.Count,
+                        pushDescriptors.Count - index));
+                var window = pushDescriptors.GetRange(index, windowSize);
+                index += windowSize;
+                await Parallel.ForEachAsync(
+                    window,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = PushUploadWindow,
+                        CancellationToken = cancellationToken,
+                    },
+                    async (item, token) =>
+                    {
+                        await UploadObjectFilesAsync(
+                            item.Object, remoteBlobHashes, token)
+                            .ConfigureAwait(false);
+                    }).ConfigureAwait(false);
+                chunk.AddRange(window);
                 if (Now - chunkStart >= _options.CheckpointInterval
                     && index < pushDescriptors.Count)
                 {
@@ -1399,6 +1473,11 @@ public sealed partial class SyncEngine
                 roundShardIds, cancellationToken).ConfigureAwait(false);
             await SavePendingGcAsync(pendingGc, cancellationToken)
                 .ConfigureAwait(false);
+            if (!ancestorSweepDone)
+            {
+                await _store.SetMetaAsync("ancestorGcSweepV1", "1", cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         var pending = await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false);
@@ -1765,9 +1844,29 @@ public sealed partial class SyncEngine
 
     private async Task EnsureCollectionAsync(string path, CancellationToken cancellationToken)
     {
-        if (_ensuredCollections.Add(path))
+        // Serialised: parallel uploads share parent collections,
+        // and a second uploader must not PUT into a directory
+        // whose MKCOL is still in flight.
+        await _ensureCollectionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            await _client.CreateCollectionAsync(path, cancellationToken).ConfigureAwait(false);
+            if (_ensuredCollections.Add(path))
+            {
+                try
+                {
+                    await _client.CreateCollectionAsync(path, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    _ensuredCollections.Remove(path);
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _ensureCollectionLock.Release();
         }
     }
 
@@ -1781,9 +1880,17 @@ public sealed partial class SyncEngine
         // already exists.
         foreach (var hash in obj.AttachmentHashes)
         {
-            if (remoteBlobHashes.Contains(hash))
+            lock (remoteBlobHashes)
             {
-                continue; // dedup by manifest-known references
+                // Claim before uploading: parallel windows must
+                // not double-PUT a shared blob. If this upload
+                // fails the whole round aborts before the
+                // manifest commit, so a skipped waiter can never
+                // publish a reference to a missing blob.
+                if (!remoteBlobHashes.Add(hash))
+                {
+                    continue; // dedup by manifest-known references
+                }
             }
 
             var blob = await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
@@ -1808,7 +1915,6 @@ public sealed partial class SyncEngine
                 // Already present (dedup race).
             }
 
-            remoteBlobHashes.Add(hash);
             await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
         }
 
@@ -1863,6 +1969,9 @@ public sealed partial class SyncEngine
 
     /// <summary>Download window for pulls; the request gate caps HTTP below this.</summary>
     private const int PullDownloadWindow = 4;
+
+    /// <summary>Upload window for pushes; the request gate caps HTTP below this.</summary>
+    private const int PushUploadWindow = 4;
 
     private sealed record DownloadedPull(
         SyncObjectDescriptor Descriptor,
@@ -2188,12 +2297,22 @@ public sealed partial class SyncEngine
 
     private async Task RememberBlobAsync(string hash, CancellationToken cancellationToken)
     {
-        var known = await RemoteReferencedBlobHashesAsync([], cancellationToken)
-            .ConfigureAwait(false);
-        if (known.Add(hash))
+        // Read-modify-write on SyncMeta: serialise so parallel
+        // uploads cannot drop each other's hashes.
+        await _rememberBlobLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            await _store.SetMetaAsync("knownAttachmentBlobs",
-                string.Join(",", known), cancellationToken).ConfigureAwait(false);
+            var known = await RemoteReferencedBlobHashesAsync([], cancellationToken)
+                .ConfigureAwait(false);
+            if (known.Add(hash))
+            {
+                await _store.SetMetaAsync("knownAttachmentBlobs",
+                    string.Join(",", known), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _rememberBlobLock.Release();
         }
     }
 
@@ -2314,6 +2433,7 @@ public sealed partial class SyncEngine
                     continue;
                 }
 
+                var remaining = 0;
                 foreach (var child in children)
                 {
                     var hash = child.Name.EndsWith(".json", StringComparison.Ordinal)
@@ -2321,12 +2441,30 @@ public sealed partial class SyncEngine
                         : child.Name;
                     if (referencedHashes.Contains(hash))
                     {
+                        remaining++;
                         continue;
                     }
 
                     await _client.DeleteAsync($"{directory}/{child.Name}", cancellationToken)
                         .ConfigureAwait(false);
                     deleted++;
+                }
+
+                if (remaining == 0)
+                {
+                    // The empty per-entry directory itself goes
+                    // too — deleted entries otherwise leave one
+                    // folder each on the server forever.
+                    try
+                    {
+                        await _client.DeleteAsync(directory, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (WebDavSyncException ex) when (
+                        ex.Kind == WebDavErrorKind.NotFound)
+                    {
+                        // Already gone.
+                    }
                 }
             }
 
@@ -2635,7 +2773,8 @@ public sealed partial class SyncEngine
     // first transfer spend most of its time in database opens.
     // The monthly figure is an estimate for the status page;
     // a crash loses at most one checkpoint of accounting.
-    private void AddUploadedBytes(long bytes) => _pendingUploadedBytes += bytes;
+    private void AddUploadedBytes(long bytes) =>
+        Interlocked.Add(ref _pendingUploadedBytes, bytes);
 
     private async Task FlushUploadedBytesAsync(CancellationToken cancellationToken)
     {

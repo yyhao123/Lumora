@@ -407,6 +407,9 @@ public sealed class VaultSyncEngineTests
         await b.Engine.JoinAsync(MasterPassword);
 
         // Corrupt a's shard payload bytes on the server.
+        // SeedFile (new ETag) models tampering via PUT: an
+        // ETag-preserving change is indistinguishable from
+        // "unchanged" and steady rounds skip it by design.
         var shardPath = server.RequestLog
             .Where(l => l.StartsWith("PUT ", StringComparison.Ordinal))
             .Select(l => l[4..])
@@ -415,7 +418,7 @@ public sealed class VaultSyncEngineTests
         var shard = JsonSerializer.Deserialize(
             raw, VaultSyncJsonContext.Default.VaultShardDto)!;
         shard.Payload[^1] ^= 0xFF;
-        server.Corrupt(shardPath, JsonSerializer.SerializeToUtf8Bytes(
+        server.SeedFile(shardPath, JsonSerializer.SerializeToUtf8Bytes(
             shard, VaultSyncJsonContext.Default.VaultShardDto));
 
         b.EditEntry(id, "pw-local");
@@ -444,7 +447,7 @@ public sealed class VaultSyncEngineTests
         var shard = JsonSerializer.Deserialize(
             server.ReadRaw(shardPath)!, VaultSyncJsonContext.Default.VaultShardDto)!;
         shard.Generation += 10;
-        server.Corrupt(shardPath, JsonSerializer.SerializeToUtf8Bytes(
+        server.SeedFile(shardPath, JsonSerializer.SerializeToUtf8Bytes(
             shard, VaultSyncJsonContext.Default.VaultShardDto));
 
         var ex = await Assert.ThrowsAsync<VaultSyncException>(
@@ -475,7 +478,7 @@ public sealed class VaultSyncEngineTests
         Assert.Equal("pw-2", b.ReadPassword(id));
 
         // Server restored from an old backup: a's shard goes backwards.
-        server.Corrupt(shardPath, oldBytes);
+        server.SeedFile(shardPath, oldBytes);
         var ex = await Assert.ThrowsAsync<VaultSyncException>(
             () => b.Engine.SyncNowAsync());
         Assert.Equal(VaultSyncErrorKind.Rollback, ex.Kind);

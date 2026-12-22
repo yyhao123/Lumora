@@ -100,8 +100,8 @@ public static class WebDavProbeStage
 /// stale-If-Match PUT must 412 with bytes unchanged (status code
 /// alone is not proof — a server can 412 and still have written,
 /// or 200 and silently overwritten), current-If-Match PUT must
-/// succeed with a changed ETag, If-None-Match:* on the existing
-/// file recorded as a capability bit, PROPFIND Depth 1, DELETE
+/// succeed with a changed ETag, PROPFIND Depth 1 (skipped when
+/// enumeration was already measured fetching the ETag), DELETE
 /// file and probe collection. Cleanup runs in a finally, best
 /// effort, whatever failed. Every request goes through the
 /// transport's request gate, so probe traffic counts against
@@ -131,11 +131,86 @@ public static class WebDavCapabilityProbe
     // exactly what the central tier needs to know.
     private static readonly byte[] PayloadA = Encoding.UTF8.GetBytes("shiguang-probe-a");
     private static readonly byte[] PayloadB = Encoding.UTF8.GetBytes("shiguang-probe-b");
-    private static readonly byte[] PayloadC = Encoding.UTF8.GetBytes("shiguang-probe-c");
 
     // A syntactically valid strong ETag that cannot equal the
     // scratch file's real one.
     private const string StaleETag = "\"shiguang-probe-stale-etag\"";
+
+    /// <summary>
+    /// Light validation for joining an EXISTING library
+    /// (2026-12-21 first-sync perf pass): the tier is already
+    /// recorded in <c>library.json</c>, so re-measuring
+    /// conditional writes with a 13-request scratch probe only
+    /// burns the request budget. One GET of the marker proves
+    /// the credentials authenticate and the path is right; the
+    /// capability bits are derived from the recorded mode
+    /// (central ⇒ If-Match was enforced at initialization,
+    /// sharded ⇒ enumeration worked), everything else stays
+    /// unmeasured (null). Returns null when no marker exists
+    /// (fresh server — run the full probe) or the marker is
+    /// unreadable; authentication/certificate/network failures
+    /// propagate as <see cref="WebDavSyncException"/> so the
+    /// wizard reports them instead of probing a dead endpoint.
+    /// Write capability is proven by the join round itself,
+    /// which surfaces its own error if the account is read-only.
+    /// </summary>
+    public static async Task<WebDavProbeResult?> TryExistingLibraryAsync(
+        IWebDavClient client,
+        string serverBindingFingerprint,
+        TimeProvider? timeProvider = null,
+        Action<string>? diagnosticSink = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(serverBindingFingerprint);
+        var clock = timeProvider ?? TimeProvider.System;
+        WebDavGetResult markerBytes;
+        try
+        {
+            markerBytes = await client.GetAsync(
+                SyncLayout.LibraryMarkerPath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+        {
+            diagnosticSink?.Invoke(
+                "webdav-probe: existing-library result=absent full-probe=1");
+            return null;
+        }
+
+        SyncLibraryMarker marker;
+        try
+        {
+            marker = SyncManifestCodec.DeserializeLibraryMarker(markerBytes.Content);
+        }
+        catch (Exception ex) when (ex is SyncManifestFormatException
+                                   or System.Text.Json.JsonException)
+        {
+            diagnosticSink?.Invoke(
+                "webdav-probe: existing-library result=unreadable full-probe=1");
+            return null;
+        }
+
+        if (marker.Mode is not (SyncMode.Central or SyncMode.Sharded)
+            || string.IsNullOrWhiteSpace(marker.LibraryId))
+        {
+            diagnosticSink?.Invoke(
+                "webdav-probe: existing-library result=invalid full-probe=1");
+            return null;
+        }
+
+        diagnosticSink?.Invoke(
+            $"webdav-probe: existing-library result=ok mode={marker.Mode}");
+        return new WebDavProbeResult(
+            serverBindingFingerprint,
+            IfMatchEnforced: marker.Mode == SyncMode.Central,
+            IfNoneMatchEnforced: null,
+            PropFindDepth1Works: marker.Mode == SyncMode.Sharded ? true : null,
+            DeleteWorks: false,
+            StrongETags: null,
+            FailureStage: null,
+            CheckedAtUtc: clock.GetUtcNow());
+    }
 
     public static async Task<WebDavProbeResult> RunAsync(
         IWebDavClient client,
@@ -418,60 +493,38 @@ public static class WebDavCapabilityProbe
                 }
             }
 
-            // Capability bit only (S6①): If-None-Match:* on an
-            // existing file. Failure here never forces sharded.
-            try
+            // If-None-Match is no longer measured (2026-12-21
+            // perf pass): the bit never decided the tier
+            // (S6① — immutable version files are safe under a
+            // plain PUT), and measuring it cost three serial
+            // requests per configure. It stays unmeasured
+            // (null), never a fabricated verdict.
+
+            // Enumeration may already have been measured while
+            // fetching the ETag via PROPFIND (坚果云 path);
+            // listing again would spend a request to re-prove
+            // the same bit (2026-12-21 perf pass).
+            if (propFindWorks is null)
             {
-                var before = await client.GetAsync(probeFile, cancellationToken)
-                    .ConfigureAwait(false);
-                var rejected = false;
                 try
                 {
-                    await client.PutAsync(
-                        probeFile, PayloadC, WebDavWriteCondition.CreateOnly,
-                        "text/plain", cancellationToken).ConfigureAwait(false);
+                    var children = await client.ListAsync(probeDirectory, cancellationToken)
+                        .ConfigureAwait(false);
+                    propFindWorks = children.Any(
+                        child => string.Equals(child.Name, "probe.txt", StringComparison.Ordinal));
+                    if (propFindWorks == false)
+                    {
+                        failureStage ??= WebDavProbeStage.PropFind;
+                    }
                 }
-                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.PreconditionFailed)
+                catch (WebDavSyncException ex)
                 {
-                    rejected = true;
-                }
-
-                var after = await client.GetAsync(probeFile, cancellationToken)
-                    .ConfigureAwait(false);
-                ifNoneMatchEnforced = rejected
-                    && after.Content.AsSpan().SequenceEqual(before.Content);
-            }
-            catch (WebDavSyncException ex)
-            {
-                // Attempted and failed: measured false.
-                LogFailure(WebDavProbeStage.IfNoneMatchStar, ex);
-                errorSink?.Invoke(new WebDavProbeFailure(
-                    WebDavProbeStage.IfNoneMatchStar, ex.Kind, ex.StatusCode));
-                ifNoneMatchEnforced = false;
-            }
-
-            Log($"stage={WebDavProbeStage.IfNoneMatchStar} "
-                + $"result={(ifNoneMatchEnforced == true ? "ok" : "failed")} "
-                + $"ifNoneMatchEnforced={ifNoneMatchEnforced}");
-
-            try
-            {
-                var children = await client.ListAsync(probeDirectory, cancellationToken)
-                    .ConfigureAwait(false);
-                propFindWorks = children.Any(
-                    child => string.Equals(child.Name, "probe.txt", StringComparison.Ordinal));
-                if (propFindWorks == false)
-                {
+                    LogFailure(WebDavProbeStage.PropFind, ex);
+                    errorSink?.Invoke(new WebDavProbeFailure(
+                        WebDavProbeStage.PropFind, ex.Kind, ex.StatusCode));
+                    propFindWorks = false;
                     failureStage ??= WebDavProbeStage.PropFind;
                 }
-            }
-            catch (WebDavSyncException ex)
-            {
-                LogFailure(WebDavProbeStage.PropFind, ex);
-                errorSink?.Invoke(new WebDavProbeFailure(
-                    WebDavProbeStage.PropFind, ex.Kind, ex.StatusCode));
-                propFindWorks = false;
-                failureStage ??= WebDavProbeStage.PropFind;
             }
 
             Log($"stage={WebDavProbeStage.PropFind} "

@@ -294,7 +294,26 @@ public sealed class SyncCoordinator : IDisposable
 
         var client = _clientFactory(credentials, allowInsecureHttp);
         WebDavErrorKind? probeError = null;
-        var probe = await WebDavCapabilityProbe.RunAsync(
+        // Joining an existing library: one marker GET replaces
+        // the full scratch probe (the tier is already recorded
+        // in library.json) — first-join request budget matters
+        // on 坚果云 (2026-12-21 perf pass). A fresh server
+        // (no marker) still runs the full probe.
+        WebDavProbeResult? probe;
+        try
+        {
+            probe = await WebDavCapabilityProbe.TryExistingLibraryAsync(
+                client, assessment.ServerBindingFingerprint,
+                diagnosticSink: CrashLog.Step,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (WebDavSyncException ex)
+        {
+            DisposeClient(client);
+            return new SyncConfigureResult(false, null, null, ex.Kind, null);
+        }
+
+        probe ??= await WebDavCapabilityProbe.RunAsync(
             client, assessment.ServerBindingFingerprint,
             errorSink: failure => probeError = failure.Kind,
             // Per-step probe trail (stage/outcome/status only,
@@ -560,6 +579,25 @@ public sealed class SyncCoordinator : IDisposable
         IReadOnlyList<(string ObjectType, string ObjectId)> objects,
         CancellationToken cancellationToken = default) =>
         _store.DescribeObjectsAsync(objects, cancellationToken);
+
+    /// <summary>
+    /// Client + diary device id for sync-center device
+    /// inventory (housekeeping across lines lives in the
+    /// unified coordinator, not the diary sync paths).
+    /// </summary>
+    public async Task<(IWebDavClient Client, string DeviceId)?>
+        InventoryAccessAsync(CancellationToken cancellationToken = default)
+    {
+        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+        if (engine is null || _engineClient is null)
+        {
+            return null;
+        }
+
+        var deviceId = await _store.EnsureDeviceIdAsync(
+            _noBackupDirectory, cancellationToken).ConfigureAwait(false);
+        return (_engineClient, deviceId);
+    }
 
     public void Dispose()
     {

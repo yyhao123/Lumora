@@ -365,6 +365,50 @@
             </StackPanel>
           </WrapPanel>
 
+          <!-- Server device identities: manual orphan cleanup.
+               Diary shards are listed but never deletable. -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsConfigured}">
+            <TextBlock Classes="sync-group"
+                       Text="{localize:Loc Sync.Devices.Title}" />
+            <TextBlock Classes="sync-note"
+                       Text="{localize:Loc Sync.Devices.Hint}" />
+            <Button Classes="sync-secondary"
+                    Content="{localize:Loc Sync.Devices.Load}"
+                    Command="{Binding LoadSyncDevicesCommand}"
+                    IsEnabled="{Binding !IsBusy}" />
+            <ItemsControl ItemsSource="{Binding SyncDevices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SyncDeviceItemViewModel">
+                  <Border Classes="sync-card" Margin="0,0,0,8">
+                    <StackPanel Spacing="5">
+                      <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                                 Text="{Binding Title}" />
+                      <TextBlock Classes="sync-note" Text="{Binding Detail}" />
+                      <Button Classes="sync-ghost"
+                              Content="{localize:Loc Sync.Devices.Delete}"
+                              Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).AskDeleteSyncDeviceCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding CanDelete}" />
+                      <StackPanel Spacing="6"
+                                  IsVisible="{Binding ConfirmingDelete}">
+                        <TextBlock Classes="sync-note"
+                                   Text="{localize:Loc Sync.Devices.DeleteConfirm}" />
+                        <Button Classes="sync-danger"
+                                Content="{localize:Loc Sync.Devices.DeleteYes}"
+                                Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).ConfirmDeleteSyncDeviceCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Classes="sync-ghost"
+                                Content="{localize:Loc Sync.Common.Cancel}"
+                                Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).CancelDeleteSyncDeviceCommand}"
+                                CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
         </StackPanel>
 
         <!-- ============ 04 Configure + probe ============ -->

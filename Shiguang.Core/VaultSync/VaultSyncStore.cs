@@ -36,6 +36,26 @@ public static class VaultSyncKeys
 
     /// <summary>Per-device rollback high-water: <c>highWater:&lt;deviceId&gt;</c> = "generation:sha256hex".</summary>
     public static string HighWater(string deviceId) => "highWater:" + deviceId;
+
+    /// <summary>
+    /// Per-device shard summary last merged successfully:
+    /// <c>shardCache:&lt;deviceId&gt;</c> (JSON
+    /// VaultShardCacheDto). A steady-state round whose listing
+    /// ETag matches the cached one skips re-downloading that
+    /// shard (contents already merged locally) and synthesizes
+    /// its meta candidate/ack from the cache; the own shard is
+    /// never skipped. Written only in the same atomic apply as
+    /// the merge, so a crashed round re-downloads instead of
+    /// stranding records.
+    /// </summary>
+    public static string ShardCache(string deviceId) => "shardCache:" + deviceId;
+
+    /// <summary>
+    /// Collection tree created once ("1"): publish rounds skip
+    /// the four MKCOLs. A PUT 404 (server wipe) clears the
+    /// assumption, rebuilds, and retries once.
+    /// </summary>
+    public const string CollectionsReady = "collectionsReady";
 }
 
 /// <summary>Everything the engine loads from local storage in one read.</summary>

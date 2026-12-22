@@ -1,4 +1,5 @@
 using Shiguang.App.Diagnostics;
+using Shiguang.Core;
 using Shiguang.Core.Sync;
 using Shiguang.Core.VaultSync;
 
@@ -255,6 +256,49 @@ public sealed class UnifiedSyncCoordinator
             }
         }
 
+        Notify();
+    }
+
+    /// <summary>
+    /// Device identities on the server across all three lines
+    /// (sync-center orphan cleanup; manual only, never automatic).
+    /// </summary>
+    public async Task<IReadOnlyList<SyncDeviceInfo>> ListSyncDevicesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var accountingId = await _accounting.CurrentDeviceIdAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var vaultState = await _vault.LoadStateAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var access = await _diary.InventoryAccessAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return access is null
+            ? []
+            : await SyncDeviceInventory.ListAsync(
+                access.Value.Client, access.Value.DeviceId, accountingId,
+                vaultState.Get(VaultSyncKeys.DeviceId), cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    /// <summary>Deletes one user-confirmed orphan accounting/vault identity.</summary>
+    public async Task DeleteSyncDeviceAsync(
+        SyncDeviceInfo device, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        var currentId = device.Line switch
+        {
+            SyncDeviceLine.Accounting => await _accounting
+                .CurrentDeviceIdAsync(cancellationToken).ConfigureAwait(false),
+            SyncDeviceLine.Vault => (await _vault.LoadStateAsync(cancellationToken)
+                .ConfigureAwait(false)).Get(VaultSyncKeys.DeviceId),
+            _ => null,
+        };
+        var access = await _diary.InventoryAccessAsync(cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Sync is not configured.");
+        await SyncDeviceInventory.DeleteAsync(
+            access.Client, device.Line, device.DeviceId, currentId,
+            cancellationToken).ConfigureAwait(false);
         Notify();
     }
 

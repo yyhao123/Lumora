@@ -34,6 +34,19 @@ public sealed class VaultSyncEngine
     private readonly IVaultSession _session;
     private readonly SemaphoreSlim _roundLock = new(1, 1);
 
+    /// <summary>
+    /// One shard for the merge: either freshly downloaded, or
+    /// synthesized from the local shard cache when the listing
+    /// ETag is unchanged (<see cref="FromCache"/> — header,
+    /// meta candidate and ack only; entries/conflicts are
+    /// already merged locally and must not be re-fed).
+    /// </summary>
+    private sealed record DownloadedShard(
+        VaultShardDto Shard, string RawHash, string? ETag,
+        bool FromCache = false,
+        IReadOnlyDictionary<string, long>? CachedAck = null,
+        long CachedLogicalClock = 0);
+
     public VaultSyncEngine(
         IWebDavClient client,
         IVaultSyncLocalStore store,
@@ -54,7 +67,20 @@ public sealed class VaultSyncEngine
     /// check), on the create page (join availability), and by join.
     /// </summary>
     public async Task<VaultSyncServerAssessment> AssessServerAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await AssessServerCoreAsync(cancellationToken).ConfigureAwait(false)).Assessment;
+
+    /// <summary>
+    /// Assessment plus the shards it downloaded, so join/enable
+    /// can validate and merge the SAME bytes instead of
+    /// downloading every shard three times (assess → dry-run →
+    /// formal round; 2026-12-21 first-sync perf pass). Reusing
+    /// the validated bytes is also the safer order: what was
+    /// dry-run checked is exactly what gets applied.
+    /// </summary>
+    private async Task<(VaultSyncServerAssessment Assessment,
+        List<DownloadedShard> Shards)> AssessServerCoreAsync(
+        CancellationToken cancellationToken)
     {
         var shards = await DownloadShardHeadersAsync(cancellationToken).ConfigureAwait(false);
         var fingerprints = shards.Select(s => s.Shard.VaultFingerprint)
@@ -65,8 +91,9 @@ public sealed class VaultSyncEngine
             .GroupBy(s => VaultSyncCrypto.ComputeMetaHash(s.Shard.Meta), StringComparer.Ordinal)
             .Select(g => g.First().Shard.Meta)
             .ToList();
-        return new VaultSyncServerAssessment(
-            shards.Count > 0, fingerprints, maxMetaGeneration, shards.Count, candidates);
+        return (new VaultSyncServerAssessment(
+            shards.Count > 0, fingerprints, maxMetaGeneration, shards.Count, candidates),
+            shards);
     }
 
     // ---- enable / disable ----
@@ -90,7 +117,8 @@ public sealed class VaultSyncEngine
             {
                 VerifyMasterPassword(meta, masterPassword, vaultKey);
                 var fingerprint = VaultSyncCrypto.ComputeFingerprint(vaultKey);
-                var assessment = await AssessServerAsync(cancellationToken).ConfigureAwait(false);
+                var (assessment, prefetchedShards) = await AssessServerCoreAsync(
+                    cancellationToken).ConfigureAwait(false);
                 if (assessment.Fingerprints.Any(f => f != fingerprint))
                 {
                     throw new VaultSyncException(
@@ -124,7 +152,8 @@ public sealed class VaultSyncEngine
                 }
 
                 await _store.SetKvAsync(kv, cancellationToken).ConfigureAwait(false);
-                return await SyncRoundLockedAsync(cancellationToken).ConfigureAwait(false);
+                return await SyncRoundLockedAsync(prefetchedShards, cancellationToken)
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -220,7 +249,8 @@ public sealed class VaultSyncEngine
             }
 
             // Validate the server side BEFORE destroying anything.
-            var (metaDto, vaultKey, metaGeneration) = await UnwrapServerMetaAsync(
+            var (metaDto, vaultKey, metaGeneration, prefetchedShards) =
+                await UnwrapServerMetaAsync(
                 masterPassword, chosenMetaHash, cancellationToken).ConfigureAwait(false);
             try
             {
@@ -229,7 +259,7 @@ public sealed class VaultSyncEngine
                     .ConfigureAwait(false);
                 _session.ResetAfterDestroy();
                 return await AdoptAndSyncLockedAsync(
-                    metaDto, vaultKey, metaGeneration, cancellationToken)
+                    metaDto, vaultKey, metaGeneration, prefetchedShards, cancellationToken)
                     .ConfigureAwait(false);
             }
             finally
@@ -246,12 +276,14 @@ public sealed class VaultSyncEngine
     private async Task<VaultSyncResult> JoinLockedAsync(
         string masterPassword, string? chosenMetaHash, CancellationToken cancellationToken)
     {
-        var (metaDto, vaultKey, metaGeneration) = await UnwrapServerMetaAsync(
+        var (metaDto, vaultKey, metaGeneration, prefetchedShards) =
+            await UnwrapServerMetaAsync(
             masterPassword, chosenMetaHash, cancellationToken).ConfigureAwait(false);
         try
         {
             return await AdoptAndSyncLockedAsync(
-                metaDto, vaultKey, metaGeneration, cancellationToken).ConfigureAwait(false);
+                metaDto, vaultKey, metaGeneration, prefetchedShards, cancellationToken)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -259,11 +291,13 @@ public sealed class VaultSyncEngine
         }
     }
 
-    private async Task<(VaultMetaDto Meta, byte[] VaultKey, long MetaGeneration)>
+    private async Task<(VaultMetaDto Meta, byte[] VaultKey, long MetaGeneration,
+        List<DownloadedShard> Shards)>
         UnwrapServerMetaAsync(
             string masterPassword, string? chosenMetaHash, CancellationToken cancellationToken)
     {
-        var assessment = await AssessServerAsync(cancellationToken).ConfigureAwait(false);
+        var (assessment, shards) = await AssessServerCoreAsync(cancellationToken)
+            .ConfigureAwait(false);
         if (!assessment.HasServerVault)
         {
             throw new VaultSyncException(VaultSyncErrorKind.NoServerVault, "no-shards");
@@ -335,14 +369,15 @@ public sealed class VaultSyncEngine
         var (chosenMeta, chosenKey) = successes[0];
         try
         {
-            // M4 dry-run: download + authenticate + semantically
-            // validate EVERY shard payload before the caller wipes
-            // the local vault or creates a new one. A corrupt
-            // server copy must surface here, while local data is
-            // still intact — not after destruction.
-            await DryRunValidateServerPayloadsAsync(
-                chosenKey, assessment.Fingerprints[0], cancellationToken)
-                .ConfigureAwait(false);
+            // M4 dry-run: authenticate + semantically validate
+            // EVERY shard payload before the caller wipes the
+            // local vault or creates a new one. A corrupt server
+            // copy must surface here, while local data is still
+            // intact — not after destruction. The bytes checked
+            // are the assessment's own download, handed to the
+            // formal round afterwards (no re-download).
+            DryRunValidateServerPayloads(
+                shards, chosenKey, assessment.Fingerprints[0]);
         }
         catch
         {
@@ -350,26 +385,25 @@ public sealed class VaultSyncEngine
             throw;
         }
 
-        return (chosenMeta, chosenKey, assessment.MaxMetaGeneration);
+        return (chosenMeta, chosenKey, assessment.MaxMetaGeneration, shards);
     }
 
-    private async Task DryRunValidateServerPayloadsAsync(
-        byte[] vaultKey, string fingerprint, CancellationToken cancellationToken)
+    private static void DryRunValidateServerPayloads(
+        List<DownloadedShard> shards, byte[] vaultKey, string fingerprint)
     {
         var snapshotKey = VaultSyncCrypto.DeriveSnapshotKey(vaultKey);
         var entryHashKey = VaultSyncCrypto.DeriveEntryHashKey(vaultKey);
         try
         {
-            var shards = await DownloadShardHeadersAsync(cancellationToken)
-                .ConfigureAwait(false);
             if (shards.Count == 0)
             {
                 throw new VaultSyncException(
                     VaultSyncErrorKind.NoServerVault, "shards-vanished");
             }
 
-            foreach (var (shard, _) in shards)
+            foreach (var downloaded in shards)
             {
+                var shard = downloaded.Shard;
                 if (shard.VaultFingerprint != fingerprint)
                 {
                     throw new VaultSyncException(
@@ -397,6 +431,7 @@ public sealed class VaultSyncEngine
 
     private async Task<VaultSyncResult> AdoptAndSyncLockedAsync(
         VaultMetaDto metaDto, byte[] vaultKey, long metaGeneration,
+        List<DownloadedShard> prefetchedShards,
         CancellationToken cancellationToken)
     {
         var metaRecord = metaDto.ToRecord();
@@ -415,7 +450,8 @@ public sealed class VaultSyncEngine
             cancellationToken).ConfigureAwait(false);
         await _session.AdoptJoinedVaultAsync(
             metaRecord, vaultKey.ToArray(), cancellationToken).ConfigureAwait(false);
-        return await SyncRoundLockedAsync(cancellationToken).ConfigureAwait(false);
+        return await SyncRoundLockedAsync(prefetchedShards, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     // ---- sync round ----
@@ -451,11 +487,21 @@ public sealed class VaultSyncEngine
     // local edits are never lost to a sync round.
     private const int MaxRoundAttempts = 3;
 
-    private async Task<VaultSyncResult> SyncRoundLockedAsync(CancellationToken cancellationToken)
+    private async Task<VaultSyncResult> SyncRoundLockedAsync(
+        CancellationToken cancellationToken) =>
+        await SyncRoundLockedAsync(null, cancellationToken).ConfigureAwait(false);
+
+    private async Task<VaultSyncResult> SyncRoundLockedAsync(
+        List<DownloadedShard>? prefetchedShards,
+        CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var result = await SyncRoundAttemptAsync(cancellationToken)
+            // Prefetched (join/enable) shards serve the first
+            // attempt only; a local-changed retry re-downloads
+            // so it merges the server's current truth.
+            var result = await SyncRoundAttemptAsync(
+                attempt == 1 ? prefetchedShards : null, cancellationToken)
                 .ConfigureAwait(false);
             if (result is not null)
             {
@@ -473,6 +519,7 @@ public sealed class VaultSyncEngine
 
     /// <summary>One round attempt; null means local state moved mid-round — retry.</summary>
     private async Task<VaultSyncResult?> SyncRoundAttemptAsync(
+        List<DownloadedShard>? prefetchedShards,
         CancellationToken cancellationToken)
     {
         var (meta, vaultKey) = await RequireUnlockedMetaAsync(cancellationToken)
@@ -496,8 +543,13 @@ public sealed class VaultSyncEngine
 
             // 2. Download + authenticate every shard. Any failure
             //    aborts before local state changes (fail-closed).
-            var shards = await DownloadShardHeadersAsync(cancellationToken)
-                .ConfigureAwait(false);
+            //    Join/enable hand over their already-validated
+            //    download; steady rounds skip other devices'
+            //    shards whose listing ETag matches the last
+            //    merged one (own shard always downloaded).
+            var shards = prefetchedShards
+                ?? await DownloadShardHeadersAsync(
+                    state, deviceId, cancellationToken).ConfigureAwait(false);
             var remoteVersions = new List<VaultEntryVersionDto>();
             var remoteConflicts = new List<VaultConflictDto>();
             var ackVectors = new List<IReadOnlyDictionary<string, long>>();
@@ -505,8 +557,10 @@ public sealed class VaultSyncEngine
             long ownServerGeneration = 0;
             var metaCandidates = new List<(long Generation, VaultMetaDto Meta)>();
 
-            foreach (var (shard, rawHash) in shards)
+            foreach (var downloaded in shards)
             {
+                var shard = downloaded.Shard;
+                var rawHash = downloaded.RawHash;
                 if (shard.VaultFingerprint != fingerprint)
                 {
                     throw new VaultSyncException(
@@ -519,6 +573,27 @@ public sealed class VaultSyncEngine
                 {
                     throw new VaultSyncException(
                         VaultSyncErrorKind.KdfOutOfBounds, boundsError);
+                }
+
+                if (downloaded.FromCache)
+                {
+                    // ETag-unchanged other shard: contents were
+                    // authenticated and merged in an earlier
+                    // round. Feed only the meta candidate and
+                    // ack vector — omitting the candidate would
+                    // let DecideMeta's no-candidates branch
+                    // silently clear a pending meta conflict.
+                    metaCandidates.Add((shard.MetaGeneration, shard.Meta));
+                    var cachedAck = new Dictionary<string, long>(
+                        downloaded.CachedAck ?? new Dictionary<string, long>(),
+                        StringComparer.Ordinal)
+                    {
+                        [shard.DeviceId] = shard.Generation,
+                    };
+                    ackVectors.Add(cachedAck);
+                    logicalClock = Math.Max(
+                        logicalClock, downloaded.CachedLogicalClock);
+                    continue;
                 }
 
                 // Authenticate first, then the rollback high-water:
@@ -549,6 +624,30 @@ public sealed class VaultSyncEngine
                 CheckHighWater(state, shard, rawHash);
                 highWaterWrites[VaultSyncKeys.HighWater(shard.DeviceId)] =
                     $"{shard.Generation}:{rawHash}";
+                if (downloaded.ETag is not null
+                    && !downloaded.ETag.StartsWith("W/", StringComparison.Ordinal))
+                {
+                    // Recorded in the same atomic apply as the
+                    // merge below: next round may skip this shard
+                    // while its (strong) ETag is unchanged. Weak
+                    // ETags only promise semantic equivalence, so
+                    // they never authorise a skip.
+                    highWaterWrites[VaultSyncKeys.ShardCache(shard.DeviceId)] =
+                        JsonSerializer.Serialize(
+                            new VaultShardCacheDto
+                            {
+                                ETag = downloaded.ETag,
+                                VaultFingerprint = shard.VaultFingerprint,
+                                Generation = shard.Generation,
+                                RawHash = rawHash,
+                                MetaGeneration = shard.MetaGeneration,
+                                Meta = shard.Meta,
+                                Ack = new Dictionary<string, long>(
+                                    payload.Ack, StringComparer.Ordinal),
+                                LogicalClock = payload.LogicalClock,
+                            },
+                            VaultSyncJsonContext.Default.VaultShardCacheDto);
+                }
                 remoteVersions.AddRange(payload.Entries);
                 remoteConflicts.AddRange(payload.Conflicts);
                 var ack = new Dictionary<string, long>(payload.Ack, StringComparer.Ordinal)
@@ -1222,7 +1321,23 @@ public sealed class VaultSyncEngine
         return a.AsSpan().SequenceEqual(b);
     }
 
-    private async Task<List<(VaultShardDto Shard, string RawHash)>> DownloadShardHeadersAsync(
+    private Task<List<DownloadedShard>> DownloadShardHeadersAsync(
+        CancellationToken cancellationToken) =>
+        DownloadShardHeadersAsync(null, null, cancellationToken);
+
+    /// <summary>
+    /// Lists the shards directory and downloads shard files
+    /// concurrently (the shared request gate caps in-flight
+    /// HTTP). When <paramref name="state"/> carries a merged
+    /// ETag for another device and the listing still shows it,
+    /// that shard is skipped — its contents are already merged
+    /// locally, and the ETag was recorded in the same atomic
+    /// apply as that merge. The own shard is never skipped:
+    /// its generation/rollback checks must see current truth.
+    /// Assessment/join pass no state and download everything.
+    /// </summary>
+    private async Task<List<DownloadedShard>> DownloadShardHeadersAsync(
+        VaultSyncLocalState? state, string? ownDeviceId,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<WebDavResourceEntry> listing;
@@ -1240,59 +1355,132 @@ public sealed class VaultSyncEngine
             throw Transport(ex);
         }
 
-        var shards = new List<(VaultShardDto, string)>();
-        foreach (var entry in listing.Where(e => !e.IsCollection
-                     && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+        var allEntries = listing.Where(e => !e.IsCollection
+                && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var entries = new List<WebDavResourceEntry>();
+        var cached = new List<DownloadedShard>();
+        foreach (var entry in allEntries)
         {
-            byte[] bytes;
-            try
+            var deviceId = entry.Name[..^".json".Length];
+            var cache = state is not null
+                && entry.ETag is not null
+                && !entry.ETag.StartsWith("W/", StringComparison.Ordinal)
+                && deviceId != ownDeviceId
+                ? TryParseShardCache(state.Get(VaultSyncKeys.ShardCache(deviceId)))
+                : null;
+            if (cache is not null && cache.ETag == entry.ETag)
             {
-                var result = await _client.GetAsync(
-                    $"{VaultSyncLayout.ShardsDirectory}/{entry.Name}", cancellationToken)
-                    .ConfigureAwait(false);
-                bytes = result.Content;
+                cached.Add(new DownloadedShard(
+                    new VaultShardDto
+                    {
+                        Format = VaultSyncFormat.ShardV1,
+                        VaultFingerprint = cache.VaultFingerprint,
+                        DeviceId = deviceId,
+                        Generation = cache.Generation,
+                        MetaGeneration = cache.MetaGeneration,
+                        Meta = cache.Meta,
+                    },
+                    cache.RawHash, cache.ETag,
+                    FromCache: true, CachedAck: cache.Ack,
+                    CachedLogicalClock: cache.LogicalClock));
             }
-            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+            else
             {
-                continue; // vanished between list and get; next round sees truth
+                entries.Add(entry);
             }
-            catch (WebDavSyncException ex)
+        }
+        var slots = new DownloadedShard?[entries.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, entries.Count),
+            new ParallelOptions
             {
-                throw Transport(ex);
-            }
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = cancellationToken,
+            },
+            async (index, token) =>
+            {
+                var entry = entries[index];
+                byte[] bytes;
+                string? getETag;
+                try
+                {
+                    var result = await _client.GetAsync(
+                        $"{VaultSyncLayout.ShardsDirectory}/{entry.Name}", token)
+                        .ConfigureAwait(false);
+                    bytes = result.Content;
+                    getETag = result.ETag;
+                }
+                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+                {
+                    return; // vanished between list and get; next round sees truth
+                }
+                catch (WebDavSyncException ex)
+                {
+                    throw Transport(ex);
+                }
 
-            if (bytes.Length > MaxShardBytes)
-            {
-                throw new VaultSyncException(VaultSyncErrorKind.Tampered, "shard-too-large");
-            }
+                if (bytes.Length > MaxShardBytes)
+                {
+                    throw new VaultSyncException(
+                        VaultSyncErrorKind.Tampered, "shard-too-large");
+                }
 
-            VaultShardDto? shard;
-            try
-            {
-                shard = JsonSerializer.Deserialize(
-                    bytes, VaultSyncJsonContext.Default.VaultShardDto);
-            }
-            catch (JsonException ex)
-            {
-                throw new VaultSyncException(
-                    VaultSyncErrorKind.Tampered, "shard-unparseable", ex);
-            }
+                VaultShardDto? shard;
+                try
+                {
+                    shard = JsonSerializer.Deserialize(
+                        bytes, VaultSyncJsonContext.Default.VaultShardDto);
+                }
+                catch (JsonException ex)
+                {
+                    throw new VaultSyncException(
+                        VaultSyncErrorKind.Tampered, "shard-unparseable", ex);
+                }
 
-            if (shard is null
-                || shard.Format != VaultSyncFormat.ShardV1
-                || string.IsNullOrWhiteSpace(shard.VaultFingerprint)
-                || shard.Generation < 1
-                || shard.MetaGeneration < 1
-                || entry.Name != shard.DeviceId + ".json")
-            {
-                throw new VaultSyncException(
-                    VaultSyncErrorKind.Tampered, "shard-header-invalid");
-            }
+                if (shard is null
+                    || shard.Format != VaultSyncFormat.ShardV1
+                    || string.IsNullOrWhiteSpace(shard.VaultFingerprint)
+                    || shard.Generation < 1
+                    || shard.MetaGeneration < 1
+                    || entry.Name != shard.DeviceId + ".json")
+                {
+                    throw new VaultSyncException(
+                        VaultSyncErrorKind.Tampered, "shard-header-invalid");
+                }
 
-            shards.Add((shard, SyncKeyDerivation.Sha256Hex(bytes)));
+                // 坚果云 GET carries no ETag; the PROPFIND
+                // getetag is the skip token (same channel the
+                // diary/accounting syncs already rely on).
+                slots[index] = new DownloadedShard(
+                    shard, SyncKeyDerivation.Sha256Hex(bytes),
+                    getETag ?? entry.ETag);
+            }).ConfigureAwait(false);
+        return cached.Concat(slots.Where(slot => slot is not null)
+            .Select(slot => slot!)).ToList();
+    }
+
+    private static VaultShardCacheDto? TryParseShardCache(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+        {
+            return null;
         }
 
-        return shards;
+        try
+        {
+            var cache = JsonSerializer.Deserialize(
+                json, VaultSyncJsonContext.Default.VaultShardCacheDto);
+            return cache is { Generation: >= 1, MetaGeneration: >= 1 }
+                && !string.IsNullOrEmpty(cache.ETag)
+                && !string.IsNullOrEmpty(cache.VaultFingerprint)
+                ? cache
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null; // corrupt cache only costs a re-download
+        }
     }
 
     private static void CheckHighWater(
@@ -1506,8 +1694,25 @@ public sealed class VaultSyncEngine
         return SyncKeyDerivation.Sha256Hex(writer.ToArray());
     }
 
-    private async Task EnsureCollectionsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Creates the collection tree once, remembered in kv so
+    /// publish rounds spend zero MKCOLs (2026-12-21 perf
+    /// pass). <paramref name="force"/> rebuilds after a PUT
+    /// 404 proved the tree is gone (server wipe).
+    /// </summary>
+    private async Task EnsureCollectionsAsync(
+        CancellationToken cancellationToken, bool force = false)
     {
+        if (!force)
+        {
+            var state = await _store.LoadAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (state.Get(VaultSyncKeys.CollectionsReady) == "1")
+            {
+                return;
+            }
+        }
+
         try
         {
             await _client.CreateCollectionAsync(SyncLayout.Root, cancellationToken)
@@ -1523,6 +1728,13 @@ public sealed class VaultSyncEngine
         {
             throw Transport(ex);
         }
+
+        await _store.SetKvAsync(
+            new Dictionary<string, string?>
+            {
+                [VaultSyncKeys.CollectionsReady] = "1",
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task PutShardAsync(
@@ -1533,9 +1745,22 @@ public sealed class VaultSyncEngine
         {
             // Own shard, single writer: unconditional write is the
             // sharded-tier contract (坚果云 ignores preconditions).
-            await _client.PutAsync(
-                path, shardBytes, WebDavWriteCondition.None,
-                "application/json", cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _client.PutAsync(
+                    path, shardBytes, WebDavWriteCondition.None,
+                    "application/json", cancellationToken).ConfigureAwait(false);
+            }
+            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+            {
+                // Collection tree vanished server-side while the
+                // kv marker said ready: rebuild and retry once.
+                await EnsureCollectionsAsync(cancellationToken, force: true)
+                    .ConfigureAwait(false);
+                await _client.PutAsync(
+                    path, shardBytes, WebDavWriteCondition.None,
+                    "application/json", cancellationToken).ConfigureAwait(false);
+            }
 
             // Read-back verification: a server that silently drops
             // or mangles the write must surface now, not as a

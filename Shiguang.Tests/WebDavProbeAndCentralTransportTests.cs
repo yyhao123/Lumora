@@ -21,7 +21,11 @@ public sealed class WebDavProbeAndCentralTransportTests
         var result = await WebDavCapabilityProbe.RunAsync(server, Binding);
 
         Assert.True(result.IfMatchEnforced);
-        Assert.True(result.IfNoneMatchEnforced);
+        // If-None-Match is no longer measured (perf pass): the
+        // bit never decided the tier and cost 3 serial requests.
+        Assert.Null(result.IfNoneMatchEnforced);
+        Assert.True(server.RequestCount <= 11,
+            $"probe spent {server.RequestCount} requests");
         Assert.True(result.PropFindDepth1Works);
         Assert.True(result.DeleteWorks);
         Assert.True(result.StrongETags);
@@ -61,7 +65,7 @@ public sealed class WebDavProbeAndCentralTransportTests
         var result = await WebDavCapabilityProbe.RunAsync(server, Binding);
 
         Assert.True(result.IfMatchEnforced);
-        Assert.False(result.IfNoneMatchEnforced);
+        Assert.Null(result.IfNoneMatchEnforced);
         Assert.True(result.SupportsCentralMode);
         Assert.Equal(SyncMode.Central, result.DeterminedMode);
     }

@@ -4516,4 +4516,52 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Mobile.Settings.IntervalShort" xml:space="preserve">
     <value>保存间隔</value>
   </data>
+  <data name="Sync.Devices.Title" xml:space="preserve">
+    <value>同步设备</value>
+  </data>
+  <data name="Sync.Devices.Hint" xml:space="preserve">
+    <value>重装或恢复出厂会在服务器上留下旧设备身份，每轮同步都要多下载。确认某台设备不再使用后，可以手动删除它的记账和保险库副本；日记分片为防其他设备误判会保留。</value>
+  </data>
+  <data name="Sync.Devices.Load" xml:space="preserve">
+    <value>查看同步设备</value>
+  </data>
+  <data name="Sync.Devices.Loading" xml:space="preserve">
+    <value>正在读取同步设备…</value>
+  </data>
+  <data name="Sync.Devices.Deleting" xml:space="preserve">
+    <value>正在删除…</value>
+  </data>
+  <data name="Sync.Devices.Diary" xml:space="preserve">
+    <value>日记</value>
+  </data>
+  <data name="Sync.Devices.Accounting" xml:space="preserve">
+    <value>记账</value>
+  </data>
+  <data name="Sync.Devices.Passwords" xml:space="preserve">
+    <value>保险库</value>
+  </data>
+  <data name="Sync.Devices.CurrentTitle" xml:space="preserve">
+    <value>{0} · {1}（本机）</value>
+  </data>
+  <data name="Sync.Devices.LastActive" xml:space="preserve">
+    <value>最近活动 {0}</value>
+  </data>
+  <data name="Sync.Devices.UnknownActivity" xml:space="preserve">
+    <value>活动时间未知</value>
+  </data>
+  <data name="Sync.Devices.Files" xml:space="preserve">
+    <value>{0} 个文件 · {1}</value>
+  </data>
+  <data name="Sync.Devices.DiaryKept" xml:space="preserve">
+    <value>日记分片保留</value>
+  </data>
+  <data name="Sync.Devices.Delete" xml:space="preserve">
+    <value>删除这台设备的副本</value>
+  </data>
+  <data name="Sync.Devices.DeleteConfirm" xml:space="preserve">
+    <value>删除后，这台设备在服务器上的副本会被清掉。如果它还在使用，下次同步会重新生成；还没被其他设备拉取的数据可能丢失。确定删除？</value>
+  </data>
+  <data name="Sync.Devices.DeleteYes" xml:space="preserve">
+    <value>确定删除</value>
+  </data>
 </root>

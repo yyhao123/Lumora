@@ -56,6 +56,11 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
     private readonly IWebDavClient _client =
         client ?? throw new ArgumentNullException(nameof(client));
 
+    // Collections ensured once per transport instance instead
+    // of two MKCOLs per shard write (2026-12-21 perf pass);
+    // a PUT 404 clears the flag, rebuilds, and retries once.
+    private bool _collectionsEnsured;
+
     /// <summary>
     /// Enumerates and merges all shards. A missing
     /// <c>manifests/</c> directory is an empty library (marker
@@ -79,44 +84,59 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
             return new ShardSet([], null, null, []);
         }
 
-        var shards = new List<RemoteManifest>();
-        foreach (var child in children
-                     .Where(c => !c.IsCollection
-                                 && c.Name.EndsWith(".json", StringComparison.Ordinal))
-                     .OrderBy(c => c.Name, StringComparer.Ordinal))
-        {
-            var result = await _client.GetAsync(
-                $"{SyncLayout.ShardsDirectory}/{child.Name}", cancellationToken)
-                .ConfigureAwait(false);
-            SyncManifest manifest;
-            try
+        // Shard GETs are independent: fetch concurrently (the
+        // request gate caps in-flight HTTP), indexed slots keep
+        // the deterministic name order the merge expects.
+        var shardEntries = children
+            .Where(c => !c.IsCollection
+                        && c.Name.EndsWith(".json", StringComparison.Ordinal))
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
+            .ToList();
+        var slots = new RemoteManifest?[shardEntries.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, shardEntries.Count),
+            new ParallelOptions
             {
-                manifest = SyncManifestCodec.Deserialize(result.Content);
-            }
-            catch (SyncManifestFormatException ex)
+                MaxDegreeOfParallelism = 4,
+                CancellationToken = cancellationToken,
+            },
+            async (index, token) =>
             {
-                // M2 contract: malformed remote data stops sync
-                // as an integrity outcome, never a crash — a
-                // stray .json under manifests/ or a torn read
-                // lands here.
-                throw new SyncIntegrityException(
-                    $"Shard {child.Name} is malformed: {ex.Message}");
-            }
-            // The file name is the shard's identity: a shard
-            // whose embedded shardDeviceId disagrees was written
-            // by someone writing another device's file (or a
-            // corrupt copy) — never merge it.
-            var fileDeviceId = child.Name[..^".json".Length];
-            if (!string.Equals(manifest.ShardDeviceId, fileDeviceId,
-                    StringComparison.Ordinal))
-            {
-                throw new SyncIntegrityException(
-                    $"Shard {child.Name} carries shardDeviceId " +
-                    $"'{manifest.ShardDeviceId ?? "(null)"}'; refusing to merge.");
-            }
+                var child = shardEntries[index];
+                var result = await _client.GetAsync(
+                    $"{SyncLayout.ShardsDirectory}/{child.Name}", token)
+                    .ConfigureAwait(false);
+                SyncManifest manifest;
+                try
+                {
+                    manifest = SyncManifestCodec.Deserialize(result.Content);
+                }
+                catch (SyncManifestFormatException ex)
+                {
+                    // M2 contract: malformed remote data stops sync
+                    // as an integrity outcome, never a crash — a
+                    // stray .json under manifests/ or a torn read
+                    // lands here.
+                    throw new SyncIntegrityException(
+                        $"Shard {child.Name} is malformed: {ex.Message}");
+                }
+                // The file name is the shard's identity: a shard
+                // whose embedded shardDeviceId disagrees was written
+                // by someone writing another device's file (or a
+                // corrupt copy) — never merge it.
+                var fileDeviceId = child.Name[..^".json".Length];
+                if (!string.Equals(manifest.ShardDeviceId, fileDeviceId,
+                        StringComparison.Ordinal))
+                {
+                    throw new SyncIntegrityException(
+                        $"Shard {child.Name} carries shardDeviceId " +
+                        $"'{manifest.ShardDeviceId ?? "(null)"}'; refusing to merge.");
+                }
 
-            shards.Add(new RemoteManifest(manifest, result.Content, result.ETag));
-        }
+                slots[index] = new RemoteManifest(
+                    manifest, result.Content, result.ETag ?? child.ETag);
+            }).ConfigureAwait(false);
+        var shards = slots.Select(slot => slot!).ToList();
 
         var own = shards.FirstOrDefault(s =>
             string.Equals(s.Manifest.ShardDeviceId, ownDeviceId, StringComparison.Ordinal));
@@ -307,10 +327,7 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                 nameof(manifest));
         }
 
-        await _client.CreateCollectionAsync(SyncLayout.Root, cancellationToken)
-            .ConfigureAwait(false);
-        await _client.CreateCollectionAsync(SyncLayout.ShardsDirectory, cancellationToken)
-            .ConfigureAwait(false);
+        await EnsureCollectionsAsync(cancellationToken).ConfigureAwait(false);
 
         var path = SyncLayout.ShardPath(ownDeviceId);
 
@@ -348,9 +365,22 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
         // the server ignores preconditions); single-writer plus
         // read-back verification is the guard. The named opt-out
         // keeps this grep-able next to the probe scratch writes.
-        await _client.PutAsync(
-            path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            await _client.PutAsync(
+                path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+        {
+            // Collections vanished server-side while this
+            // instance believed them ensured: rebuild, retry once.
+            _collectionsEnsured = false;
+            await EnsureCollectionsAsync(cancellationToken).ConfigureAwait(false);
+            await _client.PutAsync(
+                path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         WebDavGetResult readBackRaw;
         try
@@ -377,5 +407,19 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
             SyncManifestCodec.Deserialize(readBackRaw.Content),
             readBackRaw.Content,
             readBackRaw.ETag);
+    }
+
+    private async Task EnsureCollectionsAsync(CancellationToken cancellationToken)
+    {
+        if (_collectionsEnsured)
+        {
+            return;
+        }
+
+        await _client.CreateCollectionAsync(SyncLayout.Root, cancellationToken)
+            .ConfigureAwait(false);
+        await _client.CreateCollectionAsync(SyncLayout.ShardsDirectory, cancellationToken)
+            .ConfigureAwait(false);
+        _collectionsEnsured = true;
     }
 }

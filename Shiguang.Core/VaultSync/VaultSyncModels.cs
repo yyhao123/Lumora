@@ -195,6 +195,28 @@ public sealed class VaultShardDto
 }
 
 /// <summary>
+/// Local-only summary of another device's shard as last merged
+/// successfully, persisted in kv in the same atomic apply as
+/// that merge. Lets a steady-state round skip re-downloading a
+/// shard whose listing ETag is unchanged while still feeding
+/// the merge its meta candidate and ack vector — dropping
+/// those would silently clear a pending meta conflict
+/// (DecideMeta's no-candidates branch). The meta is plaintext
+/// header material, same custody class as PendingMetaJson.
+/// </summary>
+public sealed class VaultShardCacheDto
+{
+    public string ETag { get; set; } = string.Empty;
+    public string VaultFingerprint { get; set; } = string.Empty;
+    public long Generation { get; set; }
+    public string RawHash { get; set; } = string.Empty;
+    public long MetaGeneration { get; set; }
+    public VaultMetaDto Meta { get; set; } = new();
+    public Dictionary<string, long> Ack { get; set; } = new(StringComparer.Ordinal);
+    public long LogicalClock { get; set; }
+}
+
+/// <summary>
 /// Source-generated JSON for the vault-sync domain — own DTOs must
 /// never go through reflection-based serialization (trimming /
 /// IL2026 rule, same as diary sync).
@@ -208,6 +230,7 @@ public sealed class VaultShardDto
 [JsonSerializable(typeof(List<VaultEntryVersionDto>))]
 [JsonSerializable(typeof(List<VaultConflictDto>))]
 [JsonSerializable(typeof(Dictionary<string, long>))]
+[JsonSerializable(typeof(VaultShardCacheDto))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
