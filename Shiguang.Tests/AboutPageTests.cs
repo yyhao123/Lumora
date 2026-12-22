@@ -369,9 +369,11 @@ public sealed class AboutContentTests
         // The app assembly's informational version is stamped from the
         // <Version> in Directory.Build.props — the About page's desktop
         // source. If someone reintroduces a per-project version, this
-        // stops matching and the drift is caught here.
+        // stops matching and the drift is caught here. The formal
+        // release line is four-segment from V1.0.0.0 (2026-12-21);
+        // bump this expectation with <Version> at each release.
         var service = new AssemblyAppVersionService(typeof(AboutViewModel).Assembly);
 
-        Assert.Equal("1.0.0", service.DisplayVersion);
+        Assert.Equal("1.0.0.0", service.DisplayVersion);
     }
 }

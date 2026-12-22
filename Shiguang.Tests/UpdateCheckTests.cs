@@ -79,6 +79,23 @@ public sealed class UpdateCheckTests
     }
 
     [Fact]
+    public async Task FourSegmentVersion_ReportedAsIs_AndNewerFourSegmentSurfaces()
+    {
+        // Formal line is four-segment everywhere (user decision
+        // 2026-12-21): current reports 1.0.0.0 verbatim and a
+        // 1.0.0.1 release counts as newer.
+        var settings = new FakeSettings();
+        var handler = new StubHandler(_ => Json(
+            """{"version":"1.0.0.1","downloadUrl":"/api/releases/8/download"}"""));
+        var service = Create(settings, handler, current: "1.0.0.0");
+
+        var update = await service.CheckAsync();
+        Assert.NotNull(update);
+        Assert.Equal("1.0.0.1", update.Version);
+        Assert.Contains("app=shiguang&platform=android&current=1.0.0.0", handler.Urls[0]);
+    }
+
+    [Fact]
     public async Task Disabled_MakesZeroRequests()
     {
         var settings = new FakeSettings();
@@ -151,6 +168,10 @@ public sealed class UpdateCheckTests
             UpdateCheckService.ParseLatest(json, "1.0.82")?.Notes);
 
     [Theory]
+    [InlineData("1.0.0.1", "1.0.0.0", true)]
+    [InlineData("1.0.0.0", "1.0.0.0", false)]
+    [InlineData("1.0.0.0", "1.0.0.1", false)]
+    [InlineData("1.0.1.0", "1.0.0.9", true)]
     [InlineData("1.0.83", "1.0.82", true)]
     [InlineData("1.1.0", "1.0.99", true)]
     [InlineData("1.0.82", "1.0.82", false)]

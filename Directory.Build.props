@@ -2,11 +2,28 @@
   <!-- Single version source for the whole solution (About plan §2):
        the About page reads the version at runtime — Android from the
        package's versionName, desktop from the assembly informational
-       version — and both trace back to this one property. Android's
-       ApplicationDisplayVersion binds to $(Version) in
-       Shiguang.Android.csproj; every other project's informational
-       version defaults to $(Version) automatically. Bump HERE only. -->
+       version — and both trace back to this one property.
+
+       Release version rule (user decision 2026-12-21, formal line
+       starts at V1.0.0.0):
+       - <Version> is four-segment (e.g. 1.0.0.0) and is used
+         as-is everywhere (user decision 2026-12-21: four segments
+         across the whole stack): desktop About via the
+         informational version, Android versionName bound directly
+         in Shiguang.Android.csproj, update-check reporting, and
+         the official site / admin backend release records — never
+         hand-edit any of them.
+       - <AndroidVersionCode> is the Android versionCode, restarting
+         at 1 on the formal line; bump by exactly 1 per release.
+       - A release bumps ONLY these two values in this file, in the
+         same commit/PR as the release. The pre-release acceptance
+         packages (1.0.x / code 90 and below, debug-signed) are not
+         part of this line.
+       - Release APKs are signed with the formal release keystore
+         (alias "shiguang"), which lives OUTSIDE the repo and is
+         never committed; see docs/release-signing.md. -->
   <PropertyGroup>
-    <Version>1.0.0</Version>
+    <Version>1.0.0.0</Version>
+    <AndroidVersionCode>1</AndroidVersionCode>
   </PropertyGroup>
 </Project>

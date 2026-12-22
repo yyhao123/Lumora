@@ -405,7 +405,7 @@ internal sealed class StubExportFileService : IExportFileService
 
 internal sealed class StubAppVersionService : IAppVersionService
 {
-    public string DisplayVersion => "1.0.0";
+    public string DisplayVersion => "1.0.0.0";
 }
 
 internal sealed class StubExternalLinkService : IExternalLinkService

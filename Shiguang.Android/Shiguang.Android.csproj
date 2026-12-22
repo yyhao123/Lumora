@@ -5,9 +5,16 @@
     <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ApplicationId>com.shiguang.app</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <!-- Bound to the single version source in Directory.Build.props:
-         the About page reads this back through the package info. -->
+    <!-- versionCode and versionName both derive from the single
+         version source in Directory.Build.props (release rule there):
+         versionCode is $(AndroidVersionCode); versionName is the
+         four-segment $(Version) as-is (user decision 2026-12-21:
+         four segments everywhere — About page, update-check
+         reporting, official site and admin backend alike). The
+         About page and the update check read versionName back
+         through the package info. Never hand-edit either value
+         here. -->
+    <ApplicationVersion>$(AndroidVersionCode)</ApplicationVersion>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>

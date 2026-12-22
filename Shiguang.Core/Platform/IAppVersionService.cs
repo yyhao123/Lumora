@@ -10,6 +10,6 @@ namespace Shiguang.Core.Platform;
 /// </summary>
 public interface IAppVersionService
 {
-    /// <summary>Version as the user should see it, e.g. "1.0.0" (no "v" prefix; formatting is the view's job).</summary>
+    /// <summary>Version as the user should see it, four-segment, e.g. "1.0.0.0" (no "v" prefix; formatting is the view's job).</summary>
     string DisplayVersion { get; }
 }

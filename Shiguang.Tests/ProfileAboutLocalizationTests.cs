@@ -101,7 +101,7 @@ public sealed class ProfileAboutLocalizationTests : IDisposable
 
     private sealed class FakeVersion : IAppVersionService
     {
-        public string DisplayVersion => "1.0.0";
+        public string DisplayVersion => "1.0.0.0";
     }
 
     private sealed class FakeLinks : IExternalLinkService
