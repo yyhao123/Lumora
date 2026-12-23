@@ -332,6 +332,14 @@ public partial class App : Application
                 return options;
             });
             CrashLog.Step("data-package: startup prepare done; building shell");
+            // Let the preparing surface actually present a frame
+            // before the (UI-thread) shell construction: building
+            // immediately could seize the UI thread before the
+            // first Avalonia frame, so the splash fell through to
+            // pure black with no preparing text (2026-12-23 video).
+            await Dispatcher.UIThread.InvokeAsync(
+                () => { }, DispatcherPriority.Background);
+            await Task.Delay(50);
             ActivatePackage(BuildPackage(storage));
             CrashLog.Step("data-package: shell activated");
         }
@@ -546,7 +554,39 @@ public partial class App : Application
 
     private (ServiceProvider Provider, Control View, Func<bool> IsReady) BuildPackage(StorageOptions storage)
     {
+        // Watchdog (2026-12-23 black screen): if shell construction
+        // hangs on the UI thread, a background timer still records
+        // where startup stopped into startup.log (mirrored to
+        // Downloads/ShiguangLogs on next launch), so the next report
+        // is diagnosable instead of another guess.
+        var built = 0;
+        _ = Task.Run(async () =>
+        {
+            for (var i = 0; i < 6 && Volatile.Read(ref built) == 0; i++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                if (Volatile.Read(ref built) == 0)
+                {
+                    CrashLog.Step(
+                        $"data-package: WATCHDOG shell still building after {(i + 1) * 5}s");
+                }
+            }
+        });
+        try
+        {
+            return BuildPackageCore(storage);
+        }
+        finally
+        {
+            Volatile.Write(ref built, 1);
+        }
+    }
+
+    private (ServiceProvider Provider, Control View, Func<bool> IsReady) BuildPackageCore(StorageOptions storage)
+    {
+        CrashLog.Step("data-package: building service provider");
         var provider = AppBootstrapper.BuildServiceProvider(storage);
+        CrashLog.Step("data-package: service provider built; resolving shell view model");
         try
         {
             if (_desktopMainWindow is not null)
@@ -559,7 +599,10 @@ public partial class App : Application
             }
 
             var mobile = provider.GetRequiredService<MobileMainViewModel>();
-            return (provider, new MobileMainView { DataContext = mobile }, () => IsMobileMainUiReady(mobile));
+            CrashLog.Step("data-package: MobileMainViewModel resolved; creating MobileMainView");
+            var view = new MobileMainView { DataContext = mobile };
+            CrashLog.Step("data-package: MobileMainView created");
+            return (provider, view, () => IsMobileMainUiReady(mobile));
         }
         catch
         {

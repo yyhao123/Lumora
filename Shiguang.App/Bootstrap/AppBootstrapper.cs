@@ -47,9 +47,14 @@ public static class AppBootstrapper
         {
             CrashLog.Step("factory-reset: pending wipe completed at boot");
         }
+        // Never sync-over-async here (2026-12-23 black screen): this
+        // runs on the UI thread before the first frame; the async
+        // read queued behind the migrator gate/DDL busy-wait and the
+        // splash fell through to pure black. Lightweight sync read
+        // with a short busy timeout, defaulting to zh on any failure.
         var packageLanguage = packageStorage is null ? LanguageType.zh :
-            new SqliteSettingsService(storage).GetAsync(SettingKeys.UiLanguage, "zh")
-                .GetAwaiter().GetResult() == "en" ? LanguageType.en : LanguageType.zh;
+            SqliteSettingsService.TryGetRawSync(storage, SettingKeys.UiLanguage) == "en"
+                ? LanguageType.en : LanguageType.zh;
         services.AddFuXLocalization<App>(options =>
         {
             options.Source = "Shiguang.App.Localization.Resources";

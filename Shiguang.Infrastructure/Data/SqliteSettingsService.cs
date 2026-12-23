@@ -29,6 +29,45 @@ public sealed class SqliteSettingsService : ISettingsService
         _connectionString = new SqliteConnectionStringBuilder { DataSource = options.DatabasePath }.ToString();
     }
 
+    /// <summary>
+    /// Synchronous, migration-free raw read for startup (2026-12-23
+    /// black screen): BuildPackage runs on the UI thread before the
+    /// first frame, and the old GetAsync().GetAwaiter().GetResult()
+    /// there queued behind DatabaseMigrator's global gate + safety-net
+    /// DDL, which busy-waits on the database write lock — the splash
+    /// gave way to a pure black screen for minutes. This read opens
+    /// read-only with a 2 s busy timeout and never migrates; any
+    /// failure returns null and the caller falls back to defaults.
+    /// </summary>
+    public static string? TryGetRawSync(StorageOptions options, string key)
+    {
+        try
+        {
+            if (!File.Exists(options.DatabasePath))
+            {
+                return null;
+            }
+
+            SQLitePCL.Batteries_V2.Init();
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = options.DatabasePath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+                DefaultTimeout = 2,
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Value FROM AppSettings WHERE Key = $key;";
+            command.Parameters.AddWithValue("$key", key);
+            return command.ExecuteScalar() as string;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public event EventHandler<string>? SettingsChanged;
 
     public async Task<T> GetAsync<T>(string key, T defaultValue, CancellationToken cancellationToken = default)

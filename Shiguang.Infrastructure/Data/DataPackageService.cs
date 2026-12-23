@@ -81,6 +81,7 @@ public sealed class DataPackageService(StorageOptions storage)
             PrepareToOpen(previousDefault, installation, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(previousDefault, storage.DatabasePath);
+            PrepareToOpen(storage.DatabasePath, installation, cancellationToken);
             return;
         }
 
@@ -120,6 +121,9 @@ public sealed class DataPackageService(StorageOptions storage)
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(pending, storage.DatabasePath);
+            // Warm the migrator cache under the final path on this
+            // background thread (see PrepareToOpen).
+            PrepareToOpen(storage.DatabasePath, installation, cancellationToken);
         }
         finally
         {
@@ -254,14 +258,16 @@ public sealed class DataPackageService(StorageOptions storage)
             throw new InvalidDataException("数据包版本与当前应用不兼容。");
         }
 
-        if (version < DatabaseMigrator.CurrentVersion)
-        {
-            // An older package (e.g. written before a schema bump)
-            // migrates in place instead of being refused: refusing
-            // here left no in-app path back to the user's data.
-            DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken)
-                .GetAwaiter().GetResult();
-        }
+        // Always ensure migrated HERE, on the background startup
+        // thread (2026-12-23 black screen): the first EnsureMigrated
+        // of the process runs the safety-net DDL under the migrator
+        // gate and populates the migrated cache. If that first call
+        // instead happens on the UI thread during shell construction
+        // (before the first frame), DDL busy-waiting on the database
+        // write lock leaves splash → pure black. An older package
+        // also migrates in place here instead of being refused.
+        DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken)
+            .GetAwaiter().GetResult();
 
         command.CommandText = """
             SELECT COUNT(*) FROM sqlite_master
