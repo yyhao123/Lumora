@@ -27,6 +27,14 @@
     <Style Selector="Button.seg-btn"><Setter Property="FontSize" Value="13" /><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="12,6" /><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource SgSetText2}" /><Setter Property="BorderThickness" Value="0" /></Style>
     <Style Selector="Button.seg-btn.sel"><Setter Property="Background" Value="{DynamicResource SgSetPanel}" /><Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="ToggleSwitch.set-switch"><Setter Property="MinWidth" Value="42" /><Setter Property="MinHeight" Value="24" /><Setter Property="Padding" Value="0" /></Style>
+    <!-- On-state track is amber (mockup), not Fluent blue: style
+         the template parts in every checked state. In Avalonia
+         12's Fluent template the track fill is SwitchKnobBounds
+         (painted over OuterBorder), so both parts take the
+         amber. SgSetAmber carries light/dark/eye-care variants. -->
+    <Style Selector="ToggleSwitch.set-switch:checked /template/ Border#OuterBorder, ToggleSwitch.set-switch:checked /template/ Border#SwitchKnobBounds"><Setter Property="Background" Value="{DynamicResource SgSetAmber}" /><Setter Property="BorderBrush" Value="{DynamicResource SgSetAmber}" /></Style>
+    <Style Selector="ToggleSwitch.set-switch:checked:pointerover /template/ Border#OuterBorder, ToggleSwitch.set-switch:checked:pointerover /template/ Border#SwitchKnobBounds"><Setter Property="Background" Value="{DynamicResource SgSetAmber}" /><Setter Property="BorderBrush" Value="{DynamicResource SgSetAmber}" /></Style>
+    <Style Selector="ToggleSwitch.set-switch:checked:pressed /template/ Border#OuterBorder, ToggleSwitch.set-switch:checked:pressed /template/ Border#SwitchKnobBounds"><Setter Property="Background" Value="{DynamicResource SgSetAmber}" /><Setter Property="BorderBrush" Value="{DynamicResource SgSetAmber}" /></Style>
     <Style Selector="Border.dot"><Setter Property="Width" Value="8" /><Setter Property="Height" Value="8" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Background" Value="{DynamicResource SgSetGreen}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
     <Style Selector="Border.panel"><Setter Property="Background" Value="{DynamicResource SgSetPanel}" /><Setter Property="BorderBrush" Value="{DynamicResource SgSetLine}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="14" /><Setter Property="Padding" Value="18" /><Setter Property="Margin" Value="0,14,0,0" /></Style>
     <Style Selector="Border.conflict"><Setter Property="Background" Value="{DynamicResource SgSetAmberSoft}" /><Setter Property="BorderBrush" Value="#52D99A4E" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="14" /><Setter Property="Padding" Value="20" /><Setter Property="Margin" Value="0,22,0,0" /></Style>
@@ -67,9 +75,14 @@
                           <Button Classes="nav-item" Classes.sel="{Binding IsSelected}"
                                   Command="{Binding $parent[UserControl].DataContext.SelectCategoryCommand}"
                                   CommandParameter="{Binding Category}">
-                            <Grid ColumnDefinitions="*,Auto">
-                              <TextBlock Grid.Column="0" Text="{Binding Title}" Foreground="{Binding $parent[Button].Foreground}" />
-                              <Border Grid.Column="1" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                              <Path Grid.Column="0" Width="17" Height="17" Margin="0,0,10,0"
+                                    VerticalAlignment="Center" Stretch="Uniform"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
+                                    StrokeLineCap="Round" StrokeJoin="Round"
+                                    Data="{Binding IconData}" />
+                              <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{Binding $parent[Button].Foreground}" />
+                              <Border Grid.Column="2" Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center"
                                       Background="{DynamicResource SgSetAmber}" IsVisible="{Binding ShowDot}" />
                             </Grid>
                           </Button>

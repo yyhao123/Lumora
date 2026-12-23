@@ -23,7 +23,7 @@ public enum DesktopSettingsCategory
 }
 
 public sealed record DesktopSettingsNavItem(
-    DesktopSettingsCategory Category, string GroupKey, string TitleKey)
+    DesktopSettingsCategory Category, string GroupKey, string TitleKey, string IconData)
 {
     public string Title { get; init; } = string.Empty;
     public bool IsSelected { get; init; }
@@ -46,17 +46,53 @@ public sealed record DesktopSettingsNavGroup(
 /// </summary>
 public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
 {
+    // 17px line icons (mockup), drawn on a 24-unit grid and
+    // stroked with the nav row's foreground — amber when
+    // selected, grey otherwise. Circles are Bézier curves,
+    // never arc (A) commands: Avalonia deforms arc-based icon
+    // data (2026-12-18, PR #60).
     public static readonly IReadOnlyList<DesktopSettingsNavItem> AllNavItems =
     [
-        new(DesktopSettingsCategory.General, "PcSettings.Group.App", "PcSettings.Cat.General"),
-        new(DesktopSettingsCategory.Appearance, "PcSettings.Group.App", "PcSettings.Cat.Appearance"),
-        new(DesktopSettingsCategory.Book, "PcSettings.Group.Data", "PcSettings.Cat.Book"),
-        new(DesktopSettingsCategory.Accounting, "PcSettings.Group.Data", "PcSettings.Cat.Accounting"),
-        new(DesktopSettingsCategory.Vault, "PcSettings.Group.Data", "PcSettings.Cat.Vault"),
-        new(DesktopSettingsCategory.Sync, "PcSettings.Group.SyncAi", "PcSettings.Cat.Sync"),
-        new(DesktopSettingsCategory.Ai, "PcSettings.Group.SyncAi", "PcSettings.Cat.Ai"),
-        new(DesktopSettingsCategory.Storage, "PcSettings.Group.System", "PcSettings.Cat.Storage"),
-        new(DesktopSettingsCategory.About, "PcSettings.Group.System", "PcSettings.Cat.About"),
+        // Sliders.
+        new(DesktopSettingsCategory.General, "PcSettings.Group.App", "PcSettings.Cat.General",
+            "M3,7 L6.7,7 M11.3,7 L21,7 M6.7,7 C6.7,5.73 7.73,4.7 9,4.7 C10.27,4.7 11.3,5.73 11.3,7 C11.3,8.27 10.27,9.3 9,9.3 C7.73,9.3 6.7,8.27 6.7,7 Z "
+            + "M3,12 L12.7,12 M17.3,12 L21,12 M12.7,12 C12.7,10.73 13.73,9.7 15,9.7 C16.27,9.7 17.3,10.73 17.3,12 C17.3,13.27 16.27,14.3 15,14.3 C13.73,14.3 12.7,13.27 12.7,12 Z "
+            + "M3,17 L5.7,17 M10.3,17 L21,17 M5.7,17 C5.7,15.73 6.73,14.7 8,14.7 C9.27,14.7 10.3,15.73 10.3,17 C10.3,18.27 9.27,19.3 8,19.3 C6.73,19.3 5.7,18.27 5.7,17 Z"),
+        // Sun.
+        new(DesktopSettingsCategory.Appearance, "PcSettings.Group.App", "PcSettings.Cat.Appearance",
+            "M8,12 C8,9.79 9.79,8 12,8 C14.21,8 16,9.79 16,12 C16,14.21 14.21,16 12,16 C9.79,16 8,14.21 8,12 Z "
+            + "M12,2.5 L12,5 M12,19 L12,21.5 M2.5,12 L5,12 M19,12 L21.5,12 "
+            + "M5.3,5.3 L7,7 M17,17 L18.7,18.7 M18.7,5.3 L17,7 M7,17 L5.3,18.7"),
+        // Journal with spine.
+        new(DesktopSettingsCategory.Book, "PcSettings.Group.Data", "PcSettings.Cat.Book",
+            "M6,3 L17,3 C18.1,3 19,3.9 19,5 L19,19 C19,20.1 18.1,21 17,21 L6,21 C4.9,21 4,20.1 4,19 L4,5 C4,3.9 4.9,3 6,3 Z M8,3 L8,21"),
+        // Calculator.
+        new(DesktopSettingsCategory.Accounting, "PcSettings.Group.Data", "PcSettings.Cat.Accounting",
+            "M7,3 L17,3 C18.1,3 19,3.9 19,5 L19,19 C19,20.1 18.1,21 17,21 L7,21 C5.9,21 5,20.1 5,19 L5,5 C5,3.9 5.9,3 7,3 Z "
+            + "M8.5,7 L15.5,7 M8.5,11.5 L8.6,11.5 M12,11.5 L12.1,11.5 M15.4,11.5 L15.5,11.5 "
+            + "M8.5,15 L8.6,15 M12,15 L12.1,15 M15.4,15 L15.5,15 "
+            + "M8.5,18.5 L8.6,18.5 M12,18.5 L12.1,18.5 M15.4,18.5 L15.5,18.5"),
+        // Lock.
+        new(DesktopSettingsCategory.Vault, "PcSettings.Group.Data", "PcSettings.Cat.Vault",
+            "M5,11 L19,11 C19.6,11 20,11.4 20,12 L20,20 C20,20.6 19.6,21 19,21 L5,21 C4.4,21 4,20.6 4,20 L4,12 C4,11.4 4.4,11 5,11 Z "
+            + "M8,11 L8,8 C8,5.2 9.8,3.5 12,3.5 C14.2,3.5 16,5.2 16,8 L16,11 "
+            + "M10.4,14.8 C10.4,13.92 11.12,13.2 12,13.2 C12.88,13.2 13.6,13.92 13.6,14.8 C13.6,15.68 12.88,16.4 12,16.4 C11.12,16.4 10.4,15.68 10.4,14.8 Z M12,16.4 L12,17.8"),
+        // Two circular arrows.
+        new(DesktopSettingsCategory.Sync, "PcSettings.Group.SyncAi", "PcSettings.Cat.Sync",
+            "M20,12 C20,16.4 16.4,20 12,20 C8.5,20 5.6,17.9 4.4,14.8 M4.2,18.5 L4.4,14.8 L8,15 "
+            + "M4,12 C4,7.6 7.6,4 12,4 C15.5,4 18.4,6.1 19.6,9.2 M19.8,5.5 L19.6,9.2 L16,9"),
+        // Sparkle.
+        new(DesktopSettingsCategory.Ai, "PcSettings.Group.SyncAi", "PcSettings.Cat.Ai",
+            "M12,3 C12.8,7.5 16.5,11.2 21,12 C16.5,12.8 12.8,16.5 12,21 C11.2,16.5 7.5,12.8 3,12 C7.5,11.2 11.2,7.5 12,3 Z"),
+        // Database cylinder.
+        new(DesktopSettingsCategory.Storage, "PcSettings.Group.System", "PcSettings.Cat.Storage",
+            "M12,3 C16.4,3 20,4.3 20,6 C20,7.7 16.4,9 12,9 C7.6,9 4,7.7 4,6 C4,4.3 7.6,3 12,3 Z "
+            + "M4,6 L4,18 C4,19.7 7.6,21 12,21 C16.4,21 20,19.7 20,18 L20,6 "
+            + "M4,12 C4,13.7 7.6,15 12,15 C16.4,15 20,13.7 20,12"),
+        // Info.
+        new(DesktopSettingsCategory.About, "PcSettings.Group.System", "PcSettings.Cat.About",
+            "M3,12 C3,7.03 7.03,3 12,3 C16.97,3 21,7.03 21,12 C21,16.97 16.97,21 12,21 C7.03,21 3,16.97 3,12 Z "
+            + "M12,11 L12,16 M12,7.8 L12,8.2"),
     ];
 
     private readonly ISettingsService _settingsService;
@@ -112,8 +148,11 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _autoStart;
 
+    // Mockup default: closing minimises to the tray (tray
+    // platforms only). A stored preference overrides this on
+    // load; it is never overwritten by the default.
     [ObservableProperty]
-    private bool _closeToTray;
+    private bool _closeToTray = OperatingSystem.IsWindows();
 
     [ObservableProperty]
     private string _uiFontFamily = "Default";
@@ -327,7 +366,7 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
             StartPageIsHome = await _settingsService.GetAsync(
                 SettingKeys.DesktopStartPage, "Last") == "Home";
             CloseToTray = IsTraySupported && await _settingsService.GetAsync(
-                SettingKeys.DesktopCloseAction, "Exit") == "Tray";
+                SettingKeys.DesktopCloseAction, "Tray") == "Tray";
             DesktopWindowBehavior.CloseToTray = CloseToTray;
             UiFontFamily = await _settingsService.GetAsync(
                 SettingKeys.DesktopUiFontFamily, "Default");
@@ -637,10 +676,16 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     }
 }
 
-/// <summary>Close-to-tray flag shared with the main window (Windows only).</summary>
+/// <summary>
+/// Close-to-tray flag shared with the main window (Windows
+/// only). Defaults to tray on Windows so closing before the
+/// settings page was ever opened still minimises; the shell
+/// loads the stored preference at startup and the settings
+/// page keeps it current after that.
+/// </summary>
 public static class DesktopWindowBehavior
 {
-    public static bool CloseToTray { get; set; }
+    public static bool CloseToTray { get; set; } = OperatingSystem.IsWindows();
 }
 
 /// <summary>

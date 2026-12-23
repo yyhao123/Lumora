@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.ViewModels;
 using Shiguang.App.Views;
+using Shiguang.Core.Services;
 
 namespace Shiguang.Tests;
 
@@ -20,9 +21,10 @@ public sealed class DesktopSettingsPageTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.StartNew(typeof(LongPressShellAppBuilder));
 
-    private static DesktopSettingsViewModel CreateViewModel()
+    private static DesktopSettingsViewModel CreateViewModel(
+        FakeSettingsService? settingsService = null)
     {
-        var settingsService = new FakeSettingsService();
+        settingsService ??= new FakeSettingsService();
         return new DesktopSettingsViewModel(
             new SettingsViewModel(settingsService, LocalizationService.Instance),
             new AboutViewModel(
@@ -87,6 +89,73 @@ public sealed class DesktopSettingsPageTests
     }
 
     [Fact]
+    public void NavItems_EachCategoryHasDistinctLineIcon_NoArcCommands()
+    {
+        var icons = DesktopSettingsViewModel.AllNavItems
+            .Select(item => item.IconData).ToList();
+        Assert.Equal(9, icons.Count);
+        Assert.Equal(9, icons.Distinct().Count());
+        foreach (var icon in icons)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(icon));
+            // Arc (A) commands deform in Avalonia icon Path data
+            // (2026-12-18, PR #60); circles are Bézier curves.
+            Assert.DoesNotMatch(@"(^|\s)A[\d\s,]", icon);
+        }
+
+        var axaml = ReadRepoFile(
+            "Shiguang.App", "Views", "DesktopSettingsView.axaml");
+        Assert.Contains("Width=\"17\" Height=\"17\"", axaml);
+        Assert.Contains("Data=\"{Binding IconData}\"", axaml);
+        // On-state switch track is amber via the Fluent template.
+        Assert.Contains(
+            "ToggleSwitch.set-switch:checked /template/ Border#OuterBorder",
+            axaml);
+        Assert.Contains("SgSetAmber", axaml);
+    }
+
+    [Fact]
+    public async Task CloseToTray_DefaultsToTray_StoredExitRespected()
+    {
+        // No stored preference: tray on tray platforms, exit
+        // elsewhere (IsTraySupported is Windows-only).
+        var fresh = CreateViewModel();
+        await Task.Delay(50);
+        Assert.Equal(OperatingSystem.IsWindows(), fresh.CloseToTray);
+
+        // A stored "Exit" is never overridden by the default.
+        var stored = new FakeSettingsService();
+        await stored.SetAsync(SettingKeys.DesktopCloseAction, "Exit");
+        var exited = CreateViewModel(stored);
+        await Task.Delay(50);
+        Assert.False(exited.CloseToTray);
+        Assert.True(exited.CloseToExit);
+    }
+
+    [Fact]
+    public async Task FontSize_Range14To22_Stored12ClampsTo14()
+    {
+        var settingsService = new FakeSettingsService();
+        await settingsService.SetAsync(SettingKeys.EditorFontSize, 12);
+        var settings = new SettingsViewModel(
+            settingsService, LocalizationService.Instance);
+        await Task.Delay(50);
+
+        Assert.Equal(14, settings.EditorFontSize);
+        Assert.Equal(
+            14, await settingsService.GetAsync(SettingKeys.EditorFontSize, 0));
+        Assert.Equal(
+            new[] { 14, 15, 16, 17, 18, 19, 20, 21, 22 },
+            settings.FontSizes.ToArray());
+
+        settings.DecreaseFontSizeCommand.Execute(null);
+        Assert.Equal(14, settings.EditorFontSize);
+        settings.EditorFontSize = 22;
+        settings.IncreaseFontSizeCommand.Execute(null);
+        Assert.Equal(22, settings.EditorFontSize);
+    }
+
+    [Fact]
     public void SettingsPage_NoDialogs_ConflictPanelHasThreeOptions()
     {
         var mainViewCode = ReadRepoFile("Shiguang.App", "Views", "MainView.axaml.cs");
@@ -129,6 +198,13 @@ public sealed class DesktopSettingsPageTests
             window.Show();
             Pump(300);
 
+            var editor = view.GetVisualDescendants()
+                .OfType<DiaryEditorView>().Single();
+            Assert.False(editor.SuppressNativeSurfaces);
+            Assert.Contains(
+                editor.GetVisualDescendants().OfType<NativeWebView>(),
+                webView => IsEffectivelyVisible(webView));
+
             fixture.Shell.OpenSettingsCommand.Execute(null);
             Pump(300);
             var overlay = view.GetVisualDescendants()
@@ -145,6 +221,49 @@ public sealed class DesktopSettingsPageTests
             Assert.Contains("同步", texts);
             SaveFrame(window, "pc-settings-general.png");
 
+            // On-state switch track is amber, not Fluent blue:
+            // Avalonia 12's template paints the fill on
+            // SwitchKnobBounds, over OuterBorder.
+            var toggle = overlay.GetVisualDescendants()
+                .OfType<ToggleSwitch>()
+                .First(candidate => IsEffectivelyVisible(candidate)
+                    && candidate.IsEnabled);
+            toggle.IsChecked = true;
+            Pump(200);
+            var track = toggle.GetVisualDescendants().OfType<Border>()
+                .Single(border => border.Name == "SwitchKnobBounds");
+            Assert.Equal(
+                "#ffd99a4e",
+                track.Background?.ToString()?.ToLowerInvariant());
+            toggle.IsChecked = false;
+            Pump(100);
+
+            // Airspace regression (device 2026-12-23): the
+            // editor's NativeWebView painted over the settings
+            // page as a grey block. While the overlay is open no
+            // native surface may be effectively visible.
+            Assert.True(editor.SuppressNativeSurfaces);
+            Assert.DoesNotContain(
+                editor.GetVisualDescendants().OfType<NativeWebView>(),
+                webView => IsEffectivelyVisible(webView));
+
+            // Book page, locked: every row under 解锁状态 must
+            // render (the grey block covered exactly these).
+            fixture.Shell.DesktopSettings.SelectCategoryCommand.Execute(
+                DesktopSettingsCategory.Book);
+            Pump(300);
+            var bookTexts = overlay.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsVisible
+                    && IsEffectivelyVisible(block))
+                .Select(block => block.Text).ToList();
+            Assert.Contains("解锁状态", bookTexts);
+            Assert.Contains("已锁定", bookTexts);
+            Assert.Contains("记住解锁", bookTexts);
+            Assert.Contains("日记本密码", bookTexts);
+            Assert.Contains("导出日记", bookTexts);
+            Assert.Contains("新建日记本", bookTexts);
+            SaveFrame(window, "pc-settings-book-locked.png");
+
             fixture.Shell.OpenSyncCommand.Execute(null);
             Pump(300);
             Assert.Equal(
@@ -155,9 +274,17 @@ public sealed class DesktopSettingsPageTests
             fixture.Shell.DesktopSettings.CloseCommand.Execute(null);
             Pump(100);
             Assert.False(overlay.IsVisible);
+            // Closing restores the editor's native surface.
+            Assert.False(editor.SuppressNativeSurfaces);
+            Assert.Contains(
+                editor.GetVisualDescendants().OfType<NativeWebView>(),
+                webView => IsEffectivelyVisible(webView));
             window.Close();
         }, CancellationToken.None).GetAwaiter().GetResult();
     }
+
+    private static bool IsEffectivelyVisible(Avalonia.Visual visual) =>
+        visual.GetSelfAndVisualAncestors().All(ancestor => ancestor.IsVisible);
 
     private static void SaveFrame(Window window, string name)
     {

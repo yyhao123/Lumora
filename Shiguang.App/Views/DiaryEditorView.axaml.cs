@@ -163,6 +163,31 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         set => SetValue(KeyboardSlimProperty, value);
     }
 
+    /// <summary>
+    /// Hides every native (WebView) document surface while a
+    /// whole-window Avalonia overlay covers the shell — the
+    /// desktop settings page. A NativeWebView is a native HWND
+    /// (airspace): no Avalonia overlay, however late in the
+    /// panel, can paint over it, so the editor paper showed
+    /// through the settings page as a grey block covering the
+    /// rows beneath (device report 2026-12-23). This reuses
+    /// the pane-visibility rule the history panel already
+    /// relies on: the panes hide, the WebViews and their
+    /// in-page editing state stay alive, and clearing the flag
+    /// re-shows the active pane through the same visibility
+    /// matrix — no reload, no lost edits. The native Markdown
+    /// text box is an Avalonia surface and stays as-is; the
+    /// overlay covers it normally.
+    /// </summary>
+    public static readonly StyledProperty<bool> SuppressNativeSurfacesProperty =
+        AvaloniaProperty.Register<DiaryEditorView, bool>(nameof(SuppressNativeSurfaces), defaultValue: false);
+
+    public bool SuppressNativeSurfaces
+    {
+        get => GetValue(SuppressNativeSurfacesProperty);
+        set => SetValue(SuppressNativeSurfacesProperty, value);
+    }
+
     private readonly Dictionary<string, Button> _toolbarButtons = new();
     private readonly DispatcherTimer _autoSaveTimer;
     private readonly RichTextSurfaceAdapter _richSurface;
@@ -326,6 +351,11 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         if (change.Property == KeyboardSlimProperty)
         {
             NativeMdToolbar.IsVisible = !change.GetNewValue<bool>();
+        }
+
+        if (change.Property == SuppressNativeSurfacesProperty)
+        {
+            ApplyDocumentSurfaceState();
         }
     }
 
@@ -695,7 +725,12 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
         var vditor = IsVditorMarkdownActive;
         var native = IsNativeMarkdownActive;
         var previewOn = _nativeSurface?.IsPreviewOn ?? false;
-        var promptOpen = _currentViewModel is { IsHistoryOpen: true };
+        // Native-occlusion rule: the history panel and a
+        // whole-window overlay (desktop settings) both hide the
+        // WebView panes — a native HWND paints over any Avalonia
+        // surface stacked above it.
+        var promptOpen = _currentViewModel is { IsHistoryOpen: true }
+            || SuppressNativeSurfaces;
         var wasNativeVisible = NativeMdPane.IsVisible;
         ApplyPaperLayout();
         ApplyChromeVisibility();

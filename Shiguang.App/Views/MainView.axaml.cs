@@ -398,9 +398,24 @@ public partial class MainView : UserControl
         {
             DesktopSettingsOverlay.DataContext = settings;
             settings.CloseRequested += (_, _) =>
+            {
+                // Hide the overlay first, then let the editor's
+                // native surface back — restoring it first would
+                // paint the WebView over the still-visible page
+                // for a frame.
                 DesktopSettingsOverlay.IsVisible = false;
+                EditorView.SuppressNativeSurfaces = false;
+            };
         }
 
+        // The editor's NativeWebView is a native HWND (airspace):
+        // the settings overlay cannot paint over it, so the
+        // editor paper showed through as a grey block covering
+        // settings rows (device report 2026-12-23). Suppress the
+        // native surfaces before the overlay shows; the panes
+        // hide without unloading the WebViews, so editing state
+        // survives and closing restores the active pane as-is.
+        EditorView.SuppressNativeSurfaces = true;
         DesktopSettingsOverlay.IsVisible = true;
     }
 

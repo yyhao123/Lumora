@@ -146,7 +146,8 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "LXGW WenKai", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
 
-    public IReadOnlyList<int> FontSizes { get; } = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+    // Mockup range 14–22 (desktop settings appearance page).
+    public IReadOnlyList<int> FontSizes { get; } = [14, 15, 16, 17, 18, 19, 20, 21, 22];
 
     /// <summary>
     /// Mobile settings page (approved mockup v2, 2026-12-21): every
@@ -210,7 +211,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     [RelayCommand]
     private void DecreaseFontSize() =>
-        EditorFontSize = Math.Max(12, EditorFontSize - 1);
+        EditorFontSize = Math.Max(14, EditorFontSize - 1);
 
     [RelayCommand]
     private void IncreaseFontSize() =>
@@ -386,7 +387,15 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         try
         {
             EditorFontFamily = await _settingsService.GetAsync(SettingKeys.EditorFontFamily, SettingKeys.DefaultEditorFontFamily);
-            EditorFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
+            var storedFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
+            // Range is 14–22 now: a stored 12/13 clamps to 14 on
+            // load and the clamped value is written back, so the
+            // editor (which reloads on SettingsChanged) follows.
+            EditorFontSize = Math.Clamp(storedFontSize, 14, 22);
+            if (EditorFontSize != storedFontSize)
+            {
+                await _settingsService.SetAsync(SettingKeys.EditorFontSize, EditorFontSize);
+            }
             AutoSaveEnabled = await _settingsService.GetAsync(SettingKeys.AutoSaveEnabled, SettingKeys.DefaultAutoSaveEnabled);
             AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
             _isLoaded = true;
