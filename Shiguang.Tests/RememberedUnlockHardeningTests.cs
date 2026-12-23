@@ -211,7 +211,7 @@ public sealed class RememberedUnlockHardeningTests
             await session.SetupAsync(DiaryPassword, FastParameters());
             Assert.Equal(
                 EnableRememberedUnlockResult.Enabled,
-                await session.EnableRememberedUnlockAsync(DiaryPassword));
+                await session.EnableRememberedUnlockAsync());
         }
 
         return fixture;
@@ -500,7 +500,7 @@ public sealed class RememberedUnlockHardeningTests
 
         Assert.Equal(
             EnableRememberedUnlockResult.Enabled,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         var state = await fixture.Session.GetRememberedUnlockStateAsync();
         Assert.True(state.IsEnabled);
         Assert.Equal(DiaryKeyCustodySecurityLevel.TrustedEnvironment, state.SecurityLevel);
@@ -526,7 +526,7 @@ public sealed class RememberedUnlockHardeningTests
 
         Assert.Equal(
             EnableRememberedUnlockResult.TransientFailure,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         Assert.False((await fixture.Session.GetRememberedUnlockStateAsync()).IsEnabled);
         Assert.False(File.Exists(fixture.StateFilePath));
         Assert.Contains(

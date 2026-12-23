@@ -2860,15 +2860,6 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Book.Remembered.ChangePasswordNote" xml:space="preserve">
     <value>Changing the password does not revoke devices with remembered unlock; turn remembered unlock off to revoke this device.</value>
   </data>
-  <data name="Book.Remembered.EnableTitle" xml:space="preserve">
-    <value>Turn on remembered unlock</value>
-  </data>
-  <data name="Book.Remembered.EnablePasswordLabel" xml:space="preserve">
-    <value>Re-enter the diary password</value>
-  </data>
-  <data name="Book.Remembered.EnableButton" xml:space="preserve">
-    <value>Turn on</value>
-  </data>
   <data name="Book.Remembered.EnabledToast" xml:space="preserve">
     <value>Remembered unlock is on; cold starts will enter automatically.</value>
   </data>
@@ -2885,7 +2876,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Turning on remembered unlock failed. Please try again.</value>
   </data>
   <data name="Book.Remembered.ErrorStoreFailed" xml:space="preserve">
-    <value>Your password verified, but this device's key custody failed, so remembered unlock was not turned on. Please try again; if it keeps failing, export the log and report it.</value>
+    <value>This device's key custody failed, so remembered unlock was not turned on. Please try again; if it keeps failing, export the log and report it.</value>
   </data>
   <data name="Book.Remembered.ErrorUnsupported" xml:space="preserve">
     <value>Remembered unlock is not supported on this device.</value>

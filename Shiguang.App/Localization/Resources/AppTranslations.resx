@@ -2860,15 +2860,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Book.Remembered.ChangePasswordNote" xml:space="preserve">
     <value>改口令不会撤销已记住解锁的设备；如需撤销，请关闭记住解锁。</value>
   </data>
-  <data name="Book.Remembered.EnableTitle" xml:space="preserve">
-    <value>开启记住解锁</value>
-  </data>
-  <data name="Book.Remembered.EnablePasswordLabel" xml:space="preserve">
-    <value>重新输入日记口令</value>
-  </data>
-  <data name="Book.Remembered.EnableButton" xml:space="preserve">
-    <value>开启</value>
-  </data>
   <data name="Book.Remembered.EnabledToast" xml:space="preserve">
     <value>记住解锁已开启，冷启动将自动进入。</value>
   </data>
@@ -2885,7 +2876,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>记住解锁开启失败，请重试。</value>
   </data>
   <data name="Book.Remembered.ErrorStoreFailed" xml:space="preserve">
-    <value>口令已验证，但本机密钥保管失败，记住解锁未开启。请重试；若反复失败，请导出日志反馈。</value>
+    <value>本机密钥保管失败，记住解锁未开启。请重试；若反复失败，请导出日志反馈。</value>
   </data>
   <data name="Book.Remembered.ErrorUnsupported" xml:space="preserve">
     <value>本机不支持记住解锁。</value>
@@ -4466,7 +4457,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>服务商出错，稍后再试。</value>
   </data>
   <data name="Ai.SystemPrompt" xml:space="preserve">
-    <value>你是时光 App 里的助手，可以多轮聊天。通用问题和 App 使用问题直接回答，不要调用工具。只有问题涉及用户自己的日记或记账数据时才调用工具；工具结果里的金额、笔数、日期已由本地算好，只能引用，绝不自行计算或编造。提到日记带日期。数据里没有就说没有。App 功能按实际说明：记住解锁在「我 → 日记本管理」开启，开启需输一次日记口令，开着时无闲置自动锁定、冷启动直接进，关掉后闲置 5 分钟/切后台 1 分钟自动锁定，手动锁定须输口令；同步在同步中心统一开关；密码保险库永不参与 AI。不确定的功能不要编造。用中文回答，简洁具体。</value>
+    <value>你是时光 App 里的助手，可以多轮聊天。通用问题和 App 使用问题直接回答，不要调用工具。只有问题涉及用户自己的日记或记账数据时才调用工具；工具结果里的金额、笔数、日期已由本地算好，只能引用，绝不自行计算或编造。提到日记带日期。数据里没有就说没有。App 功能按实际说明：记住解锁在「我 → 日记本管理」开启（已解锁时拨开直接生效，不用再输日记口令），开着时无闲置自动锁定、冷启动直接进，关掉后闲置 5 分钟/切后台 1 分钟自动锁定，手动锁定须输口令；同步在同步中心统一开关；密码保险库永不参与 AI。不确定的功能不要编造。用中文回答，简洁具体。</value>
   </data>
   <data name="Ai.ToolCancelled" xml:space="preserve">
     <value>已取消，未发送任何日记或记账数据。</value>

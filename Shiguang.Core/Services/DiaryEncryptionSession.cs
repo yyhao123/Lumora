@@ -812,10 +812,8 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     }
 
     public async Task<EnableRememberedUnlockResult> EnableRememberedUnlockAsync(
-        string password,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(password);
         if (_custody is null || !_custody.IsSupported)
         {
             return EnableRememberedUnlockResult.Unsupported;
@@ -826,13 +824,9 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             return EnableRememberedUnlockResult.NotUnlocked;
         }
 
-        // E6: enabling is a protection downgrade, so it always
-        // re-verifies the diary password even in an unlocked session.
-        if (!VerifyPassword(password))
-        {
-            return EnableRememberedUnlockResult.WrongPassword;
-        }
-
+        // No second password entry: enabling is reachable only
+        // from the unlocked session, where the password was
+        // already entered; wrap the current Diary Key directly.
         var bookId = await ResolveBookIdAsync(cancellationToken).ConfigureAwait(false);
         if (bookId == Guid.Empty)
         {

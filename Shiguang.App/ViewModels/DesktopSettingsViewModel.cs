@@ -136,8 +136,24 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _showVaultFlow;
 
+    // PC About page panels (donate / changelog / FAQ / privacy /
+    // licenses expand in-page in settings row style; the mobile
+    // AboutView is never embedded here — that showed a second,
+    // phone-style About page under the PC one).
     [ObservableProperty]
-    private bool _showAboutFlow;
+    private bool _showAboutDonate;
+
+    [ObservableProperty]
+    private bool _showAboutChangelog;
+
+    [ObservableProperty]
+    private bool _showAboutFaq;
+
+    [ObservableProperty]
+    private bool _showAboutPrivacy;
+
+    [ObservableProperty]
+    private bool _showAboutLicenses;
 
     [ObservableProperty]
     private bool _showBudgetEditor;
@@ -308,8 +324,12 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
             ShowUnlockPanel = false;
         }
     }
+    /// <summary>
+    /// Remember-unlock switch enabled only while unlocked (and
+    /// custody supported) and not mid-operation; locked = disabled.
+    /// </summary>
     public bool RememberUnlockAvailable =>
-        Book?.ShowRememberedUnlockSection == true;
+        Book?.ShowRememberedUnlockSection == true && Book.IsBusy == false;
 
     public bool IsAutoStartSupported => OperatingSystem.IsWindows();
     public bool IsTraySupported => OperatingSystem.IsWindows();
@@ -602,19 +622,22 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void OpenAboutDonate()
-    {
-        About.OpenDonateCommand.Execute(null);
-        ShowAboutFlow = true;
-    }
+    private void ToggleAboutDonate() => ShowAboutDonate = !ShowAboutDonate;
 
     [RelayCommand]
-    private void OpenAboutFeedback()
-    {
-        About.CurrentSection = AboutSection.Home;
-        About.OpenFeedbackCommand.Execute(null);
-        ShowAboutFlow = true;
-    }
+    private void ToggleAboutChangelog() =>
+        ShowAboutChangelog = !ShowAboutChangelog;
+
+    [RelayCommand]
+    private void ToggleAboutFaq() => ShowAboutFaq = !ShowAboutFaq;
+
+    [RelayCommand]
+    private void ToggleAboutPrivacy() =>
+        ShowAboutPrivacy = !ShowAboutPrivacy;
+
+    [RelayCommand]
+    private void ToggleAboutLicenses() =>
+        ShowAboutLicenses = !ShowAboutLicenses;
 
     [RelayCommand]
     private void OpenDataFolder()

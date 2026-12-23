@@ -189,71 +189,50 @@ public sealed class RememberedUnlockFix2Tests
     // ---- Failure copy distinction -----------------------------------
 
     [Fact]
-    public async Task EnableFailure_WrongPasswordVsStoreFailure_CopyDistinguishes()
+    public async Task EnableFailure_StoreFailure_ExplicitCopy_SwitchReturnsOff()
     {
         var fixture = await CreateFixtureAsync();
         var management = fixture.Management;
 
-        management.RememberedUnlockEnabled = true;
-        Assert.True(management.ConfirmingRememberedEnable);
-
-        // Wrong password: says the password is wrong, field cleared.
-        management.RememberedEnablePassword = WrongPassword;
-        Assert.Equal(
-            EnableRememberedUnlockResult.WrongPassword,
-            await management.ConfirmEnableRememberedUnlockCoreAsync());
-        Assert.Equal("口令错误，请重试。", management.RememberedEnableError);
-        Assert.Equal(string.Empty, management.RememberedEnablePassword);
-
-        // Correct password, custody store fails: the copy must say
-        // the password verified — never read as a wrong password —
-        // and the typed password stays for the retry.
+        // Custody store fails on a direct enable: the copy says
+        // the key custody failed (never a wrong-password line —
+        // no password is asked any more) and the switch returns
+        // to off with the reason shown, not silently.
         fixture.Custody.FailWrap = true;
-        management.RememberedEnablePassword = DiaryPassword;
-        Assert.Equal(
-            EnableRememberedUnlockResult.TransientFailure,
-            await management.ConfirmEnableRememberedUnlockCoreAsync());
-        Assert.Contains("口令已验证", management.RememberedEnableError);
+        management.RememberedUnlockEnabled = true;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!management.HasRememberedEnableError && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.True(management.HasRememberedEnableError);
         Assert.Contains("密钥保管失败", management.RememberedEnableError);
-        Assert.Equal(DiaryPassword, management.RememberedEnablePassword);
+        Assert.DoesNotContain("口令", management.RememberedEnableError);
         Assert.False(management.RememberedUnlockEnabled);
     }
 
     // ---- Eye toggles -------------------------------------------------
 
     [Fact]
-    public async Task EyeToggles_DefaultHidden_FlipAndResetOnCancel()
+    public async Task EyeToggles_DefaultHidden_Flip()
     {
         var fixture = await CreateFixtureAsync();
         var management = fixture.Management;
 
         Assert.False(management.ShowUnlockPassword);
         Assert.False(management.ShowChangePassword);
-        Assert.False(management.ShowRememberedEnablePassword);
 
         management.ToggleShowUnlockPasswordCommand.Execute(null);
         management.ToggleShowChangePasswordCommand.Execute(null);
         Assert.True(management.ShowUnlockPassword);
         Assert.True(management.ShowChangePassword);
-
-        management.RememberedUnlockEnabled = true;
-        Assert.True(management.ConfirmingRememberedEnable);
-        Assert.False(management.ShowRememberedEnablePassword);
-        management.ToggleShowRememberedEnablePasswordCommand.Execute(null);
-        Assert.True(management.ShowRememberedEnablePassword);
-
-        // Cancel hides again and clears the typed password.
-        management.RememberedEnablePassword = DiaryPassword;
-        management.CancelRememberedEnableCommand.Execute(null);
-        Assert.False(management.ShowRememberedEnablePassword);
-        Assert.Equal(string.Empty, management.RememberedEnablePassword);
-        Assert.False(management.RememberedUnlockEnabled);
     }
 
     // ---- View-level binding + switch snap-back -----------------------
 
     [HostedFact]
-    public void DiaryEncryptionView_EnablePanel_PasswordReachesViewModel_EyeReveals_SwitchStaysOff()
+    public void DiaryEncryptionView_FlipSwitch_EnablesDirectly_NoPasswordPanel()
     {
         var fixture = CreateFixtureAsync().GetAwaiter().GetResult();
         var management = fixture.Management;
@@ -264,33 +243,21 @@ public sealed class RememberedUnlockFix2Tests
             window.Show();
             PumpDispatcher(300);
 
-            // Flip the switch like a tap: the panel opens and the
-            // switch itself must read Off until custody holds a key
-            // (the 1.0.26 screenshot showed On over a disabled
-            // status line).
+            // Flip the switch like a tap: already unlocked, so it
+            // enables directly and holds on — no password box.
             var toggle = view.GetVisualDescendants().OfType<ToggleSwitch>().Single();
             toggle.IsChecked = true;
-            PumpDispatcher(300);
-            Assert.True(management.ConfirmingRememberedEnable);
-            Assert.False(management.RememberedUnlockEnabled);
-            Assert.False(toggle.IsChecked);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (!management.RememberedUnlockEnabled && DateTime.UtcNow < deadline)
+            {
+                PumpDispatcher(50);
+            }
 
-            // Typing in the visible password box reaches the VM.
-            var passwordBox = view.GetVisualDescendants().OfType<TextBox>()
-                .Single(box => box.IsEffectivelyVisible && box.PasswordChar == '●');
-            passwordBox.Text = DiaryPassword;
-            PumpDispatcher(100);
-            Assert.Equal(DiaryPassword, management.RememberedEnablePassword);
-            Assert.False(passwordBox.RevealPassword);
-
-            // The eye reveals in place.
-            var eye = view.GetVisualDescendants().OfType<Button>()
-                .First(button => ReferenceEquals(
-                    button.Command, management.ToggleShowRememberedEnablePasswordCommand));
-            eye.Command!.Execute(null);
-            PumpDispatcher(100);
-            Assert.True(management.ShowRememberedEnablePassword);
-            Assert.True(passwordBox.RevealPassword);
+            Assert.True(management.RememberedUnlockEnabled);
+            Assert.True(toggle.IsChecked);
+            Assert.DoesNotContain(
+                view.GetVisualDescendants().OfType<TextBox>(),
+                box => box.IsEffectivelyVisible && box.PasswordChar == '●');
             window.Close();
         });
     }

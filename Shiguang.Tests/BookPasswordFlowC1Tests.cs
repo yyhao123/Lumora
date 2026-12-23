@@ -889,7 +889,6 @@ internal sealed class StubDiaryEncryptionSession : IDiaryEncryptionSession
         IsUnlocked && (Password is null || password == Password);
 
     public Task<EnableRememberedUnlockResult> EnableRememberedUnlockAsync(
-        string password,
         CancellationToken cancellationToken = default)
     {
         if (!RememberedSupported)
@@ -897,10 +896,9 @@ internal sealed class StubDiaryEncryptionSession : IDiaryEncryptionSession
             return Task.FromResult(EnableRememberedUnlockResult.Unsupported);
         }
 
-        if (!VerifyPassword(password))
+        if (!IsUnlocked)
         {
-            Throttle.RecordFailure();
-            return Task.FromResult(EnableRememberedUnlockResult.WrongPassword);
+            return Task.FromResult(EnableRememberedUnlockResult.NotUnlocked);
         }
 
         RememberedState = new DiaryKeyCustodyState(

@@ -197,6 +197,64 @@ public sealed class DesktopSettingsPageTests
         Assert.DoesNotContain("#1E1B16", app);
     }
 
+    [Fact]
+    public void BookPage_RememberSwitch_DirectEnable_ErrorLineUnderSwitch()
+    {
+        // Regression (device, PR #107 branch): flipping 记住解锁
+        // on snapped back with no way to set it — the enable
+        // confirmation lived only inside the collapsed embedded
+        // book flow. User ruling: already unlocked means no
+        // second password entry; the switch enables directly and
+        // failures show under the switch, never silently.
+        var axaml = ReadRepoFile(
+            "Shiguang.App", "Views", "DesktopSettingsView.axaml");
+        Assert.Contains("Book.RememberedUnlockEnabled, Mode=TwoWay", axaml);
+        Assert.Contains("Book.RememberedEnableError", axaml);
+        Assert.Contains("Book.HasRememberedEnableError", axaml);
+        Assert.DoesNotContain("RememberedEnablePassword", axaml);
+        var vm = ReadRepoFile(
+            "Shiguang.App", "ViewModels", "DiaryEncryptionViewModel.cs");
+        Assert.Contains("EnableRememberedUnlockCoreAsync", vm);
+        Assert.DoesNotContain("ConfirmingRememberedEnable", vm);
+    }
+
+    [Fact]
+    public void AboutPage_SinglePcPage_AllEntries_NoMobileAboutView()
+    {
+        // Device feedback: the PC About page showed the new PC
+        // rows and, below them, the whole mobile AboutView.
+        // The PC page must be the only About surface here, with
+        // every mobile entry present as a settings row.
+        var axaml = ReadRepoFile(
+            "Shiguang.App", "Views", "DesktopSettingsView.axaml");
+        Assert.DoesNotContain("views:AboutView", axaml);
+        Assert.DoesNotContain("ShowAboutFlow", axaml);
+        foreach (var key in new[]
+                 {
+                     "PcSettings.Support", "PcSettings.Website",
+                     "About.Weibo", "PcSettings.Feedback",
+                     "About.Changelog", "About.Faq",
+                     "About.Privacy", "About.Licenses",
+                 })
+        {
+            Assert.Contains(key, axaml);
+        }
+
+        // Content/links reuse the mobile About view-model's
+        // real data and commands.
+        foreach (var binding in new[]
+                 {
+                     "About.OpenWeiboCommand", "About.Changelog",
+                     "About.FaqItems", "About.PrivacyParagraphs",
+                     "About.Licenses", "About.SaveWechatQrCommand",
+                     "About.OpenAfdianCommand",
+                     "About.SendFeedbackEmailCommand",
+                 })
+        {
+            Assert.Contains(binding, axaml);
+        }
+    }
+
     [HostedFact]
     public void SettingsOverlay_RendersGeneralAndSync()
     {
@@ -206,6 +264,7 @@ public sealed class DesktopSettingsPageTests
             {
                 session.HasEncryption = true;
                 session.Password = "password123";
+                session.RememberedSupported = true;
             });
             var view = new MainView { DataContext = fixture.Shell };
             var window = new Window { Content = view, Width = 1280, Height = 820 };
@@ -292,6 +351,13 @@ public sealed class DesktopSettingsPageTests
                     button.Content as string is "修改" or "导出"),
                 button => Assert.False(button.IsEnabled));
 
+            // Locked: the remember-unlock switch is disabled.
+            Assert.False(settings.RememberUnlockAvailable);
+            Assert.False(overlay.GetVisualDescendants()
+                .OfType<ToggleSwitch>()
+                .Single(candidate => IsEffectivelyVisible(candidate))
+                .IsEnabled);
+
             settings.ToggleUnlockPanelCommand.Execute(null);
             Pump(300);
             Assert.True(settings.ShowUnlockPanel);
@@ -313,6 +379,77 @@ public sealed class DesktopSettingsPageTests
                         && button.Content as string is "修改" or "导出"),
                 button => Assert.True(button.IsEnabled));
             SaveFrame(window, "pc-settings-book-unlocked.png");
+
+            // Remember-unlock switch (device regression on the
+            // #107 branch): unlocked + off, flipping it on
+            // enables directly (no second password) and holds.
+            Assert.True(settings.RememberUnlockAvailable);
+            Assert.False(settings.Book!.RememberedUnlockEnabled);
+            var rememberToggle = overlay.GetVisualDescendants()
+                .OfType<ToggleSwitch>()
+                .Single(candidate => IsEffectivelyVisible(candidate));
+            Assert.True(rememberToggle.IsEnabled);
+            Assert.False(rememberToggle.IsChecked);
+            settings.Book.RememberedUnlockEnabled = true;
+            Pump(800);
+            Assert.True(settings.Book.RememberedUnlockEnabled);
+            Assert.False(settings.Book.HasRememberedEnableError);
+            Pump(300);
+            Assert.True(rememberToggle.IsChecked);
+            SaveFrame(window, "pc-settings-book-remember-on.png");
+
+            // Leaving and re-entering the book page re-reads
+            // custody: the switch is still on.
+            settings.SelectCategoryCommand.Execute(
+                DesktopSettingsCategory.General);
+            Pump(200);
+            settings.SelectCategoryCommand.Execute(
+                DesktopSettingsCategory.Book);
+            Pump(500);
+            Assert.True(settings.Book.RememberedUnlockEnabled);
+            Assert.True(rememberToggle.IsChecked);
+
+            // Turning it off takes effect directly, no password.
+            settings.Book.RememberedUnlockEnabled = false;
+            Pump(500);
+            Assert.False(settings.Book.RememberedUnlockEnabled);
+
+            // About page: one PC page only (no embedded mobile
+            // AboutView), every entry present as a row.
+            settings.SelectCategoryCommand.Execute(
+                DesktopSettingsCategory.About);
+            Pump(400);
+            Assert.Empty(overlay.GetVisualDescendants()
+                .OfType<AboutView>());
+            var aboutTexts = overlay.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block))
+                .Select(block => block.Text).ToList();
+            foreach (var entry in new[]
+                     {
+                         "支持时光", "软件官网", "软件微博", "问题反馈",
+                         "更新日志", "常见问题", "隐私说明",
+                         "开源许可与致谢",
+                     })
+            {
+                Assert.Contains(entry, aboutTexts);
+            }
+
+            SaveFrame(window, "pc-settings-about.png");
+
+            // Changelog + FAQ expand in-page in PC style.
+            settings.ToggleAboutChangelogCommand.Execute(null);
+            settings.ToggleAboutFaqCommand.Execute(null);
+            Pump(400);
+            Assert.True(settings.ShowAboutChangelog);
+            Assert.True(settings.ShowAboutFaq);
+            SaveFrame(window, "pc-settings-about-changelog-faq.png");
+            settings.ToggleAboutChangelogCommand.Execute(null);
+            settings.ToggleAboutFaqCommand.Execute(null);
+            settings.ToggleAboutDonateCommand.Execute(null);
+            Pump(400);
+            Assert.True(settings.ShowAboutDonate);
+            SaveFrame(window, "pc-settings-about-donate.png");
 
             fixture.Shell.OpenSyncCommand.Execute(null);
             Pump(300);

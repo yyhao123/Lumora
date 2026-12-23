@@ -549,7 +549,7 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
             if (RememberUnlock && _session.IsRememberedUnlockSupported)
             {
                 var enableResult = await _session
-                    .EnableRememberedUnlockAsync(Password)
+                    .EnableRememberedUnlockAsync()
                     .ConfigureAwait(true);
                 if (enableResult != EnableRememberedUnlockResult.Enabled)
                 {

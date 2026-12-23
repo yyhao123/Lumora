@@ -156,7 +156,7 @@ public sealed class RememberedNoAutoLockTests
         Assert.Equal(DiaryUnlockResult.Success, await session.UnlockAsync(DiaryPassword));
         Assert.Equal(
             EnableRememberedUnlockResult.Enabled,
-            await session.EnableRememberedUnlockAsync(DiaryPassword));
+            await session.EnableRememberedUnlockAsync());
     }
 
     [Fact]
