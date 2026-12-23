@@ -39,6 +39,7 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
     {
         public Dictionary<Guid, AccountingEnvelopeDto> Rows { get; } = [];
         public Dictionary<string, string> Kv { get; } = [];
+        public int UpsertCount { get; set; }
 
         public Task<IReadOnlyList<AccountingEnvelopeDto>> LoadAllAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AccountingEnvelopeDto>>(
@@ -46,6 +47,7 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
 
         public Task UpsertAsync(AccountingEnvelopeDto envelope, CancellationToken cancellationToken = default)
         {
+            UpsertCount++;
             Rows[envelope.Id] = envelope.Clone();
             return Task.CompletedTask;
         }
@@ -342,6 +344,35 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
         Assert.Equal(0, idle.UploadedMirrors);
         Assert.True(server.RequestLog.Count - logBefore <= 4,
             string.Join(", ", server.RequestLog.Skip(logBefore)));
+    }
+
+    [Fact]
+    public async Task MergePersist_WritesOnlyChangedRecords()
+    {
+        // 2026-12-23 exit freeze: merge-persist used to re-upsert
+        // every winner/conflict each round (a SQLite connection +
+        // fsync apiece) while holding the accounting gate. An
+        // idle round must write nothing; one remote edit must
+        // write just that record.
+        var server = new FakeWebDavServer();
+        var (a, _, b, storeB) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        var tx = await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        await b.LoadAsync();
+        await Engine(server, b).SyncAsync();
+        Assert.Single((await b.LoadAsync()).Transactions);
+
+        storeB.UpsertCount = 0;
+        await Engine(server, b).SyncAsync();
+        Assert.Equal(0, storeB.UpsertCount);
+
+        await a.SaveAsync(AccountingRecordKind.Transaction, tx.Id, Tx(200));
+        await Engine(server, a).SyncAsync();
+        storeB.UpsertCount = 0;
+        await Engine(server, b).SyncAsync();
+        Assert.Equal(1, storeB.UpsertCount);
+        Assert.Equal(200, (await b.LoadAsync()).Transactions[0].Payload.AmountMinor);
     }
 
     [Fact]

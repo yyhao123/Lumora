@@ -646,15 +646,42 @@ public sealed class AccountingSyncEngine
                 envelope.Cipher = _service.EncryptPayload(envelope, payload);
                 conflictById[conflict.Id] = new AccountingRecord(envelope, payload);
             }
-
-            await store.UpsertAsync(conflictById[conflict.Id].Envelope, cancellationToken)
-                .ConfigureAwait(false);
         }
 
-        // Preserve a local loser before replacing it. Interrupted writes can safely replay.
+        // Persist ONLY what actually changed (2026-12-23 exit
+        // freeze): the old code re-upserted every winner and
+        // conflict each round, and each upsert opens a SQLite
+        // connection + fsyncs, so the merge held the shared
+        // accounting gate for seconds on a phone and every
+        // open/close queued behind it. An unchanged envelope
+        // (same version AND same stored bytes) is already
+        // durable; skipping it loses nothing and a replay after
+        // an interruption still converges. Conflict copies are
+        // written before winners so a local loser is preserved
+        // before it is replaced.
+        var localById = new Dictionary<Guid, AccountingEnvelopeDto>();
+        foreach (var envelope in local)
+        {
+            localById.TryAdd(envelope.Id, envelope);
+        }
+
+        foreach (var conflict in conflictById.Values)
+        {
+            if (!localById.TryGetValue(conflict.Id, out var existingConflict)
+                || !EnvelopeEquals(existingConflict, conflict.Envelope))
+            {
+                await store.UpsertAsync(conflict.Envelope, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
         foreach (var winner in merge.Winners.Values)
         {
-            await store.UpsertAsync(winner, cancellationToken).ConfigureAwait(false);
+            if (!localById.TryGetValue(winner.Id, out var existingWinner)
+                || !EnvelopeEquals(existingWinner, winner))
+            {
+                await store.UpsertAsync(winner, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // Merge is durable — only now ack downloaded ETags, and
@@ -998,6 +1025,24 @@ public sealed class AccountingSyncEngine
             System.Globalization.DateTimeStyles.RoundtripKind, out var until)
             ? until
             : null;
+
+    /// <summary>
+    /// Stored-bytes equality for merge-persist diffing: every
+    /// persisted field must match, cipher included (a resolved
+    /// conflict copy keeps its VersionId but re-encrypts, and
+    /// that change must still be written).
+    /// </summary>
+    internal static bool EnvelopeEquals(AccountingEnvelopeDto a, AccountingEnvelopeDto b) =>
+        a.Id == b.Id
+        && a.Kind == b.Kind
+        && string.Equals(a.VersionId, b.VersionId, StringComparison.Ordinal)
+        && string.Equals(a.ParentVersionId, b.ParentVersionId, StringComparison.Ordinal)
+        && a.Ancestors.SequenceEqual(b.Ancestors, StringComparer.Ordinal)
+        && a.LogicalClock == b.LogicalClock
+        && string.Equals(a.DeviceId, b.DeviceId, StringComparison.Ordinal)
+        && a.Deleted == b.Deleted
+        && a.UpdatedAt == b.UpdatedAt
+        && string.Equals(a.Cipher, b.Cipher, StringComparison.Ordinal);
 
     private static int CompareConflict(AccountingRecord a, AccountingRecord b)
     {

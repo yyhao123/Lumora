@@ -1359,22 +1359,56 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
     // ---- diary linkage / profile tile ------------------------------
 
-    /// <summary>我页磁贴副标题； locked = zero amounts, just the unlock hint.</summary>
-    public async Task<string> ProfileSubtitleAsync()
+    /// <summary>
+    /// 我页磁贴副标题 from the already-loaded snapshot, with ZERO
+    /// store access: opening/leaving the accounting page must never
+    /// queue behind the sync merge on the service gate just to
+    /// render a subtitle (2026-12-23 exit-freeze: Close awaited a
+    /// full LoadAsync while the merge held the gate for seconds,
+    /// and the still-running open command left the 记账 tile grey).
+    /// Locked returns the unlock hint (zero amounts); null means
+    /// "no snapshot yet" and the caller may refresh in background.
+    /// HideAmounts is the in-memory switch PrepareAsync loaded from
+    /// kv, so the hidden-amounts masking is preserved.
+    /// </summary>
+    public string? TryProfileSubtitleFromSnapshot()
     {
         if (!_service.IsUnlocked)
         {
             return Localizer.GetString("Accounting.ProfileSubtitleLocked");
         }
 
-        var snapshot = await _service.LoadAsync();
+        return _snapshot is null ? null : FormatProfileSubtitle(_snapshot, HideAmounts);
+    }
+
+    private string FormatProfileSubtitle(AccountingSnapshot snapshot, bool hide)
+    {
         var month = AccountingAnalyticsService.MonthOf(DateOnly.FromDateTime(DateTime.Now));
         var summary = _analytics.MonthSummary(snapshot, month);
-        var hide = await _service.Store.GetKvAsync(AccountingKvKeys.HideAmounts) == "1";
         return Localizer.GetFormatString(
             "Accounting.ProfileSubtitle",
             hide ? Localizer.GetString("Accounting.Hidden")
                 : "¥" + AccountingAmount.Format(summary.ExpenseMinor));
+    }
+
+    /// <summary>我页磁贴副标题； locked = zero amounts, just the unlock hint.</summary>
+    public async Task<string> ProfileSubtitleAsync()
+    {
+        if (TryProfileSubtitleFromSnapshot() is { } cached)
+        {
+            return cached;
+        }
+
+        var snapshot = await _service.LoadAsync();
+        var hide = await _service.Store.GetKvAsync(AccountingKvKeys.HideAmounts) == "1";
+        // Keep the snapshot + hide switch so the next subtitle is
+        // the zero-load path above. Backing field directly: the
+        // property setter would rewrite kv and rebuild the surface.
+        _snapshot = snapshot;
+#pragma warning disable MVVMTK0034 // intentional: no kv rewrite / surface rebuild
+        _hideAmounts = hide;
+#pragma warning restore MVVMTK0034
+        return FormatProfileSubtitle(snapshot, hide);
     }
 
     /// <summary>日记「这一天」消费卡 text for a diary date; null while locked.</summary>
