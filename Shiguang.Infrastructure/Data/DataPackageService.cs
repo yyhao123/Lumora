@@ -25,6 +25,32 @@ public sealed class DataPackageService(StorageOptions storage)
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
+    /// <summary>
+    /// Acquires the installation lock, retrying briefly on conflict.
+    /// Right after an in-place app update the previous process may
+    /// still be exiting and holding the lock for a moment; that must
+    /// not fail (or blank) the first launch of the new version. A
+    /// conflict that outlives the retries is a genuinely running
+    /// second instance and surfaces as <see cref="IOException"/> for
+    /// the caller to show, never as a silent hang. Blocking: call
+    /// from a background thread, not the UI thread.
+    /// </summary>
+    public static FileStream LockInstallationWithRetry(
+        string directory, int maxAttempts = 20, int delayMilliseconds = 250)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return LockInstallation(directory);
+            }
+            catch (IOException) when (attempt < maxAttempts)
+            {
+                Thread.Sleep(delayMilliseconds);
+            }
+        }
+    }
+
     public async Task PrepareStartupAsync(string? migrationPassword = null, CancellationToken cancellationToken = default)
     {
         if (!storage.IsPackage)
@@ -210,9 +236,43 @@ public sealed class DataPackageService(StorageOptions storage)
     private static void PrepareToOpen(string path, string installation, CancellationToken cancellationToken)
     {
         using var connection = Open(path, SqliteOpenMode.ReadWrite);
-        Validate(connection, cancellationToken);
-        SetSingleFileJournal(connection);
+        // Startup uses LIGHT validation only (2026-12-23 black-screen
+        // fix): the full Validate() runs PRAGMA integrity_check plus
+        // payload scans over every attachment/book, which on a real
+        // single-file package (attachment blobs now live in the DB)
+        // takes long enough on a phone that the static preparing
+        // text looked like a dead black screen — on EVERY launch.
+        // Full validation stays on the explicit paths: opening a
+        // user-picked file (ValidateFile) and writing a copy
+        // (SaveCopy). SQLite still reports corrupt pages when the
+        // data is actually read.
         using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        var version = command.ExecuteScalar() as long? ?? 0;
+        if (version > DatabaseMigrator.CurrentVersion)
+        {
+            throw new InvalidDataException("数据包版本与当前应用不兼容。");
+        }
+
+        if (version < DatabaseMigrator.CurrentVersion)
+        {
+            // An older package (e.g. written before a schema bump)
+            // migrates in place instead of being refused: refusing
+            // here left no in-app path back to the user's data.
+            DatabaseMigrator.EnsureMigratedAsync(connection, cancellationToken)
+                .GetAwaiter().GetResult();
+        }
+
+        command.CommandText = """
+            SELECT COUNT(*) FROM sqlite_master
+            WHERE type = 'table' AND name IN ('DataPackage', 'DiaryEntries');
+            """;
+        if (!Equals(command.ExecuteScalar(), 2L))
+        {
+            throw new InvalidDataException("文件不是完整的时光数据包。");
+        }
+
+        SetSingleFileJournal(connection);
         command.CommandText = "SELECT InstallationId FROM DataPackage WHERE Id = 1;";
         if (Equals(command.ExecuteScalar(), installation))
         {
@@ -221,6 +281,8 @@ public sealed class DataPackageService(StorageOptions storage)
 
         // Keep object ancestry, conflicts and tombstones. Drop the previous
         // installation's publish cursors and opt-in so existing join UI runs.
+        // INSERT … ON CONFLICT also covers a migrated pre-v21 package
+        // whose DataPackage row does not exist yet.
         using var transaction = connection.BeginTransaction();
         command.Transaction = transaction;
         command.CommandText = """
@@ -228,7 +290,8 @@ public sealed class DataPackageService(StorageOptions storage)
             DELETE FROM VaultSyncKv WHERE Key IN ('enabled', 'deviceId', 'lastPublishedHash', 'lastSyncAtUtc', 'collectionsReady');
             DELETE FROM AccountingKv WHERE Key = 'accounting.deviceId' OR Key LIKE 'accounting.sync.%';
             DELETE FROM AppSettings WHERE Key = 'AppLockBiometricEnabled';
-            UPDATE DataPackage SET InstallationId = $installation WHERE Id = 1;
+            INSERT INTO DataPackage (Id, InstallationId) VALUES (1, $installation)
+            ON CONFLICT(Id) DO UPDATE SET InstallationId = excluded.InstallationId;
             """;
         command.Parameters.AddWithValue("$installation", installation);
         command.ExecuteNonQuery();
