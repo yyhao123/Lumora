@@ -369,7 +369,9 @@
           </WrapPanel>
 
           <!-- Server device identities: manual orphan cleanup.
-               Diary shards are listed but never deletable. -->
+               Diary shards are never plain-deleted; old ones can
+               be retired (this device adopts their entries first,
+               verifies, then deletes). -->
           <StackPanel Spacing="8" IsVisible="{Binding IsConfigured}">
             <TextBlock Classes="sync-group"
                        Text="{localize:Loc Sync.Devices.Title}" />
@@ -407,6 +409,24 @@
                         <Button Classes="sync-ghost"
                                 Content="{localize:Loc Sync.Common.Cancel}"
                                 Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).CancelDeleteSyncDeviceCommand}"
+                                CommandParameter="{Binding}" />
+                      </StackPanel>
+                      <Button Classes="sync-ghost"
+                              Content="{localize:Loc Sync.Devices.Retire}"
+                              Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).AskRetireSyncDeviceCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding CanRetire}" />
+                      <StackPanel Spacing="6"
+                                  IsVisible="{Binding ConfirmingRetire}">
+                        <TextBlock Classes="sync-note"
+                                   Text="{localize:Loc Sync.Devices.RetireConfirm}" />
+                        <Button Classes="sync-danger"
+                                Content="{localize:Loc Sync.Devices.RetireYes}"
+                                Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).ConfirmRetireSyncDeviceCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Classes="sync-ghost"
+                                Content="{localize:Loc Sync.Common.Cancel}"
+                                Command="{Binding $parent[UserControl].((vm:SyncSettingsViewModel)DataContext).CancelRetireSyncDeviceCommand}"
                                 CommandParameter="{Binding}" />
                       </StackPanel>
                     </StackPanel>

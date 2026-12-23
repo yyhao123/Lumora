@@ -374,6 +374,30 @@ public sealed class UnifiedSyncCoordinator
         Notify();
     }
 
+    /// <summary>
+    /// Retires one user-confirmed old diary shard: the diary
+    /// engine adopts its entries, verifies equivalence, then
+    /// deletes it. Diary line only; accounting/vault orphans
+    /// go through <see cref="DeleteSyncDeviceAsync"/>.
+    /// </summary>
+    public async Task<DiaryShardRetirementResult> RetireDiaryShardAsync(
+        SyncDeviceInfo device, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        if (device.Line != SyncDeviceLine.Diary || device.IsCurrent)
+        {
+            return new DiaryShardRetirementResult(false,
+                Detail: "Only a non-current diary shard can be retired.");
+        }
+
+        var result = await _diary.RetireDiaryShardAsync(
+            device.DeviceId, cancellationToken).ConfigureAwait(false)
+            ?? new DiaryShardRetirementResult(false,
+                Detail: "Sync is not configured.");
+        Notify();
+        return result;
+    }
+
     private async Task<bool> RunAccountingRoundAsync(
         CancellationToken cancellationToken = default, Task? diary = null)
     {

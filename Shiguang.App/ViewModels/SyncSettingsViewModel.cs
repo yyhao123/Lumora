@@ -37,8 +37,14 @@ public sealed partial class SyncDeviceItemViewModel : ObservableObject
     public required string Detail { get; init; }
     public bool CanDelete => Info.CanDelete;
 
+    /// <summary>Old diary shard: retire-delete (adopt first), never plain delete.</summary>
+    public bool CanRetire => Info.CanRetire;
+
     [ObservableProperty]
     private bool _confirmingDelete;
+
+    [ObservableProperty]
+    private bool _confirmingRetire;
 }
 
 /// <summary>
@@ -363,9 +369,9 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 result.ScanBackoffUntil?.ToLocalTime().ToString("HH:mm") ?? "-")
             : string.Empty;
 
-    /// <summary>Deletable orphan identities found by the device inventory.</summary>
+    /// <summary>Cleanable orphan identities (deletable copies + retirable diary shards).</summary>
     public int OrphanDeviceCount =>
-        SyncDevices.Count(d => d.CanDelete);
+        SyncDevices.Count(d => d.CanDelete || d.CanRetire);
 
     public bool ShowOrphanHint => SyncDevicesLoaded && OrphanDeviceCount > 0;
 
@@ -789,6 +795,45 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }).ConfigureAwait(true);
     }
 
+    [RelayCommand]
+    private void AskRetireSyncDevice(SyncDeviceItemViewModel item) =>
+        item.ConfirmingRetire = true;
+
+    [RelayCommand]
+    private void CancelRetireSyncDevice(SyncDeviceItemViewModel item) =>
+        item.ConfirmingRetire = false;
+
+    [RelayCommand]
+    private async Task ConfirmRetireSyncDeviceAsync(SyncDeviceItemViewModel item)
+    {
+        if (_unified is null || !item.CanRetire)
+        {
+            return;
+        }
+
+        item.ConfirmingRetire = false;
+        await RunBusyAsync(async () =>
+        {
+            BusyStageText = Localizer.GetString("Sync.Devices.Retiring");
+            var result = await _unified.RetireDiaryShardAsync(item.Info)
+                .ConfigureAwait(true);
+            if (result.Retired)
+            {
+                SyncDevices.Remove(item);
+                OnPropertyChanged(nameof(HasSyncDevices));
+                OnPropertyChanged(nameof(ShowOrphanHint));
+                OnPropertyChanged(nameof(OrphanHintText));
+                StatusMessage = Localizer.GetString("Sync.Devices.RetireDone");
+                ToastRequested?.Invoke(StatusMessage);
+            }
+            else
+            {
+                ErrorMessage = Localizer.GetFormatString(
+                    "Sync.Devices.RetireFailed", result.Detail ?? string.Empty);
+            }
+        }).ConfigureAwait(true);
+    }
+
     private string DeviceTitle(SyncDeviceInfo device)
     {
         var line = Localizer.GetString(device.Line switch
@@ -818,7 +863,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             : $"{Math.Max(1, device.TotalBytes / 1024)} KB";
         var files = Localizer.GetFormatString(
             "Sync.Devices.Files", device.FileCount, size);
-        return device.Line == SyncDeviceLine.Diary
+        return device is { Line: SyncDeviceLine.Diary, IsCurrent: true }
             ? $"{activity} · {files} · "
               + Localizer.GetString("Sync.Devices.DiaryKept")
             : $"{activity} · {files}";

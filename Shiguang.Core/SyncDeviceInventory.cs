@@ -30,7 +30,16 @@ public sealed record SyncDeviceInfo(
     DateTimeOffset? LastActiveUtc,
     int FileCount,
     long TotalBytes,
-    bool CanDelete);
+    bool CanDelete)
+{
+    /// <summary>
+    /// Diary shards are never plain-deleted (<see cref="CanDelete"/>
+    /// stays false); a non-current diary identity can instead be
+    /// retired through the adopt-verify-delete flow
+    /// (<c>SyncEngine.RetireDiaryShardAsync</c>).
+    /// </summary>
+    public bool CanRetire => Line == SyncDeviceLine.Diary && !IsCurrent;
+}
 
 /// <summary>
 /// Manual orphan-device cleanup (2026-12-21 perf pass):
@@ -42,12 +51,17 @@ public sealed record SyncDeviceInfo(
 /// device has not pulled yet.
 ///
 /// Deletion boundary, by line:
-/// - Diary shards are NEVER deleted (plan §四: "shards are
-///   never deleted, retired included"). Other devices persist
-///   the known-shard set and abort rounds over a missing shard,
-///   and the shard is the only place its authored descriptors
-///   live. Diary rows are listed for visibility only; their
-///   superseded version files are reclaimed by engine GC.
+/// - Diary shards are never plain-deleted here: other devices
+///   persist the known-shard set and abort rounds over a
+///   missing shard, and the shard is the only place its
+///   authored descriptors live. Since 2026-12-22 a non-current
+///   diary identity can be retired instead — the engine adopts
+///   its winners/tombstones under the current device, verifies
+///   the merged view is unchanged without it, publishes a
+///   retired record peers prune by, and only then deletes the
+///   shard (<c>SyncEngine.RetireDiaryShardAsync</c>). This
+///   inventory's <see cref="DeleteAsync"/> still refuses the
+///   diary line outright.
 /// - Accounting device directories and vault shards are
 ///   whole-state mirrors: once this device has synced, its own
 ///   mirror carries the merged state, so deleting an orphan's
