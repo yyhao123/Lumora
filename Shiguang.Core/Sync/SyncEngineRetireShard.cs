@@ -196,7 +196,12 @@ public sealed partial class SyncEngine
         // shard are republished as this device's, same hash,
         // seq past the global maximum (ancestor-eliminated
         // candidates included) so no surviving candidate can
-        // outrank the adopted copy and flip the winner.
+        // outrank the adopted copy and flip the winner. Same
+        // hash means the version files — and the attachment
+        // ciphertext objects their encrypted references name
+        // (stage 2) — carry over untouched; this device adopts
+        // the object ids into its rows when it applies the
+        // entries, so blob GC reference counting follows.
         var publishStamps = await LoadPublishStampsAsync(cancellationToken)
             .ConfigureAwait(false);
         var nextSeq = Math.Max(shardSet.MaxPublishSeq,

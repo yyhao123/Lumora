@@ -438,27 +438,29 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
                 }
             }
 
-            var attachments = new List<SyncAttachmentRef>();
+            var attachments = new List<SyncAttachmentMetadata>();
             var hashesComplete = true;
             await using (var attachmentCommand = connection.CreateCommand())
             {
                 attachmentCommand.CommandText = """
-                    SELECT ContentHash, FileName, ContentType, Kind, SizeBytes
+                    SELECT Id, ContentHash, FileName, ContentType, Kind, SizeBytes
                     FROM DiaryAttachments WHERE DiaryEntryId = $id;
                     """;
                 attachmentCommand.Parameters.AddWithValue("$id", entry.Id.ToString());
                 await using var attachmentReader = await attachmentCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                 while (await attachmentReader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    var contentHash = attachmentReader.IsDBNull(0) ? null : attachmentReader.GetString(0);
+                    var contentHash = attachmentReader.IsDBNull(1) ? null : attachmentReader.GetString(1);
                     hashesComplete &= contentHash is not null;
-                    attachments.Add(new SyncAttachmentRef
+                    attachments.Add(new SyncAttachmentMetadata
                     {
+                        AttachmentId = Guid.Parse(attachmentReader.GetString(0))
+                            .ToString("D").ToLowerInvariant(),
                         ContentHash = contentHash,
-                        FileName = attachmentReader.GetString(1),
-                        ContentType = attachmentReader.GetString(2),
-                        Kind = attachmentReader.GetString(3),
-                        SizeBytes = attachmentReader.IsDBNull(4) ? null : attachmentReader.GetInt64(4),
+                        FileName = attachmentReader.GetString(2),
+                        ContentType = attachmentReader.GetString(3),
+                        Kind = attachmentReader.GetString(4),
+                        SizeBytes = attachmentReader.IsDBNull(5) ? null : attachmentReader.GetInt64(5),
                     });
                 }
             }
@@ -696,15 +698,21 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         await using (var pathCommand = connection.CreateCommand())
         {
             pathCommand.CommandText =
-                "SELECT LocalPath, ContentHash FROM DiaryAttachments WHERE DiaryEntryId = $id;";
+                "SELECT LocalPath, ContentHash, SyncObjectId FROM DiaryAttachments WHERE DiaryEntryId = $id;";
             pathCommand.Parameters.AddWithValue("$id", id.ToString());
             await using var pathReader = await pathCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await pathReader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 attachmentPaths.Add(pathReader.GetString(0));
+                if (!pathReader.IsDBNull(2))
+                {
+                    attachmentHashes.Add(pathReader.GetString(2));
+                }
+
                 if (!pathReader.IsDBNull(1))
                 {
-                    attachmentHashes.Add(pathReader.GetString(1));
+                    // Pre-stage-2 plaintext object, if any.
+                    attachmentHashes.Add("legacy:" + pathReader.GetString(1));
                 }
             }
         }

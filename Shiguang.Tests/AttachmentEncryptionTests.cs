@@ -4,6 +4,7 @@ using Shiguang.Core.Attachments;
 using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Services;
+using Shiguang.Core.Sync;
 using Shiguang.Core.Vault;
 using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
@@ -212,22 +213,80 @@ public sealed class AttachmentEncryptionTests
     }
 
     [Fact]
-    public async Task SyncBlobRead_ReturnsPlaintextUnderPlaintextHash()
+    public async Task SyncBlobRead_ReturnsCiphertextUnderRandomObjectId()
     {
+        // Stage 2: the sync blob is the SGATT ciphertext verbatim,
+        // addressed by a random object id minted at prepare — the
+        // plaintext and its hash never leave the device.
         var fixture = await NewFixtureAsync();
-        var entryId = Guid.NewGuid();
+        var diary = new SqliteDiaryRepository(fixture.Options)
+        {
+            EncryptionSession = fixture.Session,
+        };
+        var entry = new DiaryEntry
+        {
+            Title = "带附件",
+            Content = "<p>x</p>",
+            DiaryDate = new DateOnly(2026, 12, 23),
+        };
+        await diary.SaveAsync(entry);
         var bytes = new byte[1000];
         new Random(9).NextBytes(bytes);
         await fixture.Storage.SaveFileAsync(
-            entryId, new MemoryStream(bytes), "a.bin", "application/octet-stream");
-        var row = Assert.Single(await fixture.Attachments.ListByEntryAsync(entryId));
+            entry.Id, new MemoryStream(bytes), "体检报告.pdf", "application/pdf");
+        var row = Assert.Single(await fixture.Attachments.ListByEntryAsync(entry.Id));
 
         var store = new SqliteSyncStore(fixture.Options)
         {
             EncryptionSession = fixture.Session,
         };
-        var blob = await store.ReadAttachmentBlobAsync(row.ContentHash!);
-        Assert.Equal(bytes, blob);
+        var prepared = await store.PrepareAsync(fixture.Session, "device-a");
+        var local = Assert.Single(prepared.Objects,
+            o => o.ObjectType == SyncObjectType.Entry);
+        var attachmentObject = Assert.Single(local.AttachmentObjects);
+        Assert.Equal(32, attachmentObject.ObjectId.Length);
+        Assert.NotEqual(row.ContentHash, attachmentObject.ObjectId);
+        Assert.Equal(row.ContentHash, attachmentObject.LegacyContentHash);
+
+        // The version file carries only obj + encrypted metadata:
+        // no file name, no plaintext hash, no wrapped DEK in clear.
+        var versionText = System.Text.Encoding.UTF8.GetString(local.VersionFileBytes!);
+        Assert.DoesNotContain("体检报告", versionText);
+        Assert.DoesNotContain(row.ContentHash!, versionText);
+        Assert.DoesNotContain(Convert.ToBase64String(row.WrappedDek!), versionText);
+        Assert.Contains(attachmentObject.ObjectId, versionText);
+
+        var blob = await store.ReadAttachmentBlobAsync(attachmentObject.ObjectId);
+        Assert.NotNull(blob);
+        Assert.True(AttachmentCrypto.HasEncryptedMagic(blob!));
+        Assert.NotEqual(bytes, blob);
+        // Reading by plaintext hash finds nothing in stage 2.
+        Assert.Null(await store.ReadAttachmentBlobAsync(row.ContentHash!));
+    }
+
+    [Fact]
+    public void MetadataEnvelope_RoundTripAndTamperFails()
+    {
+        var diaryKey = RandomNumberGenerator.GetBytes(32);
+        var entryId = Guid.NewGuid();
+        var objectId = Guid.NewGuid().ToString("N");
+        var envelope = AttachmentCrypto.EncryptMetadata(
+            diaryKey, entryId, objectId, "metadata-json"u8);
+        Assert.Equal(
+            "metadata-json",
+            System.Text.Encoding.UTF8.GetString(AttachmentCrypto.DecryptMetadata(
+                diaryKey, entryId, objectId, envelope)));
+        // Transplant to another entry/object fails (AAD-bound).
+        Assert.Throws<AttachmentDecryptionException>(() =>
+            AttachmentCrypto.DecryptMetadata(diaryKey, Guid.NewGuid(), objectId, envelope));
+        Assert.Throws<AttachmentDecryptionException>(() =>
+            AttachmentCrypto.DecryptMetadata(
+                diaryKey, entryId, Guid.NewGuid().ToString("N"), envelope));
+        // Missing / malformed metadata fails explicitly.
+        Assert.Throws<AttachmentDecryptionException>(() =>
+            AttachmentCrypto.DecryptMetadata(diaryKey, entryId, objectId, null));
+        Assert.Throws<AttachmentDecryptionException>(() =>
+            AttachmentCrypto.DecryptMetadata(diaryKey, entryId, objectId, "not-base64!!"));
     }
 
     // ---- Migration ----

@@ -39,17 +39,29 @@ public sealed class AttachmentEncryptionMigrationJob
 {
     private readonly StorageOptions _options;
     private readonly IDiaryEncryptionSession _session;
-    private readonly SemaphoreSlim _singleInstance = new(1, 1);
+    // Static: the background job and sync prepare's one-row
+    // migration are different instances over the same database;
+    // they must never encrypt the same row concurrently.
+    private static readonly SemaphoreSlim _singleInstance = new(1, 1);
 
     /// <summary>Counts-only diagnostic lines (never file names or content).</summary>
     public Action<string>? DiagnosticSink { get; set; }
 
     public AttachmentEncryptionMigrationJob(
         StorageOptions options, IDiaryEncryptionSession session)
+        : this(options, session, subscribe: true)
+    {
+    }
+
+    internal AttachmentEncryptionMigrationJob(
+        StorageOptions options, IDiaryEncryptionSession session, bool subscribe)
     {
         _options = options;
         _session = session;
-        _session.StateChanged += OnSessionStateChanged;
+        if (subscribe)
+        {
+            _session.StateChanged += OnSessionStateChanged;
+        }
     }
 
     private void OnSessionStateChanged(object? sender, EventArgs e)
@@ -101,6 +113,49 @@ public sealed class AttachmentEncryptionMigrationJob
         try
         {
             return await RunLockedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _singleInstance.Release();
+        }
+    }
+
+    /// <summary>
+    /// Migrates one attachment now (stage 2 sync prepare: a
+    /// plaintext row must be encrypted in place before its
+    /// ciphertext can be uploaded — sync never sends plaintext and
+    /// never invents a wire-only DEK the local row does not hold).
+    /// Waits for a running background pass instead of racing it.
+    /// Returns true when the row is encrypted afterwards; throws
+    /// when the file is damaged/unreadable so the caller can stop
+    /// honestly instead of uploading plaintext.
+    /// </summary>
+    public async Task<bool> MigrateOneAsync(
+        Guid attachmentId, CancellationToken cancellationToken = default)
+    {
+        await _singleInstance.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!_session.IsUnlocked)
+            {
+                return false;
+            }
+
+            var rows = await LoadRowsAsync(cancellationToken).ConfigureAwait(false);
+            var row = rows.FirstOrDefault(r => r.Id == attachmentId);
+            if (row is null)
+            {
+                return false;
+            }
+
+            if (!NeedsWork(row))
+            {
+                return row.EncryptionVersion > 0;
+            }
+
+            var outcome = await MigrateRowAsync(row, cancellationToken)
+                .ConfigureAwait(false);
+            return outcome is RowOutcome.Migrated or RowOutcome.Cleaned;
         }
         finally
         {

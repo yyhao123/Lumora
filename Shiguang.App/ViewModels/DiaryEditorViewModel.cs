@@ -839,14 +839,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
                 match = candidates.Count == 1 ? candidates[0] : null;
             }
         }
-        // Stage 1: an encrypted attachment cannot be handed to an
-        // external app without writing plaintext to disk, which
-        // stage 1 forbids; the caller shows the open-failed hint.
-        // Images still view inline (decrypted in memory). External
-        // open of encrypted files is stage 2 work.
         return match is not null
-            && match.EncryptionVersion == 0
-            && await _fileOpenService.OpenFileAsync(match.LocalPath, match.ContentType, cancellationToken);
+            && await OpenAttachmentCoreAsync(match, cancellationToken);
     }
 
     /// <param name="fromUserEdit">
@@ -1415,14 +1409,45 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             return false;
         }
 
-        if (attachment.EncryptionVersion > 0)
+        return await OpenAttachmentCoreAsync(attachment, cancellationToken);
+    }
+
+    /// <summary>
+    /// External open, stage 2: an encrypted attachment is served
+    /// to the system handler from memory (Android content
+    /// provider, URI grant) — never via a plaintext temp file.
+    /// Desktop has no equivalent mechanism and returns false;
+    /// the caller shows the open-failed hint and the attachment
+    /// can still be viewed in-app or exported (export is
+    /// plaintext, labelled as such). A plaintext row (pre-
+    /// migration) opens by path as before.
+    /// </summary>
+    private async Task<bool> OpenAttachmentCoreAsync(
+        DiaryAttachment attachment, CancellationToken cancellationToken)
+    {
+        if (_fileOpenService is null)
         {
-            // See OpenAttachmentByPathAsync: external open of an
-            // encrypted file is stage 2 (no plaintext temp file).
             return false;
         }
 
-        return await _fileOpenService.OpenFileAsync(attachment.LocalPath, attachment.ContentType, cancellationToken);
+        if (attachment.EncryptionVersion == 0)
+        {
+            return await _fileOpenService.OpenFileAsync(
+                attachment.LocalPath, attachment.ContentType, cancellationToken);
+        }
+
+        if (_encryptionSession is not { IsUnlocked: true } session
+            || attachment.WrappedDek is not { Length: > 0 } wrappedDek)
+        {
+            return false;
+        }
+
+        return await _fileOpenService.OpenEncryptedAttachmentAsync(
+            new EncryptedAttachmentOpenRequest(
+                attachment.Id, attachment.DiaryEntryId, attachment.LocalPath,
+                attachment.FileName, attachment.ContentType, attachment.SizeBytes,
+                wrappedDek, session),
+            cancellationToken);
     }
 
     public void NotifyPasteState(string key) => ShowTagHint(key);

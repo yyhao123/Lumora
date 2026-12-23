@@ -57,5 +57,24 @@ public sealed class DiaryAttachment
     /// </summary>
     public byte[]? WrappedDek { get; set; }
 
+    /// <summary>
+    /// Attachment encryption stage 2 (schema v20): the random
+    /// server object id this attachment's ciphertext syncs under
+    /// (<c>attachments/{SyncObjectId}</c>), minted once and stable
+    /// across rounds so re-pushes are idempotent. Never derived
+    /// from the content. Null until the attachment is first
+    /// prepared for sync (or adopted from a pulled payload).
+    /// </summary>
+    public string? SyncObjectId { get; set; }
+
+    /// <summary>
+    /// The plaintext <see cref="ContentHash"/> the current
+    /// <see cref="SyncObjectId"/> was minted for. When the content
+    /// changes under the same row, the object id rotates (the old
+    /// object is queued for GC) instead of colliding with the
+    /// create-only upload of different ciphertext.
+    /// </summary>
+    public string? SyncObjectHash { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

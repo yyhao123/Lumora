@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Shiguang.Core.Attachments;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 
 namespace Shiguang.Core.Sync;
@@ -46,23 +48,60 @@ public static class SyncPayloadCrypto
         && info.KeyVersion == 1;
 }
 
-/// <summary>One attachment reference inside an entry payload (S1 field list).</summary>
+/// <summary>
+/// One attachment reference inside an entry payload (stage 2 wire
+/// format). The server sees only a random object id — the SGATT
+/// ciphertext object under <c>attachments/{obj}</c>, never named by
+/// plaintext hash, so a known file cannot be confirmed against it —
+/// plus the encrypted metadata envelope (<see cref="Enc"/>). File
+/// name, type, size, plaintext hash, attachment id and the wrapped
+/// DEK all live inside the envelope
+/// (<see cref="SyncAttachmentMetadata"/>).
+/// </summary>
 public sealed record SyncAttachmentRef
 {
-    [JsonPropertyName("contentHash")] public string? ContentHash { get; init; }
-    [JsonPropertyName("fileName")] public string FileName { get; init; } = "";
-    [JsonPropertyName("contentType")] public string ContentType { get; init; } = "";
-    [JsonPropertyName("kind")] public string Kind { get; init; } = "";
-    [JsonPropertyName("sizeBytes")] public long? SizeBytes { get; init; }
+    /// <summary>Random server object id (32 lowercase hex); null when the source file is missing.</summary>
+    [JsonPropertyName("obj")] public string? Obj { get; init; }
+
+    /// <summary>Base64 attachment-metadata envelope (AAD-bound to entry id + obj).</summary>
+    [JsonPropertyName("enc")] public string? Enc { get; init; }
 
     /// <summary>
     /// Local file was missing when the payload was built: the
     /// reference is annotated, never silently dropped (plan
     /// §五 B2). Local state, deliberately NOT in the canonical
     /// hash payload — another device holding the file must
-    /// compute the same semantic hash.
+    /// compute the same semantic hash. This flag (and the
+    /// attachment count) is the only attachment fact the server
+    /// can read besides ciphertext sizes.
     /// </summary>
     [JsonPropertyName("missing")] public bool Missing { get; init; }
+}
+
+/// <summary>
+/// The plaintext attachment metadata that travels ONLY inside the
+/// encrypted envelope of <see cref="SyncAttachmentRef"/> (and in
+/// local memory / the local database). Never serialized to the
+/// server in the clear. The canonical semantic hash is computed
+/// over these fields (stage 2 adds the attachment id, which
+/// changes the hash of every entry with attachments exactly once —
+/// that is what forces the one-time re-push that replaces the old
+/// plaintext blob + plaintext metadata on the server).
+/// </summary>
+public sealed record SyncAttachmentMetadata
+{
+    [JsonPropertyName("attachmentId")] public string AttachmentId { get; init; } = "";
+    [JsonPropertyName("contentHash")] public string? ContentHash { get; init; }
+    [JsonPropertyName("fileName")] public string FileName { get; init; } = "";
+    [JsonPropertyName("contentType")] public string ContentType { get; init; } = "";
+    [JsonPropertyName("kind")] public string Kind { get; init; } = "";
+    [JsonPropertyName("sizeBytes")] public long? SizeBytes { get; init; }
+
+    /// <summary>SGATT encryption version of the ciphertext object (1).</summary>
+    [JsonPropertyName("encryptionVersion")] public int EncryptionVersion { get; init; }
+
+    /// <summary>Base64 wrapped DEK (AAD-bound to attachment + entry id); null only when missing.</summary>
+    [JsonPropertyName("wrappedDek")] public string? WrappedDek { get; init; }
 }
 
 /// <summary>
@@ -211,7 +250,7 @@ public static class SyncCanonicalPayloads
         DateOnly diaryDate, DateTimeOffset createdAt, Guid? categoryId,
         string? mood, string? weather, bool isPinned, bool isFavorite,
         DateTimeOffset? deletedAt, IEnumerable<string> tags,
-        IEnumerable<SyncAttachmentRef> attachments, string plaintextBody)
+        IEnumerable<SyncAttachmentMetadata> attachments, string plaintextBody)
     {
         var writer = new CanonicalPayloadWriter()
             .GuidField("id", id)
@@ -242,7 +281,13 @@ public static class SyncCanonicalPayloads
         writer.Int64Field("attachments.count", sortedAttachments.Count);
         foreach (var attachment in sortedAttachments)
         {
-            writer.StringField("attachment.contentHash", attachment.ContentHash)
+            // Stage 2: the attachment id joins the canonical payload.
+            // Identity is semantic now (the wrapped DEK is AAD-bound
+            // to it), and the one-time hash change forces every
+            // entry with attachments to re-push in the encrypted
+            // wire format, replacing the old plaintext server copy.
+            writer.StringField("attachment.id", attachment.AttachmentId)
+                .StringField("attachment.contentHash", attachment.ContentHash)
                 .StringField("attachment.fileName", attachment.FileName)
                 .StringField("attachment.contentType", attachment.ContentType)
                 .StringField("attachment.kind", attachment.Kind);
@@ -349,4 +394,130 @@ public static class SyncCanonicalPayloads
     public static DateTimeOffset ParseTimestamp(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture,
             DateTimeStyles.RoundtripKind);
+}
+
+/// <summary>
+/// Decodes and validates the encrypted attachment metadata of one
+/// wire reference (stage 2). Any defect — missing envelope,
+/// tampering, transplant, malformed fields, missing wrapped DEK —
+/// raises <see cref="AttachmentDecryptionException"/>: the
+/// attachment cannot be opened and sync stops explicitly instead
+/// of landing something unverifiable.
+/// </summary>
+public static class SyncAttachmentMetadataCodec
+{
+    public static SyncAttachmentMetadata Decode(
+        IDiaryEncryptionSession session, Guid entryId, SyncAttachmentRef reference)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(reference);
+        if (string.IsNullOrWhiteSpace(reference.Obj)
+            || reference.Obj.Length != 32
+            || reference.Obj.Any(c => !Uri.IsHexDigit(c)))
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment sync reference is missing its object id; the attachment cannot be opened.");
+        }
+
+        var json = session.DecryptAttachmentMetadata(entryId, reference.Obj, reference.Enc);
+        SyncAttachmentMetadata? metadata;
+        try
+        {
+            metadata = System.Text.Json.JsonSerializer.Deserialize(
+                json, SyncJsonContext.Default.SyncAttachmentMetadata);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment sync metadata is malformed; the attachment cannot be opened.", ex);
+        }
+
+        // A source-missing attachment may have no encryption
+        // metadata yet (the file was gone before it was ever
+        // encrypted): the reference is annotated missing and the
+        // receiver records the row without bytes. A present
+        // attachment must carry full metadata — anything less
+        // stops sync explicitly.
+        if (metadata is null
+            || !Guid.TryParse(metadata.AttachmentId, out _)
+            || string.IsNullOrWhiteSpace(metadata.FileName)
+            || (!reference.Missing
+                && (metadata.EncryptionVersion != AttachmentCrypto.CurrentVersion
+                    || string.IsNullOrWhiteSpace(metadata.WrappedDek)))
+            || (metadata.ContentHash is not null
+                && (metadata.ContentHash.Length != 64
+                    || metadata.ContentHash.Any(c => !Uri.IsHexDigit(c)))))
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment sync metadata is incomplete; the attachment cannot be opened.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.WrappedDek))
+        {
+            try
+            {
+                // 12-byte nonce + 32-byte DEK + 16-byte tag.
+                if (Convert.FromBase64String(metadata.WrappedDek).Length != 60)
+                {
+                    throw new FormatException("Wrapped DEK has the wrong length.");
+                }
+            }
+            catch (FormatException ex)
+            {
+                throw new AttachmentDecryptionException(
+                    "Attachment encryption metadata is malformed; the attachment cannot be opened.", ex);
+            }
+        }
+
+        return metadata;
+    }
+
+    /// <summary>
+    /// Verifies downloaded/local ciphertext against its metadata:
+    /// unwraps the DEK and decrypts in memory, checking the
+    /// plaintext hash. Tampered ciphertext or metadata raises
+    /// <see cref="AttachmentDecryptionException"/>.
+    /// </summary>
+    public static async Task VerifyCiphertextAsync(
+        IDiaryEncryptionSession session, Guid entryId,
+        SyncAttachmentMetadata metadata, byte[] ciphertext,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(ciphertext);
+        if (!AttachmentCrypto.HasEncryptedMagic(ciphertext))
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment object is not encrypted attachment data; refusing it.");
+        }
+
+        var dek = session.UnwrapAttachmentDek(
+            Guid.Parse(metadata.AttachmentId), entryId,
+            Convert.FromBase64String(metadata.WrappedDek!));
+        try
+        {
+            using var stream = new MemoryStream(ciphertext, writable: false);
+            var plain = await AttachmentCrypto.DecryptToBytesAsync(
+                stream, dek, cancellationToken).ConfigureAwait(false);
+            if (metadata.ContentHash is not null
+                && !string.Equals(
+                    SyncKeyDerivation.Sha256Hex(plain), metadata.ContentHash,
+                    StringComparison.Ordinal))
+            {
+                throw new AttachmentDecryptionException(
+                    "Attachment plaintext checksum mismatch (damaged or tampered).");
+            }
+
+            if (metadata.SizeBytes is { } size && plain.LongLength != size)
+            {
+                throw new AttachmentDecryptionException(
+                    "Attachment size mismatch (damaged or tampered).");
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(dek);
+        }
+    }
 }

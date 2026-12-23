@@ -248,7 +248,7 @@ public sealed class MarkdownUniqueTests
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version;";
-        Assert.Equal(19, Convert.ToInt32(await command.ExecuteScalarAsync()));
+        Assert.Equal(20, Convert.ToInt32(await command.ExecuteScalarAsync()));
         command.CommandText =
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='EntrySnapshots';";
         Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));

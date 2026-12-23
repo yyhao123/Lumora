@@ -50,6 +50,14 @@ public static class SyncDisclosure
         new("password-itself", SyncDisclosureSection.Ciphertext,
             "Sync.Disclosure.PasswordItself",
             []),
+        // Stage 2: attachment ciphertext under random object ids,
+        // metadata (name/type/size/hash/wrapped DEK) inside the
+        // encrypted envelope — the server cannot read the file or
+        // confirm a known file against its name.
+        new("attachments-ciphertext", SyncDisclosureSection.Ciphertext,
+            "Sync.Disclosure.AttachmentsCiphertext",
+            ["SyncEntryPayload.attachments", "SyncAttachmentRef.obj",
+             "SyncAttachmentRef.enc"]),
 
         // ---- ② 服务端明文可见 ----
         new("entry-metadata", SyncDisclosureSection.Plaintext,
@@ -62,11 +70,9 @@ public static class SyncDisclosure
             "Sync.Disclosure.Names",
             ["SyncCategoryPayload.name", "SyncEntryPayload.tags",
              "SyncBookPayload.name", "SyncTemplatePayload.name"]),
-        new("attachments-plaintext", SyncDisclosureSection.Plaintext,
-            "Sync.Disclosure.AttachmentsPlaintext",
-            ["SyncEntryPayload.attachments", "SyncAttachmentRef.fileName",
-             "SyncAttachmentRef.contentType", "SyncAttachmentRef.kind",
-             "SyncAttachmentRef.sizeBytes", "SyncAttachmentRef.missing"]),
+        new("attachments-missing-flag", SyncDisclosureSection.Plaintext,
+            "Sync.Disclosure.AttachmentsMissingFlag",
+            ["SyncAttachmentRef.missing"]),
         new("counts-and-times", SyncDisclosureSection.Plaintext,
             "Sync.Disclosure.CountsAndTimes",
             ["SyncEntryPayload.wordCount", "SyncEntryPayload.createdAt",
@@ -109,9 +115,9 @@ public static class SyncDisclosure
              "SyncKeyMaterial.changedByDeviceId", "SyncKeyMaterial.changedAt",
              "SyncLibraryMarker.libraryId", "SyncLibraryMarker.keyFingerprint",
              "SyncLibraryMarker.mode", "SyncLibraryMarker.schemaVersion"]),
-        new("attachment-hash-confirmability", SyncDisclosureSection.Risks,
-            "Sync.Disclosure.AttachmentHash",
-            ["SyncAttachmentRef.contentHash"]),
+        new("attachment-size-and-rhythm", SyncDisclosureSection.Risks,
+            "Sync.Disclosure.AttachmentSizeRhythm",
+            []),
         new("server-residue", SyncDisclosureSection.Risks,
             "Sync.Disclosure.ServerResidue",
             []),

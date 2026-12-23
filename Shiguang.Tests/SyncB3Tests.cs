@@ -245,7 +245,7 @@ public sealed class SyncB3Tests
         Assert.Equal(
             sections.OrderBy(s => (int)s).ToList(), sections);
         Assert.Contains(SyncDisclosure.Items,
-            i => i.Id == "attachments-plaintext");
+            i => i.Id == "attachments-ciphertext");
         Assert.Contains(SyncDisclosure.Items,
             i => i.Id == "offline-password-guessing");
         Assert.Contains(SyncDisclosure.Items,

@@ -240,7 +240,13 @@ public sealed record SyncManifest
     // reading a schema-2 manifest stops with UpgradeRequired
     // instead of adjudicating by the old edit-HLC order and
     // picking a different winner.
-    public const int MaxSupportedSchemaVersion = 2;
+    // Schema 3 = attachment encryption stage 2 wire format
+    // (ciphertext objects under random ids, encrypted
+    // attachment metadata). A schema-2 client reading a
+    // schema-3 manifest stops with UpgradeRequired instead of
+    // pulling references it cannot decrypt or re-pushing
+    // plaintext attachment blobs over them.
+    public const int MaxSupportedSchemaVersion = 3;
 
     // Same gate for adoption, key alignment and publication. V1 reads upgrade on write.
     public static bool SupportsSchema(int schema) => schema is >= 1 and <= MaxSupportedSchemaVersion;

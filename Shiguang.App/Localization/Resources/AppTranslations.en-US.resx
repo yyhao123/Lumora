@@ -1392,7 +1392,7 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
     <value>Export a backup</value>
   </data>
   <data name="Mobile.Sync.Body" xml:space="preserve">
-    <value>Sync your diary to your own WebDAV server: bodies are ciphertext, titles and attachment originals are plaintext, disclosed item by item before enabling.</value>
+    <value>Sync your diary to your own WebDAV server: bodies and attachments are ciphertext, titles are plaintext, disclosed item by item before enabling.</value>
   </data>
   <data name="Mobile.Sync.Now" xml:space="preserve">
     <value>Everything is stored on this device for now. To keep a copy early, export all entries and save the file to your cloud yourself.</value>
@@ -1876,7 +1876,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>I switched phones. How do I move my data?</value>
   </data>
   <data name="About.Faq.Migration.Answer" xml:space="preserve">
-    <value>Enable WebDAV sync on the Me page, then join from the new device with the same server account (you will need the diary password from the device that created the library). You can also export every entry to one Markdown backup file. Before enabling sync, read the disclosure list item by item: bodies are ciphertext; titles and attachment originals are plaintext.</value>
+    <value>Enable WebDAV sync on the Me page, then join from the new device with the same server account (you will need the diary password from the device that created the library). You can also export every entry to one Markdown backup file. Before enabling sync, read the disclosure list item by item: bodies and attachments are ciphertext; titles are plaintext.</value>
   </data>
   <data name="About.Faq.Restore.Question" xml:space="preserve">
     <value>Can I restore a deleted diary entry?</value>
@@ -1909,7 +1909,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>SSH credentials. Server passwords and private keys are stored only as ciphertext in the vault. They are decrypted in memory for a connection and wiped afterward. Host fingerprints are stored on this device and used only to check identity when connecting.</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood, category/tag names and attachment originals are plaintext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
+    <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood and category/tag names are plaintext; attachment files and names sync as ciphertext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
   </data>
   <data name="About.Donate" xml:space="preserve">
     <value>Support Shiguang</value>
@@ -3193,8 +3193,14 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Disclosure.Names" xml:space="preserve">
     <value>Category names, tag names, book name, template names</value>
   </data>
-  <data name="Sync.Disclosure.AttachmentsPlaintext" xml:space="preserve">
-    <value>Attachment original files with file name, size and type (attachments sync by default; no separate switch)</value>
+  <data name="Sync.Disclosure.AttachmentsCiphertext" xml:space="preserve">
+    <value>Attachment files themselves (ciphertext; file name, size and type are encrypted too — the drive cannot see them)</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentsMissingFlag" xml:space="preserve">
+    <value>Attachment missing flags (how many attachments an entry has, and whether one is missing on its source device)</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentSizeRhythm" xml:space="preserve">
+    <value>Attachment size and rhythm: the drive can see attachment counts, ciphertext sizes (about the original file size) and add/delete times, but not the content, and it cannot confirm whether you hold a known file. Attachments sync by default; there is no separate switch.</value>
   </data>
   <data name="Sync.Disclosure.CountsAndTimes" xml:space="preserve">
     <value>Word counts, entry counts, creation/modification times, sort order</value>
@@ -3208,11 +3214,8 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Disclosure.OfflineGuessing" xml:space="preserve">
     <value>Offline password guessing: the wrapped key material and KDF parameters live on the server, so anyone with a copy can guess the diary password offline without limit — password strength is the protection strength; use a long password.</value>
   </data>
-  <data name="Sync.Disclosure.AttachmentHash" xml:space="preserve">
-    <value>Attachment existence is confirmable: attachments are content-hash addressed, so the server can confirm whether you hold a known file.</value>
-  </data>
   <data name="Sync.Disclosure.ServerResidue" xml:space="preserve">
-    <value>Deletion residue: permanent deletion clears the server's current copy, but residue in server history, recycle bins and backups is outside Shiguang's control.</value>
+    <value>Deletion residue: permanent deletion clears the drive's current copy; attachments an older version synced as plaintext are replaced with ciphertext and the old plaintext copy is deleted on the next sync. Residue in the drive's recycle bin, version history and backups (for example Jianguoyun's) cannot be fully removed, is outside Shiguang's control, and cannot be promised away.</value>
   </data>
   <data name="Sync.Disclosure.Acknowledge" xml:space="preserve">
     <value>I have read each item and understand the plaintext scope and risks</value>
@@ -4829,7 +4832,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Edit</value>
   </data>
   <data name="PcSettings.SyncNote" xml:space="preserve">
-    <value>Note: diary bodies sync encrypted; titles, dates, tags and attachments are plaintext on the server. The vault and accounting are encrypted as a whole.</value>
+    <value>Note: diary bodies sync encrypted; titles, dates and tags are plaintext on the server; attachment files and names are ciphertext. The vault and accounting are encrypted as a whole.</value>
   </data>
   <data name="PcSettings.BookStatus" xml:space="preserve">
     <value>Unlock status</value>

@@ -172,7 +172,7 @@ public sealed class SyncPublishOrderTests
     }
 
     [Fact]
-    public async Task WrittenManifest_IsSchema2_DescriptorsStamped()
+    public async Task WrittenManifest_IsSchema3_DescriptorsStamped()
     {
         var server = new FakeWebDavServer();
         var (a, b) = await CreatePairAsync(server);
@@ -183,7 +183,7 @@ public sealed class SyncPublishOrderTests
         await a.SyncAsync();
 
         var manifest = ReadManifest(server);
-        Assert.Equal(2, manifest.SchemaVersion);
+        Assert.Equal(3, manifest.SchemaVersion); // schema 3 = attachment encryption stage 2 wire format
         var descriptor = Assert.Single(manifest.Descriptors,
             d => d.ObjectType == SyncObjectType.Entry);
         Assert.True(descriptor.PublishSeq > 0);

@@ -133,10 +133,13 @@ public sealed class DiaryEncryptionB3Tests
     {
         Assert.Contains("没有任何找回方式", DiaryEncryptionCopy.ForgetIsUnrecoverable);
         Assert.Contains("永久丢失", DiaryEncryptionCopy.ForgetConfirmationCheckbox);
-        Assert.Contains("日记正文以密文同步", DiaryEncryptionCopy.SyncScopeNotice);
-        Assert.Contains("密码保险库不参与同步", DiaryEncryptionCopy.SyncScopeNotice);
+        Assert.Contains("附件（文件和文件名）以密文同步", DiaryEncryptionCopy.SyncScopeNotice);
+        Assert.Contains("本地附件也加密保存", DiaryEncryptionCopy.SyncScopeNotice);
+        Assert.Contains("回收站、历史版本里的残留删不干净", DiaryEncryptionCopy.SyncScopeNotice);
+        Assert.Contains("导出或保存图片到相册的文件是明文", DiaryEncryptionCopy.SyncScopeNotice);
+        Assert.Contains("保存到相册的图片也是明文", DiaryEncryptionCopy.PlaintextExportWarning);
         Assert.Contains("口令相同不等于密钥相同", DiaryEncryptionCopy.ReuseIsNotSameKey);
-        Assert.Contains("附件名", DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted);
+        Assert.Contains("附件文件名也加密", DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted);
     }
 
     // --- Setup / unlock / throttle (§四) -------------------------------

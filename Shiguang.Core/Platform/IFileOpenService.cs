@@ -1,3 +1,5 @@
+using Shiguang.Core.DiaryEncryption;
+
 namespace Shiguang.Core.Platform;
 
 /// <summary>
@@ -11,4 +13,36 @@ namespace Shiguang.Core.Platform;
 public interface IFileOpenService
 {
     Task<bool> OpenFileAsync(string localPath, string? contentType = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Opens an encrypted attachment (stage 2) with the system
+    /// handler WITHOUT writing a plaintext temp file. Android
+    /// serves the decrypted bytes in memory through a
+    /// grant-protected content provider; platforms with no such
+    /// mechanism (desktop) return <c>false</c> and the caller
+    /// surfaces the honest alternative (view in-app, or export —
+    /// an export is plaintext and is labelled as such).
+    /// </summary>
+    Task<bool> OpenEncryptedAttachmentAsync(
+        EncryptedAttachmentOpenRequest request,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }
+
+/// <summary>
+/// Everything a platform opener needs to serve one encrypted
+/// attachment's plaintext from memory: the ciphertext path, the
+/// wrapped DEK and the unlocked session that unwraps it at read
+/// time (a lock between tap and read fails the read, never serves
+/// stale plaintext). The display name/type are what the receiving
+/// app sees.
+/// </summary>
+public sealed record EncryptedAttachmentOpenRequest(
+    Guid AttachmentId,
+    Guid EntryId,
+    string CiphertextPath,
+    string FileName,
+    string? ContentType,
+    long? PlaintextSizeBytes,
+    byte[] WrappedDek,
+    IDiaryEncryptionSession Session);

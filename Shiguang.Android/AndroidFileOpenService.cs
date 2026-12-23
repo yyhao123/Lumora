@@ -44,6 +44,38 @@ public sealed class AndroidFileOpenService : IFileOpenService
         }
     }
 
+    /// <summary>
+    /// Stage 2: encrypted attachments open through
+    /// <see cref="AndroidAttachmentContentProvider"/> — decrypted
+    /// in memory and streamed through a pipe, no plaintext temp
+    /// file. The URI token plus the intent read grant are the
+    /// only access path.
+    /// </summary>
+    public Task<bool> OpenEncryptedAttachmentAsync(
+        EncryptedAttachmentOpenRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var context = Application.Context;
+            if (!System.IO.File.Exists(request.CiphertextPath)
+                || !request.Session.IsUnlocked)
+            {
+                return Task.FromResult(false);
+            }
+
+            var uri = AndroidAttachmentContentProvider.Register(request);
+            var intent = new Intent(Intent.ActionView);
+            intent.SetDataAndType(uri, ResolveMimeType(request.FileName, request.ContentType));
+            intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.GrantReadUriPermission);
+            context.StartActivity(intent);
+            return Task.FromResult(true);
+        }
+        catch
+        {
+            return Task.FromResult(false);
+        }
+    }
+
     private static string ResolveMimeType(string localPath, string? contentType)
     {
         if (!string.IsNullOrWhiteSpace(contentType) && contentType != "application/octet-stream")
