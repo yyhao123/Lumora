@@ -112,6 +112,10 @@ namespace Shiguang.Infrastructure.Data;
 ///   Diary-Key-derived attachment key). Add-only; existing rows
 ///   stay version 0 until the background migration encrypts them
 ///   after unlock — the schema step itself touches no files.
+/// - v20 (attachment encryption stage 2): DiaryAttachments gains
+///   SyncObjectId / SyncObjectHash — the random server object id
+///   the ciphertext syncs under and the plaintext hash it was
+///   minted for. Add-only nullable; minted lazily at sync prepare.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -154,6 +158,7 @@ internal static class DatabaseMigrator
         new(17, MigrateToV17Async),
         new(18, MigrateToV18Async),
         new(19, MigrateToV19Async),
+        new(20, MigrateToV20Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -188,6 +193,7 @@ internal static class DatabaseMigrator
                 await EnsureEntrySnapshotObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureAttachmentSyncObjectColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -674,6 +680,39 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV19Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v20 step (attachment encryption stage 2): sync object id
+    /// columns only; DDL shared with the safety net via
+    /// <see cref="EnsureAttachmentSyncObjectColumnsAsync"/>.
+    /// </summary>
+    private static async Task MigrateToV20Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureAttachmentSyncObjectColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureAttachmentSyncObjectColumnsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (!await TableExistsAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var columns = await GetColumnNamesAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false);
+        if (!columns.Contains("SyncObjectId"))
+        {
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryAttachments ADD COLUMN SyncObjectId TEXT NULL;
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!columns.Contains("SyncObjectHash"))
+        {
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryAttachments ADD COLUMN SyncObjectHash TEXT NULL;
+                """, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task EnsureAttachmentEncryptionColumnsAsync(SqliteConnection connection, CancellationToken cancellationToken)

@@ -170,6 +170,11 @@ public sealed class SyncEngineB2Tests
         return (a, b);
     }
 
+    private static async Task<byte[]> ReadAttachmentPlaintextAsync(
+        Device device, DiaryAttachment attachment) =>
+        await new AttachmentStorageService(device.Storage, device.Attachments, device.Session)
+            .ReadAllBytesAsync(attachment);
+
     private static SyncManifest ReadManifest(FakeWebDavServer server) =>
         SyncManifestCodec.Deserialize(server.ReadRaw(SyncLayout.ManifestPath)!);
 
@@ -195,7 +200,7 @@ public sealed class SyncEngineB2Tests
             var path = Path.Combine(directory, "shiguang.db");
             await DatabaseMigrator.EnsureMigratedAsync(path);
             await DatabaseMigrator.EnsureMigratedAsync(path); // idempotent
-            Assert.Equal(18, DatabaseMigrator.CurrentVersion);
+            Assert.Equal(20, DatabaseMigrator.CurrentVersion);
 
             await using var connection = new SqliteConnection(
                 new SqliteConnectionStringBuilder { DataSource = path }.ToString());
@@ -213,7 +218,7 @@ public sealed class SyncEngineB2Tests
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='IX_DiaryAttachments_ContentHash';";
             Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
             command.CommandText = "PRAGMA user_version;";
-            Assert.Equal(18, Convert.ToInt32(await command.ExecuteScalarAsync()));
+            Assert.Equal(20, Convert.ToInt32(await command.ExecuteScalarAsync()));
         }
         finally
         {
@@ -281,8 +286,10 @@ public sealed class SyncEngineB2Tests
         var bAttachment = Assert.Single(bAttachments);
         Assert.Equal("photo.bin", bAttachment.FileName);
         Assert.True(File.Exists(bAttachment.LocalPath));
+        Assert.Equal(1, bAttachment.EncryptionVersion);
+        Assert.EndsWith(".sgatt", bAttachment.LocalPath);
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 },
-            await File.ReadAllBytesAsync(bAttachment.LocalPath));
+            await ReadAttachmentPlaintextAsync(b, bAttachment));
         var bTemplate = await b.Templates.GetAsync(template.Id);
         Assert.NotNull(bTemplate);
         Assert.Equal("<p>模板正文秘密</p>", bTemplate!.Content);
@@ -344,14 +351,15 @@ public sealed class SyncEngineB2Tests
         Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
         Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
         var entry = Assert.Single(await b.Diary.ListAsync());
-        var page = ReadingViewModel.Create(entry, new EditorDocumentService(b.Storage),
+        var page = ReadingViewModel.Create(entry, new EditorDocumentService(b.Storage, b.Session),
             new MarkdownRenderService(), EditorPalette.Light, "Default", 16);
         Assert.Contains($"src=\"data:image/png;base64,{png}\"", page.DocumentHtml);
         Assert.Equal(original.Content, entry.Content);
         var attachment = Assert.Single(await b.Attachments.ListByEntryAsync(entry.Id));
         File.Delete(attachment.LocalPath);
         Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
-        Assert.Equal(png, Convert.ToBase64String(await File.ReadAllBytesAsync(attachment.LocalPath)));
+        Assert.Equal(png, Convert.ToBase64String(
+            await ReadAttachmentPlaintextAsync(b, attachment)));
         Assert.Equal(SyncOutcome.NoChange, (await b.SyncAsync()).Outcome);
     }
 
@@ -375,11 +383,11 @@ public sealed class SyncEngineB2Tests
         Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
         var one = Assert.Single(await b.Attachments.ListByEntryAsync(first.Id));
         var two = Assert.Single(await b.Attachments.ListByEntryAsync(second.Id));
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(one.LocalPath));
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(two.LocalPath));
+        Assert.Equal(bytes, await ReadAttachmentPlaintextAsync(b, one));
+        Assert.Equal(bytes, await ReadAttachmentPlaintextAsync(b, two));
         File.Delete(one.LocalPath);
         await b.SyncAsync();
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(one.LocalPath));
+        Assert.Equal(bytes, await ReadAttachmentPlaintextAsync(b, one));
         Assert.Empty(await b.Store.GetMissingAttachmentsAsync());
     }
 
@@ -393,11 +401,17 @@ public sealed class SyncEngineB2Tests
         byte[] bytes = [1, 2, 3];
         await WriteImageEntryAsync(a, "带图", bytes);
         Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
-        var path = SyncLayout.AttachmentPath(SyncKeyDerivation.Sha256Hex(bytes));
+        // Stage 2: the object lives under a random id, not the
+        // plaintext hash; find it from the upload log.
+        var path = server.RequestLog
+            .Where(r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"))
+            .Select(r => r[4..]).Single();
+        Assert.DoesNotContain(SyncKeyDerivation.Sha256Hex(bytes), path);
+        var ciphertext = server.ReadRaw(path)!;
         await server.DeleteAsync(path);
         Assert.Equal(SyncOutcome.IntegrityStopped, (await b.SyncAsync()).Outcome);
         Assert.Empty(await b.Diary.ListAsync());
-        server.SeedFile(path, bytes);
+        server.SeedFile(path, ciphertext);
         Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
         Assert.Empty(await b.Store.GetMissingAttachmentsAsync());
     }
@@ -439,11 +453,15 @@ public sealed class SyncEngineB2Tests
 
         var bEntry = Assert.Single(await b.Diary.ListAsync());
         Assert.Contains(relative, bEntry.Content);
-        var landed = Path.Combine(b.DirectoryPath, "attachments", entry.Id.ToString("N"), storedName);
-        Assert.True(File.Exists(landed), "blob must land at the path the body references");
-        Assert.Equal(new byte[] { 9, 8, 7, 6 }, await File.ReadAllBytesAsync(landed));
+        // Stage 2: ciphertext lands at the referenced name plus
+        // .sgatt; display resolution maps the body reference to it.
+        var landed = Path.Combine(
+            b.DirectoryPath, "attachments", entry.Id.ToString("N"), storedName + ".sgatt");
+        Assert.True(File.Exists(landed), "ciphertext must land beside the path the body references");
         var bAttachment = Assert.Single(await b.Attachments.ListByEntryAsync(entry.Id));
         Assert.Equal(landed, bAttachment.LocalPath);
+        Assert.Equal(new byte[] { 9, 8, 7, 6 },
+            await ReadAttachmentPlaintextAsync(b, bAttachment));
     }
 
     [Fact]

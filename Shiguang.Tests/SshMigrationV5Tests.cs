@@ -30,7 +30,7 @@ public sealed class SshMigrationV5Tests
         var repository = new SqliteSshKnownHostsRepository(new StorageOptions(databasePath));
 
         Assert.Empty(await repository.ListAsync());
-        Assert.Equal(19L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(20L, await GetUserVersionAsync(databasePath)); // v20 = attachment sync object id (stage 2)
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("SshKnownHosts", tables);
@@ -99,7 +99,7 @@ public sealed class SshMigrationV5Tests
         var repository = new SqlitePasswordVaultRepository(new StorageOptions(databasePath));
         var entries = await repository.ListEntriesAsync();
 
-        Assert.Equal(19L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(20L, await GetUserVersionAsync(databasePath)); // v20 = attachment sync object id (stage 2)
         var entry = Assert.Single(entries);
         Assert.Equal(entryId, entry.Id);
         Assert.Equal(VaultEntryTypes.Login, entry.EntryType);

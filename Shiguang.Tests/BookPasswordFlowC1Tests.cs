@@ -315,7 +315,7 @@ public sealed class BookPasswordFlowC1Tests
     {
         Assert.Contains("两把不同的锁", DiaryEncryptionCopy.PinAndDiaryPasswordAreDifferentLocks);
         Assert.Contains("附件文件本身", DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted);
-        Assert.Contains("附件名", DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted);
+        Assert.Contains("附件文件名也加密", DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted);
     }
 
     // ---- Real store: rename + bookId guard ---------------------------

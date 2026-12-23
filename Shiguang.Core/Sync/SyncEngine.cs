@@ -225,7 +225,17 @@ public static class SyncBackoffPolicy
 }
 
 /// <summary>Thrown internally when remote data fails integrity checks; sync stops, local data untouched.</summary>
-public sealed class SyncIntegrityException(string message) : Exception(message);
+public sealed class SyncIntegrityException : Exception
+{
+    public SyncIntegrityException(string message) : base(message)
+    {
+    }
+
+    public SyncIntegrityException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
 
 /// <summary>
 /// The sync engine (plan §五 B2): pull manifest → three-way
@@ -1634,7 +1644,10 @@ public sealed partial class SyncEngine
             pendingHashes.UnionWith(hashes);
         }
 
-        if ((gcTombstoneObjects.Count > 0 || pendingGc.Count > 0)
+        var gcBlobCandidates = await _store.GetGcBlobCandidatesAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if ((gcTombstoneObjects.Count > 0 || pendingGc.Count > 0
+             || gcBlobCandidates.Count > 0)
             && predecessor is not null)
         {
             await SavePendingGcAsync(pendingGc, cancellationToken)
@@ -2078,37 +2091,41 @@ public sealed partial class SyncEngine
         LocalSyncObject obj, HashSet<string> remoteBlobHashes,
         CancellationToken cancellationToken)
     {
-        // Order (freeze 2): attachment blobs → version file →
-        // manifest commit point. Create-only PUTs are
-        // idempotent; a 412 means the content-addressed file
-        // already exists.
-        foreach (var hash in obj.AttachmentHashes)
+        // Order (freeze 2): attachment ciphertext objects →
+        // version file → manifest commit point. Create-only PUTs
+        // are idempotent; a 412 means the object (random id,
+        // stable per attachment) already exists. Stage 2: the
+        // bytes are the SGATT ciphertext verbatim under a random
+        // object id — never plaintext, never hash-named.
+        foreach (var attachmentObject in obj.AttachmentObjects)
         {
+            var objectId = attachmentObject.ObjectId;
             lock (remoteBlobHashes)
             {
                 // Claim before uploading: parallel windows must
-                // not double-PUT a shared blob. If this upload
+                // not double-PUT a shared object. If this upload
                 // fails the whole round aborts before the
                 // manifest commit, so a skipped waiter can never
-                // publish a reference to a missing blob.
-                if (!remoteBlobHashes.Add(hash))
+                // publish a reference to a missing object.
+                if (!remoteBlobHashes.Add(objectId))
                 {
-                    continue; // dedup by manifest-known references
+                    continue; // already known on the server
                 }
             }
 
-            var blob = await _store.ReadAttachmentBlobAsync(hash, cancellationToken)
+            var blob = await _store.ReadAttachmentBlobAsync(objectId, cancellationToken)
                 .ConfigureAwait(false);
             if (blob is null)
             {
-                throw new SyncIntegrityException("本地附件在上传前丢失，已停止同步。");
+                throw new SyncIntegrityException(
+                    "本地附件密文在上传前丢失或损坏，已停止同步（不会以明文上传）。");
             }
 
             await EnsureCollectionAsync(SyncLayout.AttachmentsDirectory, cancellationToken)
                 .ConfigureAwait(false);
             try
             {
-                await _client.PutAsync(SyncLayout.AttachmentPath(hash), blob,
+                await _client.PutAsync(SyncLayout.AttachmentPath(objectId), blob,
                     WebDavWriteCondition.CreateOnly, "application/octet-stream",
                     cancellationToken).ConfigureAwait(false);
                 AddUploadedBytes(blob.Length);
@@ -2116,10 +2133,23 @@ public sealed partial class SyncEngine
             catch (WebDavSyncException ex) when (
                 ex.Kind == WebDavErrorKind.PreconditionFailed)
             {
-                // Already present (dedup race).
+                // Already present (same stable object id).
             }
 
-            await RememberBlobAsync(hash, cancellationToken).ConfigureAwait(false);
+            await RememberBlobAsync(objectId, cancellationToken).ConfigureAwait(false);
+
+            // The encrypted replacement is on the server; queue
+            // the pre-stage-2 plaintext object (named by content
+            // hash) for deletion. GC runs only after the manifest
+            // commit in this round, and the candidate persists
+            // across a crash so a later round retries. Deletion
+            // clears the server's current copy; recycle-bin /
+            // history residue is disclosed, never promised away.
+            if (attachmentObject.LegacyContentHash is { } legacyHash)
+            {
+                await _store.QueueGcBlobCandidatesAsync(
+                    ["legacy:" + legacyHash], cancellationToken).ConfigureAwait(false);
+            }
         }
 
         if (obj.VersionFileBytes is { } bytes
@@ -2168,6 +2198,20 @@ public sealed partial class SyncEngine
         {
             throw new SyncIntegrityException(
                 "Refusing to push a non-encrypted payload (alg:\"none\" is refused).");
+        }
+
+        if (objectType == SyncObjectType.Entry)
+        {
+            var payload = JsonSerializer.Deserialize(
+                bytes, SyncJsonContext.Default.SyncEntryPayload);
+            if (payload is null || payload.Attachments is null
+                || payload.Attachments.Any(a => a is null
+                    || string.IsNullOrWhiteSpace(a.Obj)
+                    || string.IsNullOrWhiteSpace(a.Enc)))
+            {
+                throw new SyncIntegrityException(
+                    "Refusing to push an entry whose attachment metadata is not encrypted.");
+            }
         }
     }
 
@@ -2292,7 +2336,7 @@ public sealed partial class SyncEngine
             var path = descriptor.ObjectType == SyncObjectType.Entry
                 ? SyncLayout.EntryVersionPath(id, descriptor.SemanticHash)
                 : SyncLayout.TemplateVersionPath(id, descriptor.SemanticHash);
-            List<string>? attachmentHashes = null;
+            List<(string ObjectId, SyncAttachmentMetadata Metadata)>? attachmentObjects = null;
             if (snapshotCache.TryGetValue(
                     (descriptor.ObjectType, descriptor.ObjectId), out var cached)
                 && string.Equals(cached.SemanticHash, descriptor.SemanticHash,
@@ -2300,7 +2344,7 @@ public sealed partial class SyncEngine
             {
                 try
                 {
-                    attachmentHashes = VerifyDownloadedPayload(descriptor, cached.Payload);
+                    attachmentObjects = VerifyDownloadedPayload(descriptor, cached.Payload);
                     versionBytes = cached.Payload;
                 }
                 catch (SyncIntegrityException)
@@ -2308,51 +2352,74 @@ public sealed partial class SyncEngine
                     // Corrupt cache entry: fall through to the
                     // authoritative version file, whose own
                     // verification below still decides.
-                    attachmentHashes = null;
+                    attachmentObjects = null;
                     versionBytes = null;
                 }
             }
 
-            if (attachmentHashes is null)
+            if (attachmentObjects is null)
             {
                 var downloaded = await _client.GetAsync(path, cancellationToken)
                     .ConfigureAwait(false);
                 versionBytes = downloaded.Content;
-                attachmentHashes = VerifyDownloadedPayload(descriptor, versionBytes);
+                attachmentObjects = VerifyDownloadedPayload(descriptor, versionBytes);
             }
             await Parallel.ForEachAsync(
-                attachmentHashes,
+                attachmentObjects,
                 new ParallelOptions
                 {
                     MaxDegreeOfParallelism = PullDownloadWindow,
                     CancellationToken = cancellationToken,
                 },
-                async (hash, token) =>
+                async (attachmentObject, token) =>
                 {
-                    // Deduplicate network transfers, but each entry still needs
-                    // the bytes at its own stored path.
-                    var localBlob = await _store.ReadAttachmentBlobAsync(hash, token)
+                    var objectId = attachmentObject.ObjectId;
+                    // A verified local ciphertext copy needs no
+                    // network transfer; each entry still lands the
+                    // bytes at its own stored path on apply.
+                    var localBlob = await _store.ReadAttachmentBlobAsync(objectId, token)
                         .ConfigureAwait(false);
                     if (localBlob is not null)
                     {
-                        blobs[hash] = localBlob;
-                        return;
+                        try
+                        {
+                            await SyncAttachmentMetadataCodec.VerifyCiphertextAsync(
+                                _session, id, attachmentObject.Metadata, localBlob, token)
+                                .ConfigureAwait(false);
+                            blobs[objectId] = localBlob;
+                            return;
+                        }
+                        catch (Attachments.AttachmentDecryptionException)
+                        {
+                            // Local copy damaged / metadata diverged:
+                            // fall through to the server object,
+                            // whose own verification still decides.
+                        }
                     }
 
                     try
                     {
                         var blob = await _client.GetAsync(
-                            SyncLayout.AttachmentPath(hash), token)
+                            SyncLayout.AttachmentPath(objectId), token)
                             .ConfigureAwait(false);
-                        if (!string.Equals(SyncKeyDerivation.Sha256Hex(blob.Content), hash,
-                                StringComparison.Ordinal))
+                        // Ciphertext is verified against the
+                        // encrypted metadata (DEK unwrap, decrypt,
+                        // plaintext hash) before anything applies;
+                        // a plaintext object here is refused.
+                        try
+                        {
+                            await SyncAttachmentMetadataCodec.VerifyCiphertextAsync(
+                                _session, id, attachmentObject.Metadata, blob.Content, token)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Attachments.AttachmentDecryptionException ex)
                         {
                             throw new SyncIntegrityException(
-                                "Attachment blob hash mismatch; stopping sync.");
+                                "附件密文校验失败（已损坏或被篡改），已停止同步。", ex);
                         }
 
-                        blobs[hash] = blob.Content;
-                        downloadedBlobHashes.Add(hash);
+                        blobs[objectId] = blob.Content;
+                        downloadedBlobHashes.Add(objectId);
                     }
                     catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
                     {
@@ -2374,26 +2441,30 @@ public sealed partial class SyncEngine
 
     /// <summary>
     /// Verifies a downloaded version file against its
-    /// descriptor semantic hash (decrypt body, recompute
-    /// canonical hash) and returns referenced attachment
-    /// hashes. Tampering stops sync before anything applies.
+    /// descriptor semantic hash (decrypt body and attachment
+    /// metadata, recompute canonical hash) and returns the
+    /// referenced attachment objects to download. Tampering
+    /// stops sync before anything applies.
     /// </summary>
-    private List<string> VerifyDownloadedPayload(
+    private List<(string ObjectId, SyncAttachmentMetadata Metadata)> VerifyDownloadedPayload(
         SyncObjectDescriptor descriptor, byte[] bytes)
     {
         try
         {
             return ParseAndVerifyPayload(descriptor, bytes);
         }
-        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or OverflowException)
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException
+                                   or OverflowException
+                                   or Attachments.AttachmentDecryptionException)
         {
             // Cached bytes can be retried against the source. Malformed source bytes
             // stop the round without exposing any payload in the diagnostic.
-            throw new SyncIntegrityException("Invalid diary version payload; stopping sync.");
+            throw new SyncIntegrityException(
+                "Invalid diary version payload or attachment metadata; stopping sync.", ex);
         }
     }
 
-    private List<string> ParseAndVerifyPayload(SyncObjectDescriptor descriptor, byte[] bytes)
+    private List<(string ObjectId, SyncAttachmentMetadata Metadata)> ParseAndVerifyPayload(SyncObjectDescriptor descriptor, byte[] bytes)
     {
         if (descriptor.ObjectType == SyncObjectType.Entry)
         {
@@ -2424,6 +2495,17 @@ public sealed partial class SyncEngine
                     "Entry payload failed decryption; stopping sync.");
             }
 
+            // Decrypt every attachment metadata envelope first:
+            // a missing/tampered envelope stops sync explicitly,
+            // and the canonical hash is computed over the
+            // decrypted metadata (never the wire reference).
+            var decoded = payload.Attachments
+                .Select(reference => (
+                    Reference: reference,
+                    Metadata: SyncAttachmentMetadataCodec.Decode(
+                        _session, entryId, reference)))
+                .ToList();
+
             var hash = _session.ComputeSyncSemanticHash(
                 SyncKeyDerivation.EntryLabel,
                 SyncCanonicalPayloads.Entry(
@@ -2436,16 +2518,17 @@ public sealed partial class SyncEngine
                     payload.DeletedAt is null
                         ? null
                         : SyncCanonicalPayloads.ParseTimestamp(payload.DeletedAt),
-                    payload.Tags, payload.Attachments, plaintext));
+                    payload.Tags, decoded.Select(d => d.Metadata), plaintext));
             if (!string.Equals(hash, descriptor.SemanticHash, StringComparison.Ordinal))
             {
                 throw new SyncIntegrityException(
                     "Entry payload semantic hash mismatch; stopping sync.");
             }
 
-            return payload.Attachments
-                .Where(a => a.ContentHash is not null && !a.Missing)
-                .Select(a => a.ContentHash!).Distinct(StringComparer.Ordinal).ToList();
+            return decoded
+                .Where(d => !d.Reference.Missing)
+                .Select(d => (d.Reference.Obj!, d.Metadata))
+                .DistinctBy(d => d.Item1, StringComparer.Ordinal).ToList();
         }
 
         var template = JsonSerializer.Deserialize(
@@ -2558,7 +2641,7 @@ public sealed partial class SyncEngine
         // device may have uploaded the same content first).
         // Local reference alone does NOT prove server presence.
         _ = descriptors;
-        var raw = await _store.GetMetaAsync("knownAttachmentBlobs", cancellationToken)
+        var raw = await _store.GetMetaAsync("knownAttachmentObjects", cancellationToken)
             .ConfigureAwait(false);
         return string.IsNullOrEmpty(raw)
             ? new HashSet<string>(StringComparer.Ordinal)
@@ -2577,7 +2660,7 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
             if (known.Add(hash))
             {
-                await _store.SetMetaAsync("knownAttachmentBlobs",
+                await _store.SetMetaAsync("knownAttachmentObjects",
                     string.Join(",", known), cancellationToken).ConfigureAwait(false);
             }
         }
@@ -2794,16 +2877,36 @@ public sealed partial class SyncEngine
                 }
             }
 
-            // Attachment blobs: candidates queued at delete
-            // time, minus anything still referenced locally.
+            // Attachment objects: candidates queued at delete /
+            // replace time, plus legacy plaintext objects queued
+            // once their encrypted replacement was uploaded.
+            // Object-id candidates are reference-counted against
+            // live local rows; legacy candidates (bare 64-hex
+            // content hash from a pre-stage-2 queue, or the
+            // explicit legacy: prefix) name plaintext objects the
+            // new format never references, so they always go.
             // Loser payloads no longer retain blobs (publish
             // order overwrites, nothing to recover).
             var candidates = await _store.GetGcBlobCandidatesAsync(cancellationToken)
                 .ConfigureAwait(false);
             if (candidates.Count > 0)
             {
+                // Grace for object candidates: an object queued by
+                // a local delete becomes deletable only after it
+                // has survived a full sync round (the tombstone /
+                // updated entry must reach the manifest and peers
+                // must have had a round to see it before the bytes
+                // go). Legacy plaintext candidates are exempt: the
+                // encrypted replacement is already committed, and
+                // leaving plaintext on the server is the harm.
+                var previousRoundCandidates = new HashSet<string>(
+                    (await _store.GetMetaAsync(
+                        "gcBlobCandidatesPrevRound", cancellationToken)
+                        .ConfigureAwait(false) ?? "")
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries),
+                    StringComparer.Ordinal);
                 var referenced = new HashSet<string>(
-                    await _store.GetReferencedAttachmentHashesAsync(cancellationToken)
+                    await _store.GetReferencedAttachmentObjectIdsAsync(cancellationToken)
                         .ConfigureAwait(false), StringComparer.Ordinal);
                 var processed = new List<string>();
                 foreach (var candidate in candidates)
@@ -2813,8 +2916,27 @@ public sealed partial class SyncEngine
                         break; // stays a candidate for a later round
                     }
 
+                    var legacyHash = candidate.StartsWith("legacy:", StringComparison.Ordinal)
+                        ? candidate["legacy:".Length..]
+                        : candidate.Length == 64 && candidate.All(Uri.IsHexDigit)
+                            ? candidate
+                            : null;
+                    var objectId = legacyHash is null ? candidate : null;
+                    if (objectId is not null
+                        && (objectId.Length != 32 || !objectId.All(Uri.IsHexDigit)))
+                    {
+                        processed.Add(candidate); // unrecognised bookkeeping; drop it
+                        continue;
+                    }
+
+                    if (objectId is not null
+                        && !previousRoundCandidates.Contains(candidate))
+                    {
+                        continue; // grace round; stays a candidate
+                    }
+
                     processed.Add(candidate);
-                    if (referenced.Contains(candidate))
+                    if (objectId is not null && referenced.Contains(objectId))
                     {
                         continue;
                     }
@@ -2822,7 +2944,7 @@ public sealed partial class SyncEngine
                     try
                     {
                         await _client.DeleteAsync(
-                            SyncLayout.AttachmentPath(candidate), cancellationToken)
+                            SyncLayout.AttachmentPath(legacyHash ?? objectId!), cancellationToken)
                             .ConfigureAwait(false);
                         deleted++;
                     }
@@ -2835,6 +2957,10 @@ public sealed partial class SyncEngine
 
                 await _store.ClearGcBlobCandidatesAsync(processed, cancellationToken)
                     .ConfigureAwait(false);
+                await _store.SetMetaAsync(
+                    "gcBlobCandidatesPrevRound",
+                    candidates.Count == 0 ? null : string.Join(",", candidates),
+                    cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is WebDavSyncException or SyncIntegrityException)

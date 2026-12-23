@@ -187,6 +187,119 @@ public static class AttachmentCrypto
         Encoding.UTF8.GetBytes(
             $"shiguang-attachment-dek-v1\n{attachmentId:D}\n{entryId:D}");
 
+    // ---- Sync metadata envelope (stage 2) ----
+    // The attachment reference inside a synced entry payload carries
+    // only a random object id plus this envelope: file name, type,
+    // size, plaintext hash, attachment id and the wrapped DEK all
+    // live inside it, so the WebDAV server sees neither the name nor
+    // a hash it could confirm a known file against. Key is HKDF-
+    // derived from the Diary Key under its own domain; AAD binds the
+    // entry id and the random object id, so an envelope cannot be
+    // transplanted to another entry or object.
+
+    /// <summary>HKDF domain for the sync attachment-metadata key (frozen).</summary>
+    public const string MetadataKeyDomain = "shiguang/diary-attachment-meta/v1";
+
+    /// <summary>Encrypts sync attachment metadata JSON; returns base64(nonce ‖ ciphertext ‖ tag).</summary>
+    public static string EncryptMetadata(
+        byte[] diaryKey, Guid entryId, string objectId, ReadOnlySpan<byte> plaintext)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectId);
+        var key = DeriveMetadataKey(diaryKey);
+        try
+        {
+            var nonce = RandomNumberGenerator.GetBytes(NonceSizeBytes);
+            var ciphertext = new byte[plaintext.Length];
+            var tag = new byte[TagSizeBytes];
+            using var aes = new AesGcm(key, TagSizeBytes);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag,
+                MetadataAdditionalData(entryId, objectId));
+            var blob = new byte[NonceSizeBytes + ciphertext.Length + TagSizeBytes];
+            nonce.CopyTo(blob, 0);
+            ciphertext.CopyTo(blob, NonceSizeBytes);
+            tag.CopyTo(blob, NonceSizeBytes + ciphertext.Length);
+            return Convert.ToBase64String(blob);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>
+    /// Decrypts a sync attachment-metadata envelope. Missing,
+    /// malformed or tampered metadata raises
+    /// <see cref="AttachmentDecryptionException"/> — the attachment
+    /// cannot be identified or opened, stated plainly.
+    /// </summary>
+    public static byte[] DecryptMetadata(
+        byte[] diaryKey, Guid entryId, string objectId, string? envelopeBase64)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectId);
+        byte[] blob;
+        try
+        {
+            blob = Convert.FromBase64String(envelopeBase64 ?? "");
+        }
+        catch (FormatException ex)
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment sync metadata is missing or malformed; the attachment cannot be opened.", ex);
+        }
+
+        if (blob.Length < NonceSizeBytes + TagSizeBytes)
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment sync metadata is missing or malformed; the attachment cannot be opened.");
+        }
+
+        var key = DeriveMetadataKey(diaryKey);
+        try
+        {
+            var plaintext = new byte[blob.Length - NonceSizeBytes - TagSizeBytes];
+            using var aes = new AesGcm(key, TagSizeBytes);
+            aes.Decrypt(
+                blob.AsSpan(0, NonceSizeBytes),
+                blob.AsSpan(NonceSizeBytes, plaintext.Length),
+                blob.AsSpan(blob.Length - TagSizeBytes, TagSizeBytes),
+                plaintext,
+                MetadataAdditionalData(entryId, objectId));
+            return plaintext;
+        }
+        catch (CryptographicException ex)
+        {
+            throw new AttachmentDecryptionException(
+                "Attachment sync metadata failed verification; the attachment cannot be opened.", ex);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private static byte[] DeriveMetadataKey(byte[] diaryKey)
+    {
+        ArgumentNullException.ThrowIfNull(diaryKey);
+        if (diaryKey.Length != DekSizeBytes)
+        {
+            throw new ArgumentException(
+                $"Diary key must be {DekSizeBytes} bytes.", nameof(diaryKey));
+        }
+
+        var output = new byte[DekSizeBytes];
+        HKDF.DeriveKey(
+            HashAlgorithmName.SHA256,
+            diaryKey,
+            output,
+            salt: ReadOnlySpan<byte>.Empty,
+            info: Encoding.UTF8.GetBytes(MetadataKeyDomain));
+        return output;
+    }
+
+    private static byte[] MetadataAdditionalData(Guid entryId, string objectId) =>
+        Encoding.UTF8.GetBytes(
+            $"shiguang-attachment-meta-v1\n{entryId:D}\n{objectId}");
+
     // ---- File encrypt / decrypt (DEK side) ----
 
     /// <summary>Result of one file encryption: plaintext size + SHA-256 (lowercase hex).</summary>

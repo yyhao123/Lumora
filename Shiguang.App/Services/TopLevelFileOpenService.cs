@@ -41,4 +41,16 @@ public sealed class TopLevelFileOpenService : IFileOpenService
             return false;
         }
     }
+
+    /// <summary>
+    /// Desktop has no content-provider equivalent: the system
+    /// handler can only be handed a real file path, and writing a
+    /// plaintext temp file is exactly what attachment encryption
+    /// forbids. Honest false — the attachment still views in-app
+    /// (images) and can be exported, with the export labelled
+    /// plaintext. Android serves it from memory instead.
+    /// </summary>
+    public Task<bool> OpenEncryptedAttachmentAsync(
+        EncryptedAttachmentOpenRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }

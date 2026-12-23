@@ -352,6 +352,24 @@ public interface IDiaryEncryptionSession
     byte[] UnwrapAttachmentDek(Guid attachmentId, Guid entryId, ReadOnlySpan<byte> wrappedDek) =>
         throw new NotSupportedException();
 
+    /// <summary>
+    /// Encrypts one attachment's sync metadata (stage 2) under the
+    /// HKDF-derived metadata key, AAD-bound to the entry id and the
+    /// random server object id. Returns the base64 envelope that
+    /// rides inside the entry payload; the server never sees the
+    /// file name, plaintext hash or wrapped DEK. Throws while locked.
+    /// </summary>
+    string EncryptAttachmentMetadata(Guid entryId, string objectId, string metadataJson) =>
+        throw new NotSupportedException();
+
+    /// <summary>
+    /// Decrypts a sync attachment-metadata envelope. Throws while
+    /// locked and <see cref="Attachments.AttachmentDecryptionException"/>
+    /// when the metadata is missing, tampered or transplanted.
+    /// </summary>
+    string DecryptAttachmentMetadata(Guid entryId, string objectId, string? envelopeBase64) =>
+        throw new NotSupportedException();
+
     // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
     // The sync key (HKDF domain shiguang/diary-sync/v1) is derived
     // inside the session from the Diary Key, used for exactly one

@@ -115,13 +115,20 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
             VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, $encryptionVersion, $wrappedDek)
             ON CONFLICT(Id) DO UPDATE SET
                 FileName = excluded.FileName,
-                LocalPath = excluded.LocalPath,
+                LocalPath = CASE
+                    WHEN excluded.EncryptionVersion = 0
+                         AND DiaryAttachments.EncryptionVersion > 0
+                    THEN DiaryAttachments.LocalPath
+                    ELSE excluded.LocalPath END,
                 ContentType = excluded.ContentType,
                 Kind = excluded.Kind,
                 SizeBytes = excluded.SizeBytes,
                 ContentHash = COALESCE(excluded.ContentHash, DiaryAttachments.ContentHash),
-                EncryptionVersion = excluded.EncryptionVersion,
-                WrappedDek = excluded.WrappedDek;
+                -- A stale caller object must never downgrade an
+                -- encrypted row back to plaintext or drop its
+                -- wrapped DEK (that would orphan the ciphertext).
+                EncryptionVersion = MAX(excluded.EncryptionVersion, DiaryAttachments.EncryptionVersion),
+                WrappedDek = COALESCE(excluded.WrappedDek, DiaryAttachments.WrappedDek);
             """;
         command.Parameters.AddWithValue("$id", attachment.Id.ToString());
         command.Parameters.AddWithValue("$entryId", attachment.DiaryEntryId.ToString());
@@ -149,11 +156,48 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         var entryId = await SyncJournal.ScalarAsync(connection, null,
             "SELECT DiaryEntryId FROM DiaryAttachments WHERE Id = $id;",
             cancellationToken, ("$id", id.ToString())).ConfigureAwait(false) as string;
+        // Queue the server ciphertext object (and any pre-stage-2
+        // plaintext object) for GC; reference counting at cleanup
+        // time decides what actually goes.
+        var gcCandidates = new List<string>();
+        await using (var gcCommand = connection.CreateCommand())
+        {
+            gcCommand.CommandText =
+                "SELECT ContentHash, SyncObjectId FROM DiaryAttachments WHERE Id = $id;";
+            gcCommand.Parameters.AddWithValue("$id", id.ToString());
+            await using var gcReader = await gcCommand
+                .ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (await gcReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (!gcReader.IsDBNull(1))
+                {
+                    gcCandidates.Add(gcReader.GetString(1));
+                }
+
+                if (!gcReader.IsDBNull(0))
+                {
+                    gcCandidates.Add("legacy:" + gcReader.GetString(0));
+                }
+            }
+        }
 
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM DiaryAttachments WHERE Id = $id;";
         command.Parameters.AddWithValue("$id", id.ToString());
         var deleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        if (deleted > 0 && gcCandidates.Count > 0)
+        {
+            var existing = await SyncJournal.GetMetaAsync(connection, null,
+                SyncMetaKeys.GcBlobCandidates, cancellationToken).ConfigureAwait(false);
+            var candidates = new HashSet<string>(
+                (existing ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
+                StringComparer.Ordinal);
+            candidates.UnionWith(gcCandidates);
+            await SyncJournal.SetMetaAsync(connection, null,
+                SyncMetaKeys.GcBlobCandidates, string.Join(",", candidates),
+                cancellationToken).ConfigureAwait(false);
+        }
 
         if (deleted > 0 && entryId is not null)
         {

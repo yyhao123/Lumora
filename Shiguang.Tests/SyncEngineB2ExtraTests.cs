@@ -178,18 +178,22 @@ public sealed class SyncEngineB2ExtraTests
     }
 
     [Fact]
-    public async Task AttachmentBlob_DedupAndGcAfterPermanentDelete()
+    public async Task AttachmentBlob_RandomObjectsAndGcAfterPermanentDelete()
     {
+        // Stage 2: each attachment syncs as ciphertext under its
+        // own random object id. Identical content in two entries
+        // no longer dedups (random DEK => different ciphertext) —
+        // accepted trade-off, never deterministic encryption.
         var server = new FakeWebDavServer();
         var a = await CreateAsync(server);
         var attachments = new SqliteAttachmentRepository(
             new StorageOptions(Path.Combine(a.DirectoryPath, "shiguang.db")));
-        var blobPath = Path.Combine(a.DirectoryPath, "shared.bin");
-        await File.WriteAllBytesAsync(blobPath, [7, 7, 7]);
         var entry1 = await WriteAsync(a, "一", "<p>1</p>");
         var entry2 = await WriteAsync(a, "二", "<p>2</p>");
         foreach (var entry in new[] { entry1, entry2 })
         {
+            var blobPath = Path.Combine(a.DirectoryPath, $"shared-{entry.Id:N}.bin");
+            await File.WriteAllBytesAsync(blobPath, [7, 7, 7]);
             await attachments.SaveAsync(new DiaryAttachment
             {
                 DiaryEntryId = entry.Id, FileName = "shared.bin", LocalPath = blobPath,
@@ -198,14 +202,22 @@ public sealed class SyncEngineB2ExtraTests
         }
 
         await a.Engine.InitializeLibraryAsync();
-        var blobPuts = server.RequestLog.Count(
-            r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
-        Assert.Equal(1, blobPuts); // hash dedup
-
+        var blobPuts = server.RequestLog
+            .Where(r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"))
+            .Select(r => r[4..]).ToList();
+        Assert.Equal(2, blobPuts.Count); // no content dedup in stage 2
+        Assert.Equal(2, blobPuts.Distinct(StringComparer.Ordinal).Count());
         var hash = SyncKeyDerivation.Sha256Hex(new byte[] { 7, 7, 7 });
-        Assert.True(server.Exists(SyncLayout.AttachmentPath(hash)));
+        Assert.All(blobPuts, path =>
+        {
+            Assert.DoesNotContain(hash, path);
+            Assert.True(server.Exists(path));
+            // Ciphertext, not the plaintext bytes.
+            Assert.NotEqual(new byte[] { 7, 7, 7 }, server.ReadRaw(path));
+        });
+        Assert.False(server.Exists(SyncLayout.AttachmentPath(hash)));
 
-        // Delete both permanently; blob GC after grace round.
+        // Delete both permanently; object GC after grace round.
         foreach (var entry in new[] { entry1, entry2 })
         {
             await a.Diary.DeleteAsync(entry.Id);
@@ -213,9 +225,9 @@ public sealed class SyncEngineB2ExtraTests
         }
 
         await a.Engine.SyncAsync(SyncTrigger.Manual);
-        Assert.True(server.Exists(SyncLayout.AttachmentPath(hash))); // grace
+        Assert.All(blobPuts, path => Assert.True(server.Exists(path))); // grace
         await a.Engine.SyncAsync(SyncTrigger.Manual);
-        Assert.False(server.Exists(SyncLayout.AttachmentPath(hash)));
+        Assert.All(blobPuts, path => Assert.False(server.Exists(path)));
     }
 
     [Fact]

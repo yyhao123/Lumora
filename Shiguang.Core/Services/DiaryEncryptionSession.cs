@@ -462,6 +462,17 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
         Guid attachmentId, Guid entryId, ReadOnlySpan<byte> wrappedDek) =>
         Attachments.AttachmentCrypto.UnwrapDek(RequireKey(), attachmentId, entryId, wrappedDek);
 
+    public string EncryptAttachmentMetadata(Guid entryId, string objectId, string metadataJson)
+    {
+        ArgumentNullException.ThrowIfNull(metadataJson);
+        return Attachments.AttachmentCrypto.EncryptMetadata(
+            RequireKey(), entryId, objectId, Encoding.UTF8.GetBytes(metadataJson));
+    }
+
+    public string DecryptAttachmentMetadata(Guid entryId, string objectId, string? envelopeBase64) =>
+        Encoding.UTF8.GetString(Attachments.AttachmentCrypto.DecryptMetadata(
+            RequireKey(), entryId, objectId, envelopeBase64));
+
     // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
     // Derive-use-zero per call: the sync key is an HMAC key only,
     // lives in memory for the unlocked session, and is never

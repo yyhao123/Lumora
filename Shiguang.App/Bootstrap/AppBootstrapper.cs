@@ -614,9 +614,9 @@ public static class AppBootstrapper
         // reads its key material through the repository.
         provider.GetRequiredService<SqliteDiaryRepository>().EncryptionSession =
             provider.GetRequiredService<IDiaryEncryptionSession>();
-        // Attachment encryption stage 1: sync blob reads decrypt
-        // locally-encrypted files in memory (wire format unchanged
-        // until stage 2), and the migration job starts listening
+        // Attachment encryption: sync reads/writes SGATT
+        // ciphertext under random object ids (stage 2), verified
+        // through the session; the migration job starts listening
         // for unlock.
         provider.GetRequiredService<SqliteSyncStore>().EncryptionSession =
             provider.GetRequiredService<IDiaryEncryptionSession>();

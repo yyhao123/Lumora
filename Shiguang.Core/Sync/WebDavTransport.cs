@@ -256,7 +256,8 @@ public interface IWebDavClient
 /// <summary>
 /// Server-side layout (plan §一, frozen M1): immutable version
 /// files addressed by semantic hash, the manifest as the single
-/// commit point, content-addressed attachment blobs. Central mode
+/// commit point, attachment ciphertext objects under random
+/// ids (stage 2). Central mode
 /// writes <see cref="ManifestPath"/>; the sharded fallback writes
 /// one <see cref="ShardPath"/> per device, single-writer (§四).
 /// </summary>
@@ -279,8 +280,16 @@ public static class SyncLayout
     public static string TemplateVersionPath(Guid templateId, string semanticHash) =>
         $"{TemplatesDirectory}/{templateId:D}/{semanticHash}.json";
 
-    public static string AttachmentPath(string contentHash) =>
-        $"{AttachmentsDirectory}/{contentHash}";
+    /// <summary>
+    /// Stage 2: attachment ciphertext objects live under a random
+    /// object id, never the plaintext content hash (a hash name
+    /// would let the server confirm a known file). The same
+    /// directory also held the pre-stage-2 plaintext objects named
+    /// by content hash; those are deleted by GC once the encrypted
+    /// replacement is committed (see the legacy GC candidates).
+    /// </summary>
+    public static string AttachmentPath(string objectId) =>
+        $"{AttachmentsDirectory}/{objectId}";
 
     /// <summary>
     /// P2-C diary bootstrap snapshot cache. Deliberately

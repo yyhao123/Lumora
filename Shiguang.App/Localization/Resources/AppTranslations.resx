@@ -1392,7 +1392,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>去导出备份</value>
   </data>
   <data name="Mobile.Sync.Body" xml:space="preserve">
-    <value>把日记同步到自己的 WebDAV 服务器：正文密文，标题与附件原文件明文，开启前逐项披露。</value>
+    <value>把日记同步到自己的 WebDAV 服务器：正文和附件密文，标题明文，开启前逐项披露。</value>
   </data>
   <data name="Mobile.Sync.Now" xml:space="preserve">
     <value>现在的数据完整保存在本机。想提前留一份备份，可以先导出全部日记，手动存到云盘。</value>
@@ -1876,7 +1876,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>换手机了，数据怎么迁移？</value>
   </data>
   <data name="About.Faq.Migration.Answer" xml:space="preserve">
-    <value>在「我」页开启 WebDAV 同步后，新设备用同一服务器账号加入即可同步日记（加入时需输入建库设备的日记口令）。也可以用备份导出，把全部日记导成一个 Markdown 文件留存查阅。开启同步前请逐项阅读披露清单：正文是密文，标题、附件原文件等为明文。</value>
+    <value>在「我」页开启 WebDAV 同步后，新设备用同一服务器账号加入即可同步日记（加入时需输入建库设备的日记口令）。也可以用备份导出，把全部日记导成一个 Markdown 文件留存查阅。开启同步前请逐项阅读披露清单：正文和附件是密文，标题等为明文。</value>
   </data>
   <data name="About.Faq.Restore.Question" xml:space="preserve">
     <value>删除的日记能恢复吗？</value>
@@ -1909,7 +1909,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>SSH 凭据。服务器的密码与私钥只保存在保险库的密文中，连接时才在内存中临时解密、使用后抹除；服务器的主机指纹保存在本机，仅用于连接时的身份比对。</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签名、附件原文件等为明文，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
+    <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签名等为明文，附件文件和文件名以密文同步，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
   </data>
   <data name="About.Donate" xml:space="preserve">
     <value>支持时光</value>
@@ -3193,8 +3193,14 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Disclosure.Names" xml:space="preserve">
     <value>分类名、标签名、书名、模板名</value>
   </data>
-  <data name="Sync.Disclosure.AttachmentsPlaintext" xml:space="preserve">
-    <value>附件原文件，及其文件名、大小、类型（附件默认同步，无单独开关）</value>
+  <data name="Sync.Disclosure.AttachmentsCiphertext" xml:space="preserve">
+    <value>附件文件本身（密文；文件名、大小、类型也加密，网盘看不到）</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentsMissingFlag" xml:space="preserve">
+    <value>附件缺失标记（每篇日记有几个附件、附件在原设备上是否缺失）</value>
+  </data>
+  <data name="Sync.Disclosure.AttachmentSizeRhythm" xml:space="preserve">
+    <value>附件大小与节奏：网盘能看到附件个数、密文大小（约等于原文件大小）和增删时间，但看不到内容，也无法确认你是否存有某个已知文件。附件默认同步，无单独开关。</value>
   </data>
   <data name="Sync.Disclosure.CountsAndTimes" xml:space="preserve">
     <value>字数、条目数量、创建与修改时间、排序</value>
@@ -3208,11 +3214,8 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Disclosure.OfflineGuessing" xml:space="preserve">
     <value>可离线猜口令：包装后的密钥材料与加密参数在服务端，拿到副本的人可无限次离线猜测日记口令——口令强度即保护强度，请用长口令。</value>
   </data>
-  <data name="Sync.Disclosure.AttachmentHash" xml:space="preserve">
-    <value>附件可被确认存在：附件以内容哈希寻址，服务端可确认你是否存有某个已知文件。</value>
-  </data>
   <data name="Sync.Disclosure.ServerResidue" xml:space="preserve">
-    <value>删除的残留：彻底删除会清除服务端当前副本，但服务端历史版本、回收站与备份中的残留不受时光控制。</value>
+    <value>删除的残留：彻底删除会清除网盘上的当前副本；旧版本曾以明文同步的附件，升级同步后会换成密文并删除旧明文副本。但坚果云等网盘的回收站、历史版本与备份里的残留删不干净，不受时光控制，无法承诺彻底清除。</value>
   </data>
   <data name="Sync.Disclosure.Acknowledge" xml:space="preserve">
     <value>我已逐项阅读，理解上述明文范围与风险</value>
@@ -4829,7 +4832,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>编辑</value>
   </data>
   <data name="PcSettings.SyncNote" xml:space="preserve">
-    <value>说明：同步到服务器的是加密后的日记正文；日记标题、日期、标签和附件文件在服务器上是明文。密码保险库和记账是整体加密的。</value>
+    <value>说明：同步到服务器的是加密后的日记正文；日记标题、日期和标签在服务器上是明文，附件文件和文件名是密文。密码保险库和记账是整体加密的。</value>
   </data>
   <data name="PcSettings.BookStatus" xml:space="preserve">
     <value>解锁状态</value>

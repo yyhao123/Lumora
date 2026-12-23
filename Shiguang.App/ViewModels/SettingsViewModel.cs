@@ -325,7 +325,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
             TaskScheduler.Default);
     }
 
-    /// <summary>Sync scope disclosure (bodies ciphertext; metadata/attachments plaintext; vault excluded).</summary>
+    /// <summary>Sync scope disclosure (bodies/attachments ciphertext; titles/metadata plaintext).</summary>
     public string DiaryEncryptionSyncNotice => DiaryEncryptionCopy.SyncScopeNotice;
 
     /// <summary>Absolute data-directory path, displayed on the settings page.</summary>

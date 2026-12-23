@@ -27,6 +27,7 @@ namespace Shiguang.Core.Sync;
 [JsonSerializable(typeof(SyncSettingPayload))]
 [JsonSerializable(typeof(SyncDefaultTemplatePayload))]
 [JsonSerializable(typeof(SyncAttachmentRef))]
+[JsonSerializable(typeof(SyncAttachmentMetadata))]
 [JsonSerializable(typeof(SyncEncryptionInfo))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(List<SyncAttachmentRef>))]

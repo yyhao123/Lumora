@@ -97,6 +97,16 @@ public static class SyncMetaKeys
         $"knownShards:{libraryId}";
 }
 
+/// <summary>
+/// One attachment ciphertext object a local version references
+/// (stage 2): the random server object id, plus the plaintext
+/// content hash under which a pre-stage-2 plaintext object may
+/// still sit on the server — queued for deletion once the
+/// encrypted replacement is committed. The hash itself never
+/// leaves the device in the new format.
+/// </summary>
+public sealed record SyncAttachmentObjectRef(string ObjectId, string? LegacyContentHash);
+
 /// <summary>One missing attachment file, surfaced on the sync status page (never silently skipped).</summary>
 public sealed record SyncMissingAttachment(
     Guid EntryId, Guid AttachmentId, string FileName, string? ContentHash);
@@ -130,8 +140,8 @@ public sealed record LocalSyncObject
     /// <summary>Version-file bytes for entry/template.</summary>
     public byte[]? VersionFileBytes { get; init; }
 
-    /// <summary>Attachment blob hashes this version references (dedup/upload set).</summary>
-    public IReadOnlyList<string> AttachmentHashes { get; init; } = [];
+    /// <summary>Attachment ciphertext objects this version references (upload set).</summary>
+    public IReadOnlyList<SyncAttachmentObjectRef> AttachmentObjects { get; init; } = [];
 
     public string? Title { get; init; }
 
@@ -221,9 +231,11 @@ public interface ISyncLocalStore
     /// <summary>
     /// Applies one pulled object in a single transaction: raw
     /// upsert of the domain row(s) + SyncState baseline =
-    /// descriptor hash, dirty cleared. Attachment blobs are
-    /// written to the entry folder inside the same logical
-    /// step. Never journals, never re-encrypts.
+    /// descriptor hash, dirty cleared. Attachment ciphertext
+    /// blobs (keyed by random object id) are written to the entry
+    /// folder inside the same logical step — they land as
+    /// ciphertext, never plaintext. Never journals, never
+    /// re-encrypts.
     /// </summary>
     Task ApplyRemoteObjectAsync(
         SyncObjectDescriptor descriptor,
@@ -273,8 +285,8 @@ public interface ISyncLocalStore
     Task<SyncKeyMaterial?> GetLocalKeyMaterialAsync(
         string deviceId, long generation, CancellationToken cancellationToken = default);
 
-    /// <summary>Attachment content hashes referenced by live local rows (blob GC reference set).</summary>
-    Task<IReadOnlySet<string>> GetReferencedAttachmentHashesAsync(
+    /// <summary>Attachment object ids referenced by live local rows (blob GC reference set).</summary>
+    Task<IReadOnlySet<string>> GetReferencedAttachmentObjectIdsAsync(
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<string>> GetGcBlobCandidatesAsync(
@@ -303,9 +315,22 @@ public interface ISyncLocalStore
         Task.FromResult<IReadOnlyDictionary<(string, string), byte[]>>(
             new Dictionary<(string, string), byte[]>());
 
-    /// <summary>Reads one attachment blob by content hash from local files; null when missing.</summary>
+    /// <summary>
+    /// Reads one attachment's SGATT ciphertext bytes verbatim by
+    /// random object id (stage 2 wire format); null when the local
+    /// row/file is missing or not encrypted. Never returns plaintext.
+    /// </summary>
     Task<byte[]?> ReadAttachmentBlobAsync(
-        string contentHash, CancellationToken cancellationToken = default);
+        string objectId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Queues server attachment objects for GC deletion. Candidates
+    /// are random object ids, or <c>legacy:{contentHash}</c> for a
+    /// pre-stage-2 plaintext object whose encrypted replacement has
+    /// been uploaded. Deletion is budget-limited and best-effort.
+    /// </summary>
+    Task QueueGcBlobCandidatesAsync(
+        IReadOnlyList<string> candidates, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Expired-device resolution (M10): kept objects reset to
