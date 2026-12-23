@@ -283,11 +283,15 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
         IsLocked = false;
         HideAmounts = await _service.Store.GetKvAsync(AccountingKvKeys.HideAmounts) == "1";
+        // No per-line switch state: the unified master switch
+        // (plus its one-time disclosure) is the only gate. A
+        // coordinator without a unified gate (standalone/test
+        // wiring) is authorized by its presence.
         if (_unifiedSync is not null)
         {
-            // Reconcile migration/master state before reading the
-            // line flag so the panel never shows a stale switch.
             var unified = await _unifiedSync.RefreshAsync();
+            IsSyncEnabled = _sync is not null
+                && unified.IsLineAllowed(Shiguang.Core.Sync.SyncLine.Accounting);
             if (!unified.IsLineAllowed(Shiguang.Core.Sync.SyncLine.Accounting))
             {
                 SyncStatusText = Localizer.GetString(
@@ -296,14 +300,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
                         : "Accounting.SyncMasterOff");
             }
         }
-
-        if (_sync is not null)
+        else
         {
-            IsSyncEnabled = await _sync.IsEnabledAsync();
-            if (IsSyncEnabled && SyncStatusText.Length == 0)
-            {
-                SyncStatusText = Localizer.GetString("Accounting.SyncOn");
-            }
+            IsSyncEnabled = _sync is not null;
+        }
+
+        if (IsSyncEnabled && SyncStatusText.Length == 0)
+        {
+            SyncStatusText = Localizer.GetString("Accounting.SyncOn");
         }
 
         await ReloadAsync();
@@ -1281,6 +1285,24 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         if (_sync is null)
         {
             return;
+        }
+
+        // Re-check the unified gate at round time: the master
+        // switch may have closed since the page prepared, and
+        // the coordinator itself holds no switch state.
+        if (_unifiedSync is not null)
+        {
+            var unified = await _unifiedSync.RefreshAsync();
+            IsSyncEnabled = unified.IsLineAllowed(
+                Shiguang.Core.Sync.SyncLine.Accounting);
+            if (!IsSyncEnabled)
+            {
+                SyncStatusText = Localizer.GetString(
+                    unified.MasterEnabled
+                        ? "Accounting.SyncDisclosurePending"
+                        : "Accounting.SyncMasterOff");
+                return;
+            }
         }
 
         try

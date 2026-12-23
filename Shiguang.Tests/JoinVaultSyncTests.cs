@@ -75,6 +75,11 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
             Task.FromResult<string?>("/tmp/" + fileName);
     }
 
+    private sealed class ServerSwitch(IWebDavClient server)
+    {
+        public IWebDavClient Current { get; set; } = server;
+    }
+
     private sealed class Device : IDisposable
     {
         public required string DirectoryPath { get; init; }
@@ -89,15 +94,23 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
         public required VaultSyncCoordinator VaultSync { get; init; }
         public required UnifiedSyncCoordinator Unified { get; init; }
         public required SyncSettingsViewModel ViewModel { get; init; }
+        public required StorageOptions Storage { get; init; }
+        public required SqliteAttachmentRepository Attachments { get; init; }
+        public required ServerSwitch Switch { get; init; }
+
+        /// <summary>Point every line's client factory at another simulated directory.</summary>
+        public void SwitchServer(IWebDavClient server) => Switch.Current = server;
         public bool JoinCompletedFired { get; private set; }
 
         public void WatchJoinCompleted() =>
             ViewModel.JoinCompleted += (_, _) => JoinCompletedFired = true;
 
-        public async Task ConfigureWizardAsync()
+        public async Task ConfigureWizardAsync(
+            string username = "user@example.com",
+            string serverUrl = "https://dav.example.com/dav/")
         {
-            ViewModel.ServerUrl = "https://dav.example.com/dav/";
-            ViewModel.Username = "user@example.com";
+            ViewModel.ServerUrl = serverUrl;
+            ViewModel.Username = username;
             ViewModel.AppPassword = "app-password";
             await ViewModel.ConfigureCommand.ExecuteAsync(null);
             Assert.Equal(SyncPage.Disclosure, ViewModel.Page);
@@ -132,19 +145,20 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
         diary.EncryptionSession = session;
         var store = new SqliteSyncStore(storage);
         var custody = new FakeCustody();
+        var switcher = new ServerSwitch(server);
         var coordinator = new SyncCoordinator(
             store, session, custody, new WebDavRequestGate(),
             Path.Combine(directory, "no-backup"),
-            (_, _) => server);
+            (_, _) => switcher.Current);
         var vaultRepository = new SqlitePasswordVaultRepository(storage);
         var vaultSession = new VaultSession(vaultRepository);
         var vaultSync = new VaultSyncCoordinator(
             new SqliteVaultSyncStore(storage), vaultRepository, vaultSession,
-            custody, store, (_, _) => server);
+            custody, store, (_, _) => switcher.Current);
         var service = new AccountingService(new SqliteAccountingStore(storage), session);
         var accounting = new AccountingSyncCoordinator(
             service,
-            custody, _ => Task.FromResult(false), (_, _) => server);
+            custody, _ => Task.FromResult(false), (_, _) => switcher.Current);
         var unified = new UnifiedSyncCoordinator(
             store, coordinator, accounting, vaultSync);
         var device = new Device
@@ -166,6 +180,9 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
                 unifiedSync: unified,
                 vaultSync: vaultSync,
                 vaultSession: vaultSession),
+            Storage = storage,
+            Attachments = new SqliteAttachmentRepository(storage),
+            Switch = switcher,
         };
         device.WatchJoinCompleted();
 
@@ -482,4 +499,300 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
         Assert.False(fresh.Unified.VaultJoinPending);
         Assert.False(fresh.ViewModel.ShowVaultJoinPending);
     }
+    /// <summary>Attachment image + accounting transaction, published on all lines.</summary>
+    private static async Task<(Guid EntryId, byte[] Image)> EnrichAndSyncAllAsync(Device phone)
+    {
+        var entry = Assert.Single(await phone.Diary.ListAsync());
+        var image = new byte[4096];
+        new Random(7).NextBytes(image);
+        await new AttachmentStorageService(phone.Storage, phone.Attachments, phone.Session)
+            .SaveFileAsync(entry.Id, new MemoryStream(image), "photo.png", "image/png");
+        await phone.Accounting.LoadAsync();
+        await phone.Accounting.SaveAsync(
+            AccountingRecordKind.Transaction, null, new AccountingPayloadDto
+            {
+                LedgerId = AccountingService.DefaultLedgerId,
+                TxType = AccountingTxType.Expense, AmountMinor = 12345,
+                OccurredOn = "2026-12-22", CategoryId = AccountingService.SeedCategoryId("food"),
+                AccountId = AccountingService.DefaultAccountId,
+            });
+        await phone.Unified.SyncAllAsync();
+        Assert.False(phone.Unified.LastRoundIncomplete);
+        return (entry.Id, image);
+    }
+
+    private static async Task ForgetViaSettingsAsync(Device phone)
+    {
+        phone.ViewModel.AskForgetCommand.Execute(null);
+        await phone.ViewModel.ConfirmForgetCommand.ExecuteAsync(null);
+        Assert.False(phone.Coordinator.IsConfigured);
+        Assert.False(await phone.VaultSync.IsEnabledAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // sharded tier (坚果云-style: If-Match ignored)
+    public async Task ForgetThenInitializeEmptyDirectory_RepublishesAllLines_EmptyDeviceJoins(
+        bool sharded)
+    {
+        var oldServer = new FakeWebDavServer { IgnoreIfMatch = sharded };
+        using var phone = await CreatePhoneWithVaultAsync(oldServer);
+        var (entryId, image) = await EnrichAndSyncAllAsync(phone);
+        Assert.Contains(oldServer.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
+        var diaryDeviceId = await phone.Store.GetMetaAsync(SyncMetaKeys.DeviceId);
+        var accountingDeviceId = await phone.Accounting.DeviceIdAsync();
+        var vaultDeviceId = (await phone.VaultSync.LoadStateAsync())
+            .Get(VaultSyncKeys.DeviceId);
+
+        await ForgetViaSettingsAsync(phone);
+
+        // New empty directory, explicit initialize through the
+        // real settings wizard. Old baselines must not stop it.
+        var newServer = new FakeWebDavServer { IgnoreIfMatch = sharded };
+        phone.SwitchServer(newServer);
+        await phone.ConfigureWizardAsync(serverUrl: "https://dav2.example.com/dav/");
+        Assert.Equal(SyncPage.JoinInitialize, phone.ViewModel.Page);
+        await phone.ViewModel.JoinInitializeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, phone.ViewModel.Page);
+        Assert.True(phone.JoinCompletedFired);
+        Assert.False(phone.Unified.LastRoundIncomplete);
+        Assert.Equal(SyncOutcome.Completed, phone.Coordinator.LastResult?.Outcome);
+
+        // Diary + attachment ciphertext + accounting + vault
+        // all republished; identities preserved.
+        Assert.True(newServer.Exists(SyncLayout.LibraryMarkerPath));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.EntriesDirectory}/{entryId:D}/"));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
+        Assert.True(newServer.Exists(AccountingSyncLayout.V2ManifestPath));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {AccountingSyncLayout.V2DevicesDirectory}/"));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {VaultSyncLayout.ShardsDirectory}/"));
+        Assert.True(await phone.VaultSync.IsEnabledAsync());
+        Assert.Equal(diaryDeviceId, await phone.Store.GetMetaAsync(SyncMetaKeys.DeviceId));
+        Assert.Equal(accountingDeviceId, await phone.Accounting.DeviceIdAsync());
+        Assert.Equal(vaultDeviceId, (await phone.VaultSync.LoadStateAsync())
+            .Get(VaultSyncKeys.DeviceId));
+
+        // Another empty device joins and receives body, image,
+        // accounting and vault.
+        using var fresh = await JoinDiaryFromFreshDeviceAsync(newServer);
+        Assert.Equal(SyncPage.JoinVault, fresh.ViewModel.Page);
+        fresh.ViewModel.VaultMasterPassword = MasterPassword;
+        await fresh.ViewModel.ConfirmVaultJoinCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, fresh.ViewModel.Page);
+        var joined = Assert.Single(await fresh.Diary.ListAsync());
+        Assert.Equal("第一篇", joined.Title);
+        Assert.Contains("正文一", joined.Content);
+        var attachment = Assert.Single(
+            await fresh.Attachments.ListByEntryAsync(entryId));
+        var plain = await new AttachmentStorageService(
+                fresh.Storage, fresh.Attachments, fresh.Session)
+            .ReadAllBytesAsync(attachment);
+        Assert.Equal(image, plain);
+        var snapshot = await fresh.Accounting.LoadAsync();
+        Assert.Contains(snapshot.Records,
+            r => r.Payload.AmountMinor == 12345);
+        var vaultEntry = Assert.Single(await fresh.VaultRepository.ListEntriesAsync());
+        var payload = PasswordEntryPayload.Deserialize(
+            fresh.VaultSession.DecryptPayload(vaultEntry.CipherBlob));
+        Assert.Equal("bank", payload.Title);
+    }
+
+    [Fact]
+    public async Task ForgetThenReconnectOriginal_ChangedCredentials_RetainsBaselines()
+    {
+        var server = new FakeWebDavServer();
+        using var phone = await CreatePhoneWithVaultAsync(server);
+        var (entryId, _) = await EnrichAndSyncAllAsync(phone);
+        var statesBefore = await phone.Store.LoadSyncStatesAsync();
+        Assert.All(statesBefore, s => Assert.NotNull(s.LastSyncedHash));
+        var knownBefore = await phone.Store.GetMetaAsync("knownAttachmentObjects");
+        Assert.False(string.IsNullOrEmpty(knownBefore));
+
+        await ForgetViaSettingsAsync(phone);
+        // Forget alone must not drop baselines: reconnecting the
+        // original library merges against them.
+        Assert.Equal(statesBefore.Count,
+            (await phone.Store.LoadSyncStatesAsync()).Count);
+
+        // Slice by log position, not by PUT count: skipping
+        // putsBefore entries of the whole log lands inside the
+        // original initialization and counts its library /
+        // entry / manifest PUTs as reconnect re-uploads.
+        var logBefore = server.RequestLog.Count;
+        await phone.ConfigureWizardAsync(username: "renamed@example.com");
+        Assert.Equal(SyncPage.JoinMerge, phone.ViewModel.Page);
+        await phone.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+
+        // Diary round is a no-change merge: no entry/attachment
+        // re-upload, baselines untouched. (Accounting mirror
+        // republication after forget is its own line's
+        // confirmation rebuild and is not asserted here.)
+        var newPuts = server.RequestLog.Skip(logBefore)
+            .Where(r => r.StartsWith("PUT ")).ToList();
+        Assert.DoesNotContain(newPuts,
+            r => r == $"PUT {SyncLayout.LibraryMarkerPath}");
+        Assert.DoesNotContain(newPuts,
+            r => r == $"PUT {SyncLayout.ManifestPath}");
+        Assert.DoesNotContain(newPuts,
+            r => r.StartsWith($"PUT {SyncLayout.EntriesDirectory}/{entryId:D}/"));
+        Assert.DoesNotContain(newPuts,
+            r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
+        var statesAfter = await phone.Store.LoadSyncStatesAsync();
+        Assert.Equal(
+            statesBefore.Select(s => (s.ObjectType, s.ObjectId, s.LastSyncedHash)).OrderBy(s => s),
+            statesAfter.Select(s => (s.ObjectType, s.ObjectId, s.LastSyncedHash)).OrderBy(s => s));
+        Assert.Equal(knownBefore,
+            await phone.Store.GetMetaAsync("knownAttachmentObjects"));
+    }
+
+    /// <summary>Client that fails selected requests once (interruption simulation).</summary>
+    private sealed class FailOnceClient(
+        IWebDavClient inner, Func<string, string, bool> shouldFail) : IWebDavClient
+    {
+        private int _failed;
+        public string ServerBindingFingerprint => inner.ServerBindingFingerprint;
+
+        private void MaybeFail(string method, string path)
+        {
+            if (shouldFail(method, path)
+                && Interlocked.Exchange(ref _failed, 1) == 0)
+            {
+                throw new WebDavSyncException(
+                    WebDavErrorKind.NetworkError, method, null);
+            }
+        }
+
+        public Task<WebDavGetResult> GetAsync(string p, CancellationToken t = default)
+        {
+            MaybeFail("GET", p);
+            return inner.GetAsync(p, t);
+        }
+
+        public Task<WebDavPutResult> PutAsync(
+            string p, ReadOnlyMemory<byte> bytes, WebDavWriteCondition condition,
+            string? contentType = null, CancellationToken t = default)
+        {
+            MaybeFail("PUT", p);
+            return inner.PutAsync(p, bytes, condition, contentType, t);
+        }
+
+        public Task DeleteAsync(string p, CancellationToken t = default)
+        {
+            MaybeFail("DELETE", p);
+            return inner.DeleteAsync(p, t);
+        }
+
+        public Task CreateCollectionAsync(string p, CancellationToken t = default)
+        {
+            MaybeFail("MKCOL", p);
+            return inner.CreateCollectionAsync(p, t);
+        }
+
+        public Task<IReadOnlyList<WebDavResourceEntry>> ListAsync(
+            string p, CancellationToken t = default)
+        {
+            MaybeFail("PROPFIND", p);
+            return inner.ListAsync(p, t);
+        }
+
+        public Task<WebDavHeadResult> HeadAsync(string p, CancellationToken t = default)
+        {
+            MaybeFail("HEAD", p);
+            return inner.HeadAsync(p, t);
+        }
+    }
+
+    private static SyncEngine DirectEngine(Device phone, IWebDavClient client) =>
+        new(phone.Store, phone.Session, client, new SyncEngineOptions
+        {
+            NoBackupDirectory = Path.Combine(phone.DirectoryPath, "no-backup"),
+            DelayAsync = (_, _) => Task.CompletedTask,
+            DiarySnapshotEnabled = false,
+            MaxTransientRetries = 0,
+        });
+
+    [Fact]
+    public async Task InitializeInterruptedAfterMarker_ResumeViaSettingsMerge_Republishes()
+    {
+        var oldServer = new FakeWebDavServer();
+        using var phone = await CreatePhoneWithVaultAsync(oldServer);
+        await EnrichAndSyncAllAsync(phone);
+        await ForgetViaSettingsAsync(phone);
+
+        // Marker lands, read-back dies: transfer state not yet
+        // reset, pending-initialization marker recorded.
+        var newServer = new FakeWebDavServer();
+        var markerPuts = 0;
+        var failing = new FailOnceClient(newServer, (method, path) =>
+            method == "GET" && path == SyncLayout.LibraryMarkerPath
+            && Interlocked.Increment(ref markerPuts) > 1);
+        await Assert.ThrowsAsync<WebDavSyncException>(
+            () => DirectEngine(phone, failing).InitializeLibraryAsync());
+        Assert.True(newServer.Exists(SyncLayout.LibraryMarkerPath));
+        Assert.NotNull(await phone.Store.GetMetaAsync("initializePendingLibraryId"));
+        Assert.All(await phone.Store.LoadSyncStatesAsync(),
+            s => Assert.NotNull(s.LastSyncedHash)); // old baselines still there
+
+        // Resume through the real settings entry: same-key
+        // merge recognises our interrupted initialization,
+        // resets transfer state and republishes every line.
+        phone.SwitchServer(newServer);
+        await phone.ConfigureWizardAsync(serverUrl: "https://dav2.example.com/dav/");
+        Assert.Equal(SyncPage.JoinMerge, phone.ViewModel.Page);
+        await phone.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, phone.ViewModel.Page);
+        Assert.Null(await phone.Store.GetMetaAsync("initializePendingLibraryId"));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
+        Assert.True(newServer.Exists(AccountingSyncLayout.V2ManifestPath));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {VaultSyncLayout.ShardsDirectory}/"));
+        Assert.True(await phone.VaultSync.IsEnabledAsync());
+    }
+
+    [Fact]
+    public async Task InitializeInterruptedPartialUpload_ResumeCompletes()
+    {
+        var oldServer = new FakeWebDavServer();
+        using var phone = await CreatePhoneWithVaultAsync(oldServer);
+        var (entryId, _) = await EnrichAndSyncAllAsync(phone);
+        await ForgetViaSettingsAsync(phone);
+
+        // Version files + attachment upload, manifest commit dies.
+        var newServer = new FakeWebDavServer();
+        var failing = new FailOnceClient(newServer, (method, path) =>
+            method == "PUT" && path == SyncLayout.ManifestPath);
+        var result = await DirectEngine(phone, failing).InitializeLibraryAsync();
+        Assert.Equal(SyncOutcome.Failed, result.Outcome);
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.EntriesDirectory}/{entryId:D}/"));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
+        Assert.False(newServer.Exists(SyncLayout.ManifestPath));
+
+        // Resume through settings: bound already, merge round
+        // redoes the commit idempotently and the other lines
+        // publish too.
+        phone.SwitchServer(newServer);
+        await phone.ConfigureWizardAsync(serverUrl: "https://dav2.example.com/dav/");
+        Assert.Equal(SyncPage.JoinMerge, phone.ViewModel.Page);
+        await phone.ViewModel.JoinMergeCommand.ExecuteAsync(null);
+        Assert.Equal(SyncPage.Status, phone.ViewModel.Page);
+        Assert.True(newServer.Exists(SyncLayout.ManifestPath));
+        Assert.True(newServer.Exists(AccountingSyncLayout.V2ManifestPath));
+        Assert.Contains(newServer.RequestLog,
+            r => r.StartsWith($"PUT {VaultSyncLayout.ShardsDirectory}/"));
+
+        using var fresh = await JoinDiaryFromFreshDeviceAsync(newServer);
+        Assert.Equal(SyncPage.JoinVault, fresh.ViewModel.Page);
+        var joined = Assert.Single(await fresh.Diary.ListAsync());
+        Assert.Contains("正文一", joined.Content);
+        Assert.Single(await fresh.Attachments.ListByEntryAsync(entryId));
+    }
+
 }

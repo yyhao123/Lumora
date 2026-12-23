@@ -83,6 +83,10 @@ public sealed class SyncEngineB2ExtraTests
         {
             NoBackupDirectory = Path.Combine(directory, "no-backup"),
             DelayAsync = (_, _) => Task.CompletedTask,
+            // GC-focused harness: no recheck throttling (manual
+            // no-change interval itself is covered in
+            // SyncAutoCleanupTests).
+            GcReferenceRecheckInterval = TimeSpan.Zero,
         });
         var harness = new Harness(directory, diary, session, store, engine);
         if (copyKeyFrom is null)

@@ -582,19 +582,22 @@ public sealed class AccountingTests
         var server = new FakeWebDavServer();
         server.SeedCollection("shiguang-sync");
         server.SeedCollection("shiguang-sync/accounting");
-        server.SeedCollection("shiguang-sync/accounting/v1");
+        server.SeedCollection("shiguang-sync/accounting/v2");
         await server.PutAsync(
-            AccountingSyncLayout.ManifestPath,
+            AccountingSyncLayout.V2ManifestPath,
             Encoding.UTF8.GetBytes(
-                "{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":99,\"deviceId\":\"future\"}"),
+                "{\"format\":\"shiguang-accounting-sync/v2\",\"schemaVersion\":99,\"deviceId\":\"future\"}"),
             WebDavWriteCondition.None);
 
         var (session, _) = await NewSessionAsync();
         var service = new AccountingService(new MemoryAccountingStore(), session);
         var engine = new AccountingSyncEngine(server, service);
+        var logFrom = server.RequestLog.Count;
         var ex = await Assert.ThrowsAsync<AccountingSyncSchemaException>(
             () => engine.SyncAsync());
         Assert.Equal(99, ex.RemoteSchemaVersion);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r.Contains("/accounting/v1/"));
     }
 
     [Fact]
@@ -828,32 +831,45 @@ public sealed class AccountingTests
     }
 
     [Fact]
-    public async Task Sync_LegacyManifestWithoutFingerprint_Rejected()
+    public async Task Sync_V2ManifestWithoutFingerprint_Rejected()
     {
         var server = new FakeWebDavServer();
+        // Pre-V2 residue beside it must not be consulted either.
         server.SeedCollection("shiguang-sync/accounting/v1");
         server.SeedFile(
-            AccountingSyncLayout.ManifestPath,
+            "shiguang-sync/accounting/v1/manifest.json",
             Encoding.UTF8.GetBytes(
                 "{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":1,\"deviceId\":\"old\"}"));
+        server.SeedCollection("shiguang-sync/accounting/v2");
+        server.SeedFile(
+            AccountingSyncLayout.V2ManifestPath,
+            Encoding.UTF8.GetBytes(
+                "{\"format\":\"shiguang-accounting-sync/v2\",\"schemaVersion\":3,\"deviceId\":\"old\"}"));
         var (session, _) = await NewSessionAsync();
         var service = new AccountingService(new MemoryAccountingStore(), session);
+        var logFrom = server.RequestLog.Count;
         await Assert.ThrowsAsync<AccountingSyncFingerprintException>(() =>
             new AccountingSyncEngine(server, service).SyncAsync());
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r.Contains("/accounting/v1/"));
     }
 
     [Theory]
-    [InlineData("{\"format\":\"other\",\"schemaVersion\":1,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
+    [InlineData("{\"format\":\"other\",\"schemaVersion\":3,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
+        typeof(AccountingSyncManifestException))]
+    [InlineData("{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":1,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
         typeof(AccountingSyncManifestException))]
     [InlineData("not json", typeof(AccountingSyncManifestException))]
-    [InlineData("{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":0,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
+    [InlineData("{\"format\":\"shiguang-accounting-sync/v2\",\"schemaVersion\":0,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
+        typeof(AccountingSyncSchemaException))]
+    [InlineData("{\"format\":\"shiguang-accounting-sync/v2\",\"schemaVersion\":2,\"deviceId\":\"x\",\"fingerprint\":\"y\"}",
         typeof(AccountingSyncSchemaException))]
     public async Task Sync_ManifestShapeValidated(string manifestJson, Type expected)
     {
         var server = new FakeWebDavServer();
-        server.SeedCollection("shiguang-sync/accounting/v1");
+        server.SeedCollection("shiguang-sync/accounting/v2");
         server.SeedFile(
-            AccountingSyncLayout.ManifestPath, Encoding.UTF8.GetBytes(manifestJson));
+            AccountingSyncLayout.V2ManifestPath, Encoding.UTF8.GetBytes(manifestJson));
         var (session, _) = await NewSessionAsync();
         var service = new AccountingService(new MemoryAccountingStore(), session);
         await Assert.ThrowsAsync(
@@ -1003,8 +1019,11 @@ public sealed class AccountingTests
     }
 
     [Fact]
-    public async Task Sync_RemoteShapeValidation_RejectsMalformedMigration()
+    public async Task Sync_MirrorsWithoutManifest_DiagnosedNotRecreated()
     {
+        // Mirrors whose manifest gate is gone are not a valid
+        // V2 library: explicit diagnostic, no manifest recreated
+        // over unverified content, no pre-V2 probing.
         var server = new FakeWebDavServer();
         var (serviceA, serviceB, engineA, engineB) = await TwoDevicesAsync(server);
         await serviceA.LoadAsync();
@@ -1013,36 +1032,12 @@ public sealed class AccountingTests
         await engineA.SyncAsync();
 
         await server.DeleteAsync(AccountingSyncLayout.V2ManifestPath);
-        await AccountingV2SyncTests.SeedLegacyAsync(server, serviceA);
-        // A malformed bucket from a third "device": wrong format
-        // device, empty version, record in the wrong bucket.
-        server.SeedCollection(AccountingSyncLayout.DeviceDirectory("12345678901234567890123456789012"));
-        var badBucket = new AccountingBucketDto
-        {
-            DeviceId = "12345678901234567890123456789012",
-            Bucket = 0,
-            Records =
-            [
-                new AccountingEnvelopeDto
-                {
-                    Id = Guid.NewGuid(),
-                    Kind = AccountingRecordKind.Transaction,
-                    VersionId = string.Empty,
-                    DeviceId = "12345678901234567890123456789012",
-                    Cipher = "AAAA",
-                },
-            ],
-        };
-        server.SeedFile(
-            AccountingSyncLayout.BucketPath("12345678901234567890123456789012", 0),
-            JsonSerializer.SerializeToUtf8Bytes(
-                badBucket, AccountingJsonContext.Default.AccountingBucketDto));
-        server.SeedFile(
-            AccountingSyncLayout.BucketPath("12345678901234567890123456789012", 1),
-            Encoding.UTF8.GetBytes("{broken"));
-
+        server.SeedCollection("shiguang-sync/accounting/v1/devices");
+        var logFrom = server.RequestLog.Count;
         await Assert.ThrowsAsync<AccountingSyncManifestException>(() => engineB.SyncAsync());
         Assert.False(server.Exists(AccountingSyncLayout.V2ManifestPath));
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r.Contains("/accounting/v1/") || r.StartsWith("PUT"));
         var snapshot = await serviceB.LoadAsync();
         Assert.Empty(snapshot.Transactions);
         Assert.Equal(0, snapshot.UndecryptableCount);
@@ -1289,7 +1284,6 @@ public sealed class AccountingTests
         await service.LoadAsync();
         await service.SaveAsync(
             AccountingRecordKind.Transaction, null, Tx(AccountingTxType.Expense, 1_000));
-        await store.SetKvAsync(AccountingKvKeys.SyncEnabled, "1");
         var coordinator = new Shiguang.App.Services.AccountingSyncCoordinator(
             service,
             new StubCustody(),

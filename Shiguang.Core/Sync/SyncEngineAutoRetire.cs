@@ -10,7 +10,9 @@ public sealed record AutoRetirementHousekeepingResult(
     AutoCleanupSkipReason Reason = AutoCleanupSkipReason.None,
     bool Elected = false,
     string? Detail = null,
-    bool HasSnapshot = true);
+    bool HasSnapshot = true,
+    RetirementState State = RetirementState.Observed,
+    bool PhysicalDeletionDeferred = false);
 
 /// <summary>
 /// Background automatic diary-shard retirement (2026-12-22,
@@ -18,7 +20,9 @@ public sealed record AutoRetirementHousekeepingResult(
 /// anything). Runs after a successful sync round, decides
 /// from that round's shard snapshot (no extra requests to
 /// decide), and feeds at most one candidate into the
-/// adopt-verify-delete engine. Every gate lives in
+/// adopt-verify engine (physical deletion is deferred — no
+/// reliable conditional delete; see
+/// <see cref="DiaryShardRetirementResult"/>). Every gate lives in
 /// <see cref="AutoCleanupPolicy"/>; this layer adds the
 /// observation table, the once-a-day check throttle, failure
 /// backoff, and the shared one-action-per-day slot. Failures
@@ -146,6 +150,26 @@ public sealed partial class SyncEngine
             AutoCleanupKeys.LastCheckAtUtc(libraryId, "diary"),
             now.ToString("O", CultureInfo.InvariantCulture),
             cancellationToken).ConfigureAwait(false);
+        if (result.Retired && result.AlreadyAdopted)
+        {
+            // Repeat verification of a shard adopted earlier:
+            // equivalence still holds, nothing was rewritten,
+            // and the shared daily action slot is not spent.
+            // Restart its observation clock so re-verification
+            // runs on the policy cadence instead of every check.
+            await SaveAutoCleanupObservationsAsync(
+                libraryId, "diary",
+                observations
+                    .Where(o => o.DeviceId != decision.CandidateDeviceId)
+                    .ToList(),
+                cancellationToken).ConfigureAwait(false);
+            return new AutoRetirementHousekeepingResult(false,
+                RetiredDeviceId: decision.CandidateDeviceId,
+                Elected: decision.Elected, Detail: result.Detail,
+                State: result.State,
+                PhysicalDeletionDeferred: result.PhysicalDeletionDeferred);
+        }
+
         if (!result.Retired)
         {
             // Log-and-backoff only: the adoption half is
@@ -168,9 +192,22 @@ public sealed partial class SyncEngine
         await _store.SetMetaAsync(
             AutoCleanupKeys.BackoffUntilUtc(libraryId, "diary"), null, cancellationToken)
             .ConfigureAwait(false);
+        // The adopted shard stays on the server and stays
+        // readable; restart its observation clock so the next
+        // adoption verification is a policy period away, not
+        // the next check. If it writes meanwhile, the changed
+        // hash is witnessed against the fresh observation.
+        await SaveAutoCleanupObservationsAsync(
+            libraryId, "diary",
+            observations
+                .Where(o => o.DeviceId != decision.CandidateDeviceId)
+                .ToList(),
+            cancellationToken).ConfigureAwait(false);
         return new AutoRetirementHousekeepingResult(true,
             RetiredDeviceId: decision.CandidateDeviceId,
-            Elected: decision.Elected, Detail: result.Detail);
+            Elected: decision.Elected, Detail: result.Detail,
+            State: result.State,
+            PhysicalDeletionDeferred: result.PhysicalDeletionDeferred);
     }
 
     internal async Task<IReadOnlyList<AutoCleanupObservation>>

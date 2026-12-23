@@ -17,18 +17,26 @@ public interface IAccountingStore
 public static class AccountingKvKeys
 {
     public const string DeviceId = "accounting.deviceId";
-    public const string SyncEnabled = "accounting.sync.enabled";
-    // V2 mirror state is isolated from V1 ack/publish state:
-    // a V1 ack must never suppress a mirror download or vice versa.
+    // No per-line sync switch state: the unified master switch
+    // (and its one-time disclosure) is the only gate, checked
+    // by the caller before a round runs. Accounting sync is
+    // V2-only; there is no dual-mode/legacy state to keep.
     public const string SyncV2PublishHash = "accounting.sync.v2.publishHash";
     public const string SyncV2AckEtagPrefix = "accounting.sync.v2.ackEtag.";
     public const string SyncV2CollectionsReady = "accounting.sync.v2.collectionsReady";
 
-    public const string SyncV2ImportPending = "accounting.sync.v2.importPending.";
+    // Own-mirror publish in flight, scoped by manifest scope.
+    // The kv string keeps its migration-era spelling so a flag
+    // left standing by an interrupted publish on the previous
+    // build is still honoured (torn own mirror may be ignored
+    // and republished) instead of stranding the device.
+    public const string SyncV2PublishPending = "accounting.sync.v2.importPending.";
     public const string SyncV2Confirmed = "accounting.sync.v2.confirmed";
     // Scan backoff: while skipped remote records block the V2
-    // confirmation, a full legacy+mirror rescan must not run on
-    // every trigger (2026-12-22 request-budget pass).
+    // confirmation, a full mirror rescan must not run on every
+    // trigger (2026-12-22 request-budget pass). The expiry is
+    // a fixed retry appointment — deferred rounds never move
+    // it (see AccountingSyncEngine.ScanBackoffInterval).
     public const string SyncV2ScanBackoffUntil = "accounting.sync.v2.scanBackoffUntil";
     public const string SyncV2SkippedRemote = "accounting.sync.v2.skippedRemote";
     public const string SyncV2SkippedMirrors = "accounting.sync.v2.skippedMirrors";

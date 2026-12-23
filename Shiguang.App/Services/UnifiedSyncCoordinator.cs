@@ -337,6 +337,9 @@ public sealed class UnifiedSyncCoordinator
     /// round: joins the diary housekeeping the diary round
     /// started, then — if the shared one-action-per-day slot is
     /// still free — checks accounting/vault orphan mirrors.
+    /// Cleanup is logical adoption only; physical deletion of
+    /// rewritable device files is deferred (no reliable
+    /// conditional delete), and adopted files keep being read.
     /// Throttled to one mirror check per 20 h, failures back
     /// off 6 h, and nothing here ever prompts the user.
     /// </summary>
@@ -416,9 +419,14 @@ public sealed class UnifiedSyncCoordinator
                     .ConfigureAwait(false);
             }
 
+            // State distinguishes observed / adopted (logical
+            // retirement, physical deletion deferred) /
+            // physically deleted — never report an adoption
+            // as a deletion.
             CrashLog.Step(
                 $"auto-clean-mirrors: acted={result.Acted} line={result.Line} "
-                + $"reason={result.Reason}");
+                + $"reason={result.Reason} state={result.State} "
+                + $"physicalDeletionDeferred={result.PhysicalDeletionDeferred}");
             if (result.Acted)
             {
                 await _store.SetMetaAsync(
@@ -496,14 +504,21 @@ public sealed class UnifiedSyncCoordinator
     {
         try
         {
-            var result = await _accounting.SyncAfterAsync(diary ?? Task.CompletedTask, cancellationToken)
+            // The coordinator holds no per-line switch state:
+            // authorize here and re-check the unified gate at
+            // the moment the round applies, so closing the
+            // master switch (or disclosure still being owed)
+            // mid-wait stops the round before it writes.
+            var result = await _accounting.SyncAfterAsync(
+                    diary ?? Task.CompletedTask, cancellationToken,
+                    stillAllowed: () => Task.FromResult(
+                        IsLineAllowed(SyncLine.Accounting)))
                 .ConfigureAwait(false);
             if (result is not null)
             {
                 LastAccountingResult = result;
                 CrashLog.Step(
-                    $"sync-round: line=accounting downloadedBuckets={result.DownloadedBuckets} "
-                    + $"downloadedMirrors={result.DownloadedMirrors} "
+                    $"sync-round: line=accounting downloadedMirrors={result.DownloadedMirrors} "
                     + $"uploadedMirrors={result.UploadedMirrors} "
                     + $"skippedRemote={result.SkippedRemoteRecords} "
                     + $"scanBackoffUntil={result.ScanBackoffUntil?.ToString("HH:mm") ?? "-"}");
@@ -533,12 +548,19 @@ public sealed class UnifiedSyncCoordinator
             SyncMetaKeys.UnifiedLegacyLines, cancellationToken).ConfigureAwait(false);
         var diaryEnabled = await _store.GetMetaAsync(
             SyncMetaKeys.Enabled, cancellationToken).ConfigureAwait(false) == "1";
-        var accountingEnabled = await _accounting.IsEnabledAsync(cancellationToken)
-            .ConfigureAwait(false);
         var vaultEnabled = await _vault.IsEnabledAsync(cancellationToken)
             .ConfigureAwait(false);
+        // Accounting holds no per-line switch state anymore,
+        // so it contributes nothing to the legacy derivation:
+        // a persisted unified state (including its recorded
+        // legacy lines) still resolves exactly as before, and
+        // a never-migrated device derives the master switch
+        // from the diary/vault flags alone, with accounting
+        // held until the one-time disclosure like any line
+        // that was off.
         return UnifiedSyncState.Resolve(
-            unified, ack, legacy, diaryEnabled, accountingEnabled, vaultEnabled);
+            unified, ack, legacy, diaryEnabled,
+            accountingEnabled: false, vaultEnabled);
     }
 
     private async Task PersistAsync(
@@ -559,9 +581,10 @@ public sealed class UnifiedSyncCoordinator
     /// <summary>
     /// Reconcile per-line flags with the master state. Diary flag
     /// only turns on once joined (a library binding exists);
-    /// accounting flag follows the gate directly; vault joined
-    /// flag is cleared when the gate closes but never set here —
-    /// setting it requires master-password verification.
+    /// accounting has no flag to reconcile (the unified gate is
+    /// checked at round time); vault joined flag is cleared when
+    /// the gate closes but never set here — setting it requires
+    /// master-password verification.
     /// </summary>
     private async Task ApplyLineFlagsAsync(CancellationToken cancellationToken)
     {
@@ -583,14 +606,6 @@ public sealed class UnifiedSyncCoordinator
             // (shell init order); clear the persisted flag too so
             // its Initialize cannot resurrect a held line.
             await _store.SetMetaAsync(SyncMetaKeys.Enabled, null, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        var accountingAllowed = state.IsLineAllowed(SyncLine.Accounting);
-        if (await _accounting.IsEnabledAsync(cancellationToken).ConfigureAwait(false)
-            != accountingAllowed)
-        {
-            await _accounting.SetEnabledAsync(accountingAllowed, cancellationToken)
                 .ConfigureAwait(false);
         }
 
