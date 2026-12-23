@@ -352,6 +352,10 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     /// Accounting records that could not be read block the V2
     /// confirmation; say so instead of rescanning silently.
     /// </summary>
+    /// <summary>Request-budget fill for the desktop settings progress bar (0..1).</summary>
+    public double BudgetFraction =>
+        Math.Clamp((double)(_status?.RequestsInWindow ?? 0) / Math.Max(1, _status?.RequestBudget ?? 500), 0, 1);
+
     public bool ShowAccountingSkipped =>
         (_unified?.LastAccountingResult?.SkippedRemoteRecords ?? 0) > 0;
 

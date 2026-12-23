@@ -4564,4 +4564,481 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Devices.DiaryKept" xml:space="preserve">
     <value>this device's shard is kept</value>
   </data>
+  <data name="PcSettings.Title" xml:space="preserve">
+    <value>Shiguang · Settings</value>
+  </data>
+  <data name="PcSettings.Back" xml:space="preserve">
+    <value>← Back to app</value>
+  </data>
+  <data name="PcSettings.Search" xml:space="preserve">
+    <value>Search settings</value>
+  </data>
+  <data name="PcSettings.Group.App" xml:space="preserve">
+    <value>App</value>
+  </data>
+  <data name="PcSettings.Group.Data" xml:space="preserve">
+    <value>My data</value>
+  </data>
+  <data name="PcSettings.Group.SyncAi" xml:space="preserve">
+    <value>Sync &amp; AI</value>
+  </data>
+  <data name="PcSettings.Group.System" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="PcSettings.Cat.General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="PcSettings.Cat.Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="PcSettings.Cat.Book" xml:space="preserve">
+    <value>Diary book</value>
+  </data>
+  <data name="PcSettings.Cat.Accounting" xml:space="preserve">
+    <value>Accounting</value>
+  </data>
+  <data name="PcSettings.Cat.Vault" xml:space="preserve">
+    <value>Password vault</value>
+  </data>
+  <data name="PcSettings.Cat.Sync" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="PcSettings.Cat.Ai" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="PcSettings.Cat.Storage" xml:space="preserve">
+    <value>Data &amp; storage</value>
+  </data>
+  <data name="PcSettings.Cat.About" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="PcSettings.General.Sub" xml:space="preserve">
+    <value>Startup, window, language and reminders.</value>
+  </data>
+  <data name="PcSettings.Appearance.Sub" xml:space="preserve">
+    <value>Theme, fonts and editing mode.</value>
+  </data>
+  <data name="PcSettings.Book.Sub" xml:space="preserve">
+    <value>Diary book password, unlock and export.</value>
+  </data>
+  <data name="PcSettings.Accounting.Sub" xml:space="preserve">
+    <value>Budget, amount display and export.</value>
+  </data>
+  <data name="PcSettings.Vault.Sub" xml:space="preserve">
+    <value>Master password and clipboard.</value>
+  </data>
+  <data name="PcSettings.Sync.Sub" xml:space="preserve">
+    <value>One switch syncs your diary, accounting and password vault to your own WebDAV drive. Novels do not sync.</value>
+  </data>
+  <data name="PcSettings.Ai.Sub" xml:space="preserve">
+    <value>Use your own API key. Vault contents are never sent to AI.</value>
+  </data>
+  <data name="PcSettings.Storage.Sub" xml:space="preserve">
+    <value>Where data lives, backup and factory reset.</value>
+  </data>
+  <data name="PcSettings.About.Sub" xml:space="preserve">
+    <value>Version, updates and contact.</value>
+  </data>
+  <data name="PcSettings.Section.StartWindow" xml:space="preserve">
+    <value>Startup &amp; window</value>
+  </data>
+  <data name="PcSettings.Section.Reminders" xml:space="preserve">
+    <value>Reminders</value>
+  </data>
+  <data name="PcSettings.Section.ThemeFont" xml:space="preserve">
+    <value>Theme &amp; fonts</value>
+  </data>
+  <data name="PcSettings.Section.Editing" xml:space="preserve">
+    <value>Editing</value>
+  </data>
+  <data name="PcSettings.Section.SyncStatus" xml:space="preserve">
+    <value>Sync status</value>
+  </data>
+  <data name="PcSettings.Section.WebDav" xml:space="preserve">
+    <value>WebDAV server</value>
+  </data>
+  <data name="PcSettings.Section.Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="PcSettings.Section.Support" xml:space="preserve">
+    <value>Support &amp; contact</value>
+  </data>
+  <data name="PcSettings.Section.Danger" xml:space="preserve">
+    <value>Danger zone</value>
+  </data>
+  <data name="PcSettings.StartPage" xml:space="preserve">
+    <value>Open at startup</value>
+  </data>
+  <data name="PcSettings.StartPage.Hint" xml:space="preserve">
+    <value>Which page opens first next launch.</value>
+  </data>
+  <data name="PcSettings.StartPage.Last" xml:space="preserve">
+    <value>Last page</value>
+  </data>
+  <data name="PcSettings.StartPage.Home" xml:space="preserve">
+    <value>Diary home</value>
+  </data>
+  <data name="PcSettings.AutoStart" xml:space="preserve">
+    <value>Start at login</value>
+  </data>
+  <data name="PcSettings.AutoStart.Hint" xml:space="preserve">
+    <value>Open Shiguang after signing in to Windows.</value>
+  </data>
+  <data name="PcSettings.AutoStart.Unsupported" xml:space="preserve">
+    <value>This system does not support setting start-at-login here.</value>
+  </data>
+  <data name="PcSettings.CloseAction" xml:space="preserve">
+    <value>When closing the window</value>
+  </data>
+  <data name="PcSettings.CloseAction.Hint" xml:space="preserve">
+    <value>Whether Shiguang stays in the tray or quits.</value>
+  </data>
+  <data name="PcSettings.CloseTray" xml:space="preserve">
+    <value>Minimize to tray</value>
+  </data>
+  <data name="PcSettings.CloseExit" xml:space="preserve">
+    <value>Quit</value>
+  </data>
+  <data name="PcSettings.CloseTray.Unsupported" xml:space="preserve">
+    <value>Tray is not supported on this system; closing quits.</value>
+  </data>
+  <data name="PcSettings.Language" xml:space="preserve">
+    <value>Interface language</value>
+  </data>
+  <data name="PcSettings.WritingReminder" xml:space="preserve">
+    <value>Writing reminder</value>
+  </data>
+  <data name="PcSettings.WritingReminder.Hint" xml:space="preserve">
+    <value>Reminds you at {0} daily, unless you already wrote. Desktop does not post notifications yet; the switch is saved.</value>
+  </data>
+  <data name="PcSettings.OnThisDay" xml:space="preserve">
+    <value>On this day</value>
+  </data>
+  <data name="PcSettings.OnThisDay.Hint" xml:space="preserve">
+    <value>Reminds you at {0} daily about past years. Desktop does not post notifications yet; the switch is saved.</value>
+  </data>
+  <data name="PcSettings.Shortcuts" xml:space="preserve">
+    <value>Keyboard shortcuts</value>
+  </data>
+  <data name="PcSettings.Shortcuts.Hint" xml:space="preserve">
+    <value>See desktop keyboard shortcuts.</value>
+  </data>
+  <data name="PcSettings.View" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="PcSettings.Theme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="PcSettings.Theme.Dark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="PcSettings.Theme.Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="PcSettings.DiaryFont" xml:space="preserve">
+    <value>Diary font</value>
+  </data>
+  <data name="PcSettings.DiaryFont.Hint" xml:space="preserve">
+    <value>Font for diary text.</value>
+  </data>
+  <data name="PcSettings.UiFont" xml:space="preserve">
+    <value>Interface font</value>
+  </data>
+  <data name="PcSettings.UiFont.Hint" xml:space="preserve">
+    <value>Font for menus, buttons and lists; applies when settings reopen.</value>
+  </data>
+  <data name="PcSettings.FontSize" xml:space="preserve">
+    <value>Text size</value>
+  </data>
+  <data name="PcSettings.Preview" xml:space="preserve">
+    <value>A quiet page, written slowly.</value>
+  </data>
+  <data name="PcSettings.PreviewMeta" xml:space="preserve">
+    <value>Preview · follows the stepper</value>
+  </data>
+  <data name="PcSettings.EditorMode" xml:space="preserve">
+    <value>Editing mode</value>
+  </data>
+  <data name="PcSettings.EditorMode.Hint" xml:space="preserve">
+    <value>Default for new entries; existing entries are unchanged.</value>
+  </data>
+  <data name="PcSettings.EditorMode.Wysiwyg" xml:space="preserve">
+    <value>WYSIWYG</value>
+  </data>
+  <data name="PcSettings.EditorMode.Markdown" xml:space="preserve">
+    <value>Markdown source</value>
+  </data>
+  <data name="PcSettings.AutoSave.Hint" xml:space="preserve">
+    <value>Save automatically while editing.</value>
+  </data>
+  <data name="PcSettings.SyncSwitch" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="PcSettings.SyncSwitch.Hint" xml:space="preserve">
+    <value>Diary, accounting and vault sync together to your WebDAV.</value>
+  </data>
+  <data name="PcSettings.LastSync" xml:space="preserve">
+    <value>Last sync</value>
+  </data>
+  <data name="PcSettings.SyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="PcSettings.Budget" xml:space="preserve">
+    <value>Requests used this half hour</value>
+  </data>
+  <data name="PcSettings.Budget.Hint" xml:space="preserve">
+    <value>Some drives limit requests; sync waits automatically near the limit.</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Title" xml:space="preserve">
+    <value>There is a vault on this device and one on the server</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Body" xml:space="preserve">
+    <value>They are not the same vault. Pick how to handle it; destroying the local one asks again and needs passwords.</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Join" xml:space="preserve">
+    <value>Verify and join</value>
+  </data>
+  <data name="PcSettings.VaultConflict.JoinHint" xml:space="preserve">
+    <value>Enter the server vault master password to join it.</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Keep" xml:space="preserve">
+    <value>Keep local</value>
+  </data>
+  <data name="PcSettings.VaultConflict.KeepHint" xml:space="preserve">
+    <value>Use only the local vault for now.</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Destroy" xml:space="preserve">
+    <value>Destroy local, use the server one</value>
+  </data>
+  <data name="PcSettings.VaultConflict.DestroyHint" xml:space="preserve">
+    <value>Delete the local vault and use the server one. This cannot be undone.</value>
+  </data>
+  <data name="PcSettings.ServerAddress" xml:space="preserve">
+    <value>Server address</value>
+  </data>
+  <data name="PcSettings.Account" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="PcSettings.Saved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="PcSettings.NotSet" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="PcSettings.AppPassword" xml:space="preserve">
+    <value>App password</value>
+  </data>
+  <data name="PcSettings.AppPassword.Hint" xml:space="preserve">
+    <value>For Jianguoyun, create the app password in its client: Settings → Third-party apps. The web has no such entry.</value>
+  </data>
+  <data name="PcSettings.TestConnection" xml:space="preserve">
+    <value>Test connection</value>
+  </data>
+  <data name="PcSettings.Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="PcSettings.SyncNote" xml:space="preserve">
+    <value>Note: diary bodies sync encrypted; titles, dates, tags and attachments are plaintext on the server. The vault and accounting are encrypted as a whole.</value>
+  </data>
+  <data name="PcSettings.BookStatus" xml:space="preserve">
+    <value>Unlock status</value>
+  </data>
+  <data name="PcSettings.Unlocked" xml:space="preserve">
+    <value>Unlocked</value>
+  </data>
+  <data name="PcSettings.Locked" xml:space="preserve">
+    <value>Locked</value>
+  </data>
+  <data name="PcSettings.LockNow" xml:space="preserve">
+    <value>Lock</value>
+  </data>
+  <data name="PcSettings.RememberUnlock" xml:space="preserve">
+    <value>Remember unlock</value>
+  </data>
+  <data name="PcSettings.RememberUnlock.Hint" xml:space="preserve">
+    <value>Skip the diary password next launch. Manual lock asks again.</value>
+  </data>
+  <data name="PcSettings.ChangeBookPassword" xml:space="preserve">
+    <value>Diary book password</value>
+  </data>
+  <data name="PcSettings.Change" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="PcSettings.ExportDiary" xml:space="preserve">
+    <value>Export diary</value>
+  </data>
+  <data name="PcSettings.ExportDiary.Hint" xml:space="preserve">
+    <value>Export a plaintext backup; anyone with the file can read it.</value>
+  </data>
+  <data name="PcSettings.Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="PcSettings.NewBook" xml:space="preserve">
+    <value>New diary book</value>
+  </data>
+  <data name="PcSettings.NewBook.Hint" xml:space="preserve">
+    <value>Open diary book management to create or set a password.</value>
+  </data>
+  <data name="PcSettings.Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="PcSettings.MonthlyBudget" xml:space="preserve">
+    <value>Monthly budget</value>
+  </data>
+  <data name="PcSettings.Set" xml:space="preserve">
+    <value>Set</value>
+  </data>
+  <data name="PcSettings.HideAmounts" xml:space="preserve">
+    <value>Hide amounts</value>
+  </data>
+  <data name="PcSettings.HideAmounts.Hint" xml:space="preserve">
+    <value>Show amounts as asterisks in accounting.</value>
+  </data>
+  <data name="PcSettings.AccountsCategories" xml:space="preserve">
+    <value>Accounts &amp; categories</value>
+  </data>
+  <data name="PcSettings.ExportCsv" xml:space="preserve">
+    <value>Export CSV</value>
+  </data>
+  <data name="PcSettings.GoSync" xml:space="preserve">
+    <value>Go to sync settings</value>
+  </data>
+  <data name="PcSettings.AccountingSync" xml:space="preserve">
+    <value>Accounting sync</value>
+  </data>
+  <data name="PcSettings.VaultSync" xml:space="preserve">
+    <value>Vault sync</value>
+  </data>
+  <data name="PcSettings.VaultStatus" xml:space="preserve">
+    <value>Vault status</value>
+  </data>
+  <data name="PcSettings.Unlock" xml:space="preserve">
+    <value>Unlock</value>
+  </data>
+  <data name="PcSettings.ChangeMaster" xml:space="preserve">
+    <value>Change master password</value>
+  </data>
+  <data name="PcSettings.ClipboardClear" xml:space="preserve">
+    <value>Clear clipboard after copying</value>
+  </data>
+  <data name="PcSettings.ClipboardClear.Hint" xml:space="preserve">
+    <value>Clipboard clears 30 seconds after copying a password. This is fixed.</value>
+  </data>
+  <data name="PcSettings.Seconds30" xml:space="preserve">
+    <value>30 s</value>
+  </data>
+  <data name="PcSettings.PasswordHidden" xml:space="preserve">
+    <value>Hide passwords by default</value>
+  </data>
+  <data name="PcSettings.PasswordHidden.Hint" xml:space="preserve">
+    <value>Password fields hide contents until you tap the eye. This is fixed.</value>
+  </data>
+  <data name="PcSettings.AiProvider" xml:space="preserve">
+    <value>Provider</value>
+  </data>
+  <data name="PcSettings.AiKey" xml:space="preserve">
+    <value>API key</value>
+  </data>
+  <data name="PcSettings.AiModel" xml:space="preserve">
+    <value>Model</value>
+  </data>
+  <data name="PcSettings.AiPrivacy" xml:space="preserve">
+    <value>Privacy level</value>
+  </data>
+  <data name="PcSettings.AiPrivacy.L0" xml:space="preserve">
+    <value>L0: statistics only, no diary or transaction details.</value>
+  </data>
+  <data name="PcSettings.AiPrivacy.L1" xml:space="preserve">
+    <value>L1: diary titles may be sent, not bodies.</value>
+  </data>
+  <data name="PcSettings.AiPrivacy.L2" xml:space="preserve">
+    <value>L2: diary snippets may be sent, after your confirmation.</value>
+  </data>
+  <data name="PcSettings.AiVaultNever" xml:space="preserve">
+    <value>Vault is never sent</value>
+  </data>
+  <data name="PcSettings.AiVaultNever.Hint" xml:space="preserve">
+    <value>Vault contents are never sent to AI.</value>
+  </data>
+  <data name="PcSettings.Always" xml:space="preserve">
+    <value>Always</value>
+  </data>
+  <data name="PcSettings.DataDir" xml:space="preserve">
+    <value>Data folder</value>
+  </data>
+  <data name="PcSettings.OpenFolder" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="PcSettings.ExportBackup" xml:space="preserve">
+    <value>Export backup</value>
+  </data>
+  <data name="PcSettings.NovelsLocal" xml:space="preserve">
+    <value>Novel files</value>
+  </data>
+  <data name="PcSettings.NovelsLocal.Hint" xml:space="preserve">
+    <value>Novels stay on this device and do not sync.</value>
+  </data>
+  <data name="PcSettings.OnlyLocal" xml:space="preserve">
+    <value>This device only</value>
+  </data>
+  <data name="PcSettings.FactoryReset.Hint" xml:space="preserve">
+    <value>Delete all Shiguang data on this computer. Cannot be undone.</value>
+  </data>
+  <data name="PcSettings.Tagline" xml:space="preserve">
+    <value>Write, track, keep and read — all local</value>
+  </data>
+  <data name="PcSettings.CheckUpdate" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="PcSettings.CheckUpdate.Hint" xml:space="preserve">
+    <value>At most once a day, sending only platform and version. Off means no requests.</value>
+  </data>
+  <data name="PcSettings.CurrentVersion" xml:space="preserve">
+    <value>Current version</value>
+  </data>
+  <data name="PcSettings.CheckNow" xml:space="preserve">
+    <value>Check now</value>
+  </data>
+  <data name="PcSettings.Support" xml:space="preserve">
+    <value>Support Shiguang</value>
+  </data>
+  <data name="PcSettings.Website" xml:space="preserve">
+    <value>Website</value>
+  </data>
+  <data name="PcSettings.Feedback" xml:space="preserve">
+    <value>Feedback</value>
+  </data>
+  <data name="PcSettings.VersionFooter" xml:space="preserve">
+    <value>Shiguang {0}</value>
+  </data>
+  <data name="PcSettings.BudgetInput.Hint" xml:space="preserve">
+    <value>Enter this month's budget; empty or 0 means none.</value>
+  </data>
+  <data name="PcSettings.Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="PcSettings.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="PcSettings.DisableSyncConfirm" xml:space="preserve">
+    <value>Turn sync off? Local data stays; server data is not deleted.</value>
+  </data>
+  <data name="PcSettings.ConfirmDisable" xml:space="preserve">
+    <value>Turn off</value>
+  </data>
+  <data name="About.UpdateCheck.UpToDate" xml:space="preserve">
+    <value>You are up to date</value>
+  </data>
+  <data name="About.UpdateCheck.Off" xml:space="preserve">
+    <value>Update check is off</value>
+  </data>
+  <data name="PcSettings.ShortcutHint" xml:space="preserve">
+    <value>Ctrl+N new · Ctrl+S save · Ctrl+F/Ctrl+K search · Ctrl+Shift+P vault</value>
+  </data>
+  <data name="PcSettings.Tray.Open" xml:space="preserve">
+    <value>Open Shiguang</value>
+  </data>
+  <data name="PcSettings.Tray.Exit" xml:space="preserve">
+    <value>Quit</value>
+  </data>
 </root>

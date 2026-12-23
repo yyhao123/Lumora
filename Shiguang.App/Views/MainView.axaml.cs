@@ -170,8 +170,7 @@ public partial class MainView : UserControl
             _viewModel.TemplatePickerRequested -= OnTemplatePickerRequested;
             _viewModel.TemplateManagerRequested -= OnTemplateManagerRequested;
             _viewModel.SaveAsTemplateRequested -= OnSaveAsTemplateRequested;
-            _viewModel.SettingsRequested -= OnSettingsRequested;
-            _viewModel.SyncRequested -= OnSyncRequested;
+            _viewModel.DesktopSettingsRequested -= OnDesktopSettingsRequested;
             _viewModel.EntryReadingRequested -= OnEntryReadingRequested;
             _viewModel.ServersRequested -= OnServersRequested;
             _viewModel.ReaderRequested -= OnReaderRequested;
@@ -181,7 +180,6 @@ public partial class MainView : UserControl
             _viewModel.AiChatRequested -= OnAiChatRequested;
             _viewModel.VaultSshHostEditRequested -= OnVaultSshHostEditRequested;
             _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
-            _viewModel.AboutRequested -= OnAboutRequested;
             _viewModel.BookLoginRequested -= OnBookLoginRequested;
             _viewModel.BookSetupWizardRequested -= OnBookSetupWizardRequested;
             _viewModel.ExitRequested -= OnExitRequested;
@@ -199,8 +197,7 @@ public partial class MainView : UserControl
         _viewModel.TemplatePickerRequested += OnTemplatePickerRequested;
         _viewModel.TemplateManagerRequested += OnTemplateManagerRequested;
         _viewModel.SaveAsTemplateRequested += OnSaveAsTemplateRequested;
-        _viewModel.SettingsRequested += OnSettingsRequested;
-        _viewModel.SyncRequested += OnSyncRequested;
+        _viewModel.DesktopSettingsRequested += OnDesktopSettingsRequested;
         _viewModel.EntryReadingRequested += OnEntryReadingRequested;
         _viewModel.ServersRequested += OnServersRequested;
         _viewModel.ReaderRequested += OnReaderRequested;
@@ -210,7 +207,6 @@ public partial class MainView : UserControl
         _viewModel.AiChatRequested += OnAiChatRequested;
         _viewModel.VaultSshHostEditRequested += OnVaultSshHostEditRequested;
         _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
-        _viewModel.AboutRequested += OnAboutRequested;
         _viewModel.BookLoginRequested += OnBookLoginRequested;
         _viewModel.BookSetupWizardRequested += OnBookSetupWizardRequested;
         _viewModel.ExitRequested += OnExitRequested;
@@ -391,77 +387,21 @@ public partial class MainView : UserControl
         await window.ShowDialog(owner);
     }
 
-    private async void OnSettingsRequested(object? sender, SettingsViewModel settingsViewModel)
+    private void OnDesktopSettingsRequested(object? sender, EventArgs e)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-        {
-            settingsViewModel.Dispose();
-            return;
-        }
-
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Settings.Title"),
-            Content = new SettingsView { DataContext = settingsViewModel },
-            SizeToContent = SizeToContent.WidthAndHeight,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        // The settings dialog's foot row opens the About page stacked
-        // over THIS dialog (same z-order logic as servers → terminal).
-        void OnSettingsAboutRequested(object? _, EventArgs __)
-        {
-            _ = ShowAboutDialogAsync(window);
-        }
-
-        // The diary-book management row (C1) stacks the management
-        // page over THIS dialog the same way.
-        void OnSettingsBookManagementRequested(object? _, EventArgs __)
-        {
-            _ = ShowBookManagementDialogAsync(window);
-        }
-
-        void OnSettingsSyncRequested(object? _, EventArgs __)
-        {
-            if (_viewModel?.SyncSettings is { } syncSettings)
-            {
-                OnSyncRequested(this, syncSettings);
-            }
-        }
-
-        settingsViewModel.AboutRequested += OnSettingsAboutRequested;
-        settingsViewModel.BookManagementRequested += OnSettingsBookManagementRequested;
-        settingsViewModel.SyncRequested += OnSettingsSyncRequested;
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            settingsViewModel.AboutRequested -= OnSettingsAboutRequested;
-            settingsViewModel.BookManagementRequested -= OnSettingsBookManagementRequested;
-            settingsViewModel.SyncRequested -= OnSettingsSyncRequested;
-            settingsViewModel.Dispose();
-        }
-    }
-
-    private async void OnSyncRequested(object? sender, SyncSettingsViewModel syncViewModel)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
+        if (_viewModel?.DesktopSettings is not { } settings)
         {
             return;
         }
 
-        var window = new Window
+        if (!ReferenceEquals(DesktopSettingsOverlay.DataContext, settings))
         {
-            Title = LocalizationService.Instance.GetString("Sync.Title"),
-            Content = new SyncSettingsView { DataContext = syncViewModel },
-            Width = 860,
-            Height = 820,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        await window.ShowDialog(owner);
+            DesktopSettingsOverlay.DataContext = settings;
+            settings.CloseRequested += (_, _) =>
+                DesktopSettingsOverlay.IsVisible = false;
+        }
+
+        DesktopSettingsOverlay.IsVisible = true;
     }
 
     private bool _bookLoginDialogOpen;
@@ -594,27 +534,6 @@ public partial class MainView : UserControl
         await window.ShowDialog(owner);
     }
 
-    private async Task ShowAboutDialogAsync(Window owner)
-    {
-        if (_viewModel is null)
-        {
-            return;
-        }
-
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.About"),
-            Content = new AboutView { DataContext = _viewModel.AboutPage },
-            Width = 430,
-            Height = 660,
-            CanResize = false,
-            Background = ThemeBrush("SgPanelBackground"),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        await window.ShowDialog(owner);
-    }
-
     private async void OnReaderRequested(object? sender, ReaderShelfViewModel readerViewModel)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner)
@@ -722,10 +641,7 @@ public partial class MainView : UserControl
         void OnAccountingSyncCenter(object? _, EventArgs __)
         {
             window.Close();
-            if (_viewModel?.SyncSettings is { } syncSettings)
-            {
-                OnSyncRequested(this, syncSettings);
-            }
+            _viewModel?.OpenSyncCommand.Execute(null);
         }
 
         accountingViewModel.SyncCenterRequested += OnAccountingSyncCenter;
@@ -864,10 +780,7 @@ public partial class MainView : UserControl
         void OnVaultSyncCenter(object? _, EventArgs __)
         {
             window.Close();
-            if (_viewModel?.SyncSettings is { } syncSettings)
-            {
-                OnSyncRequested(this, syncSettings);
-            }
+            _viewModel?.OpenSyncCommand.Execute(null);
         }
 
         vaultViewModel.SyncCenterRequested += OnVaultSyncCenter;
@@ -1015,16 +928,6 @@ public partial class MainView : UserControl
         _terminalWindow?.Close();
     }
 
-    private async void OnAboutRequested(object? sender, EventArgs e)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-        {
-            return;
-        }
-
-        await ShowAboutDialogAsync(owner);
-    }
-
     private void OnExitRequested(object? sender, EventArgs e)
     {
         (TopLevel.GetTopLevel(this) as Window)?.Close();
@@ -1139,6 +1042,21 @@ public partial class MainView : UserControl
         if (e.PropertyName == nameof(MainViewModel.IsSidebarVisible) && _viewModel is not null)
         {
             ApplySidebarVisibility(_viewModel.IsSidebarVisible);
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.UiFontFamily)
+            && _viewModel is not null)
+        {
+            if (_viewModel.UiFontFamily is { Length: > 0 } font
+                && font != "Default")
+            {
+                Avalonia.Controls.Documents.TextElement.SetFontFamily(
+                    this, new Avalonia.Media.FontFamily(font));
+            }
+            else
+            {
+                ClearValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty);
+            }
         }
 
         // Keep the compact capsule's tooltip on the live status.

@@ -128,7 +128,9 @@ internal sealed class DesktopShellFixture
             lockCoordinator: lockCoordinator,
             bookLogin: bookLogin,
             syncCoordinator: syncCoordinator,
-            vault: vault);
+            vault: vault,
+            reminders: new ReminderSettingsViewModel(
+                settingsService, new Shiguang.Infrastructure.Platform.NoopNotificationService()));
 
         return new DesktopShellFixture
         {

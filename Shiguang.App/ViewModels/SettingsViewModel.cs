@@ -127,6 +127,8 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
             }
 
             OnPropertyChanged(nameof(ThemeSegments));
+            OnPropertyChanged(nameof(IsDarkTheme));
+            OnPropertyChanged(nameof(IsLightTheme));
             if (!_applyingThemeSelection && _themeService is not null && _themeService.Choice != value.Choice)
             {
                 _ = _themeService.SetChoiceAsync(value.Choice);
@@ -246,6 +248,9 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
             ThemeOptions.First(option => option.Choice == choice).Display,
             SelectedThemeOption.Choice == choice))
         .ToList();
+
+    public bool IsDarkTheme => SelectedThemeOption.Choice == Theming.AppThemeChoice.Dark;
+    public bool IsLightTheme => SelectedThemeOption.Choice == Theming.AppThemeChoice.Light;
 
     [RelayCommand]
     private void SelectTheme(Theming.AppThemeChoice choice) =>

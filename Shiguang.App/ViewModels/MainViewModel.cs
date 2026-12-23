@@ -25,6 +25,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private readonly IMarkdownRenderService? _markdownRenderer;
     private readonly Theming.AppThemeService? _themeService;
     private readonly Services.IFactoryResetService? _factoryReset;
+    private readonly ReminderSettingsViewModel? _reminders;
     private readonly IFuXLocalizer _localizer;
     private readonly IFilePickerService _filePickerService;
     private readonly ITemplateService _templateService;
@@ -148,7 +149,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             SettingKeys.DesktopSidebarVisible, SettingKeys.DefaultDesktopSidebarVisible);
         var mode = await _settingsService.GetAsync(
             SettingKeys.DesktopListMode, SettingKeys.DefaultDesktopListMode);
-        ApplyListMode(mode);
+        var startPage = await _settingsService.GetAsync(
+            SettingKeys.DesktopStartPage, "Last");
+        ApplyListMode(startPage == "Home"
+            ? SettingKeys.DefaultDesktopListMode
+            : mode);
         _layoutPreferencesLoaded = true;
     }
 
@@ -198,13 +203,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Services.UnifiedSyncCoordinator? unifiedSync = null,
         LocalReportViewModel? report = null,
         AiChatViewModel? aiChat = null,
-        Services.IFactoryResetService? factoryReset = null)
+        Services.IFactoryResetService? factoryReset = null,
+        ReminderSettingsViewModel? reminders = null)
         : base(localizer)
     {
         _documentService = documentService;
         _markdownRenderer = markdownRenderer;
         _themeService = themeService;
         _factoryReset = factoryReset;
+        _reminders = reminders;
         _encryptionSession = encryptionSession;
         _rebuildJob = rebuildJob;
         _exportFileService = exportFileService;
@@ -549,10 +556,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     public event EventHandler? FocusSearchRequested;
 
     /// <summary>View should open the Settings dialog with the supplied view-model.</summary>
-    public event EventHandler<SettingsViewModel>? SettingsRequested;
 
     /// <summary>View should open the WebDAV sync dialog (B3).</summary>
-    public event EventHandler<SyncSettingsViewModel>? SyncRequested;
 
     /// <summary>The sync settings/wizard view-model (singleton, shared with mobile shell).</summary>
     public SyncSettingsViewModel? SyncSettings { get; }
@@ -936,7 +941,6 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     public event EventHandler<TemplateLibraryViewModel>? SaveAsTemplateRequested;
 
     /// <summary>View should show the About dialog.</summary>
-    public event EventHandler? AboutRequested;
 
     /// <summary>View should close the host window.</summary>
     public event EventHandler? ExitRequested;
@@ -1985,20 +1989,53 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     // ---- Tools menu ----
 
+    /// <summary>Whole-window desktop settings page VM (created on first open).</summary>
+    public DesktopSettingsViewModel? DesktopSettings { get; private set; }
+
+    /// <summary>Raised when the settings page should cover the shell.</summary>
+    public event EventHandler? DesktopSettingsRequested;
+
+    private DesktopSettingsViewModel EnsureDesktopSettings()
+    {
+        if (DesktopSettings is null)
+        {
+            DesktopSettings = new DesktopSettingsViewModel(
+                new SettingsViewModel(_settingsService, _localizer, _themeService, _factoryReset),
+                AboutPage,
+                _settingsService,
+                _localizer,
+                sync: SyncSettings,
+                reminders: _reminders,
+                book: DiaryEncryption,
+                accounting: Accounting,
+                vault: Vault,
+                ai: AiChat,
+                openAccounting: () => OpenAccountingCommand.Execute(null),
+                openVault: () => OpenVaultCommand.Execute(null),
+                uiFontChanged: font => UiFontFamily = font);
+            OnPropertyChanged(nameof(DesktopSettings));
+        }
+
+        return DesktopSettings;
+    }
+
+    /// <summary>Interface font chosen in settings (applied by the shell view).</summary>
+    [ObservableProperty]
+    private string _uiFontFamily = "Default";
+
     [RelayCommand]
     private void OpenSettings()
     {
-        SettingsRequested?.Invoke(this, new SettingsViewModel(_settingsService, _localizer, _themeService, _factoryReset));
+        EnsureDesktopSettings().OpenAt(fromSyncEntry: false);
+        DesktopSettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>The title bar's WebDAV capsule opens the sync settings dialog (B3).</summary>
+    /// <summary>The title bar's WebDAV capsule opens the settings page at 同步.</summary>
     [RelayCommand]
     private void OpenSync()
     {
-        if (SyncSettings is not null)
-        {
-            SyncRequested?.Invoke(this, SyncSettings);
-        }
+        EnsureDesktopSettings().OpenAt(fromSyncEntry: true);
+        DesktopSettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
     // The four middle-column surfaces share one grid cell, so
@@ -2172,7 +2209,10 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void About()
     {
-        AboutRequested?.Invoke(this, EventArgs.Empty);
+        // About lives in the whole-window settings page now.
+        EnsureDesktopSettings().SelectCategoryCommand.Execute(
+            DesktopSettingsCategory.About);
+        DesktopSettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]

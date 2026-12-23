@@ -152,6 +152,44 @@ public sealed partial class AboutViewModel : LocalizedViewModelBase
         }
     }
 
+    [ObservableProperty]
+    private bool _isCheckingUpdate;
+
+    [ObservableProperty]
+    private string _updateCheckStatus = string.Empty;
+
+    /// <summary>立即检查: forced check (still sends only platform + version; off = no request).</summary>
+    [RelayCommand]
+    private async Task CheckUpdateNowAsync()
+    {
+        if (_updateCheck is null || IsCheckingUpdate)
+        {
+            return;
+        }
+
+        IsCheckingUpdate = true;
+        try
+        {
+            var update = await _updateCheck.CheckAsync(force: true);
+            if (update is not null)
+            {
+                _updateDownloadUrl = update.DownloadUrl;
+                UpdateAvailableVersion = update.Version;
+                UpdateCheckStatus = UpdateAvailableText;
+            }
+            else
+            {
+                UpdateAvailableVersion = string.Empty;
+                UpdateCheckStatus = Localizer.GetString(
+                    UpdateCheckEnabled ? "About.UpdateCheck.UpToDate" : "About.UpdateCheck.Off");
+            }
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+        }
+    }
+
     [RelayCommand]
     private async Task OpenUpdateDownloadAsync()
     {

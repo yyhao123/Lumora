@@ -1,0 +1,712 @@
+using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using FuX.Core.Aot.Localization;
+using Shiguang.App.Services;
+using Shiguang.Core.Platform;
+using Shiguang.Core.Services;
+
+namespace Shiguang.App.ViewModels;
+
+/// <summary>The nine desktop-settings categories, in mockup order.</summary>
+public enum DesktopSettingsCategory
+{
+    General,
+    Appearance,
+    Book,
+    Accounting,
+    Vault,
+    Sync,
+    Ai,
+    Storage,
+    About,
+}
+
+public sealed record DesktopSettingsNavItem(
+    DesktopSettingsCategory Category, string GroupKey, string TitleKey)
+{
+    public string Title { get; init; } = string.Empty;
+    public bool IsSelected { get; init; }
+    public bool ShowDot { get; init; }
+}
+
+public sealed record DesktopSettingsNavGroup(
+    string GroupKey, IReadOnlyList<DesktopSettingsNavItem> Items)
+{
+    public string Title { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// Whole-window desktop settings page (approved mockup
+/// shi-guang-pc-she-zhi-jie-mian-xiao-guo-tu): left grouped nav +
+/// right row-style content. It aggregates the existing sub
+/// view-models (settings / sync / reminders / about / accounting /
+/// vault / AI / diary book) instead of re-implementing their logic;
+/// settings and sync never open as dialogs on desktop any more.
+/// </summary>
+public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
+{
+    public static readonly IReadOnlyList<DesktopSettingsNavItem> AllNavItems =
+    [
+        new(DesktopSettingsCategory.General, "PcSettings.Group.App", "PcSettings.Cat.General"),
+        new(DesktopSettingsCategory.Appearance, "PcSettings.Group.App", "PcSettings.Cat.Appearance"),
+        new(DesktopSettingsCategory.Book, "PcSettings.Group.Data", "PcSettings.Cat.Book"),
+        new(DesktopSettingsCategory.Accounting, "PcSettings.Group.Data", "PcSettings.Cat.Accounting"),
+        new(DesktopSettingsCategory.Vault, "PcSettings.Group.Data", "PcSettings.Cat.Vault"),
+        new(DesktopSettingsCategory.Sync, "PcSettings.Group.SyncAi", "PcSettings.Cat.Sync"),
+        new(DesktopSettingsCategory.Ai, "PcSettings.Group.SyncAi", "PcSettings.Cat.Ai"),
+        new(DesktopSettingsCategory.Storage, "PcSettings.Group.System", "PcSettings.Cat.Storage"),
+        new(DesktopSettingsCategory.About, "PcSettings.Group.System", "PcSettings.Cat.About"),
+    ];
+
+    private readonly ISettingsService _settingsService;
+    private readonly Action? _openAccounting;
+    private readonly Action? _openVault;
+    private readonly Action<string>? _uiFontChanged;
+    private bool _loaded;
+    private bool _vaultConflictDismissed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsGeneral))]
+    [NotifyPropertyChangedFor(nameof(IsAppearance))]
+    [NotifyPropertyChangedFor(nameof(IsBook))]
+    [NotifyPropertyChangedFor(nameof(IsAccounting))]
+    [NotifyPropertyChangedFor(nameof(IsVault))]
+    [NotifyPropertyChangedFor(nameof(IsSync))]
+    [NotifyPropertyChangedFor(nameof(IsAi))]
+    [NotifyPropertyChangedFor(nameof(IsStorage))]
+    [NotifyPropertyChangedFor(nameof(IsAbout))]
+    [NotifyPropertyChangedFor(nameof(PageTitle))]
+    [NotifyPropertyChangedFor(nameof(PageSubtitle))]
+    [NotifyPropertyChangedFor(nameof(NavGroups))]
+    private DesktopSettingsCategory _category = DesktopSettingsCategory.General;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NavGroups))]
+    private string _searchText = string.Empty;
+
+    [ObservableProperty]
+    private bool _showShortcuts;
+
+    [ObservableProperty]
+    private bool _showSyncFlow;
+
+    [ObservableProperty]
+    private bool _showBookFlow;
+
+    [ObservableProperty]
+    private bool _showVaultFlow;
+
+    [ObservableProperty]
+    private bool _showAboutFlow;
+
+    [ObservableProperty]
+    private bool _showBudgetEditor;
+
+    [ObservableProperty]
+    private bool _showAiEditor;
+
+    [ObservableProperty]
+    private bool _startPageIsHome;
+
+    [ObservableProperty]
+    private bool _autoStart;
+
+    [ObservableProperty]
+    private bool _closeToTray;
+
+    [ObservableProperty]
+    private string _uiFontFamily = "Default";
+
+    [ObservableProperty]
+    private bool _editorSourceMode;
+
+    [ObservableProperty]
+    private string _statusText = string.Empty;
+
+    public DesktopSettingsViewModel(
+        SettingsViewModel settings,
+        AboutViewModel about,
+        ISettingsService settingsService,
+        IFuXLocalizer? localizer = null,
+        SyncSettingsViewModel? sync = null,
+        ReminderSettingsViewModel? reminders = null,
+        DiaryEncryptionViewModel? book = null,
+        AccountingViewModel? accounting = null,
+        VaultViewModel? vault = null,
+        AiChatViewModel? ai = null,
+        Action? openAccounting = null,
+        Action? openVault = null,
+        Action<string>? uiFontChanged = null)
+        : base(localizer ?? LocalizationService.Instance)
+    {
+        Settings = settings;
+        Settings.InstantApply = true;
+        About = about;
+        _settingsService = settingsService;
+        Sync = sync;
+        Reminders = reminders;
+        Book = book;
+        Accounting = accounting;
+        Vault = vault;
+        Ai = ai;
+        _openAccounting = openAccounting;
+        _openVault = openVault;
+        _uiFontChanged = uiFontChanged;
+        if (Sync is not null)
+        {
+            Sync.PropertyChanged += (_, _) => NotifySyncState();
+        }
+
+        if (Vault is not null)
+        {
+            Vault.PropertyChanged += (_, _) => NotifySyncState();
+        }
+
+        _ = LoadAsync();
+    }
+
+    public SettingsViewModel Settings { get; }
+    public AboutViewModel About { get; }
+    public SyncSettingsViewModel? Sync { get; }
+    public ReminderSettingsViewModel? Reminders { get; }
+    public DiaryEncryptionViewModel? Book { get; }
+    public AccountingViewModel? Accounting { get; }
+    public VaultViewModel? Vault { get; }
+    public AiChatViewModel? Ai { get; }
+
+    public event EventHandler? CloseRequested;
+
+    public bool IsGeneral => Category == DesktopSettingsCategory.General;
+    public bool IsAppearance => Category == DesktopSettingsCategory.Appearance;
+    public bool IsBook => Category == DesktopSettingsCategory.Book;
+    public bool IsAccounting => Category == DesktopSettingsCategory.Accounting;
+    public bool IsVault => Category == DesktopSettingsCategory.Vault;
+    public bool IsSync => Category == DesktopSettingsCategory.Sync;
+    public bool IsAi => Category == DesktopSettingsCategory.Ai;
+    public bool IsStorage => Category == DesktopSettingsCategory.Storage;
+    public bool IsAbout => Category == DesktopSettingsCategory.About;
+
+    public string PageTitle => Localizer.GetString(
+        AllNavItems.First(item => item.Category == Category).TitleKey);
+
+    public string PageSubtitle => Localizer.GetString(Category switch
+    {
+        DesktopSettingsCategory.General => "PcSettings.General.Sub",
+        DesktopSettingsCategory.Appearance => "PcSettings.Appearance.Sub",
+        DesktopSettingsCategory.Book => "PcSettings.Book.Sub",
+        DesktopSettingsCategory.Accounting => "PcSettings.Accounting.Sub",
+        DesktopSettingsCategory.Vault => "PcSettings.Vault.Sub",
+        DesktopSettingsCategory.Sync => "PcSettings.Sync.Sub",
+        DesktopSettingsCategory.Ai => "PcSettings.Ai.Sub",
+        DesktopSettingsCategory.Storage => "PcSettings.Storage.Sub",
+        _ => "PcSettings.About.Sub",
+    });
+
+    /// <summary>Grouped nav filtered by the search box; empty groups hide.</summary>
+    public IReadOnlyList<DesktopSettingsNavGroup> NavGroups
+    {
+        get
+        {
+            var query = SearchText.Trim();
+            return AllNavItems
+                .Where(item => query.Length == 0
+                    || Localizer.GetString(item.TitleKey)
+                        .Contains(query, StringComparison.OrdinalIgnoreCase))
+                .GroupBy(item => item.GroupKey)
+                .Select(group => new DesktopSettingsNavGroup(
+                    group.Key,
+                    group.Select(item => item with
+                    {
+                        Title = Localizer.GetString(item.TitleKey),
+                        IsSelected = item.Category == Category,
+                        ShowDot = item.Category == DesktopSettingsCategory.Sync
+                            && ShowSyncPendingDot,
+                    }).ToList())
+                {
+                    Title = Localizer.GetString(group.Key),
+                })
+                .ToList();
+        }
+    }
+
+    public string VersionFooterText => Localizer.GetFormatString(
+        "PcSettings.VersionFooter", About.VersionText.TrimStart('v'));
+
+    /// <summary>Amber dot on the sync nav row while the vault join is pending.</summary>
+    public bool ShowSyncPendingDot =>
+        Sync?.ShowVaultJoinPending == true || Vault?.ShowForeignVaultPanel == true;
+
+    /// <summary>
+    /// In-page vault-conflict panel (never a dialog): shown while a
+    /// server vault is waiting to join or a foreign vault was refused.
+    /// </summary>
+    public bool ShowVaultConflict =>
+        !_vaultConflictDismissed && ShowSyncPendingDot;
+
+    public bool SyncIsEnabled => Sync?.IsEnabled == true;
+    public bool ShowDisableConfirm => Sync?.ConfirmingDisable == true;
+    public bool SyncCanSyncNow => Sync?.CanSyncNow == true;
+    public bool BookIsUnlocked => Book?.IsUnlocked == true;
+    public bool RememberUnlockAvailable =>
+        Book?.ShowRememberedUnlockSection == true;
+
+    public bool IsAutoStartSupported => OperatingSystem.IsWindows();
+    public bool IsTraySupported => OperatingSystem.IsWindows();
+
+    public string AiProviderText => Ai is null || Ai.BaseUrl.Length == 0
+        ? Localizer.GetString("PcSettings.NotSet")
+        : Ai.BaseUrl;
+
+    private void NotifySyncState()
+    {
+        OnPropertyChanged(nameof(ShowSyncPendingDot));
+        OnPropertyChanged(nameof(ShowVaultConflict));
+        OnPropertyChanged(nameof(NavGroups));
+        OnPropertyChanged(nameof(AiProviderText));
+    }
+
+    /// <summary>
+    /// Default landing: sync entry → sync page; settings entry →
+    /// sync page while a vault join is pending, else general.
+    /// </summary>
+    public void OpenAt(bool fromSyncEntry)
+    {
+        Category = fromSyncEntry || ShowSyncPendingDot
+            ? DesktopSettingsCategory.Sync
+            : DesktopSettingsCategory.General;
+        _ = PrepareCategoryAsync(Category);
+    }
+
+    [RelayCommand]
+    private void SelectCategory(DesktopSettingsCategory category)
+    {
+        Category = category;
+        _ = PrepareCategoryAsync(category);
+    }
+
+    [RelayCommand]
+    private void Close() => CloseRequested?.Invoke(this, EventArgs.Empty);
+
+    private async Task PrepareCategoryAsync(DesktopSettingsCategory category)
+    {
+        try
+        {
+            switch (category)
+            {
+                case DesktopSettingsCategory.Sync when Sync is not null:
+                    await Sync.OnShownAsync();
+                    break;
+                case DesktopSettingsCategory.Book when Book is not null:
+                    await Book.PrepareAsync();
+                    break;
+                case DesktopSettingsCategory.Accounting when Accounting is not null:
+                    await Accounting.PrepareAsync(autoSync: false);
+                    break;
+                case DesktopSettingsCategory.Vault when Vault is not null:
+                    await Vault.PrepareAsync();
+                    break;
+                case DesktopSettingsCategory.Ai when Ai is not null:
+                    await Ai.PrepareAsync();
+                    OnPropertyChanged(nameof(AiProviderText));
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.CrashLog.WriteCrash("DesktopSettings.PrepareCategory", ex);
+        }
+
+        NotifySyncState();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            StartPageIsHome = await _settingsService.GetAsync(
+                SettingKeys.DesktopStartPage, "Last") == "Home";
+            CloseToTray = IsTraySupported && await _settingsService.GetAsync(
+                SettingKeys.DesktopCloseAction, "Exit") == "Tray";
+            DesktopWindowBehavior.CloseToTray = CloseToTray;
+            UiFontFamily = await _settingsService.GetAsync(
+                SettingKeys.DesktopUiFontFamily, "Default");
+            EditorSourceMode = await _settingsService.GetAsync(
+                SettingKeys.NewEntryEditorMode, "RichText") == "Markdown";
+            AutoStart = DesktopAutoStart.IsEnabled();
+            if (Reminders is not null)
+            {
+                await Reminders.LoadAsync();
+            }
+
+            _loaded = true;
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.CrashLog.WriteCrash("DesktopSettings.Load", ex);
+            _loaded = true;
+        }
+    }
+
+    partial void OnStartPageIsHomeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StartPageIsLast));
+        if (_loaded)
+        {
+            _ = _settingsService.SetAsync(
+                SettingKeys.DesktopStartPage, value ? "Home" : "Last");
+        }
+    }
+
+    partial void OnCloseToTrayChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CloseToExit));
+        DesktopWindowBehavior.CloseToTray = value && IsTraySupported;
+        if (_loaded)
+        {
+            _ = _settingsService.SetAsync(
+                SettingKeys.DesktopCloseAction, value ? "Tray" : "Exit");
+        }
+    }
+
+    partial void OnAutoStartChanged(bool value)
+    {
+        if (_loaded && IsAutoStartSupported)
+        {
+            DesktopAutoStart.SetEnabled(value);
+        }
+    }
+
+    partial void OnUiFontFamilyChanged(string value)
+    {
+        if (!_loaded)
+        {
+            return;
+        }
+
+        _ = _settingsService.SetAsync(SettingKeys.DesktopUiFontFamily, value);
+        _uiFontChanged?.Invoke(value);
+    }
+
+    partial void OnEditorSourceModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(EditorWysiwygMode));
+        if (_loaded)
+        {
+            _ = _settingsService.SetAsync(
+                SettingKeys.NewEntryEditorMode, value ? "Markdown" : "RichText");
+        }
+    }
+
+    // ---- sync page ----
+
+    [RelayCommand]
+    private void ToggleSync()
+    {
+        if (Sync is null)
+        {
+            return;
+        }
+
+        if (Sync.IsEnabled)
+        {
+            Sync.AskDisableCommand.Execute(null);
+        }
+        else if (Sync.ShowEnableButton)
+        {
+            Sync.EnableCommand.Execute(null);
+        }
+        else
+        {
+            ShowSyncFlow = true;
+            Sync.OpenConfigureCommand.Execute(null);
+        }
+    }
+
+    [RelayCommand]
+    private void EditWebDav()
+    {
+        if (Sync is null)
+        {
+            return;
+        }
+
+        ShowSyncFlow = true;
+        Sync.OpenConfigureCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void TestConnection()
+    {
+        if (Sync is null)
+        {
+            return;
+        }
+
+        // A real round when sync is live; otherwise the configure
+        // flow's probe (which needs the app password re-entered).
+        if (Sync.CanSyncNow)
+        {
+            Sync.SyncNowCommand.Execute(null);
+        }
+        else
+        {
+            EditWebDav();
+        }
+    }
+
+    [RelayCommand]
+    private void VaultConflictJoin()
+    {
+        // No local vault: master-password verification in the sync
+        // flow. Local vault exists: the vault surface owns unlock +
+        // foreign-vault adjudication.
+        if (Sync is { VaultJoinLocalExists: false, ShowVaultJoinPending: true })
+        {
+            ShowSyncFlow = true;
+            Sync.OpenVaultJoinCommand.Execute(null);
+        }
+        else
+        {
+            _openVault?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    private void VaultConflictKeepLocal()
+    {
+        Vault?.KeepLocalOnlyCommand.Execute(null);
+        _vaultConflictDismissed = true;
+        NotifySyncState();
+    }
+
+    [RelayCommand]
+    private async Task VaultConflictDestroy()
+    {
+        // The destroy path (confirm + both passwords + candidate
+        // choice) lives in the vault surface; embed it in-page.
+        if (Vault is not null)
+        {
+            await Vault.PrepareAsync();
+            Vault.ShowForeignVaultPanel = true;
+        }
+
+        ShowVaultFlow = true;
+    }
+
+    // ---- module jumps ----
+
+    [RelayCommand]
+    private void OpenAccountingModule() => _openAccounting?.Invoke();
+
+    [RelayCommand]
+    private void OpenVaultModule() => _openVault?.Invoke();
+
+    [RelayCommand]
+    private async Task OpenBookFlow()
+    {
+        if (Book is not null)
+        {
+            await Book.PrepareAsync();
+        }
+
+        ShowBookFlow = true;
+    }
+
+    [RelayCommand]
+    private async Task ChangeBookPassword()
+    {
+        await OpenBookFlow();
+        Book?.OpenChangePasswordCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void OpenAboutDonate()
+    {
+        About.OpenDonateCommand.Execute(null);
+        ShowAboutFlow = true;
+    }
+
+    [RelayCommand]
+    private void OpenAboutFeedback()
+    {
+        About.CurrentSection = AboutSection.Home;
+        About.OpenFeedbackCommand.Execute(null);
+        ShowAboutFlow = true;
+    }
+
+    [RelayCommand]
+    private void OpenDataFolder()
+    {
+        try
+        {
+            var path = Settings.DataDirectory;
+            var start = OperatingSystem.IsWindows()
+                ? new ProcessStartInfo("explorer.exe", $"\"{path}\"")
+                : OperatingSystem.IsMacOS()
+                    ? new ProcessStartInfo("open", $"\"{path}\"")
+                    : new ProcessStartInfo("xdg-open", $"\"{path}\"");
+            start.UseShellExecute = false;
+            Process.Start(start);
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.CrashLog.WriteCrash("DesktopSettings.OpenDataFolder", ex);
+        }
+    }
+
+
+    public bool StartPageIsLast => !StartPageIsHome;
+    public bool CloseToExit => !CloseToTray;
+    public bool EditorWysiwygMode => !EditorSourceMode;
+
+    public string WritingReminderHint => Localizer.GetFormatString(
+        "PcSettings.WritingReminder.Hint", Reminders?.WritingTimeText ?? "21:00");
+
+    public string OnThisDayHint => Localizer.GetFormatString(
+        "PcSettings.OnThisDay.Hint", Reminders?.OnThisDayTimeText ?? "08:00");
+
+    public string ShortcutHintText =>
+        Localizer.GetString("PcSettings.ShortcutHint");
+
+    public string BookStatusText => Localizer.GetString(
+        Book?.IsUnlocked == true ? "PcSettings.Unlocked" : "PcSettings.Locked");
+
+    public string VaultStatusText => Vault?.EntryCardStatusText
+        ?? Localizer.GetString("PcSettings.NotSet");
+
+    public string AiKeyText => Localizer.GetString(
+        Ai?.HasSavedKey == true ? "PcSettings.Saved" : "PcSettings.NotSet");
+
+    public string AiPrivacyHint => Localizer.GetString(
+        $"PcSettings.AiPrivacy.L{Ai?.PrivacyLevelIndex ?? 0}");
+
+    public string AboutVersionLine =>
+        $"{About.VersionText} · {Localizer.GetString("PcSettings.Tagline")}";
+
+    [RelayCommand]
+    private void SetStartPage(bool home)
+    {
+        StartPageIsHome = home;
+        OnPropertyChanged(nameof(StartPageIsLast));
+    }
+
+    [RelayCommand]
+    private void SetCloseToTray(bool tray)
+    {
+        CloseToTray = tray && IsTraySupported;
+        OnPropertyChanged(nameof(CloseToExit));
+    }
+
+    [RelayCommand]
+    private void SetEditorMode(bool source)
+    {
+        EditorSourceMode = source;
+        OnPropertyChanged(nameof(EditorWysiwygMode));
+    }
+
+    [RelayCommand]
+    private void ToggleShortcuts() => ShowShortcuts = !ShowShortcuts;
+
+    [RelayCommand]
+    private void ToggleBudgetEditor() => ShowBudgetEditor = !ShowBudgetEditor;
+
+    [RelayCommand]
+    private void ToggleAiEditor() => ShowAiEditor = !ShowAiEditor;
+
+    [RelayCommand]
+    private void GoSync() => SelectCategory(DesktopSettingsCategory.Sync);
+
+    [RelayCommand]
+    private void SetAiPrivacy(string? level)
+    {
+        if (Ai is not null && int.TryParse(level, out var index))
+        {
+            Ai.PrivacyLevelIndex = Math.Clamp(index, 0, 2);
+            OnPropertyChanged(nameof(AiPrivacyHint));
+        }
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(NavGroups));
+        OnPropertyChanged(nameof(PageTitle));
+        OnPropertyChanged(nameof(PageSubtitle));
+        OnPropertyChanged(nameof(VersionFooterText));
+        base.OnLanguageChanged();
+    }
+}
+
+/// <summary>Close-to-tray flag shared with the main window (Windows only).</summary>
+public static class DesktopWindowBehavior
+{
+    public static bool CloseToTray { get; set; }
+}
+
+/// <summary>
+/// Windows start-at-login via the HKCU Run key, through reg.exe so
+/// no extra package is needed. Other platforms report unsupported.
+/// </summary>
+public static class DesktopAutoStart
+{
+    private const string RunKey =
+        @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string ValueName = "Shiguang";
+
+    public static bool IsEnabled()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(
+                "reg.exe", $"query \"{RunKey}\" /v {ValueName}")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true,
+            });
+            if (process is null)
+            {
+                return false;
+            }
+
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(3000);
+            return process.ExitCode == 0 && output.Contains(ValueName);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static void SetEnabled(bool enabled)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            var exe = Environment.ProcessPath ?? string.Empty;
+            var args = enabled
+                ? $"add \"{RunKey}\" /v {ValueName} /t REG_SZ /d \"\\\"{exe}\\\"\" /f"
+                : $"delete \"{RunKey}\" /v {ValueName} /f";
+            using var process = Process.Start(new ProcessStartInfo("reg.exe", args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            process?.WaitForExit(3000);
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.CrashLog.WriteCrash("DesktopAutoStart.SetEnabled", ex);
+        }
+    }
+}
