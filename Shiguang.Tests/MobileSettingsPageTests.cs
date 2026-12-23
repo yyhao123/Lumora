@@ -117,7 +117,7 @@ public sealed class MobileSettingsPageTests
     }
 
     [Fact]
-    public void FontSizeStepper_Clamps12To22_AndSheetBackClosesFirst()
+    public void FontSizeStepper_Clamps14To22_AndSheetBackClosesFirst()
     {
         var fixture = MobileShellFixture.Create();
         var settings = fixture.Settings;
@@ -125,9 +125,9 @@ public sealed class MobileSettingsPageTests
         settings.EditorFontSize = 22;
         settings.IncreaseFontSizeCommand.Execute(null);
         Assert.Equal(22, settings.EditorFontSize);
-        settings.EditorFontSize = 12;
+        settings.EditorFontSize = 14;
         settings.DecreaseFontSizeCommand.Execute(null);
-        Assert.Equal(12, settings.EditorFontSize);
+        Assert.Equal(14, settings.EditorFontSize);
 
         settings.OpenSheetNamedCommand.Execute("font");
         Assert.True(settings.IsFontSheetOpen);

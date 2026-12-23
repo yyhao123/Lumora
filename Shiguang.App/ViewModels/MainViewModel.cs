@@ -151,6 +151,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             SettingKeys.DesktopListMode, SettingKeys.DefaultDesktopListMode);
         var startPage = await _settingsService.GetAsync(
             SettingKeys.DesktopStartPage, "Last");
+        // Close action (mockup default: minimise to tray on
+        // Windows). Loaded here, not only when the settings page
+        // opens, so a stored "Exit" is honoured from startup and
+        // the tray default applies before settings is ever shown.
+        DesktopWindowBehavior.CloseToTray = OperatingSystem.IsWindows()
+            && await _settingsService.GetAsync(
+                SettingKeys.DesktopCloseAction, "Tray") == "Tray";
         ApplyListMode(startPage == "Home"
             ? SettingKeys.DefaultDesktopListMode
             : mode);
