@@ -4564,4 +4564,481 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Devices.DiaryKept" xml:space="preserve">
     <value>本机分片保留</value>
   </data>
+  <data name="PcSettings.Title" xml:space="preserve">
+    <value>时光 · 设置</value>
+  </data>
+  <data name="PcSettings.Back" xml:space="preserve">
+    <value>← 返回应用</value>
+  </data>
+  <data name="PcSettings.Search" xml:space="preserve">
+    <value>搜索设置</value>
+  </data>
+  <data name="PcSettings.Group.App" xml:space="preserve">
+    <value>应用</value>
+  </data>
+  <data name="PcSettings.Group.Data" xml:space="preserve">
+    <value>我的数据</value>
+  </data>
+  <data name="PcSettings.Group.SyncAi" xml:space="preserve">
+    <value>同步与智能</value>
+  </data>
+  <data name="PcSettings.Group.System" xml:space="preserve">
+    <value>系统</value>
+  </data>
+  <data name="PcSettings.Cat.General" xml:space="preserve">
+    <value>通用</value>
+  </data>
+  <data name="PcSettings.Cat.Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="PcSettings.Cat.Book" xml:space="preserve">
+    <value>日记本管理</value>
+  </data>
+  <data name="PcSettings.Cat.Accounting" xml:space="preserve">
+    <value>记账</value>
+  </data>
+  <data name="PcSettings.Cat.Vault" xml:space="preserve">
+    <value>密码保险库</value>
+  </data>
+  <data name="PcSettings.Cat.Sync" xml:space="preserve">
+    <value>同步</value>
+  </data>
+  <data name="PcSettings.Cat.Ai" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="PcSettings.Cat.Storage" xml:space="preserve">
+    <value>数据与存储</value>
+  </data>
+  <data name="PcSettings.Cat.About" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="PcSettings.General.Sub" xml:space="preserve">
+    <value>启动、窗口、语言和提醒。</value>
+  </data>
+  <data name="PcSettings.Appearance.Sub" xml:space="preserve">
+    <value>主题、字体和编辑方式。</value>
+  </data>
+  <data name="PcSettings.Book.Sub" xml:space="preserve">
+    <value>日记本密码、解锁和导出。</value>
+  </data>
+  <data name="PcSettings.Accounting.Sub" xml:space="preserve">
+    <value>预算、金额显示和导出。</value>
+  </data>
+  <data name="PcSettings.Vault.Sub" xml:space="preserve">
+    <value>主密码和剪贴板。</value>
+  </data>
+  <data name="PcSettings.Sync.Sub" xml:space="preserve">
+    <value>一个开关，把日记、记账和密码保险库同步到你自己的 WebDAV 网盘。小说不跟随同步。</value>
+  </data>
+  <data name="PcSettings.Ai.Sub" xml:space="preserve">
+    <value>用你自己的 API Key。保险库内容不会发送给 AI。</value>
+  </data>
+  <data name="PcSettings.Storage.Sub" xml:space="preserve">
+    <value>数据放在哪里，备份和恢复出厂。</value>
+  </data>
+  <data name="PcSettings.About.Sub" xml:space="preserve">
+    <value>版本、更新和联系方式。</value>
+  </data>
+  <data name="PcSettings.Section.StartWindow" xml:space="preserve">
+    <value>启动与窗口</value>
+  </data>
+  <data name="PcSettings.Section.Reminders" xml:space="preserve">
+    <value>提醒</value>
+  </data>
+  <data name="PcSettings.Section.ThemeFont" xml:space="preserve">
+    <value>主题与字体</value>
+  </data>
+  <data name="PcSettings.Section.Editing" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="PcSettings.Section.SyncStatus" xml:space="preserve">
+    <value>同步状态</value>
+  </data>
+  <data name="PcSettings.Section.WebDav" xml:space="preserve">
+    <value>WebDAV 服务器</value>
+  </data>
+  <data name="PcSettings.Section.Update" xml:space="preserve">
+    <value>更新</value>
+  </data>
+  <data name="PcSettings.Section.Support" xml:space="preserve">
+    <value>支持与联系</value>
+  </data>
+  <data name="PcSettings.Section.Danger" xml:space="preserve">
+    <value>危险区</value>
+  </data>
+  <data name="PcSettings.StartPage" xml:space="preserve">
+    <value>启动时打开</value>
+  </data>
+  <data name="PcSettings.StartPage.Hint" xml:space="preserve">
+    <value>下次启动时先打开哪一页。</value>
+  </data>
+  <data name="PcSettings.StartPage.Last" xml:space="preserve">
+    <value>上次离开的页面</value>
+  </data>
+  <data name="PcSettings.StartPage.Home" xml:space="preserve">
+    <value>日记首页</value>
+  </data>
+  <data name="PcSettings.AutoStart" xml:space="preserve">
+    <value>开机自动启动</value>
+  </data>
+  <data name="PcSettings.AutoStart.Hint" xml:space="preserve">
+    <value>登录 Windows 后自动打开时光。</value>
+  </data>
+  <data name="PcSettings.AutoStart.Unsupported" xml:space="preserve">
+    <value>这台电脑的系统不支持在这里设置开机自启。</value>
+  </data>
+  <data name="PcSettings.CloseAction" xml:space="preserve">
+    <value>关闭窗口时</value>
+  </data>
+  <data name="PcSettings.CloseAction.Hint" xml:space="preserve">
+    <value>点关闭按钮后时光是留在托盘还是直接退出。</value>
+  </data>
+  <data name="PcSettings.CloseTray" xml:space="preserve">
+    <value>最小化到托盘</value>
+  </data>
+  <data name="PcSettings.CloseExit" xml:space="preserve">
+    <value>直接退出</value>
+  </data>
+  <data name="PcSettings.CloseTray.Unsupported" xml:space="preserve">
+    <value>这台电脑的系统不支持托盘，关闭窗口会直接退出。</value>
+  </data>
+  <data name="PcSettings.Language" xml:space="preserve">
+    <value>界面语言</value>
+  </data>
+  <data name="PcSettings.WritingReminder" xml:space="preserve">
+    <value>写作提醒</value>
+  </data>
+  <data name="PcSettings.WritingReminder.Hint" xml:space="preserve">
+    <value>每天 {0} 提醒写日记；当天已经写过就不提醒。桌面端暂不发送通知，这个开关会保存下来。</value>
+  </data>
+  <data name="PcSettings.OnThisDay" xml:space="preserve">
+    <value>那年今日</value>
+  </data>
+  <data name="PcSettings.OnThisDay.Hint" xml:space="preserve">
+    <value>每天 {0} 提醒看往年同一天的日记。桌面端暂不发送通知，这个开关会保存下来。</value>
+  </data>
+  <data name="PcSettings.Shortcuts" xml:space="preserve">
+    <value>快捷键</value>
+  </data>
+  <data name="PcSettings.Shortcuts.Hint" xml:space="preserve">
+    <value>查看桌面端快捷键一览。</value>
+  </data>
+  <data name="PcSettings.View" xml:space="preserve">
+    <value>查看</value>
+  </data>
+  <data name="PcSettings.Theme" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="PcSettings.Theme.Dark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="PcSettings.Theme.Light" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="PcSettings.DiaryFont" xml:space="preserve">
+    <value>日记字体</value>
+  </data>
+  <data name="PcSettings.DiaryFont.Hint" xml:space="preserve">
+    <value>日记正文用的字体。</value>
+  </data>
+  <data name="PcSettings.UiFont" xml:space="preserve">
+    <value>界面字体</value>
+  </data>
+  <data name="PcSettings.UiFont.Hint" xml:space="preserve">
+    <value>菜单、按钮和列表用的字体，重新打开设置页后生效。</value>
+  </data>
+  <data name="PcSettings.FontSize" xml:space="preserve">
+    <value>正文字号</value>
+  </data>
+  <data name="PcSettings.Preview" xml:space="preserve">
+    <value>今天的风很轻，适合把这一页慢慢写完。</value>
+  </data>
+  <data name="PcSettings.PreviewMeta" xml:space="preserve">
+    <value>预览 · 字号随步进器变化</value>
+  </data>
+  <data name="PcSettings.EditorMode" xml:space="preserve">
+    <value>编辑方式</value>
+  </data>
+  <data name="PcSettings.EditorMode.Hint" xml:space="preserve">
+    <value>新建日记时默认用的编辑方式，已有日记不受影响。</value>
+  </data>
+  <data name="PcSettings.EditorMode.Wysiwyg" xml:space="preserve">
+    <value>所见即所得</value>
+  </data>
+  <data name="PcSettings.EditorMode.Markdown" xml:space="preserve">
+    <value>Markdown 源码</value>
+  </data>
+  <data name="PcSettings.AutoSave.Hint" xml:space="preserve">
+    <value>编辑时自动保存，不用手动点保存。</value>
+  </data>
+  <data name="PcSettings.SyncSwitch" xml:space="preserve">
+    <value>同步</value>
+  </data>
+  <data name="PcSettings.SyncSwitch.Hint" xml:space="preserve">
+    <value>日记、记账和密码保险库一起同步到你的 WebDAV。</value>
+  </data>
+  <data name="PcSettings.LastSync" xml:space="preserve">
+    <value>上次同步</value>
+  </data>
+  <data name="PcSettings.SyncNow" xml:space="preserve">
+    <value>立即同步</value>
+  </data>
+  <data name="PcSettings.Budget" xml:space="preserve">
+    <value>本半小时已用请求</value>
+  </data>
+  <data name="PcSettings.Budget.Hint" xml:space="preserve">
+    <value>坚果云等网盘对请求次数有限制，接近上限时同步会自动等一等。</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Title" xml:space="preserve">
+    <value>本机和服务器上各有一个保险库</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Body" xml:space="preserve">
+    <value>两个保险库不是同一个。先选一种处理办法，选错不会马上删东西，销毁本地前还会再让你确认并输入密码。</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Join" xml:space="preserve">
+    <value>解锁验证后加入</value>
+  </data>
+  <data name="PcSettings.VaultConflict.JoinHint" xml:space="preserve">
+    <value>输入服务器上保险库的主密码，验证通过后加入它。</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Keep" xml:space="preserve">
+    <value>保留本地</value>
+  </data>
+  <data name="PcSettings.VaultConflict.KeepHint" xml:space="preserve">
+    <value>只用本机保险库，服务器上的先不管。</value>
+  </data>
+  <data name="PcSettings.VaultConflict.Destroy" xml:space="preserve">
+    <value>销毁本地，改用服务器上的</value>
+  </data>
+  <data name="PcSettings.VaultConflict.DestroyHint" xml:space="preserve">
+    <value>删掉本机保险库，改用服务器上的。这个操作不能恢复。</value>
+  </data>
+  <data name="PcSettings.ServerAddress" xml:space="preserve">
+    <value>服务器地址</value>
+  </data>
+  <data name="PcSettings.Account" xml:space="preserve">
+    <value>账号</value>
+  </data>
+  <data name="PcSettings.Saved" xml:space="preserve">
+    <value>已保存</value>
+  </data>
+  <data name="PcSettings.NotSet" xml:space="preserve">
+    <value>未设置</value>
+  </data>
+  <data name="PcSettings.AppPassword" xml:space="preserve">
+    <value>应用密码</value>
+  </data>
+  <data name="PcSettings.AppPassword.Hint" xml:space="preserve">
+    <value>坚果云的应用密码要在坚果云客户端里生成：设置 → 第三方应用管理，网页上没有这个入口。</value>
+  </data>
+  <data name="PcSettings.TestConnection" xml:space="preserve">
+    <value>连接测试</value>
+  </data>
+  <data name="PcSettings.Edit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="PcSettings.SyncNote" xml:space="preserve">
+    <value>说明：同步到服务器的是加密后的日记正文；日记标题、日期、标签和附件文件在服务器上是明文。密码保险库和记账是整体加密的。</value>
+  </data>
+  <data name="PcSettings.BookStatus" xml:space="preserve">
+    <value>解锁状态</value>
+  </data>
+  <data name="PcSettings.Unlocked" xml:space="preserve">
+    <value>已解锁</value>
+  </data>
+  <data name="PcSettings.Locked" xml:space="preserve">
+    <value>已锁定</value>
+  </data>
+  <data name="PcSettings.LockNow" xml:space="preserve">
+    <value>锁定</value>
+  </data>
+  <data name="PcSettings.RememberUnlock" xml:space="preserve">
+    <value>记住解锁</value>
+  </data>
+  <data name="PcSettings.RememberUnlock.Hint" xml:space="preserve">
+    <value>下次打开不用再输日记本密码。手动锁定后要重新输一次。</value>
+  </data>
+  <data name="PcSettings.ChangeBookPassword" xml:space="preserve">
+    <value>日记本密码</value>
+  </data>
+  <data name="PcSettings.Change" xml:space="preserve">
+    <value>修改</value>
+  </data>
+  <data name="PcSettings.ExportDiary" xml:space="preserve">
+    <value>导出日记</value>
+  </data>
+  <data name="PcSettings.ExportDiary.Hint" xml:space="preserve">
+    <value>导出明文备份，文件里能直接看到日记内容，保管好。</value>
+  </data>
+  <data name="PcSettings.Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="PcSettings.NewBook" xml:space="preserve">
+    <value>新建日记本</value>
+  </data>
+  <data name="PcSettings.NewBook.Hint" xml:space="preserve">
+    <value>打开日记本管理，在那里新建或设置密码。</value>
+  </data>
+  <data name="PcSettings.Open" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="PcSettings.MonthlyBudget" xml:space="preserve">
+    <value>每月预算</value>
+  </data>
+  <data name="PcSettings.Set" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="PcSettings.HideAmounts" xml:space="preserve">
+    <value>隐藏金额</value>
+  </data>
+  <data name="PcSettings.HideAmounts.Hint" xml:space="preserve">
+    <value>记账页面里把金额显示成星号。</value>
+  </data>
+  <data name="PcSettings.AccountsCategories" xml:space="preserve">
+    <value>账户与分类管理</value>
+  </data>
+  <data name="PcSettings.ExportCsv" xml:space="preserve">
+    <value>导出 CSV</value>
+  </data>
+  <data name="PcSettings.GoSync" xml:space="preserve">
+    <value>去同步设置</value>
+  </data>
+  <data name="PcSettings.AccountingSync" xml:space="preserve">
+    <value>记账同步</value>
+  </data>
+  <data name="PcSettings.VaultSync" xml:space="preserve">
+    <value>保险库同步</value>
+  </data>
+  <data name="PcSettings.VaultStatus" xml:space="preserve">
+    <value>保险库状态</value>
+  </data>
+  <data name="PcSettings.Unlock" xml:space="preserve">
+    <value>解锁</value>
+  </data>
+  <data name="PcSettings.ChangeMaster" xml:space="preserve">
+    <value>修改主密码</value>
+  </data>
+  <data name="PcSettings.ClipboardClear" xml:space="preserve">
+    <value>复制后清除剪贴板</value>
+  </data>
+  <data name="PcSettings.ClipboardClear.Hint" xml:space="preserve">
+    <value>复制密码后 30 秒自动清空剪贴板。这个时间是固定的。</value>
+  </data>
+  <data name="PcSettings.Seconds30" xml:space="preserve">
+    <value>30 秒</value>
+  </data>
+  <data name="PcSettings.PasswordHidden" xml:space="preserve">
+    <value>密码默认隐藏</value>
+  </data>
+  <data name="PcSettings.PasswordHidden.Hint" xml:space="preserve">
+    <value>密码框默认不显示内容，点眼睛才显示。这个行为是固定的。</value>
+  </data>
+  <data name="PcSettings.AiProvider" xml:space="preserve">
+    <value>服务商</value>
+  </data>
+  <data name="PcSettings.AiKey" xml:space="preserve">
+    <value>API Key</value>
+  </data>
+  <data name="PcSettings.AiModel" xml:space="preserve">
+    <value>模型</value>
+  </data>
+  <data name="PcSettings.AiPrivacy" xml:space="preserve">
+    <value>隐私级别</value>
+  </data>
+  <data name="PcSettings.AiPrivacy.L0" xml:space="preserve">
+    <value>L0：只发送统计数字，不发送日记和记账明细。</value>
+  </data>
+  <data name="PcSettings.AiPrivacy.L1" xml:space="preserve">
+    <value>L1：可以发送日记标题，不发送正文。</value>
+  </data>
+  <data name="PcSettings.AiPrivacy.L2" xml:space="preserve">
+    <value>L2：可以发送日记片段，发送前会先让你确认。</value>
+  </data>
+  <data name="PcSettings.AiVaultNever" xml:space="preserve">
+    <value>保险库不发送</value>
+  </data>
+  <data name="PcSettings.AiVaultNever.Hint" xml:space="preserve">
+    <value>密码保险库的内容永远不会发给 AI。</value>
+  </data>
+  <data name="PcSettings.Always" xml:space="preserve">
+    <value>始终</value>
+  </data>
+  <data name="PcSettings.DataDir" xml:space="preserve">
+    <value>数据目录</value>
+  </data>
+  <data name="PcSettings.OpenFolder" xml:space="preserve">
+    <value>打开文件夹</value>
+  </data>
+  <data name="PcSettings.ExportBackup" xml:space="preserve">
+    <value>导出备份</value>
+  </data>
+  <data name="PcSettings.NovelsLocal" xml:space="preserve">
+    <value>小说文件</value>
+  </data>
+  <data name="PcSettings.NovelsLocal.Hint" xml:space="preserve">
+    <value>小说只存在本机，不跟随同步。</value>
+  </data>
+  <data name="PcSettings.OnlyLocal" xml:space="preserve">
+    <value>仅本机</value>
+  </data>
+  <data name="PcSettings.FactoryReset.Hint" xml:space="preserve">
+    <value>删掉这台电脑上的全部时光数据，回到第一次打开的样子。不能恢复。</value>
+  </data>
+  <data name="PcSettings.Tagline" xml:space="preserve">
+    <value>写、记、藏、读，都在本地</value>
+  </data>
+  <data name="PcSettings.CheckUpdate" xml:space="preserve">
+    <value>检查更新</value>
+  </data>
+  <data name="PcSettings.CheckUpdate.Hint" xml:space="preserve">
+    <value>每天最多检查一次，只发送平台和当前版本。关掉后不再发送任何请求。</value>
+  </data>
+  <data name="PcSettings.CurrentVersion" xml:space="preserve">
+    <value>当前版本</value>
+  </data>
+  <data name="PcSettings.CheckNow" xml:space="preserve">
+    <value>立即检查</value>
+  </data>
+  <data name="PcSettings.Support" xml:space="preserve">
+    <value>支持时光</value>
+  </data>
+  <data name="PcSettings.Website" xml:space="preserve">
+    <value>软件官网</value>
+  </data>
+  <data name="PcSettings.Feedback" xml:space="preserve">
+    <value>问题反馈</value>
+  </data>
+  <data name="PcSettings.VersionFooter" xml:space="preserve">
+    <value>时光 {0}</value>
+  </data>
+  <data name="PcSettings.BudgetInput.Hint" xml:space="preserve">
+    <value>输入本月预算金额，留空或 0 表示不设预算。</value>
+  </data>
+  <data name="PcSettings.Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="PcSettings.Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="PcSettings.DisableSyncConfirm" xml:space="preserve">
+    <value>关掉同步？本机数据还在，服务器上的也不会删。</value>
+  </data>
+  <data name="PcSettings.ConfirmDisable" xml:space="preserve">
+    <value>关掉同步</value>
+  </data>
+  <data name="About.UpdateCheck.UpToDate" xml:space="preserve">
+    <value>已经是最新版本</value>
+  </data>
+  <data name="About.UpdateCheck.Off" xml:space="preserve">
+    <value>检查更新已关闭</value>
+  </data>
+  <data name="PcSettings.ShortcutHint" xml:space="preserve">
+    <value>Ctrl+N 新建日记 · Ctrl+S 保存 · Ctrl+F/Ctrl+K 搜索 · Ctrl+Shift+P 密码保险库</value>
+  </data>
+  <data name="PcSettings.Tray.Open" xml:space="preserve">
+    <value>打开时光</value>
+  </data>
+  <data name="PcSettings.Tray.Exit" xml:space="preserve">
+    <value>退出</value>
+  </data>
 </root>

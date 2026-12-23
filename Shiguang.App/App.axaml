@@ -60,6 +60,23 @@
           <Color x:Key="SgControlBackgroundColor">#3A3F42</Color>
           <Color x:Key="SgAccentWashColor">#38331F</Color>
           <SolidColorBrush x:Key="SgAccentWash" Color="#38331F" />
+          <SolidColorBrush x:Key="SgSetBg" Color="#171512" />
+          <SolidColorBrush x:Key="SgSetSide" Color="#1E1B16" />
+          <SolidColorBrush x:Key="SgSetPanel" Color="#201D18" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#26221C" />
+          <SolidColorBrush x:Key="SgSetText" Color="#ECE5D8" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#B8B0A0" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#857D6D" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#17ECE5D8" />
+          <SolidColorBrush x:Key="SgSetAmber" Color="#D99A4E" />
+          <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24D99A4E" />
+          <SolidColorBrush x:Key="SgSetAmberText" Color="#EEC088" />
+          <SolidColorBrush x:Key="SgSetOnAmber" Color="#241806" />
+          <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
+          <SolidColorBrush x:Key="SgSetDangerText" Color="#FF9D8A" />
+          <SolidColorBrush x:Key="SgSetGreen" Color="#7FC97F" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#ECE5D8" />
+
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="SgBackground" Color="#F4F1EA" />
@@ -103,6 +120,23 @@
           <Color x:Key="SgControlBackgroundColor">#E9E5DB</Color>
           <Color x:Key="SgAccentWashColor">#FDEFD2</Color>
           <SolidColorBrush x:Key="SgAccentWash" Color="#FDEFD2" />
+          <SolidColorBrush x:Key="SgSetBg" Color="#F6F2EA" />
+          <SolidColorBrush x:Key="SgSetSide" Color="#EFE8DB" />
+          <SolidColorBrush x:Key="SgSetPanel" Color="#FFFDF8" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#EAE2D2" />
+          <SolidColorBrush x:Key="SgSetText" Color="#2E2820" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#5F574A" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#948A77" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#1A2E2820" />
+          <SolidColorBrush x:Key="SgSetAmber" Color="#B97C2E" />
+          <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24B97C2E" />
+          <SolidColorBrush x:Key="SgSetAmberText" Color="#9C671F" />
+          <SolidColorBrush x:Key="SgSetOnAmber" Color="#FFFDF8" />
+          <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
+          <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
+          <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#2E2820" />
+
         </ResourceDictionary>
         <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.EyeCare}">
           <SolidColorBrush x:Key="SgBackground" Color="#EFE3C2" />
@@ -146,6 +180,23 @@
           <Color x:Key="SgControlBackgroundColor">#E7DCAE</Color>
           <Color x:Key="SgAccentWashColor">#EFE0B8</Color>
           <SolidColorBrush x:Key="SgAccentWash" Color="#EFE0B8" />
+          <SolidColorBrush x:Key="SgSetBg" Color="#EFE3C2" />
+          <SolidColorBrush x:Key="SgSetSide" Color="#EADFB6" />
+          <SolidColorBrush x:Key="SgSetPanel" Color="#F7F0DA" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#EAE2D2" />
+          <SolidColorBrush x:Key="SgSetText" Color="#2E2820" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#5F574A" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#948A77" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#1A2E2820" />
+          <SolidColorBrush x:Key="SgSetAmber" Color="#B97C2E" />
+          <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24B97C2E" />
+          <SolidColorBrush x:Key="SgSetAmberText" Color="#9C671F" />
+          <SolidColorBrush x:Key="SgSetOnAmber" Color="#F7F0DA" />
+          <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
+          <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
+          <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#2E2820" />
+
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -212,6 +263,76 @@
     </Style>
     <Style Selector="TreeViewItem:selected /template/ Border#SelectionBorder">
       <Setter Property="Background" Value="{DynamicResource SgAccentDark}" />
+    </Style>
+
+    <!-- Unified thin scrollbar (desktop settings mockup): 8px bar,
+         ~6px pill thumb, transparent track, small triangle line
+         buttons (one click = one 48px line, hold to repeat).
+         Opacity: thumb .22 / hover-in-area .36 / dragging .48;
+         arrows .34 / .52 / .72. Base colour flips with theme. -->
+    <Style Selector="ScrollBar:vertical">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="MinWidth" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="SmallChange" Value="48" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal">
+      <Setter Property="Height" Value="8" />
+      <Setter Property="MinHeight" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="SmallChange" Value="48" />
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_PageUpButton, ScrollBar /template/ RepeatButton#PART_PageDownButton">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="MinWidth" Value="6" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource SgScrollBase}" />
+      <Setter Property="Opacity" Value="0.22" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="999" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ScrollBar:horizontal /template/ Thumb">
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="MinHeight" Value="6" />
+      <Setter Property="MinWidth" Value="24" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover /template/ Thumb">
+      <Setter Property="Opacity" Value="0.36" />
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pressed">
+      <Setter Property="Opacity" Value="0.48" />
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineUpButton, ScrollBar /template/ RepeatButton#PART_LineDownButton">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="MinWidth" Value="8" />
+      <Setter Property="MinHeight" Value="12" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgScrollBase}" />
+      <Setter Property="Opacity" Value="0.34" />
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineUpButton Path, ScrollBar /template/ RepeatButton#PART_LineDownButton Path">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="5" />
+      <Setter Property="Stretch" Value="Fill" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover /template/ RepeatButton#PART_LineUpButton, ScrollBar:pointerover /template/ RepeatButton#PART_LineDownButton">
+      <Setter Property="Opacity" Value="0.52" />
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton#PART_LineUpButton:pressed, ScrollBar /template/ RepeatButton#PART_LineDownButton:pressed">
+      <Setter Property="Opacity" Value="0.72" />
     </Style>
   </Application.Styles>
 </Application>

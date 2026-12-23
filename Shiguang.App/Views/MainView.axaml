@@ -390,6 +390,7 @@
     </Style>
   </UserControl.Styles>
 
+  <Panel>
   <Grid RowDefinitions="40,*,34"
         Background="{DynamicResource SgWindowBackground}">
     <!-- Merged title bar + menu row (沈清和 2026-12-16): brand at
@@ -1728,4 +1729,9 @@
       </DockPanel>
     </Border>
   </Grid>
+  <!-- Whole-window desktop settings page (approved mockup): covers
+       the shell including its title bar; the page carries its own
+       40px title row. Settings/sync never open as dialogs. -->
+  <views:DesktopSettingsView x:Name="DesktopSettingsOverlay" IsVisible="False" />
+  </Panel>
 </UserControl>

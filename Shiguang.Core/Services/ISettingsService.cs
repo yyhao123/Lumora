@@ -111,6 +111,15 @@ public static class SettingKeys
     /// <summary>Local date (yyyy-MM-dd) the new-version prompt was last shown.</summary>
     public const string UpdatePromptLastDate = "UpdatePromptLastDate";
 
+    /// <summary>Desktop start page: "Last" (restore list mode) / "Home" (diary home).</summary>
+    public const string DesktopStartPage = "DesktopStartPage";
+
+    /// <summary>Desktop close action: "Tray" / "Exit" (tray only where supported).</summary>
+    public const string DesktopCloseAction = "DesktopCloseAction";
+
+    /// <summary>Desktop interface font family name; absent = system default.</summary>
+    public const string DesktopUiFontFamily = "DesktopUiFontFamily";
+
     public const bool DefaultUpdateCheckEnabled = true;
 
     public const bool DefaultDesktopSidebarVisible = true;

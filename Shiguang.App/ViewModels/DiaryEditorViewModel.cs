@@ -164,6 +164,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     /// <summary>True while the open entry is authored as Markdown source (Phase 2 package D).</summary>
     [ObservableProperty]
     private bool _isMarkdownMode;
+    private bool _defaultSourceView;
 
     /// <summary>The Markdown source being edited (Markdown mode only); kept in sync with <see cref="Content"/>.</summary>
     [ObservableProperty]
@@ -494,7 +495,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         IsDecryptionFailed = entry?.DecryptionFailed ?? false;
         SaveBlockedDecryptionFailed = false;
         IsLegacyRichText = entry is { EditorMode: EntryEditorMode.RichText };
-        IsSourceView = false;
+        IsSourceView = _defaultSourceView && IsMarkdownMode;
         _loadedBodyContent = IsLegacyRichText ? _documentService.NormalizeStoredHtml(Content) : string.Empty;
         _legacyBodyEdited = false;
         _pendingConversionLosses = [];
@@ -1229,6 +1230,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             SelectedFontSize = await _settingsService.GetAsync(SettingKeys.EditorFontSize, SettingKeys.DefaultEditorFontSize);
             AutoSaveEnabled = await _settingsService.GetAsync(SettingKeys.AutoSaveEnabled, SettingKeys.DefaultAutoSaveEnabled);
             AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
+            _defaultSourceView = await _settingsService.GetAsync(SettingKeys.NewEntryEditorMode, "RichText") == "Markdown";
         }
         finally
         {
@@ -1245,7 +1247,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         // the not-yet-written old size back over the new pick, and
         // the pair write then stored the reverted value.
         if (key is not (SettingKeys.EditorFontFamily or SettingKeys.EditorFontSize
-            or SettingKeys.AutoSaveEnabled or SettingKeys.AutoSaveIntervalSeconds))
+            or SettingKeys.AutoSaveEnabled or SettingKeys.AutoSaveIntervalSeconds
+            or SettingKeys.NewEntryEditorMode))
         {
             return;
         }
@@ -1267,6 +1270,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
                     break;
                 case SettingKeys.AutoSaveIntervalSeconds:
                     AutoSaveIntervalSeconds = await _settingsService.GetAsync(SettingKeys.AutoSaveIntervalSeconds, SettingKeys.DefaultAutoSaveIntervalSeconds);
+                    break;
+                case SettingKeys.NewEntryEditorMode:
+                    _defaultSourceView = await _settingsService.GetAsync(SettingKeys.NewEntryEditorMode, "RichText") == "Markdown";
                     break;
             }
         }
