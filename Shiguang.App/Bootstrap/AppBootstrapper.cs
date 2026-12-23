@@ -26,36 +26,37 @@ namespace Shiguang.App.Bootstrap;
 
 public static class AppBootstrapper
 {
-    public static ServiceProvider BuildServiceProvider()
+    public static ServiceProvider BuildServiceProvider(StorageOptions? packageStorage = null)
     {
         var services = new ServiceCollection();
 
         // First registration. AddFuXLocalization initializes
         // LocalizationService.Instance immediately (default zh-CN, no
         // system-language detection) so every view created from this
-        // provider can bind {localize:Loc}. The preference file is
-        // language.json beside the database. FuXLocalizationOptions.PreferencePath
-        // is set from Lumora; the copied FUXGen2 sources are not modified.
+        // provider can bind {localize:Loc}.
         // LocalApplicationData/Shiguang is writable on desktop, Android, and iOS.
-        var storage = CreateStorageOptions();
-        var dataDirectory = Path.GetDirectoryName(storage.DatabasePath)
-            ?? throw new InvalidOperationException("The Shiguang data directory could not be resolved.");
+        var storage = packageStorage ?? CreateStorageOptions();
+        var dataDirectory = storage.DataDirectory;
 
         // Factory reset resume: a wipe that could not finish in the
         // previous process (locked files) left its marker behind.
         // Finish erasing before localization reads language.json or
         // anything opens the database, so this launch is a clean
         // first run.
-        if (Services.FactoryResetService.WipePendingIfAny(dataDirectory))
+        if (packageStorage is null && Services.FactoryResetService.WipePendingIfAny(dataDirectory))
         {
             CrashLog.Step("factory-reset: pending wipe completed at boot");
         }
+        var packageLanguage = packageStorage is null ? LanguageType.zh :
+            new SqliteSettingsService(storage).GetAsync(SettingKeys.UiLanguage, "zh")
+                .GetAwaiter().GetResult() == "en" ? LanguageType.en : LanguageType.zh;
         services.AddFuXLocalization<App>(options =>
         {
             options.Source = "Shiguang.App.Localization.Resources";
             options.Dictionary = "AppTranslations";
-            options.DefaultLanguage = LanguageType.zh;
+            options.DefaultLanguage = packageLanguage;
             options.NeutralCultureName = "zh-CN";
+            options.PersistLanguage = packageStorage is null;
             options.PreferencePath = Path.Combine(dataDirectory, "language.json");
         });
 
@@ -468,14 +469,12 @@ public static class AppBootstrapper
             services.AddSingleton<IShareService, NoopShareService>();
         }
 
-        if (PlatformServiceOverrides.ExportFileService is { } exportFileService)
-        {
-            services.AddSingleton<IExportFileService>(exportFileService);
-        }
-        else
-        {
-            services.AddSingleton<IExportFileService, LocalExportFileService>();
-        }
+        var exportFileService = PlatformServiceOverrides.ExportFileService ?? new LocalExportFileService();
+        services.AddSingleton<IExportFileService>(provider => storage.IsPackage
+            ? new Services.AttachmentExportFileService(exportFileService,
+                provider.GetRequiredService<IAttachmentRepository>(),
+                provider.GetRequiredService<IAttachmentStorageService>())
+            : exportFileService);
 
         // Soft keyboard: same override pattern. Unlike share/export this
         // one is deliberately NOT part of the user-facing capability

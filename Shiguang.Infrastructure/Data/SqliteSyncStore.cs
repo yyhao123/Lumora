@@ -405,8 +405,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var path = reader.GetString(1);
-                if (File.Exists(path)
-                    || File.Exists(AttachmentCrypto.LogicalName(path)))
+                if (AttachmentFileReader.Exists(connection, Guid.Parse(reader.GetString(0)), path, _options.IsPackage))
                 {
                     pending.Add(Guid.Parse(reader.GetString(0)));
                 }
@@ -551,8 +550,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         for (var i = 0; i < attachmentRows.Count; i++)
         {
             var row = attachmentRows[i];
-            var exists = File.Exists(row.LocalPath)
-                || File.Exists(AttachmentCrypto.LogicalName(row.LocalPath));
+            var exists = AttachmentFileReader.Exists(connection, row.Id, row.LocalPath, _options.IsPackage);
 
             if (row.EncryptionVersion == 0 && exists)
             {
@@ -570,10 +568,12 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 // Hash is over plaintext; never hash the ciphertext.
                 try
                 {
-                    var plain = await AttachmentFileReader.ReadPlaintextBytesAsync(
+                    using var stored = _options.IsPackage
+                        ? new MemoryStream(AttachmentFileReader.ReadStoredBytes(connection, row.Id)!, writable: false)
+                        : (Stream)File.OpenRead(AttachmentFileReader.ResolveExistingPath(row.LocalPath)!);
+                    var plain = await AttachmentFileReader.ReadPlaintextBytesAsync(stored,
                         row.LocalPath, row.Id, entryId, row.WrappedDek,
-                        row.EncryptionVersion, session, cancellationToken)
-                        .ConfigureAwait(false);
+                        row.EncryptionVersion, session, cancellationToken).ConfigureAwait(false);
                     contentHash = SyncKeyDerivation.Sha256Hex(plain);
                     await using var update = connection.CreateCommand();
                     update.CommandText =
@@ -1573,7 +1573,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         // and the next round is a no-op instead of a ping-pong.
         // A blob is verified (DEK unwrap + decrypt + plaintext
         // hash) before it lands; tampering stops the apply.
-        var planned = new List<(Guid RowId, string LocalPath, SyncAttachmentMetadata Metadata, string ObjectId, bool IsNew)>();
+        var planned = new List<(Guid RowId, string LocalPath, SyncAttachmentMetadata Metadata, string ObjectId, bool IsNew, byte[]? Payload, bool Missing)>();
         var superseded = new List<(Guid Id, string? Hash, string FileName, string LocalPath, int EncryptionVersion, byte[]? WrappedDek, string? SyncObjectId)>();
         foreach (var reference in payload.Attachments)
         {
@@ -1598,7 +1598,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     && string.Equals(row.FileName, metadata.FileName, StringComparison.Ordinal));
             }
 
-            var folder = Path.Combine(AttachmentsRoot, entryId.ToString("N"));
+            var folder = _options.IsPackage
+                ? $"attachments/{entryId:N}"
+                : Path.Combine(AttachmentsRoot, entryId.ToString("N"));
             string logicalPath;
             var isNew = true;
             if (matchIndex >= 0)
@@ -1626,33 +1628,47 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 logicalPath = Path.Combine(folder, storedName);
             }
 
+            if (_options.IsPackage)
+            {
+                logicalPath = logicalPath.Replace('\\', '/');
+            }
+
             var localPath = AttachmentCrypto.IsEncryptedPath(logicalPath)
                 ? logicalPath
                 : logicalPath + AttachmentCrypto.EncryptedExtension;
 
+            byte[]? payloadBytes = null;
             if (!reference.Missing
                 && blobs.TryGetValue(reference.Obj!, out var blob))
             {
                 await SyncAttachmentMetadataCodec.VerifyCiphertextAsync(
                     session, entryId, metadata, blob, cancellationToken)
                     .ConfigureAwait(false);
-                Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
-                // Land ciphertext atomically-ish: temp file in the
-                // same folder, then move over. No plaintext file
-                // exists at any point.
-                var tempPath = localPath + $".tmp-{Guid.NewGuid():N}";
-                await File.WriteAllBytesAsync(tempPath, blob, cancellationToken)
-                    .ConfigureAwait(false);
-                File.Move(tempPath, localPath, overwrite: true);
-                // A plaintext sibling from an older format must not
-                // survive next to the adopted ciphertext.
-                var logical = AttachmentCrypto.LogicalName(localPath);
-                if (logical != localPath)
+                if (_options.IsPackage)
                 {
-                    TryDeleteFile(logical);
+                    payloadBytes = blob;
+                }
+                else
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+                    // Land ciphertext atomically-ish: temp file in the
+                    // same folder, then move over. No plaintext file
+                    // exists at any point.
+                    var tempPath = localPath + $".tmp-{Guid.NewGuid():N}";
+                    await File.WriteAllBytesAsync(tempPath, blob, cancellationToken)
+                        .ConfigureAwait(false);
+                    File.Move(tempPath, localPath, overwrite: true);
+                    // A plaintext sibling from an older format must not
+                    // survive next to the adopted ciphertext.
+                    var logical = AttachmentCrypto.LogicalName(localPath);
+                    if (logical != localPath)
+                    {
+                        TryDeleteFile(logical);
+                    }
                 }
             }
-            else if (!reference.Missing && !File.Exists(localPath))
+            else if (!reference.Missing && (_options.IsPackage
+                || !File.Exists(localPath)))
             {
                 // The engine downloads every non-missing object
                 // before apply; reaching here means the blob was
@@ -1662,7 +1678,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     "同步附件密文缺失，已停止同步。请重试同步。");
             }
 
-            planned.Add((attachmentId, localPath, metadata, reference.Obj!, isNew));
+            planned.Add((attachmentId, localPath, metadata, reference.Obj!, isNew, payloadBytes, reference.Missing));
         }
 
         unmatched.AddRange(superseded);
@@ -1770,15 +1786,15 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             await link.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (rowId, localPath, metadata, objectId, isNew) in planned)
+        foreach (var (rowId, localPath, metadata, objectId, isNew, payloadBytes, missing) in planned)
         {
             await using var command = connection.CreateCommand();
             command.Transaction = tx;
             command.CommandText = isNew
                 ? """
                   INSERT INTO DiaryAttachments
-                      (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek, SyncObjectId, SyncObjectHash)
-                  VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, $encryptionVersion, $wrappedDek, $syncObjectId, $syncObjectHash)
+                      (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek, SyncObjectId, SyncObjectHash, Payload, RemoteMissing)
+                  VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, $encryptionVersion, $wrappedDek, $syncObjectId, $syncObjectHash, $payload, $missing)
                   ON CONFLICT(Id) DO UPDATE SET
                       FileName = excluded.FileName, LocalPath = excluded.LocalPath,
                       ContentType = excluded.ContentType, Kind = excluded.Kind,
@@ -1786,18 +1802,22 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                       EncryptionVersion = excluded.EncryptionVersion,
                       WrappedDek = excluded.WrappedDek,
                       SyncObjectId = excluded.SyncObjectId,
-                      SyncObjectHash = excluded.SyncObjectHash;
+                      SyncObjectHash = excluded.SyncObjectHash, Payload = excluded.Payload,
+                      RemoteMissing = excluded.RemoteMissing;
                   """
                 : """
                   UPDATE DiaryAttachments SET
                       FileName = $fileName, LocalPath = $localPath, ContentType = $contentType,
                       Kind = $kind, SizeBytes = $sizeBytes, ContentHash = $contentHash,
                       EncryptionVersion = $encryptionVersion, WrappedDek = $wrappedDek,
-                      SyncObjectId = $syncObjectId, SyncObjectHash = $syncObjectHash
+                      SyncObjectId = $syncObjectId, SyncObjectHash = $syncObjectHash,
+                      Payload = $payload, RemoteMissing = $missing
                   WHERE Id = $id;
                   """;
             command.Parameters.AddWithValue("$id", rowId.ToString());
             command.Parameters.AddWithValue("$localPath", localPath);
+            command.Parameters.Add("$payload", SqliteType.Blob).Value = (object?)payloadBytes ?? DBNull.Value;
+            command.Parameters.AddWithValue("$missing", missing ? 1 : 0);
             if (isNew)
             {
                 command.Parameters.AddWithValue("$entryId", entryId.ToString());
@@ -1852,7 +1872,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             .ConfigureAwait(false);
         foreach (var row in unmatched)
         {
-            if (!planned.Any(item => item.LocalPath == row.LocalPath))
+            if (!_options.IsPackage && !planned.Any(item => item.LocalPath == row.LocalPath))
             {
                 TryDeleteFile(row.LocalPath);
             }
@@ -2253,7 +2273,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 .ConfigureAwait(false);
         }
 
-        foreach (var file in filesToDelete)
+        foreach (var file in _options.IsPackage ? [] : filesToDelete)
         {
             TryDeleteFile(file);
         }
@@ -2402,15 +2422,16 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             // A plaintext row or a missing file yields null, which
             // fails the upload honestly — plaintext never leaves.
             if (candidate.Version <= 0 || candidate.WrappedDek is not { Length: > 0 }
-                || !File.Exists(candidate.Path)
+                || (!_options.IsPackage && !File.Exists(candidate.Path))
                 || !AttachmentCrypto.IsEncryptedPath(candidate.Path))
             {
                 continue;
             }
 
-            var bytes = await File.ReadAllBytesAsync(candidate.Path, cancellationToken)
-                .ConfigureAwait(false);
-            if (!AttachmentCrypto.HasEncryptedMagic(bytes))
+            var bytes = _options.IsPackage
+                ? AttachmentFileReader.ReadStoredBytes(connection, candidate.Id)
+                : await File.ReadAllBytesAsync(candidate.Path, cancellationToken).ConfigureAwait(false);
+            if (bytes is null || !AttachmentCrypto.HasEncryptedMagic(bytes))
             {
                 continue;
             }
@@ -2530,13 +2551,13 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         var result = new List<SyncMissingAttachment>();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT DiaryEntryId, Id, FileName, LocalPath, ContentHash FROM DiaryAttachments;
+            SELECT DiaryEntryId, Id, FileName, LocalPath, ContentHash, Payload IS NOT NULL FROM DiaryAttachments;
             """;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken)
             .ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (!File.Exists(reader.GetString(3)))
+            if (_options.IsPackage ? !reader.GetBoolean(5) : !File.Exists(reader.GetString(3)))
             {
                 result.Add(new SyncMissingAttachment(
                     Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)),
@@ -2735,7 +2756,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             // Index table absent on a fresh database.
         }
 
-        foreach (var path in attachmentPaths)
+        foreach (var path in _options.IsPackage ? [] : attachmentPaths)
         {
             TryDeleteFile(path);
         }

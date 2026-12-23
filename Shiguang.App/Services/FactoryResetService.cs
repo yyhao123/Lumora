@@ -59,8 +59,7 @@ public sealed class FactoryResetService : IFactoryResetService
         INotificationService? notifications = null,
         IAiCredentialCustodyService? aiCustody = null)
     {
-        _dataDirectory = Path.GetDirectoryName(Path.GetFullPath(storage.DatabasePath))
-            ?? throw new InvalidOperationException("The Shiguang data directory could not be resolved.");
+        _dataDirectory = storage.DataDirectory;
         _diaryKeyCustody = diaryKeyCustody;
         _webDavCustody = webDavCustody;
         _notifications = notifications;
@@ -185,6 +184,11 @@ public sealed class FactoryResetService : IFactoryResetService
 
         foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
         {
+            if (string.Equals(file, Path.Combine(directory, "package-session.lock"), StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             if (keepFileName is not null
                 && string.Equals(Path.GetFileName(file), keepFileName, StringComparison.Ordinal)
                 && string.Equals(Path.GetDirectoryName(file), directory, StringComparison.Ordinal))

@@ -21,6 +21,33 @@ public static class AttachmentFileName
     // names stay portable for the future WebDAV sync).
     private static readonly char[] ReservedChars = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
+    public static string? PortableReference(string source)
+    {
+        var path = source.Replace('\\', '/');
+        if (!path.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
+        {
+            var absoluteLocal = path.StartsWith('/')
+                || path.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                || (path.Length > 2 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '/');
+            var index = path.LastIndexOf("/attachments/", StringComparison.OrdinalIgnoreCase);
+            if (!absoluteLocal || index < 0)
+            {
+                return null;
+            }
+
+            path = path[(index + 1)..];
+        }
+
+        var parts = path.Split('/');
+        if (parts.Length != 3 || !Guid.TryParse(parts[1], out var id) || parts[2] is "" or "." or ".."
+            || parts[2].IndexOfAny([':', '\0']) >= 0)
+        {
+            return null;
+        }
+
+        return $"attachments/{id:N}/{parts[2]}";
+    }
+
     /// <summary>
     /// Reduces an arbitrary user-supplied name to a single safe file
     /// name: directory components removed, reserved/control

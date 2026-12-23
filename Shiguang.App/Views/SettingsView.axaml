@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns:views="using:Shiguang.App.Views" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
              xmlns:localize="using:FuX.Core.Aot.Localization"
@@ -76,6 +76,7 @@
       <!-- Data directory: shown verbatim so the user knows where
            their data lives (same row on the mobile settings page). -->
       <StackPanel Spacing="4">
+        <views:DataPackageActionsView Margin="0,0,0,8" />
         <TextBlock Text="{localize:Loc Settings.DataDirectory}"
                    FontWeight="SemiBold" />
         <SelectableTextBlock Text="{Binding DataDirectory}"

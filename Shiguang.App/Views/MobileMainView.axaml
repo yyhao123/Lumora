@@ -1886,6 +1886,7 @@
                            Foreground="{DynamicResource SgTextFaint}"
                            TextWrapping="Wrap"
                            Margin="32,0,0,0" />
+                <views:DataPackageActionsView Margin="0,8,0,0" />
                 <!-- Danger zone: factory reset (local erase only;
                      the server sync library is untouched). -->
                 <Border Classes="settings-sep" Margin="32,2,0,0"

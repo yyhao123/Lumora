@@ -1,3 +1,4 @@
+using System;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,7 +34,8 @@ public sealed class AndroidExportFileService : IExportFileService
     /// </summary>
     public Task<string?> SaveBinaryFileAsync(string fileName, byte[] bytes, string mimeType, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(SaveImageViaMediaStore(fileName, bytes, mimeType)
+        return Task.FromResult((mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+                ? SaveImageViaMediaStore(fileName, bytes, mimeType) : null)
             ?? SaveViaMediaStore(fileName, bytes, mimeType, "Download/ShiguangExports")
             ?? SaveToExternalFiles(fileName, bytes));
     }

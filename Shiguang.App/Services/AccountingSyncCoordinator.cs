@@ -17,6 +17,16 @@ public sealed class AccountingSyncCoordinator
     private readonly Func<CancellationToken, Task<bool>> _allowInsecureHttp;
     private readonly Func<WebDavCredentials, bool, IWebDavClient> _clientFactory;
     private readonly SemaphoreSlim _roundLock = new(1, 1);
+    private volatile bool _packagePaused;
+
+    internal async Task PauseForPackageSwitchAsync(CancellationToken cancellationToken)
+    {
+        _packagePaused = true;
+        await _roundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _roundLock.Release();
+    }
+
+    internal void ResumeAfterPackageSwitchFailure() => _packagePaused = false;
 
     public AccountingSyncCoordinator(
         AccountingService service,
@@ -60,7 +70,7 @@ public sealed class AccountingSyncCoordinator
     internal async Task<AccountingSyncResult?> SyncAfterAsync(
         Task diary, CancellationToken cancellationToken)
     {
-        if (!_service.IsUnlocked || !await IsEnabledAsync(cancellationToken).ConfigureAwait(false))
+        if (_packagePaused || !_service.IsUnlocked || !await IsEnabledAsync(cancellationToken).ConfigureAwait(false))
         {
             return null;
         }
@@ -68,6 +78,11 @@ public sealed class AccountingSyncCoordinator
         await _roundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_packagePaused)
+            {
+                return null;
+            }
+
             var retrieved = await _custody.TryRetrieveAsync(cancellationToken)
                 .ConfigureAwait(false);
             if (retrieved.Credentials is not { } credentials)

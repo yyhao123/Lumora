@@ -76,15 +76,17 @@ public sealed class AttachmentStorageService : IAttachmentStorageService
     public async Task<Stream> OpenReadAsync(
         DiaryAttachment attachment, CancellationToken cancellationToken = default)
     {
-        var bytes = await AttachmentFileReader.ReadPlaintextBytesAsync(
-            attachment, _session, cancellationToken).ConfigureAwait(false);
+        var bytes = await ReadAllBytesAsync(attachment, cancellationToken).ConfigureAwait(false);
         return new MemoryStream(bytes, writable: false);
     }
 
     public async Task<byte[]> ReadAllBytesAsync(
         DiaryAttachment attachment, CancellationToken cancellationToken = default) =>
-        await AttachmentFileReader.ReadPlaintextBytesAsync(
-            attachment, _session, cancellationToken).ConfigureAwait(false);
+        _options.IsPackage
+            ? await AttachmentFileReader.ReadPackagePlaintextAsync(
+                _options.DatabasePath, attachment.Id, _session, cancellationToken).ConfigureAwait(false)
+            : await AttachmentFileReader.ReadPlaintextBytesAsync(
+                attachment, _session, cancellationToken).ConfigureAwait(false);
 
     private async Task<AttachmentSaveResult> SaveEncryptedAsync(
         Guid entryId,
@@ -100,6 +102,30 @@ public sealed class AttachmentStorageService : IAttachmentStorageService
         {
             throw new DiaryEncryptionLockedException(
                 "The diary is locked; the attachment was not saved.");
+        }
+
+        if (_options.IsPackage)
+        {
+            var id = Guid.NewGuid();
+            var reference = AttachmentFileReader.Reference(entryId, logicalStoredName);
+            var encrypted = await EncryptForPackageAsync(
+                _session, id, entryId, content, limitBytes, cancellationToken).ConfigureAwait(false);
+            var row = new DiaryAttachment
+            {
+                Id = id,
+                DiaryEntryId = entryId,
+                FileName = displayName,
+                LocalPath = reference + AttachmentCrypto.EncryptedExtension,
+                ContentType = contentType,
+                Kind = kind,
+                SizeBytes = encrypted.Info.PlaintextLength,
+                ContentHash = encrypted.Info.PlaintextSha256Hex,
+                EncryptionVersion = AttachmentCrypto.CurrentVersion,
+                WrappedDek = encrypted.WrappedDek,
+            };
+            await ((SqliteAttachmentRepository)_attachmentRepository)
+                .SaveWithPayloadAsync(row, encrypted.Payload, cancellationToken).ConfigureAwait(false);
+            return new AttachmentSaveResult(id, displayName, reference, row.LocalPath);
         }
 
         var entryFolder = CreateEntryFolder(entryId);
@@ -169,6 +195,42 @@ public sealed class AttachmentStorageService : IAttachmentStorageService
         {
             TryDeleteFile(tempPath);
             throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dek);
+        }
+    }
+
+    internal static async Task<(byte[] Payload, byte[] WrappedDek, AttachmentCrypto.EncryptResult Info)>
+        EncryptForPackageAsync(IDiaryEncryptionSession session, Guid id, Guid entryId,
+            Stream source, long? limitBytes, CancellationToken cancellationToken)
+    {
+        var dek = RandomNumberGenerator.GetBytes(AttachmentCrypto.DekSizeBytes);
+        try
+        {
+            var wrapped = session.WrapAttachmentDek(id, entryId, dek);
+            using var destination = new MemoryStream();
+            var info = await AttachmentCrypto.EncryptAsync(source, destination, dek, limitBytes, cancellationToken)
+                .ConfigureAwait(false);
+            destination.Position = 0;
+            var plain = await AttachmentCrypto.DecryptToBytesAsync(destination, dek, cancellationToken)
+                .ConfigureAwait(false);
+            try
+            {
+                if (plain.LongLength != info.PlaintextLength
+                    || !Convert.ToHexString(SHA256.HashData(plain)).Equals(
+                        info.PlaintextSha256Hex, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AttachmentDecryptionException("Attachment encryption verification failed.");
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
+
+            return (destination.ToArray(), wrapped, info);
         }
         finally
         {

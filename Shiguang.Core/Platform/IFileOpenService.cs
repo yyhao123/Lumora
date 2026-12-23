@@ -45,4 +45,7 @@ public sealed record EncryptedAttachmentOpenRequest(
     string? ContentType,
     long? PlaintextSizeBytes,
     byte[] WrappedDek,
-    IDiaryEncryptionSession Session);
+    IDiaryEncryptionSession Session)
+{
+    public Func<Task<byte[]>>? ReadPlaintextAsync { get; init; }
+}

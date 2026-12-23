@@ -30,7 +30,7 @@ public sealed class SshMigrationV5Tests
         var repository = new SqliteSshKnownHostsRepository(new StorageOptions(databasePath));
 
         Assert.Empty(await repository.ListAsync());
-        Assert.Equal(20L, await GetUserVersionAsync(databasePath)); // v20 = attachment sync object id (stage 2)
+        Assert.Equal(21L, await GetUserVersionAsync(databasePath)); // v21 = single-file data package
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("SshKnownHosts", tables);
@@ -99,7 +99,7 @@ public sealed class SshMigrationV5Tests
         var repository = new SqlitePasswordVaultRepository(new StorageOptions(databasePath));
         var entries = await repository.ListEntriesAsync();
 
-        Assert.Equal(20L, await GetUserVersionAsync(databasePath)); // v20 = attachment sync object id (stage 2)
+        Assert.Equal(21L, await GetUserVersionAsync(databasePath)); // v21 = single-file data package
         var entry = Assert.Single(entries);
         Assert.Equal(entryId, entry.Id);
         Assert.Equal(VaultEntryTypes.Login, entry.EntryType);
@@ -195,7 +195,10 @@ public sealed class SshMigrationV5Tests
         // may not. (The scan is over the whole file, not just the row,
         // so freelist/WAL leftovers would be caught too; the database
         // runs in delete-journal mode here, so the file is complete.)
-        var fileBytes = await File.ReadAllBytesAsync(databasePath);
+        await using var file = new FileStream(databasePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var raw = new MemoryStream();
+        await file.CopyToAsync(raw);
+        var fileBytes = raw.ToArray();
         foreach (var marker in new[]
         {
             "ssh-host-marker.example.com",

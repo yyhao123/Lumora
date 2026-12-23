@@ -17,6 +17,7 @@ public interface ISettingsService
 /// <summary>Well-known setting keys and their defaults for Phase 0.</summary>
 public static class SettingKeys
 {
+    public const string UiLanguage = "UiLanguage";
     public const string EditorFontFamily = "EditorFontFamily";
     public const string EditorFontSize = "EditorFontSize";
     public const string AutoSaveEnabled = "AutoSaveEnabled";

@@ -1,3 +1,5 @@
+using Microsoft.Data.Sqlite;
+using Shiguang.Infrastructure.Data;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Reader;
 using Shiguang.Core.Repositories;
@@ -26,6 +28,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
 
     private readonly IReaderRepository _repository;
     private readonly string _libraryDirectory;
+    private readonly StorageOptions _options;
 
     public ReaderLibraryService(IReaderRepository repository, StorageOptions options)
     {
@@ -33,9 +36,8 @@ public sealed class ReaderLibraryService : IReaderLibraryService
         ArgumentNullException.ThrowIfNull(options);
         _repository = repository;
 
-        var databaseDirectory = Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))
-            ?? Directory.GetCurrentDirectory();
-        _libraryDirectory = Path.Combine(databaseDirectory, LibraryFolderName);
+        _options = options;
+        _libraryDirectory = Path.Combine(options.DataDirectory, LibraryFolderName);
     }
 
     public async Task<string> StagePickedFileAsync(string fileName, byte[] bytes, CancellationToken cancellationToken = default)
@@ -89,7 +91,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
     {
         ArgumentNullException.ThrowIfNull(options);
         var bookId = Guid.NewGuid();
-        var bookDirectory = BookDirectory(bookId);
+        var bookDirectory = WorkDirectory(bookId);
         try
         {
             Directory.CreateDirectory(Path.Combine(bookDirectory, ChaptersFolderName));
@@ -116,7 +118,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
             options = options with { TitleHint = Path.GetFileNameWithoutExtension(originalFileName) };
 
             var chapters = await RunAndPersistAsync(book, sourcePath, options, cancellationToken).ConfigureAwait(false);
-            await _repository.SaveBookAsync(book, chapters, cancellationToken).ConfigureAwait(false);
+            await SaveBookAsync(book, chapters, bookDirectory, cancellationToken).ConfigureAwait(false);
             return book;
         }
         catch
@@ -125,6 +127,13 @@ public sealed class ReaderLibraryService : IReaderLibraryService
             TryDeleteDirectory(bookDirectory);
             TryDeleteFile(stagedPath);
             throw;
+        }
+        finally
+        {
+            if (_options.IsPackage)
+            {
+                TryDeleteDirectory(bookDirectory);
+            }
         }
     }
 
@@ -137,7 +146,6 @@ public sealed class ReaderLibraryService : IReaderLibraryService
             MergeHardLineBreaks = book.MergeHardLineBreaks,
             TitleHint = Path.GetFileNameWithoutExtension(book.OriginalFileName),
         };
-        var sourcePath = SourcePath(book);
 
         // Old anchors must be read against the OLD chapter texts before
         // anything is overwritten: relocation needs the new chapters,
@@ -147,8 +155,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
 
         book.TextPipelineVersion = TextPipeline.CurrentVersion;
         var updated = book;
-        var chapters = await RunAndPersistAsync(updated, sourcePath, options, cancellationToken).ConfigureAwait(false);
-        await _repository.SaveBookAsync(updated, chapters, cancellationToken).ConfigureAwait(false);
+        var chapters = await RebuildBookAsync(updated, options, cancellationToken).ConfigureAwait(false);
 
         var newChapterTexts = new List<ReaderChapterText>(chapters.Count);
         foreach (var chapter in chapters)
@@ -209,8 +216,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
             TitleHint = Path.GetFileNameWithoutExtension(book.OriginalFileName),
         };
         var updated = book;
-        var chapters = await RunAndPersistAsync(updated, SourcePath(book), options, cancellationToken).ConfigureAwait(false);
-        await _repository.SaveBookAsync(updated, chapters, cancellationToken).ConfigureAwait(false);
+        await RebuildBookAsync(updated, options, cancellationToken).ConfigureAwait(false);
 
         // Ruling 4.2: positions decoded under the wrong encoding are
         // garbage — reset them rather than relocate nonsense.
@@ -222,11 +228,25 @@ public sealed class ReaderLibraryService : IReaderLibraryService
     public async Task DeleteBookAsync(Guid bookId, CancellationToken cancellationToken = default)
     {
         await _repository.DeleteBookAsync(bookId, cancellationToken).ConfigureAwait(false);
-        TryDeleteDirectory(BookDirectory(bookId));
+        if (!_options.IsPackage)
+        {
+            TryDeleteDirectory(BookDirectory(bookId));
+        }
     }
 
     public async Task<string> ReadChapterTextAsync(Guid bookId, int chapterOrdinal, CancellationToken cancellationToken = default)
     {
+        if (_options.IsPackage)
+        {
+            using var connection = DataPackageService.Open(_options.DatabasePath, SqliteOpenMode.ReadOnly);
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT ChapterText FROM ReaderChapterIndex WHERE BookId = $id AND Ordinal = $ordinal;";
+            command.Parameters.AddWithValue("$id", bookId.ToString());
+            command.Parameters.AddWithValue("$ordinal", chapterOrdinal);
+            return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string
+                ?? throw new InvalidDataException("Reader chapter text is missing.");
+        }
+
         var path = ChapterPath(bookId, chapterOrdinal);
         return await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
     }
@@ -243,7 +263,7 @@ public sealed class ReaderLibraryService : IReaderLibraryService
     private async Task<IReadOnlyList<ReaderChapterRecord>> RunAndPersistAsync(
         ReaderBookRecord book, string sourcePath, ReaderImportOptions options, CancellationToken cancellationToken)
     {
-        var bookDirectory = BookDirectory(book.Id);
+        var bookDirectory = Path.GetDirectoryName(sourcePath)!;
         var chaptersDirectory = Path.Combine(bookDirectory, ChaptersFolderName);
         Directory.CreateDirectory(chaptersDirectory);
 
@@ -303,7 +323,48 @@ public sealed class ReaderLibraryService : IReaderLibraryService
 
     private string BookDirectory(Guid bookId) => Path.Combine(_libraryDirectory, bookId.ToString("N"));
 
-    private string SourcePath(ReaderBookRecord book) => Path.Combine(BookDirectory(book.Id), book.SourceFileName);
+    private string WorkDirectory(Guid bookId) => _options.IsPackage
+        ? Path.Combine(_libraryDirectory, StagingFolderName, Guid.NewGuid().ToString("N"))
+        : BookDirectory(bookId);
+
+    private Task SaveBookAsync(ReaderBookRecord book, IReadOnlyList<ReaderChapterRecord> chapters,
+        string workDirectory, CancellationToken cancellationToken) => _options.IsPackage
+        ? ((SqliteReaderRepository)_repository).SavePackagedBookAsync(book, chapters, workDirectory, cancellationToken)
+        : _repository.SaveBookAsync(book, chapters, cancellationToken);
+
+    private async Task<IReadOnlyList<ReaderChapterRecord>> RebuildBookAsync(
+        ReaderBookRecord book, ReaderImportOptions options, CancellationToken cancellationToken)
+    {
+        var directory = WorkDirectory(book.Id);
+        var sourceName = book.Format == ReaderFormats.Txt ? "source.txt" : "source.epub";
+        var sourcePath = Path.Combine(directory, _options.IsPackage ? sourceName : book.SourceFileName);
+        try
+        {
+            if (_options.IsPackage)
+            {
+                using var connection = DataPackageService.Open(_options.DatabasePath, SqliteOpenMode.ReadOnly);
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT SourcePayload FROM ReaderBooks WHERE Id = $id;";
+                command.Parameters.AddWithValue("$id", book.Id.ToString());
+                var source = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as byte[]
+                    ?? throw new InvalidDataException("Reader source is missing.");
+                Directory.CreateDirectory(directory);
+                await File.WriteAllBytesAsync(sourcePath, source, cancellationToken).ConfigureAwait(false);
+                book.SourceFileName = sourceName;
+            }
+
+            var chapters = await RunAndPersistAsync(book, sourcePath, options, cancellationToken).ConfigureAwait(false);
+            await SaveBookAsync(book, chapters, directory, cancellationToken).ConfigureAwait(false);
+            return chapters;
+        }
+        finally
+        {
+            if (_options.IsPackage)
+            {
+                TryDeleteDirectory(directory);
+            }
+        }
+    }
 
     private string ChapterPath(Guid bookId, int ordinal) =>
         Path.Combine(BookDirectory(bookId), ChaptersFolderName, $"{ordinal:D6}.txt");

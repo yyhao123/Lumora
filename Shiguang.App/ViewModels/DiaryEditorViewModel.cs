@@ -812,6 +812,7 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
 
         var normalized = Uri.UnescapeDataString(storedPath.Trim()).Replace('\\', '/');
+        normalized = Shiguang.Core.Attachments.AttachmentFileName.PortableReference(normalized) ?? normalized;
         var attachments = await _attachmentRepository.ListByEntryAsync(_entry.Id, cancellationToken);
         var match = attachments.FirstOrDefault(attachment =>
             Shiguang.Core.Attachments.AttachmentCrypto.LogicalName(
@@ -1446,7 +1447,12 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             new EncryptedAttachmentOpenRequest(
                 attachment.Id, attachment.DiaryEntryId, attachment.LocalPath,
                 attachment.FileName, attachment.ContentType, attachment.SizeBytes,
-                wrappedDek, session),
+                wrappedDek, session)
+            {
+                ReadPlaintextAsync = _attachmentStorageService is { } storage
+                    ? () => storage.ReadAllBytesAsync(attachment)
+                    : null,
+            },
             cancellationToken);
     }
 

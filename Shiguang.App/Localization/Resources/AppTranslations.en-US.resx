@@ -131,13 +131,13 @@
     <value>Settings</value>
   </data>
   <data name="Settings.DataDirectory" xml:space="preserve">
-    <value>Data storage folder</value>
+    <value>Data package folder</value>
   </data>
   <data name="Settings.DataDirectory.Hint" xml:space="preserve">
-    <value>Your data lives in this folder. Do not edit or delete files inside it; copy the whole folder to back up.</value>
+    <value>Copy the .shiguang file after quitting Shiguang. While the app is open, use Save data package copy.</value>
   </data>
   <data name="Settings.DataDirectory.HintExternal" xml:space="preserve">
-    <value>Your data lives in this folder and can be seen in a file manager. Uninstalling the app deletes this folder, and other apps with file access can read the files in it, so do not edit or delete them. Diary bodies and vault contents remain encrypted.</value>
+    <value>Uninstalling the app removes this folder. Use Save data package copy to keep your data elsewhere.</value>
   </data>
   <data name="App.Banner" xml:space="preserve">
     <value>Shiguang - Local diary library</value>
@@ -4508,7 +4508,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>1 min</value>
   </data>
   <data name="Settings.DataDirectory.HintShort" xml:space="preserve">
-    <value>Uninstalling deletes this folder; keep your data via sync or backup</value>
+    <value>Use Save data package copy to keep your data before uninstalling.</value>
   </data>
   <data name="Mobile.Settings.WritingHintShort" xml:space="preserve">
     <value>Only reminds if you haven't written</value>
@@ -4958,7 +4958,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Always</value>
   </data>
   <data name="PcSettings.DataDir" xml:space="preserve">
-    <value>Data folder</value>
+    <value>Data package folder</value>
   </data>
   <data name="PcSettings.OpenFolder" xml:space="preserve">
     <value>Open folder</value>
@@ -5034,5 +5034,71 @@ On a computer: scan the code on screen with WeChat.</value>
   </data>
   <data name="PcSettings.Tray.Exit" xml:space="preserve">
     <value>Quit</value>
+  </data>
+  <data name="DataPackage.Open" xml:space="preserve">
+    <value>Open data package</value>
+  </data>
+  <data name="DataPackage.SaveCopy" xml:space="preserve">
+    <value>Save data package copy</value>
+  </data>
+  <data name="DataPackage.FileType" xml:space="preserve">
+    <value>Shiguang data package</value>
+  </data>
+  <data name="DataPackage.Preparing" xml:space="preserve">
+    <value>Preparing your Shiguang data package…</value>
+  </data>
+  <data name="DataPackage.OpenFailed" xml:space="preserve">
+    <value>Could not open the Shiguang data package</value>
+  </data>
+  <data name="DataPackage.Retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="DataPackage.ExistingPassword" xml:space="preserve">
+    <value>Enter your diary password</value>
+  </data>
+  <data name="DataPackage.NewPassword" xml:space="preserve">
+    <value>Set a diary password</value>
+  </data>
+  <data name="DataPackage.OldAttachmentsPassword" xml:space="preserve">
+    <value>Enter your existing diary password to encrypt legacy attachments.</value>
+  </data>
+  <data name="DataPackage.OldAttachmentsSetup" xml:space="preserve">
+    <value>Set a diary password to encrypt legacy attachments.</value>
+  </data>
+  <data name="DataPackage.WrongPassword" xml:space="preserve">
+    <value>The diary password is incorrect.</value>
+  </data>
+  <data name="DataPackage.Busy" xml:space="preserve">
+    <value>Another data package operation is in progress.</value>
+  </data>
+  <data name="DataPackage.Editing" xml:space="preserve">
+    <value>Save or discard your diary edits before opening another package.</value>
+  </data>
+  <data name="DataPackage.EncryptionRunning" xml:space="preserve">
+    <value>Retry after diary encryption finishes.</value>
+  </data>
+  <data name="DataPackage.SyncRunning" xml:space="preserve">
+    <value>Retry after the current sync operation finishes.</value>
+  </data>
+  <data name="DataPackage.DiskFull" xml:space="preserve">
+    <value>Free some disk space and try again.</value>
+  </data>
+  <data name="DataPackage.FileBusy" xml:space="preserve">
+    <value>Close the application using this SQLite file and try again.</value>
+  </data>
+  <data name="DataPackage.InvalidFile" xml:space="preserve">
+    <value>This file could not be recognized as a SQLite data package.</value>
+  </data>
+  <data name="DataPackage.BackgroundRunning" xml:space="preserve">
+    <value>Retry after the background operation finishes.</value>
+  </data>
+  <data name="DataPackage.SelectFile" xml:space="preserve">
+    <value>Select a .shiguang data package.</value>
+  </data>
+  <data name="DataPackage.SuggestedCopyName" xml:space="preserve">
+    <value>Shiguang-{0}.shiguang</value>
+  </data>
+  <data name="DataPackage.CopySaved" xml:space="preserve">
+    <value>Copy saved: {0}. It contains the changes committed when the snapshot was made.</value>
   </data>
 </root>

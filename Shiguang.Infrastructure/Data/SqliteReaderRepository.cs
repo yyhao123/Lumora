@@ -70,7 +70,15 @@ public sealed class SqliteReaderRepository : IReaderRepository
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadBook(reader) : null;
     }
 
-    public async Task SaveBookAsync(ReaderBookRecord book, IReadOnlyList<ReaderChapterRecord> chapters, CancellationToken cancellationToken = default)
+    public Task SaveBookAsync(ReaderBookRecord book, IReadOnlyList<ReaderChapterRecord> chapters, CancellationToken cancellationToken = default) =>
+        SaveBookCoreAsync(book, chapters, null, cancellationToken);
+
+    internal Task SavePackagedBookAsync(ReaderBookRecord book, IReadOnlyList<ReaderChapterRecord> chapters,
+        string workDirectory, CancellationToken cancellationToken) =>
+        SaveBookCoreAsync(book, chapters, workDirectory, cancellationToken);
+
+    private async Task SaveBookCoreAsync(ReaderBookRecord book, IReadOnlyList<ReaderChapterRecord> chapters,
+        string? workDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(chapters);
@@ -86,11 +94,11 @@ public sealed class SqliteReaderRepository : IReaderRepository
                 INSERT INTO ReaderBooks (
                     Id, Title, Author, Format, SourceFileName, OriginalFileName, SourceBytes,
                     EncodingName, TextPipelineVersion, MergeHardLineBreaks, TotalChars, ChapterCount,
-                    TilingExact, TocEntryCount, TocMatchedCount, CreatedAt, UpdatedAt, LastReadAt)
+                    TilingExact, TocEntryCount, TocMatchedCount, CreatedAt, UpdatedAt, LastReadAt, SourcePayload)
                 VALUES (
                     $id, $title, $author, $format, $sourceFileName, $originalFileName, $sourceBytes,
                     $encodingName, $pipelineVersion, $merge, $totalChars, $chapterCount,
-                    $tilingExact, $tocEntries, $tocMatched, $createdAt, $updatedAt, $lastReadAt)
+                    $tilingExact, $tocEntries, $tocMatched, $createdAt, $updatedAt, $lastReadAt, $sourcePayload)
                 ON CONFLICT(Id) DO UPDATE SET
                     Title = excluded.Title,
                     Author = excluded.Author,
@@ -107,7 +115,8 @@ public sealed class SqliteReaderRepository : IReaderRepository
                     TocEntryCount = excluded.TocEntryCount,
                     TocMatchedCount = excluded.TocMatchedCount,
                     UpdatedAt = excluded.UpdatedAt,
-                    LastReadAt = excluded.LastReadAt;
+                    LastReadAt = excluded.LastReadAt,
+                    SourcePayload = COALESCE(excluded.SourcePayload, ReaderBooks.SourcePayload);
                 """;
             upsert.Parameters.AddWithValue("$id", book.Id.ToString());
             upsert.Parameters.AddWithValue("$title", book.Title);
@@ -127,6 +136,9 @@ public sealed class SqliteReaderRepository : IReaderRepository
             upsert.Parameters.AddWithValue("$createdAt", book.CreatedAt.ToString("O"));
             upsert.Parameters.AddWithValue("$updatedAt", book.UpdatedAt.ToString("O"));
             upsert.Parameters.AddWithValue("$lastReadAt", (object?)book.LastReadAt?.ToString("O") ?? DBNull.Value);
+            upsert.Parameters.Add("$sourcePayload", SqliteType.Blob).Value = workDirectory is null
+                ? DBNull.Value
+                : await File.ReadAllBytesAsync(Path.Combine(workDirectory, book.SourceFileName), cancellationToken).ConfigureAwait(false);
             await upsert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -145,8 +157,8 @@ public sealed class SqliteReaderRepository : IReaderRepository
             insert.CommandText = """
                 INSERT INTO ReaderChapterIndex (
                     BookId, Ordinal, Title, TitleSource, CharLength, TextFileName,
-                    ImageCount, SubstantiveImageCount)
-                VALUES ($bookId, $ordinal, $title, $titleSource, $charLength, $textFileName, $images, $substantive);
+                    ImageCount, SubstantiveImageCount, ChapterText)
+                VALUES ($bookId, $ordinal, $title, $titleSource, $charLength, $textFileName, $images, $substantive, $chapterText);
                 """;
             insert.Parameters.AddWithValue("$bookId", book.Id.ToString());
             insert.Parameters.AddWithValue("$ordinal", chapter.Ordinal);
@@ -156,6 +168,9 @@ public sealed class SqliteReaderRepository : IReaderRepository
             insert.Parameters.AddWithValue("$textFileName", chapter.TextFileName);
             insert.Parameters.AddWithValue("$images", chapter.ImageCount);
             insert.Parameters.AddWithValue("$substantive", chapter.SubstantiveImageCount);
+            insert.Parameters.Add("$chapterText", SqliteType.Text).Value = workDirectory is null
+                ? DBNull.Value
+                : await File.ReadAllTextAsync(Path.Combine(workDirectory, "chapters", chapter.TextFileName), cancellationToken).ConfigureAwait(false);
             await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 

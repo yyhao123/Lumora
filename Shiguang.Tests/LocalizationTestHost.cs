@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using FuX.Core.Aot.Localization;
+using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Tests;
 
@@ -16,6 +17,8 @@ internal static class LocalizationTestHost
     [ModuleInitializer]
     internal static void Initialize()
     {
+        // Production DI tests must never open the installed application's data.
+        StorageOptions.DataDirectoryOverride = Directory.CreateTempSubdirectory("shiguang-test-app-").FullName;
         var localizer = LocalizationService.Instance;
         localizer.ApplyToCurrentProcess = true;
         localizer.ConfigureResources(

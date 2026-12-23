@@ -20,6 +20,7 @@ namespace Shiguang.App.ViewModels;
 public sealed partial class SettingsViewModel : LocalizedViewModelBase
 {
     private readonly ISettingsService _settingsService;
+    private readonly bool _persistLanguageInPackage;
     private readonly ISecureClipboardService? _clipboard;
     private readonly Theming.AppThemeService? _themeService;
     private readonly Services.IFactoryResetService? _factoryReset;
@@ -54,13 +55,11 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         ISecureClipboardService? clipboard = null)
         : base(localizer)
     {
-        // Shown verbatim on the settings page (both shells) so the
-        // user always knows where their data lives. The DI container
-        // passes the real options; hand-built instances fall back to
-        // the one location formula, which resolves the same path.
+        // The settings page points to the folder containing the active package.
         DataDirectory = (storage
-            ?? Shiguang.Infrastructure.Options.StorageOptions.CreateDefault()).DataDirectory;
+            ?? Shiguang.Infrastructure.Options.StorageOptions.CreateDefault()).DatabaseDirectory;
         _settingsService = settingsService;
+        _persistLanguageInPackage = storage?.IsPackage == true;
         _clipboard = clipboard;
         _themeService = themeService;
         _factoryReset = factoryReset;
@@ -104,6 +103,10 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
             if (Localizer.CurrentLanguage != value.Language)
             {
                 Localizer.SetLanguage(value.Language);
+                if (_persistLanguageInPackage)
+                {
+                    _ = _settingsService.SetAsync(SettingKeys.UiLanguage, value.Language.ToString());
+                }
             }
         }
     }

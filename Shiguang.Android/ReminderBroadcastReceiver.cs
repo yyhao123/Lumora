@@ -79,9 +79,19 @@ public sealed class ReminderBroadcastReceiver : BroadcastReceiver
         // never open the old private database after the move.
         AndroidDataDirectory.ResolveAndPin(context);
         var options = StorageOptions.CreateDefault();
-        var dataDirectory = Path.GetDirectoryName(options.DatabasePath);
-        LocalizationBootstrap.Ensure(dataDirectory is null ? null : Path.Combine(dataDirectory, "language.json"));
+        if (!File.Exists(options.DatabasePath))
+        {
+            // Startup owns creation and upgrade of the data package.
+            return;
+        }
+
         var settings = new SqliteSettingsService(options);
+        LocalizationBootstrap.Ensure();
+        var language = await settings.GetAsync(SettingKeys.UiLanguage, "zh");
+        if (Enum.TryParse<FuX.Core.Aot.Localization.LanguageType>(language, out var selected))
+        {
+            FuX.Core.Aot.Localization.LocalizationService.Instance.SetLanguage(selected);
+        }
 
         var writingEnabled = await settings.GetAsync(
             SettingKeys.ReminderWritingEnabled, SettingKeys.DefaultReminderEnabled);

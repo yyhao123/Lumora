@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -17,6 +18,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 {
     private readonly string _dataDirectory;
     private readonly string _databasePath;
+    private readonly bool _isPackage;
     private readonly string _attachmentsRootUriPrefix;
     private readonly IDiaryEncryptionSession? _session;
 
@@ -45,7 +47,8 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     {
         _databasePath = options.DatabasePath;
         _session = session;
-        _dataDirectory = Path.GetDirectoryName(options.DatabasePath)!;
+        _isPackage = options.IsPackage;
+        _dataDirectory = options.DataDirectory;
         // Stage 1: thumbnails are memory-only; purge plaintext
         // thumbnails older builds cached on disk.
         AttachmentFileReader.PurgePlaintextThumbnails(_dataDirectory);
@@ -68,6 +71,17 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     {
         try
         {
+            if (_isPackage)
+            {
+                using var connection = DataPackageService.Open(_databasePath, SqliteOpenMode.ReadOnly);
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT Id FROM DiaryAttachments WHERE LocalPath = $path AND Payload IS NOT NULL ORDER BY CreatedAt DESC LIMIT 1;";
+                command.Parameters.AddWithValue("$path", absolutePath);
+                return command.ExecuteScalar() is string id
+                    ? AttachmentFileReader.ReadPackagePlaintextAsync(_databasePath, Guid.Parse(id), _session).GetAwaiter().GetResult()
+                    : null;
+            }
+
             var meta = AttachmentFileReader.LookupByPath(_databasePath, absolutePath);
             return AttachmentFileReader.ReadPlaintextBytesAsync(
                 absolutePath,
@@ -183,6 +197,11 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         return SrcRegex().Replace(normalized, match =>
         {
             var source = match.Groups["src"].Value;
+            if (_isPackage)
+            {
+                source = AttachmentFileName.PortableReference(Uri.UnescapeDataString(WebUtility.HtmlDecode(source))) ?? source;
+            }
+
             if (!source.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
             {
                 return match.Value;
@@ -246,7 +265,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     public string ToDisplayMarkdown(string storedMarkdown)
     {
         if (string.IsNullOrEmpty(storedMarkdown)
-            || !storedMarkdown.Contains("attachments/", StringComparison.OrdinalIgnoreCase))
+            || !storedMarkdown.Contains("attachments", StringComparison.OrdinalIgnoreCase))
         {
             return storedMarkdown;
         }
@@ -254,6 +273,11 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         var converted = MarkdownImageRegex().Replace(storedMarkdown, match =>
         {
             var storedSource = NormalizeReference(match.Groups["src"].Value);
+            if (_isPackage)
+            {
+                storedSource = AttachmentFileName.PortableReference(storedSource) ?? storedSource;
+            }
+
             var display = ToEditableSource(storedSource);
             return display == storedSource
                 ? match.Value
@@ -267,6 +291,11 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         return HtmlImageSrcRegex().Replace(converted, match =>
         {
             var storedSource = NormalizeReference(match.Groups["src"].Value);
+            if (_isPackage)
+            {
+                storedSource = AttachmentFileName.PortableReference(storedSource) ?? storedSource;
+            }
+
             if (!storedSource.StartsWith("attachments/", StringComparison.OrdinalIgnoreCase))
             {
                 return match.Value;
@@ -378,6 +407,20 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
 
         // Identical bytes in two notes must map to each note's own file.
+        if (_isPackage)
+        {
+            using var connection = DataPackageService.Open(_databasePath, SqliteOpenMode.ReadOnly);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT LocalPath FROM DiaryAttachments
+                WHERE ContentHash = $hash AND Payload IS NOT NULL AND ($entry IS NULL OR DiaryEntryId = $entry)
+                ORDER BY CreatedAt DESC LIMIT 1;
+                """;
+            command.Parameters.AddWithValue("$hash", hash.ToLowerInvariant());
+            command.Parameters.AddWithValue("$entry", (object?)entryId?.ToString() ?? DBNull.Value);
+            return command.ExecuteScalar() is string reference ? AttachmentCrypto.LogicalName(reference) : null;
+        }
+
         var cacheKey = $"{entryId:N}:{hash}";
         if (_displayToStoredCache.TryGetValue(cacheKey, out var cached)
             && AttachmentFileReader.ResolveExistingPath(
@@ -448,6 +491,66 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             || part.IndexOfAny(['\\', ':', '\0']) >= 0))
         {
             return null;
+        }
+
+        if (_isPackage)
+        {
+            using var connection = DataPackageService.Open(_databasePath, SqliteOpenMode.ReadOnly);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT LocalPath FROM DiaryAttachments
+                WHERE Payload IS NOT NULL AND (LocalPath = $path OR LocalPath = $encrypted)
+                ORDER BY CreatedAt DESC LIMIT 1;
+                """;
+            command.Parameters.AddWithValue("$path", storedSource);
+            command.Parameters.AddWithValue("$encrypted", storedSource + AttachmentCrypto.EncryptedExtension);
+            if (command.ExecuteScalar() is string exact)
+            {
+                return exact;
+            }
+
+            var packageStem = Path.GetFileNameWithoutExtension(parts[2]);
+            var packageUnderscore = packageStem.LastIndexOf('_');
+            if (packageUnderscore <= 0)
+            {
+                return null;
+            }
+
+            var packageExtension = Path.GetExtension(parts[2]);
+            var packageCandidates = new List<string>();
+            command.Parameters.Clear();
+            command.CommandText = """
+                SELECT LocalPath FROM DiaryAttachments
+                WHERE Payload IS NOT NULL AND DiaryEntryId = $entry ORDER BY CreatedAt DESC;
+                """;
+            if (!Guid.TryParse(parts[1], out var entryId))
+            {
+                return null;
+            }
+
+            command.Parameters.AddWithValue("$entry", entryId.ToString());
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var candidate = reader.GetString(0);
+                var name = Path.GetFileName(AttachmentCrypto.LogicalName(candidate));
+                if (!name.EndsWith(packageExtension, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (name.StartsWith(packageStem + "_", StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+
+                if (name.StartsWith(packageStem[..packageUnderscore] + "_", StringComparison.OrdinalIgnoreCase))
+                {
+                    packageCandidates.Add(candidate);
+                }
+            }
+
+            return packageCandidates.Count == 1 ? packageCandidates[0] : null;
         }
 
         var absolutePath = Path.Combine(_dataDirectory, parts[0], parts[1], parts[2]);
@@ -606,11 +709,12 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         // copy/landing would needlessly regenerate. The cache is
         // size-capped so a long session cannot pin unbounded
         // image data.
-        var info = new FileInfo(absolutePath);
-        var cacheKey = $"{ThumbnailSpecVersion}|{absolutePath}|{info.Length}";
+        var cacheKey = _isPackage
+            ? null
+            : $"{ThumbnailSpecVersion}|{absolutePath}|{new FileInfo(absolutePath).Length}";
         lock (_dataUriCache)
         {
-            if (_dataUriCache.TryGetValue(cacheKey, out var cached))
+            if (cacheKey is not null && _dataUriCache.TryGetValue(cacheKey, out var cached))
             {
                 return cached;
             }
@@ -628,6 +732,11 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         LogDiagnostic(
             $"attach-display: origBytes={plainBytes.Length} displayChars={dataUri.Length} " +
             $"convertMs={watch.ElapsedMilliseconds} ext={extension}");
+        if (cacheKey is null)
+        {
+            return dataUri;
+        }
+
         lock (_dataUriCache)
         {
             if (_dataUriCacheBytes + dataUri.Length > DataUriCacheByteCap)

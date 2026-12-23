@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Data.Sqlite;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Reader;
 using Shiguang.Infrastructure.Data;
@@ -41,7 +42,13 @@ public sealed class ReaderLibraryServiceTests
 
         public string LibraryDirectory => Path.Combine(DirectoryInfo.FullName, "ReaderBooks");
 
-        public void Dispose() => DirectoryInfo.Delete(recursive: true);
+        public void Dispose()
+        {
+            using var connection = new SqliteConnection(
+                new SqliteConnectionStringBuilder { DataSource = Options.DatabasePath }.ToString());
+            SqliteConnection.ClearPool(connection);
+            DirectoryInfo.Delete(recursive: true);
+        }
     }
 
     private static string GbkBookText()

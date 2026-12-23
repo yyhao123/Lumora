@@ -73,7 +73,13 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         };
     }
 
-    public async Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default)
+    public Task SaveAsync(DiaryAttachment attachment, CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(attachment, null, cancellationToken);
+
+    internal Task SaveWithPayloadAsync(DiaryAttachment attachment, byte[] payload, CancellationToken cancellationToken) =>
+        SaveCoreAsync(attachment, payload, cancellationToken);
+
+    private async Task SaveCoreAsync(DiaryAttachment attachment, byte[]? payload, CancellationToken cancellationToken)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -85,7 +91,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         // hashing the ciphertext file here would corrupt the sync
         // blob addressing, so it is never done.
         var contentHash = attachment.ContentHash;
-        if (contentHash is null && attachment.EncryptionVersion == 0)
+        if (!_options.IsPackage && contentHash is null && attachment.EncryptionVersion == 0)
         {
             try
             {
@@ -109,10 +115,12 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
             }
         }
 
+        await using var transaction = connection.BeginTransaction();
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek)
-            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, $encryptionVersion, $wrappedDek)
+            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek, Payload)
+            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, $encryptionVersion, $wrappedDek, $payload)
             ON CONFLICT(Id) DO UPDATE SET
                 FileName = excluded.FileName,
                 LocalPath = CASE
@@ -128,7 +136,8 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
                 -- encrypted row back to plaintext or drop its
                 -- wrapped DEK (that would orphan the ciphertext).
                 EncryptionVersion = MAX(excluded.EncryptionVersion, DiaryAttachments.EncryptionVersion),
-                WrappedDek = COALESCE(excluded.WrappedDek, DiaryAttachments.WrappedDek);
+                WrappedDek = COALESCE(excluded.WrappedDek, DiaryAttachments.WrappedDek),
+                Payload = COALESCE(excluded.Payload, DiaryAttachments.Payload);
             """;
         command.Parameters.AddWithValue("$id", attachment.Id.ToString());
         command.Parameters.AddWithValue("$entryId", attachment.DiaryEntryId.ToString());
@@ -141,19 +150,22 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         command.Parameters.AddWithValue("$contentHash", (object?)contentHash ?? DBNull.Value);
         command.Parameters.AddWithValue("$encryptionVersion", attachment.EncryptionVersion);
         command.Parameters.AddWithValue("$wrappedDek", (object?)attachment.WrappedDek ?? DBNull.Value);
+        command.Parameters.Add("$payload", SqliteType.Blob).Value = (object?)payload ?? DBNull.Value;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         // Sync journal: attachment add / rename / replace rides
         // inside the entry payload.
-        await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+        await SyncJournal.MarkDirtyAsync(connection, transaction, SyncObjectType.Entry,
             attachment.DiaryEntryId.ToString("D").ToLowerInvariant(), "entry-attachments",
             cancellationToken: cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var entryId = await SyncJournal.ScalarAsync(connection, null,
+        await using var transaction = connection.BeginTransaction();
+        var entryId = await SyncJournal.ScalarAsync(connection, transaction,
             "SELECT DiaryEntryId FROM DiaryAttachments WHERE Id = $id;",
             cancellationToken, ("$id", id.ToString())).ConfigureAwait(false) as string;
         // Queue the server ciphertext object (and any pre-stage-2
@@ -162,6 +174,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         var gcCandidates = new List<string>();
         await using (var gcCommand = connection.CreateCommand())
         {
+            gcCommand.Transaction = transaction;
             gcCommand.CommandText =
                 "SELECT ContentHash, SyncObjectId FROM DiaryAttachments WHERE Id = $id;";
             gcCommand.Parameters.AddWithValue("$id", id.ToString());
@@ -182,29 +195,32 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         }
 
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "DELETE FROM DiaryAttachments WHERE Id = $id;";
         command.Parameters.AddWithValue("$id", id.ToString());
         var deleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         if (deleted > 0 && gcCandidates.Count > 0)
         {
-            var existing = await SyncJournal.GetMetaAsync(connection, null,
+            var existing = await SyncJournal.GetMetaAsync(connection, transaction,
                 SyncMetaKeys.GcBlobCandidates, cancellationToken).ConfigureAwait(false);
             var candidates = new HashSet<string>(
                 (existing ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
                 StringComparer.Ordinal);
             candidates.UnionWith(gcCandidates);
-            await SyncJournal.SetMetaAsync(connection, null,
+            await SyncJournal.SetMetaAsync(connection, transaction,
                 SyncMetaKeys.GcBlobCandidates, string.Join(",", candidates),
                 cancellationToken).ConfigureAwait(false);
         }
 
         if (deleted > 0 && entryId is not null)
         {
-            await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
+            await SyncJournal.MarkDirtyAsync(connection, transaction, SyncObjectType.Entry,
                 Guid.Parse(entryId).ToString("D").ToLowerInvariant(), "entry-attachments",
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)

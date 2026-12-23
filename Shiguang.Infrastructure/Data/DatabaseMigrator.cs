@@ -159,7 +159,37 @@ internal static class DatabaseMigrator
         new(18, MigrateToV18Async),
         new(19, MigrateToV19Async),
         new(20, MigrateToV20Async),
+        new(21, MigrateToV21Async),
     ];
+
+    private static async Task MigrateToV21Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await CreateAuxTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+        await EnsureAttachmentColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+        await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+        await EnsureAttachmentSyncObjectColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+        await CreateReaderTablesAsync(connection, cancellationToken).ConfigureAwait(false);
+        foreach (var (table, column, definition) in new (string, string, string)[]
+        {
+            ("DiaryAttachments", "Payload", "BLOB"),
+            ("DiaryAttachments", "RemoteMissing", "INTEGER NOT NULL DEFAULT 0"),
+            ("ReaderBooks", "SourcePayload", "BLOB"),
+            ("ReaderChapterIndex", "ChapterText", "TEXT"),
+        })
+        {
+            var columns = await GetColumnNamesAsync(connection, table, cancellationToken).ConfigureAwait(false);
+            if (!columns.Contains(column))
+            {
+                await ExecuteAsync(connection, $"ALTER TABLE {table} ADD COLUMN {column} {definition};",
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await ExecuteAsync(connection, """
+            CREATE INDEX IF NOT EXISTS IX_DiaryAttachments_LocalPath ON DiaryAttachments(LocalPath);
+            CREATE TABLE IF NOT EXISTS DataPackage (Id INTEGER PRIMARY KEY CHECK (Id = 1), InstallationId TEXT NOT NULL);
+            """, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>The schema version a fully migrated database carries.</summary>
     public static int CurrentVersion => Steps[^1].TargetVersion;
@@ -410,7 +440,11 @@ internal static class DatabaseMigrator
     /// entries. Idempotent: the backfill rewrites the whole index, so a
     /// half-finished v3 migration can simply run again.
     /// </summary>
-    private static async Task MigrateToV3Async(SqliteConnection connection, CancellationToken cancellationToken)
+    private static Task MigrateToV3Async(SqliteConnection connection, CancellationToken cancellationToken) =>
+        RebuildSearchIndexAsync(connection, onlyPlaintext: false, cancellationToken);
+
+    internal static async Task RebuildSearchIndexAsync(SqliteConnection connection, bool onlyPlaintext,
+        CancellationToken cancellationToken)
     {
         if (!await CreateSearchIndexTableAsync(connection, cancellationToken).ConfigureAwait(false))
         {
@@ -447,7 +481,9 @@ internal static class DatabaseMigrator
         var entries = new List<(string Id, string Title, string Content, string? Mood)>();
         await using (var select = connection.CreateCommand())
         {
-            select.CommandText = "SELECT Id, Title, Content, Mood FROM DiaryEntries WHERE DeletedAt IS NULL;";
+            select.CommandText = onlyPlaintext
+                ? "SELECT Id, Title, Content, Mood FROM DiaryEntries WHERE DeletedAt IS NULL AND Encryption = 0;"
+                : "SELECT Id, Title, Content, Mood FROM DiaryEntries WHERE DeletedAt IS NULL;";
             await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {

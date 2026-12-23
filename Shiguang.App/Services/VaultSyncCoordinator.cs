@@ -43,6 +43,16 @@ public sealed class VaultSyncCoordinator : IDisposable
     private string? _engineFingerprint;
     private Timer? _debounceTimer;
     private bool _disposed;
+    private volatile bool _packagePaused;
+
+    internal async Task PauseForPackageSwitchAsync(CancellationToken cancellationToken)
+    {
+        _packagePaused = true;
+        await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _operationLock.Release();
+    }
+
+    internal void ResumeAfterPackageSwitchFailure() => _packagePaused = false;
     private readonly AsyncLocal<bool> _joining = new();
 
     public VaultSyncCoordinator(
@@ -176,7 +186,7 @@ public sealed class VaultSyncCoordinator : IDisposable
         await _operationLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (!allowed()) return null;
+            if (_packagePaused || !allowed()) return null;
             var enabled = await IsEnabledAsync(token).ConfigureAwait(false);
             if (!enabled && !discover) return null;
             var engine = await RequireEngineAsync(token).ConfigureAwait(false);
@@ -398,6 +408,11 @@ public sealed class VaultSyncCoordinator : IDisposable
 
     private async Task<VaultSyncEngine> RequireEngineAsync(CancellationToken cancellationToken)
     {
+        if (_packagePaused || _disposed)
+        {
+            throw new VaultSyncException(VaultSyncErrorKind.Disabled, "package-switch");
+        }
+
         return await EnsureEngineAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new VaultSyncException(
                 VaultSyncErrorKind.NotConfigured, "no-webdav-credentials");

@@ -251,7 +251,7 @@ public sealed class ReaderB4SelectionTests
         var repository = new SqliteReaderRepository(new StorageOptions(databasePath));
 
         Assert.Empty(await repository.ListBooksAsync());
-        Assert.Equal(20L, await GetUserVersionAsync(databasePath)); // v20 = attachment sync object id (stage 2)
+        Assert.Equal(21L, await GetUserVersionAsync(databasePath)); // v21 = single-file data package
         Assert.Contains("ReaderExcerpts", await GetTableNamesAsync(databasePath));
     }
 

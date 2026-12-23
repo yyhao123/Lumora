@@ -43,6 +43,36 @@ public sealed class SyncCoordinator : IDisposable
     private DateTimeOffset? _stuckRoundAt;
     private bool _initialized;
     private bool _disposed;
+    private volatile bool _packagePaused;
+    private int _activePackageRounds;
+
+    internal async Task PauseForPackageSwitchAsync(CancellationToken cancellationToken)
+    {
+        _packagePaused = true;
+        Task? housekeeping;
+        lock (_housekeepingLock)
+        {
+            housekeeping = _housekeepingTask;
+        }
+        if (housekeeping is not null)
+        {
+            try
+            {
+                await housekeeping.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (housekeeping.IsCanceled && !cancellationToken.IsCancellationRequested)
+            {
+                // An already-cancelled housekeeping run has released its resources.
+            }
+        }
+
+        while (Volatile.Read(ref _activePackageRounds) != 0)
+        {
+            await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal void ResumeAfterPackageSwitchFailure() => _packagePaused = false;
 
     public SyncCoordinator(
         ISyncLocalStore store,
@@ -229,6 +259,22 @@ public sealed class SyncCoordinator : IDisposable
         SyncCoreAsync(trigger, cancellationToken, null);
 
     internal async Task<SyncResult?> SyncCoreAsync(
+        SyncTrigger trigger, CancellationToken cancellationToken, Action<Task>? trackClock)
+    {
+        Interlocked.Increment(ref _activePackageRounds);
+        try
+        {
+            return _packagePaused || _disposed
+                ? null
+                : await RunRoundAsync(trigger, cancellationToken, trackClock).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activePackageRounds);
+        }
+    }
+
+    private async Task<SyncResult?> RunRoundAsync(
         SyncTrigger trigger, CancellationToken cancellationToken, Action<Task>? trackClock)
     {
         if (IsEditingSession && trigger is SyncTrigger.DebouncedEdit
@@ -677,6 +723,11 @@ public sealed class SyncCoordinator : IDisposable
     {
         lock (_housekeepingLock)
         {
+            if (_packagePaused || _disposed)
+            {
+                return Task.FromResult<AutoRetirementHousekeepingResult?>(null);
+            }
+
             if (_housekeepingTask is { IsCompleted: false } running)
             {
                 return running;

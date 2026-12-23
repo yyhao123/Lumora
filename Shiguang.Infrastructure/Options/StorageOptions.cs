@@ -2,21 +2,25 @@ namespace Shiguang.Infrastructure.Options;
 
 public sealed record StorageOptions(string DatabasePath)
 {
+    internal const string DefaultPackageName = "shiguang.shiguang";
+    internal const string PackageSelectionFileName = "active-package";
+
+    public bool IsPackage => Path.GetExtension(DatabasePath).Equals(".shiguang", StringComparison.OrdinalIgnoreCase);
+    public string? ApplicationDirectory { get; init; }
+    public string DatabaseDirectory => Path.GetDirectoryName(Path.GetFullPath(DatabasePath))!;
+
     /// <summary>
     /// Platform-head override for the data directory, set before the
     /// service provider is built. Android sets this to the
     /// app-specific external files directory
     /// (Android/data/com.shiguang.app/files/Shiguang) so the user can
     /// see where their data lives with a file manager; desktop leaves
-    /// it null and uses LocalApplicationData/Shiguang. The effective
-    /// directory is shown verbatim on the settings page.
+    /// it null and uses LocalApplicationData/Shiguang.
     /// </summary>
     public static string? DataDirectoryOverride { get; set; }
 
-    /// <summary>The directory holding the database and everything beside it.</summary>
-    public string DataDirectory =>
-        Path.GetDirectoryName(Path.GetFullPath(DatabasePath))
-        ?? throw new InvalidOperationException("The Shiguang data directory could not be resolved.");
+    /// <summary>The directory for application state and pre-upgrade data.</summary>
+    public string DataDirectory => ApplicationDirectory ?? DatabaseDirectory;
 
     /// <summary>
     /// The pre-external-storage Android location
@@ -42,6 +46,13 @@ public sealed record StorageOptions(string DatabasePath)
             ? LegacyDataDirectory
             : DataDirectoryOverride;
 
-        return new StorageOptions(Path.Combine(dataDirectory, "shiguang.db"));
+        var selection = Path.Combine(dataDirectory, PackageSelectionFileName);
+        var path = File.Exists(selection)
+            ? File.ReadAllText(selection)
+            : DefaultPackagePath(dataDirectory);
+        return new StorageOptions(path) { ApplicationDirectory = dataDirectory };
     }
+
+    internal static string DefaultPackagePath(string applicationDirectory) =>
+        Path.Combine(applicationDirectory, "DataPackage", DefaultPackageName);
 }

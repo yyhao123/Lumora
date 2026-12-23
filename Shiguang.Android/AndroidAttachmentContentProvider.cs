@@ -127,24 +127,21 @@ public sealed class AndroidAttachmentContentProvider : ContentProvider
                 // the verified plaintext through the pipe. A lock
                 // or tamper failure closes the pipe with no bytes
                 // served as if they were the file.
-                var dek = request.Session.UnwrapAttachmentDek(
-                    request.AttachmentId, request.EntryId, request.WrappedDek);
-                byte[] plaintext;
-                try
-                {
-                    await using var ciphertext = File.OpenRead(request.CiphertextPath);
-                    plaintext = await AttachmentCrypto.DecryptToBytesAsync(
-                        ciphertext, dek).ConfigureAwait(false);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(dek);
-                }
+                var plaintext = request.ReadPlaintextAsync is { } read
+                    ? await read().ConfigureAwait(false)
+                    : await ReadLegacyAsync(request).ConfigureAwait(false);
 
                 using var output =
                     new ParcelFileDescriptor.AutoCloseOutputStream(writeSide);
-                output.Write(plaintext, 0, plaintext.Length);
-                output.Flush();
+                try
+                {
+                    output.Write(plaintext, 0, plaintext.Length);
+                    output.Flush();
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(plaintext);
+                }
             }
             catch
             {
@@ -161,6 +158,21 @@ public sealed class AndroidAttachmentContentProvider : ContentProvider
             }
         });
         return readSide;
+    }
+
+    private static async Task<byte[]> ReadLegacyAsync(EncryptedAttachmentOpenRequest request)
+    {
+        var dek = request.Session.UnwrapAttachmentDek(
+            request.AttachmentId, request.EntryId, request.WrappedDek);
+        try
+        {
+            await using var ciphertext = File.OpenRead(request.CiphertextPath);
+            return await AttachmentCrypto.DecryptToBytesAsync(ciphertext, dek).ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dek);
+        }
     }
 
     public override AndroidUri? Insert(AndroidUri uri, ContentValues? values) =>

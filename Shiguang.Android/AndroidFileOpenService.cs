@@ -57,7 +57,7 @@ public sealed class AndroidFileOpenService : IFileOpenService
         try
         {
             var context = Application.Context;
-            if (!System.IO.File.Exists(request.CiphertextPath)
+            if ((request.ReadPlaintextAsync is null && !System.IO.File.Exists(request.CiphertextPath))
                 || !request.Session.IsUnlocked)
             {
                 return Task.FromResult(false);

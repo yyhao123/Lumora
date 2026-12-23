@@ -27,6 +27,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         """;
 
     private readonly string _connectionString;
+    private readonly bool _isPackage;
     private readonly SemaphoreSlim _schemaLock = new(1, 1);
     private readonly SemaphoreSlim _lockClearGate = new(1, 1);
     private bool _schemaReady;
@@ -95,6 +96,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
     public SqliteDiaryRepository(StorageOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        _isPackage = options.IsPackage;
 
         var directory = Path.GetDirectoryName(options.DatabasePath);
         if (!string.IsNullOrWhiteSpace(directory))
@@ -786,6 +788,11 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
             }
 
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_isPackage)
+        {
+            return;
         }
 
         string? entryFolder = null;

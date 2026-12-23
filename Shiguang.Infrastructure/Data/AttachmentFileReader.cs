@@ -15,6 +15,51 @@ namespace Shiguang.Infrastructure.Data;
 /// </summary>
 internal static class AttachmentFileReader
 {
+    public static string Reference(Guid entryId, string fileName) =>
+        $"attachments/{entryId:N}/{fileName}";
+
+    public static bool Exists(SqliteConnection connection, Guid id, string path, bool isPackage)
+    {
+        if (!isPackage)
+        {
+            return ResolveExistingPath(path) is not null;
+        }
+
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Payload IS NOT NULL FROM DiaryAttachments WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        return command.ExecuteScalar() is 1L;
+    }
+
+    public static byte[]? ReadStoredBytes(SqliteConnection connection, Guid id)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Payload FROM DiaryAttachments WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        return command.ExecuteScalar() as byte[];
+    }
+
+    public static async Task<byte[]> ReadPackagePlaintextAsync(
+        string databasePath, Guid id, IDiaryEncryptionSession? session, CancellationToken cancellationToken = default)
+    {
+        using var connection = DataPackageService.Open(databasePath, SqliteOpenMode.ReadOnly);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT DiaryEntryId, LocalPath, EncryptionVersion, WrappedDek, Payload
+            FROM DiaryAttachments WHERE Id = $id AND Payload IS NOT NULL;
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString());
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            throw new FileNotFoundException("Attachment is missing from the data package.", id.ToString());
+        }
+
+        using var stream = new MemoryStream((byte[])reader.GetValue(4), writable: false);
+        return await ReadPlaintextBytesAsync(stream, reader.GetString(1), id,
+            Guid.Parse(reader.GetString(0)), reader.IsDBNull(3) ? null : (byte[])reader.GetValue(3),
+            reader.GetInt32(2), session, cancellationToken).ConfigureAwait(false);
+    }
     /// <summary>
     /// Plaintext bytes of one attachment row. Throws
     /// <see cref="AttachmentDecryptionException"/> when the file is
@@ -49,6 +94,14 @@ internal static class AttachmentFileReader
         CancellationToken cancellationToken = default)
     {
         await using var stream = File.OpenRead(path);
+        return await ReadPlaintextBytesAsync(stream, path, attachmentId, entryId,
+            wrappedDek, encryptionVersion, session, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<byte[]> ReadPlaintextBytesAsync(
+        Stream stream, string path, Guid attachmentId, Guid entryId, byte[]? wrappedDek,
+        int encryptionVersion, IDiaryEncryptionSession? session, CancellationToken cancellationToken)
+    {
         var leading = new byte[5];
         var read = await stream.ReadAsync(leading, cancellationToken).ConfigureAwait(false);
         stream.Position = 0;
