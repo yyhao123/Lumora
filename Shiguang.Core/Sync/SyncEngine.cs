@@ -122,12 +122,21 @@ public sealed record SyncEngineOptions
     public TimeSpan DiarySnapshotMaxStaleness { get; init; } = TimeSpan.FromHours(24);
 
     /// <summary>
-    /// Server-GC DELETE cap per round (2026-12-22 request-budget
-    /// pass): a first join into an old library queued ~70
-    /// superseded-version files and deleted them all in the join
-    /// round, eating a large share of the 500/30 min budget.
-    /// Cleanup now drains over later rounds; nothing user-visible
-    /// waits on it.
+    /// Server-GC actual-request cap per round (2026-12-22
+    /// request-budget pass): a first join into an old library
+    /// queued ~70 superseded-version files and deleted them all
+    /// in the join round, eating a large share of the 500/30 min
+    /// budget. Cleanup now drains over later rounds; nothing
+    /// user-visible waits on it. The cap counts every request GC
+    /// itself makes — the reference recheck (manifest/shard
+    /// re-read), tombstone-directory PROPFINDs, file and
+    /// directory DELETEs, and DELETEs that answer 404 — not
+    /// only successful deletions: counting successes alone let
+    /// a backlog of already-gone candidates spend unbounded
+    /// requests. Candidates the budget cannot reach stay queued
+    /// for a later round. The budget must exceed the reference
+    /// recheck cost (1 + shard count when sharded) or GC can
+    /// never reach a deletion.
     /// </summary>
     public int GcDeleteBudgetPerRound { get; init; } = 20;
 
@@ -356,12 +365,62 @@ public sealed partial class SyncEngine
     // ---- initialization / binding (engine side; B3 wizard UI) ----
 
     /// <summary>
+    /// LibraryId of a new-library initialization this device
+    /// started but has not finished resetting transfer state
+    /// for. Persisted BEFORE library.json is written: if the
+    /// process dies (or the network drops) after the marker
+    /// lands but before the reset, the next initialize / merge
+    /// recognises the marker as our own interrupted
+    /// initialization — not an existing library to join with
+    /// the old baselines, which would stop on
+    /// vanished-object integrity — and finishes the reset.
+    /// Cleared once the reset lands; from there the binding
+    /// plus ordinary sync rounds resume any partial upload
+    /// (create-only PUTs and checkpoint baselines make
+    /// re-uploading already-published objects idempotent).
+    /// A pending id that does not match the server marker is
+    /// inert: reconnecting the original library, changing
+    /// credentials, or joining an existing library never
+    /// resets baselines.
+    /// </summary>
+    private const string InitializePendingLibraryKey = "initializePendingLibraryId";
+
+    /// <summary>
+    /// Drops every piece of transfer state that points at a
+    /// previous library so the next round republishes diary
+    /// objects, attachment ciphertext, accounting and the
+    /// vault into a confirmed-empty new library: SyncState
+    /// baselines, tombstones, known-attachment cache,
+    /// watermarks, GC bookkeeping, accounting publish
+    /// confirmation and vault publish state (store-side, one
+    /// transaction). Business data, attachment keys, diary /
+    /// accounting / vault device identities and key material
+    /// are preserved. Only ever called after the server was
+    /// confirmed empty (or holds our own interrupted
+    /// initialization marker) and the user explicitly chose
+    /// initialize — never on join / merge / reconnect.
+    /// </summary>
+    private async Task ResetTransferStateForNewLibraryAsync(
+        CancellationToken cancellationToken)
+    {
+        await _store.ClearSyncBaselinesAsync(cancellationToken).ConfigureAwait(false);
+        await _store.SetMetaAsync(InitializePendingLibraryKey, null, cancellationToken)
+            .ConfigureAwait(false);
+        InvalidateServerAssumptions();
+    }
+
+    /// <summary>
     /// Initializes a fresh sync library: create-only
     /// library.json, then write-back verification of
     /// libraryId/file hash (B1 review deviation 4: when
     /// If-None-Match is not enforced the read-back is the only
-    /// protection against a raced initialization), binding
-    /// persisted, first sync round uploads the library.
+    /// protection against a raced initialization), transfer
+    /// state rebuilt for the new library (a previously synced
+    /// device pointing at a new empty directory must
+    /// republish everything instead of stopping on its old
+    /// baselines), binding persisted, first sync round
+    /// uploads the library. Calling again after an interrupted
+    /// initialization of this same library finishes it.
     /// </summary>
     public async Task<SyncResult> InitializeLibraryAsync(
         string mode = SyncMode.Central,
@@ -385,6 +444,25 @@ public sealed partial class SyncEngine
             .ConfigureAwait(false);
         if (existing is not null)
         {
+            var pendingLibraryId = await _store.GetMetaAsync(
+                InitializePendingLibraryKey, cancellationToken).ConfigureAwait(false);
+            if (string.Equals(pendingLibraryId, existing.LibraryId, StringComparison.Ordinal)
+                && string.Equals(existing.KeyFingerprint, _session.SyncKeyFingerprint,
+                    StringComparison.Ordinal))
+            {
+                // Our own interrupted initialization: the marker
+                // landed, the transfer-state reset did not (or
+                // its completion was not recorded). Finish it
+                // and publish; partial uploads already on the
+                // server are idempotent to redo.
+                await ResetTransferStateForNewLibraryAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                await BindAsync(existing, serverBindingFingerprint, cancellationToken)
+                    .ConfigureAwait(false);
+                return await SyncAsync(SyncTrigger.Manual, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             return new SyncResult(SyncOutcome.AlreadyInitialized,
                 Detail: "library.json already exists; join decision required.");
         }
@@ -395,6 +473,15 @@ public sealed partial class SyncEngine
             KeyFingerprint = _session.SyncKeyFingerprint,
             Mode = mode,
         };
+        // Record the intent before the marker write so any
+        // interruption from here on is resumable (see
+        // InitializePendingLibraryKey). The reset itself waits
+        // until the empty directory is confirmed ours: losing
+        // the race below must leave the old baselines intact
+        // for joining the winner's library.
+        await _store.SetMetaAsync(
+            InitializePendingLibraryKey, marker.LibraryId, cancellationToken)
+            .ConfigureAwait(false);
         try
         {
             await _transport.WriteLibraryMarkerAsync(marker, cancellationToken)
@@ -405,7 +492,10 @@ public sealed partial class SyncEngine
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.PreconditionFailed)
         {
             // Lost the initialization race (S5): re-read and let
-            // the caller enter the join decision.
+            // the caller enter the join decision. Our pending
+            // id names a library that never existed; drop it.
+            await _store.SetMetaAsync(InitializePendingLibraryKey, null, cancellationToken)
+                .ConfigureAwait(false);
             return new SyncResult(SyncOutcome.AlreadyInitialized,
                 Detail: "Another device initialized the library first.");
         }
@@ -425,6 +515,14 @@ public sealed partial class SyncEngine
                 Detail: "library.json read-back does not match what was written.");
         }
 
+        // Confirmed: this was an empty directory and the user
+        // explicitly initialized it. Rebuild transfer state so
+        // diary, attachments, accounting and vault republish
+        // from local business data instead of trusting
+        // baselines / known-attachment caches / publish
+        // confirmations that describe the old library.
+        await ResetTransferStateForNewLibraryAsync(cancellationToken)
+            .ConfigureAwait(false);
         await BindAsync(marker, serverBindingFingerprint, cancellationToken)
             .ConfigureAwait(false);
         return await SyncAsync(SyncTrigger.Manual, cancellationToken: cancellationToken)
@@ -461,6 +559,22 @@ public sealed partial class SyncEngine
         {
             return new SyncResult(SyncOutcome.KeyMismatch,
                 Detail: "Server library belongs to a different diary key.");
+        }
+
+        // Resuming our own interrupted new-library
+        // initialization through the merge entry (the wizard
+        // routes a same-key marker there): finish the
+        // transfer-state reset before binding, or the first
+        // round stops on the old library's baselines. Any
+        // other marker — reconnecting the original library,
+        // changed credentials, joining an existing library —
+        // keeps every baseline and integrity check intact.
+        var pendingLibraryId = await _store.GetMetaAsync(
+            InitializePendingLibraryKey, cancellationToken).ConfigureAwait(false);
+        if (string.Equals(pendingLibraryId, marker.LibraryId, StringComparison.Ordinal))
+        {
+            await ResetTransferStateForNewLibraryAsync(cancellationToken)
+                .ConfigureAwait(false);
         }
 
         await BindAsync(marker, serverBindingFingerprint, cancellationToken)
@@ -1657,16 +1771,19 @@ public sealed partial class SyncEngine
             // otherwise force a full shard-set re-read on EVERY
             // round, including idle foreground rounds. A round
             // that pushed/pulled/applied tombstones may have
-            // dropped references, so it rechecks now; an idle
-            // round rechecks at most once per interval. The
-            // pending set is already persisted above, so
-            // skipping loses nothing.
+            // dropped references, so it rechecks now; a round
+            // that moved nothing rechecks at most once per
+            // interval — manual rounds included, since a user
+            // tapping sync repeatedly must not turn the recheck
+            // (plus a fresh GC request batch) into per-tap spend
+            // when nothing changed. The pending set is already
+            // persisted above, so skipping loses nothing.
             var lastGcRecheck = ParseMetaTime(await _store.GetMetaAsync(
                 "gcReferenceRecheckAtUtc", cancellationToken)
                 .ConfigureAwait(false));
             var roundMovedData = pushedCount > 0 || pulled > 0
                 || tombstonesApplied > 0 || predecessor != remote;
-            var gcDue = roundMovedData || trigger == SyncTrigger.Manual
+            var gcDue = roundMovedData
                 || lastGcRecheck is null
                 || Now - lastGcRecheck.Value >= _options.GcReferenceRecheckInterval;
             if (gcDue)
@@ -2672,6 +2789,88 @@ public sealed partial class SyncEngine
 
     // ---- GC ----
 
+    /// <summary>GC spent its whole actual-request budget; candidates stay queued.</summary>
+    private sealed class GcBudgetExhaustedException : Exception;
+
+    /// <summary>
+    /// Counting client for one GC pass: every request GC makes
+    /// — reference-recheck reads, directory PROPFINDs, file and
+    /// directory DELETEs, and requests that fail (404 included)
+    /// — spends one unit of the per-round budget BEFORE it is
+    /// issued, so the pass can never exceed the cap however the
+    /// server answers. Shard re-reads run concurrently, hence
+    /// the atomic counter; a request that would exceed the
+    /// budget is refused locally and never reaches the server.
+    /// </summary>
+    private sealed class GcRequestBudgetClient(IWebDavClient inner, int budget)
+        : IWebDavClient
+    {
+        private int _spent;
+
+        public string ServerBindingFingerprint => inner.ServerBindingFingerprint;
+
+        public bool HasRemaining => Volatile.Read(ref _spent) < budget;
+
+        private void Consume()
+        {
+            if (Interlocked.Increment(ref _spent) > budget)
+            {
+                throw new GcBudgetExhaustedException();
+            }
+        }
+
+        public async Task<WebDavGetResult> GetBoundedAsync(
+            string path, int maxBytes, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            return await inner.GetBoundedAsync(path, maxBytes, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        public async Task<WebDavGetResult> GetAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            return await inner.GetAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<WebDavPutResult> PutAsync(
+            string path, ReadOnlyMemory<byte> content, WebDavWriteCondition condition,
+            string? contentType = null, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            return await inner.PutAsync(path, content, condition, contentType, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        public async Task DeleteAsync(string path, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            await inner.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task CreateCollectionAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            await inner.CreateCollectionAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<IReadOnlyList<WebDavResourceEntry>> ListAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            return await inner.ListAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<WebDavHeadResult> HeadAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            Consume();
+            return await inner.HeadAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private async Task<(int Deleted, Dictionary<(string, string), HashSet<string>> Remaining)>
         GarbageCollectAsync(
         List<(string ObjectType, string ObjectId)> tombstoneObjects,
@@ -2692,18 +2891,26 @@ public sealed partial class SyncEngine
         // however the merge adjudicated it, and GC must never
         // delete under a shard it has not seen.
         var deleted = 0;
-        // Per-round DELETE budget: backlog drains over later
-        // rounds instead of eating the join round's request
-        // budget. Undeleted candidates stay in the persisted
-        // pending set / blob candidate list.
-        var deleteBudget = Math.Max(0, _options.GcDeleteBudgetPerRound);
+        // Per-round actual-request budget: backlog drains over
+        // later rounds instead of eating the join round's
+        // request budget. Every GC request counts (see
+        // GcRequestBudgetClient); candidates the budget cannot
+        // reach stay in the persisted pending set / blob
+        // candidate list / tombstone set for a later round.
+        var requestBudget = Math.Max(0, _options.GcDeleteBudgetPerRound);
+        if (requestBudget == 0)
+        {
+            return (0, pendingLoserHashes);
+        }
+
+        var gcClient = new GcRequestBudgetClient(_client, requestBudget);
         try
         {
             SyncManifest manifest;
             var referencedHashes = new HashSet<string>(StringComparer.Ordinal);
             if (marker.Mode == SyncMode.Sharded)
             {
-                var shardSet = await _shardedTransport.ReadAllAsync(
+                var shardSet = await new ShardedManifestTransport(gcClient).ReadAllAsync(
                     deviceId, cancellationToken).ConfigureAwait(false);
                 if (shardSet.Merged is null)
                 {
@@ -2744,8 +2951,8 @@ public sealed partial class SyncEngine
             }
             else
             {
-                var reread = await _transport.ReadAsync(cancellationToken)
-                    .ConfigureAwait(false);
+                var reread = await new CentralManifestTransport(gcClient)
+                    .ReadAsync(cancellationToken).ConfigureAwait(false);
                 if (reread is null)
                 {
                     return (0, pendingLoserHashes);
@@ -2769,10 +2976,13 @@ public sealed partial class SyncEngine
             _ = manifest;
             // Tombstoned objects: terminal, directory sweep is
             // safe (a concurrent upload for a dead id is a
-            // loser by definition).
+            // loser by definition). The directory PROPFIND, each
+            // file DELETE and the directory DELETE itself all
+            // spend budget; whatever the budget cannot reach is
+            // re-derived from the tombstone next round.
             foreach (var (objectType, objectId) in tombstoneObjects)
             {
-                if (deleted >= deleteBudget)
+                if (!gcClient.HasRemaining)
                 {
                     break; // even the directory listing costs a request
                 }
@@ -2789,12 +2999,12 @@ public sealed partial class SyncEngine
                 IReadOnlyList<WebDavResourceEntry> children;
                 try
                 {
-                    children = await _client.ListAsync(directory, cancellationToken)
+                    children = await gcClient.ListAsync(directory, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
                 {
-                    continue;
+                    continue; // listing spent budget; directory already gone
                 }
 
                 var remaining = 0;
@@ -2803,25 +3013,36 @@ public sealed partial class SyncEngine
                     var hash = child.Name.EndsWith(".json", StringComparison.Ordinal)
                         ? child.Name[..^5]
                         : child.Name;
-                    if (referencedHashes.Contains(hash) || deleted >= deleteBudget)
+                    if (referencedHashes.Contains(hash) || !gcClient.HasRemaining)
                     {
                         remaining++;
                         continue;
                     }
 
-                    await _client.DeleteAsync($"{directory}/{child.Name}", cancellationToken)
-                        .ConfigureAwait(false);
-                    deleted++;
+                    try
+                    {
+                        await gcClient.DeleteAsync(
+                            $"{directory}/{child.Name}", cancellationToken)
+                            .ConfigureAwait(false);
+                        deleted++;
+                    }
+                    catch (WebDavSyncException ex) when (
+                        ex.Kind == WebDavErrorKind.NotFound)
+                    {
+                        // Already gone; the request still counted.
+                    }
                 }
 
-                if (remaining == 0)
+                if (remaining == 0 && gcClient.HasRemaining)
                 {
                     // The empty per-entry directory itself goes
                     // too — deleted entries otherwise leave one
-                    // folder each on the server forever.
+                    // folder each on the server forever. Without
+                    // budget it stays for the next round, whose
+                    // listing finds it empty and deletes it.
                     try
                     {
-                        await _client.DeleteAsync(directory, cancellationToken)
+                        await gcClient.DeleteAsync(directory, cancellationToken)
                             .ConfigureAwait(false);
                     }
                     catch (WebDavSyncException ex) when (
@@ -2836,7 +3057,10 @@ public sealed partial class SyncEngine
             // round start (persisted pending set), rechecked
             // against the reread reference set. A concurrent
             // device's uploaded-but-uncommitted version file
-            // is never in this set and cannot be swept.
+            // is never in this set and cannot be swept. A hash
+            // leaves the pending set only after its DELETE was
+            // actually issued (success or 404); budget-refused
+            // hashes stay queued.
             foreach (var (key, hashes) in pendingLoserHashes.ToList())
             {
                 if (key.Item1 is not (SyncObjectType.Entry or SyncObjectType.Template)
@@ -2848,7 +3072,7 @@ public sealed partial class SyncEngine
 
                 foreach (var hash in hashes.ToList())
                 {
-                    if (referencedHashes.Contains(hash) || deleted >= deleteBudget)
+                    if (referencedHashes.Contains(hash) || !gcClient.HasRemaining)
                     {
                         continue; // still referenced / budget spent; retry later
                     }
@@ -2858,14 +3082,17 @@ public sealed partial class SyncEngine
                         : SyncLayout.TemplateVersionPath(loserId, hash);
                     try
                     {
-                        await _client.DeleteAsync(path, cancellationToken)
+                        await gcClient.DeleteAsync(path, cancellationToken)
                             .ConfigureAwait(false);
                         deleted++;
                     }
                     catch (WebDavSyncException ex) when (
                         ex.Kind == WebDavErrorKind.NotFound)
                     {
-                        // Already gone.
+                        // Already gone; the request still counted
+                        // against the budget, so a backlog of
+                        // missing files drains at the capped rate
+                        // instead of all at once.
                     }
 
                     hashes.Remove(hash);
@@ -2909,59 +3136,84 @@ public sealed partial class SyncEngine
                     await _store.GetReferencedAttachmentObjectIdsAsync(cancellationToken)
                         .ConfigureAwait(false), StringComparer.Ordinal);
                 var processed = new List<string>();
-                foreach (var candidate in candidates)
+                try
                 {
-                    if (deleted >= deleteBudget)
+                    foreach (var candidate in candidates)
                     {
-                        break; // stays a candidate for a later round
-                    }
+                        var legacyHash = candidate.StartsWith("legacy:", StringComparison.Ordinal)
+                            ? candidate["legacy:".Length..]
+                            : candidate.Length == 64 && candidate.All(Uri.IsHexDigit)
+                                ? candidate
+                                : null;
+                        var objectId = legacyHash is null ? candidate : null;
+                        if (objectId is not null
+                            && (objectId.Length != 32 || !objectId.All(Uri.IsHexDigit)))
+                        {
+                            processed.Add(candidate); // unrecognised bookkeeping; drop it
+                            continue;
+                        }
 
-                    var legacyHash = candidate.StartsWith("legacy:", StringComparison.Ordinal)
-                        ? candidate["legacy:".Length..]
-                        : candidate.Length == 64 && candidate.All(Uri.IsHexDigit)
-                            ? candidate
-                            : null;
-                    var objectId = legacyHash is null ? candidate : null;
-                    if (objectId is not null
-                        && (objectId.Length != 32 || !objectId.All(Uri.IsHexDigit)))
-                    {
-                        processed.Add(candidate); // unrecognised bookkeeping; drop it
-                        continue;
-                    }
+                        if (objectId is not null
+                            && !previousRoundCandidates.Contains(candidate))
+                        {
+                            continue; // grace round; stays a candidate
+                        }
 
-                    if (objectId is not null
-                        && !previousRoundCandidates.Contains(candidate))
-                    {
-                        continue; // grace round; stays a candidate
-                    }
+                        if (objectId is not null && referenced.Contains(objectId))
+                        {
+                            processed.Add(candidate);
+                            continue;
+                        }
 
-                    processed.Add(candidate);
-                    if (objectId is not null && referenced.Contains(objectId))
-                    {
-                        continue;
-                    }
+                        if (!gcClient.HasRemaining)
+                        {
+                            break; // stays a candidate for a later round
+                        }
 
-                    try
-                    {
-                        await _client.DeleteAsync(
-                            SyncLayout.AttachmentPath(legacyHash ?? objectId!), cancellationToken)
-                            .ConfigureAwait(false);
-                        deleted++;
-                    }
-                    catch (WebDavSyncException ex) when (
-                        ex.Kind == WebDavErrorKind.NotFound)
-                    {
-                        // Already gone.
+                        try
+                        {
+                            await gcClient.DeleteAsync(
+                                SyncLayout.AttachmentPath(legacyHash ?? objectId!),
+                                cancellationToken).ConfigureAwait(false);
+                            deleted++;
+                        }
+                        catch (WebDavSyncException ex) when (
+                            ex.Kind == WebDavErrorKind.NotFound)
+                        {
+                            // Already gone; the request still counted.
+                        }
+
+                        // Cleared only after the DELETE was issued:
+                        // a budget-refused or failed candidate must
+                        // survive to the next round.
+                        processed.Add(candidate);
                     }
                 }
-
-                await _store.ClearGcBlobCandidatesAsync(processed, cancellationToken)
-                    .ConfigureAwait(false);
-                await _store.SetMetaAsync(
-                    "gcBlobCandidatesPrevRound",
-                    candidates.Count == 0 ? null : string.Join(",", candidates),
-                    cancellationToken).ConfigureAwait(false);
+                finally
+                {
+                    // Persist progress even when a DELETE fails
+                    // mid-list, or already-deleted candidates
+                    // would be re-deleted (404) next round.
+                    await _store.ClearGcBlobCandidatesAsync(
+                        processed, CancellationToken.None).ConfigureAwait(false);
+                    await _store.SetMetaAsync(
+                        "gcBlobCandidatesPrevRound",
+                        string.Join(",", candidates),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
             }
+        }
+        catch (GcBudgetExhaustedException)
+        {
+            // The reference recheck alone spent the budget
+            // (many shards, small cap): nothing was deleted and
+            // every candidate stays queued for a later round.
+        }
+        catch (AggregateException ex) when (
+            ex.Flatten().InnerExceptions.All(
+                inner => inner is GcBudgetExhaustedException))
+        {
+            // Concurrent shard re-reads refused by the budget.
         }
         catch (Exception ex) when (ex is WebDavSyncException or SyncIntegrityException)
         {

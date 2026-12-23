@@ -258,7 +258,6 @@ public sealed class AccountingSnapshot
 [JsonSerializable(typeof(AccountingPayloadDto))]
 [JsonSerializable(typeof(AccountingEnvelopeDto))]
 [JsonSerializable(typeof(List<AccountingEnvelopeDto>))]
-[JsonSerializable(typeof(AccountingBucketDto))]
 [JsonSerializable(typeof(AccountingManifestDto))]
 [JsonSerializable(typeof(AccountingMirrorDto))]
 [JsonSourceGenerationOptions(

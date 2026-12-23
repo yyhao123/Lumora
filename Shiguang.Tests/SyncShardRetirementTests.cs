@@ -10,15 +10,20 @@ using Shiguang.Infrastructure.Options;
 namespace Shiguang.Tests;
 
 /// <summary>
-/// Diary shard retirement (2026-12-22): adopt the retiring
+/// Diary shard retirement (2026-12-22; physical deletion
+/// deferred in the sync-reliability fix): adopt the retiring
 /// shard's winners/tombstones under the current device,
 /// verify the merged view is unchanged without it, publish a
-/// retired record peers prune by, then delete the shard and
-/// its bootstrap snapshot. Covers equivalence (winner /
-/// tombstone / keyMaterial), the known-shard gate with and
-/// without a retired record, own-shard and corrupt-shard
-/// refusal, interruption retry on both sides of the delete,
-/// revival continuing the revision chain, and GC unpinning.
+/// retired record — and leave the shard and its bootstrap
+/// snapshot in place, still read normally, because DELETE is
+/// unconditional and would race the old device's next
+/// upload. Covers equivalence (winner / tombstone /
+/// keyMaterial), the known-shard gate with and without a
+/// retired record, own-shard and corrupt-shard refusal,
+/// repeatable adoption verification with no delete attempted,
+/// revival writing past the record, a shard already
+/// physically deleted by other means, and GC staying pinned
+/// while the retained shard still references a loser file.
 /// </summary>
 [Collection("SyncEngineB2")]
 public sealed class SyncShardRetirementTests
@@ -198,7 +203,7 @@ public sealed class SyncShardRetirementTests
     }
 
     [Fact]
-    public async Task Retire_AdoptsWinnersTombstoneKeyMaterial_DeletesShardAndBootstrap()
+    public async Task Retire_AdoptsWinnersTombstoneKeyMaterial_DefersPhysicalDeletion()
     {
         var server = NutstoreLikeServer();
         var (a, b) = await CreateShardedPairAsync(server);
@@ -227,7 +232,8 @@ public sealed class SyncShardRetirementTests
         await b.SyncAsync();
         Assert.Equal(2, (await b.Diary.ListAsync()).Count);
 
-        // A's bootstrap snapshot directory goes with the shard.
+        // A's bootstrap snapshot directory: a device directory
+        // a reviving A rewrites — never recursively deleted.
         server.SeedCollection(SyncLayout.BootstrapDirectory);
         server.SeedCollection(SyncLayout.BootstrapDeviceDirectory(aId));
         server.SeedFile(SyncLayout.BootstrapHeadPath(aId), "{}"u8.ToArray());
@@ -238,16 +244,20 @@ public sealed class SyncShardRetirementTests
         var result = await b.Engine.RetireDiaryShardAsync(aId);
 
         Assert.True(result.Retired, result.Detail);
+        Assert.Equal(RetirementState.Adopted, result.State);
+        Assert.True(result.PhysicalDeletionDeferred);
         Assert.True(result.AdoptedDescriptors >= 2,
             $"adopted {result.AdoptedDescriptors}");
         Assert.Equal(1, result.AdoptedTombstones);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
-        Assert.False(server.Exists(SyncLayout.BootstrapHeadPath(aId)));
-        Assert.False(server.Exists(
+        // Physical deletion deferred: shard and bootstrap
+        // snapshot stay, and keep being read normally.
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.True(server.Exists(SyncLayout.BootstrapHeadPath(aId)));
+        Assert.True(server.Exists(
             SyncLayout.BootstrapPackPath(aId, "pack-abc.bin")));
-        Assert.False(server.Exists(SyncLayout.BootstrapDeviceDirectory(aId)));
+        Assert.True(server.Exists(SyncLayout.BootstrapDeviceDirectory(aId)));
 
-        // Merged view after deletion equals the view before:
+        // Merged view after adoption equals the view before:
         // winner hashes, tombstones, horizon, key material.
         var after = await MergedViewAsync(server, bId);
         Assert.Equal(
@@ -283,7 +293,7 @@ public sealed class SyncShardRetirementTests
             && t.DeviceId == bId);
         Assert.Contains(RetiredShards.Parse(bShard), e => e.DeviceId == aId);
 
-        // A fresh device joining after retirement loses
+        // A fresh device joining after adoption loses
         // nothing: both live entries and the category arrive,
         // the tombstoned entry stays deleted.
         using var c = await CreateDeviceAsync(server, copyKeyFrom: a);
@@ -337,8 +347,9 @@ public sealed class SyncShardRetirementTests
         // carries its information.
         var result = await b.Engine.RetireDiaryShardAsync(aId);
         Assert.True(result.Retired, result.Detail);
+        Assert.Equal(RetirementState.Adopted, result.State);
         Assert.Equal(0, result.AdoptedTombstones);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
         var entries = await b.Diary.ListAsync();
         Assert.Single(entries);
         Assert.Equal(kept.Id, entries[0].Id);
@@ -367,7 +378,7 @@ public sealed class SyncShardRetirementTests
     }
 
     [Fact]
-    public async Task RetiredRecord_PeerPrunesKnownSet_RevivalContinuesChain()
+    public async Task RetiredRecord_ShardRetained_PeerKeepsReading_RevivalWritesPastRecord()
     {
         var server = NutstoreLikeServer();
         var (a, b) = await CreateShardedPairAsync(server);
@@ -388,11 +399,12 @@ public sealed class SyncShardRetirementTests
 
         var result = await b.Engine.RetireDiaryShardAsync(aId);
         Assert.True(result.Retired, result.Detail);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.Equal(RetirementState.Adopted, result.State);
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
 
-        // C knew A's shard; the retired record lets it prune
-        // and sync instead of deferring forever, and C carries
-        // the record forward in its own shard.
+        // Logical retirement does not shrink the read scope:
+        // C keeps reading A's retained shard, keeps it in the
+        // known set, and carries the retired record forward.
         var cRound = await c.SyncAsync();
         Assert.True(cRound.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
             $"c: {cRound.Outcome} {cRound.Detail}");
@@ -400,18 +412,19 @@ public sealed class SyncShardRetirementTests
         var libraryId = await c.Store.GetMetaAsync(SyncMetaKeys.LibraryId);
         var known = await c.Store.GetMetaAsync(
             SyncMetaKeys.KnownShards(libraryId!));
-        Assert.DoesNotContain(aId, known ?? "");
+        Assert.Contains(aId, known ?? "");
         Assert.Contains(RetiredShards.Parse(ReadShard(server, cId)),
             e => e.DeviceId == aId);
 
-        // A revives: its shard is recreated continuing the
-        // retired revision chain, peers accept it (no rollback
-        // rejection), and new content flows again.
+        // A revives: its shard was never deleted, so it simply
+        // writes its next revision past the recorded
+        // retirement; peers accept it (no rollback rejection)
+        // and new content flows again.
         var revive = await a.SyncAsync();
         Assert.True(revive.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
             $"revive: {revive.Outcome} {revive.Detail}");
-        Assert.Equal(retiredRevision + 1,
-            ReadShard(server, aId).ManifestRevision);
+        Assert.True(
+            ReadShard(server, aId).ManifestRevision >= retiredRevision);
         await a.WriteEntryAsync("复活篇", "<p>back</p>");
         await a.SyncAsync();
         var bRound = await b.SyncAsync();
@@ -421,10 +434,13 @@ public sealed class SyncShardRetirementTests
             e => e.Content == "<p>back</p>");
         _ = bId;
 
-        // And the revived shard can be retired again.
+        // And the revived shard's new state can be adopted
+        // again (repeatable adoption), still without deleting it.
         var second = await b.Engine.RetireDiaryShardAsync(aId);
         Assert.True(second.Retired, second.Detail);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.Equal(RetirementState.Adopted, second.State);
+        Assert.False(second.AlreadyAdopted);
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
         Assert.Equal(2, (await b.Diary.ListAsync()).Count);
     }
 
@@ -468,44 +484,7 @@ public sealed class SyncShardRetirementTests
     }
 
     [Fact]
-    public async Task InterruptBeforeDelete_RetryCompletes_IdempotentAdoption()
-    {
-        var server = NutstoreLikeServer();
-        var a = await CreateDeviceAsync(server);
-        using var _a = a;
-        var init = await a.Engine.InitializeLibraryAsync(SyncMode.Sharded);
-        Assert.True(init.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
-        var aId = await a.DeviceIdAsync();
-        await a.WriteEntryAsync("一篇", "<p>1</p>");
-        await a.SyncAsync();
-
-        var flaky = new FailOnceDeleteClient(server,
-            path => path == SyncLayout.ShardPath(aId));
-        using var b = await CreateDeviceAsync(flaky, copyKeyFrom: a);
-        var merge = await b.Engine.MergeSameKeyAsync();
-        Assert.True(merge.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
-        var bId = await b.DeviceIdAsync();
-
-        // First attempt dies at the DELETE: adoption is already
-        // published, the shard still exists, nothing is lost.
-        var first = await b.Engine.RetireDiaryShardAsync(aId);
-        Assert.False(first.Retired);
-        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
-        Assert.Contains(ReadShard(server, bId).Descriptors,
-            d => d.DeviceId == bId
-                 && d.ObjectType == SyncObjectType.Entry);
-
-        var retry = await b.Engine.RetireDiaryShardAsync(aId);
-        Assert.True(retry.Retired, retry.Detail);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
-        Assert.Single(await b.Diary.ListAsync());
-        var round = await b.SyncAsync();
-        Assert.True(round.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
-        Assert.Single(await b.Diary.ListAsync());
-    }
-
-    [Fact]
-    public async Task InterruptAfterDelete_RetryCleansUp()
+    public async Task Retire_RepeatAdoptionVerification_Idempotent_NoDeleteAttempted()
     {
         var server = NutstoreLikeServer();
         var a = await CreateDeviceAsync(server);
@@ -519,31 +498,106 @@ public sealed class SyncShardRetirementTests
         server.SeedCollection(SyncLayout.BootstrapDeviceDirectory(aId));
         server.SeedFile(SyncLayout.BootstrapHeadPath(aId), "{}"u8.ToArray());
 
-        var flaky = new FailOnceDeleteClient(server,
-            path => path.StartsWith(
-                SyncLayout.BootstrapDeviceDirectory(aId), StringComparison.Ordinal));
-        using var b = await CreateDeviceAsync(flaky, copyKeyFrom: a);
+        // Any DELETE of A's shard or bootstrap directory fails
+        // the attempt: retirement must not even try, because an
+        // unconditional delete would race A's next upload.
+        var guarded = new FailOnceDeleteClient(server,
+            path => path == SyncLayout.ShardPath(aId)
+                    || path.StartsWith(
+                        SyncLayout.BootstrapDeviceDirectory(aId),
+                        StringComparison.Ordinal));
+        using var b = await CreateDeviceAsync(guarded, copyKeyFrom: a);
         var merge = await b.Engine.MergeSameKeyAsync();
         Assert.True(merge.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
+        var bId = await b.DeviceIdAsync();
 
-        // Shard deleted, bootstrap cleanup interrupted: the
-        // retired record is already published, so B syncs
-        // normally and a retry finishes the cleanup.
         var first = await b.Engine.RetireDiaryShardAsync(aId);
-        Assert.False(first.Retired);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
-        var round = await b.SyncAsync();
-        Assert.True(round.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
-            $"round: {round.Outcome} {round.Detail}");
+        Assert.True(first.Retired, first.Detail);
+        Assert.Equal(RetirementState.Adopted, first.State);
+        Assert.True(first.PhysicalDeletionDeferred);
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.True(server.Exists(SyncLayout.BootstrapHeadPath(aId)));
+        Assert.Contains(ReadShard(server, bId).Descriptors,
+            d => d.DeviceId == bId
+                 && d.ObjectType == SyncObjectType.Entry);
+        var adoptedSeqAfterFirst = ReadShard(server, bId).Descriptors
+            .Where(d => d.DeviceId == bId)
+            .Select(d => d.PublishSeq).ToList();
 
-        var retry = await b.Engine.RetireDiaryShardAsync(aId);
-        Assert.True(retry.Retired, retry.Detail);
-        Assert.False(server.Exists(SyncLayout.BootstrapHeadPath(aId)));
+        // Repeat verification: record matches, view without the
+        // shard is still equivalent, nothing is republished.
+        var second = await b.Engine.RetireDiaryShardAsync(aId);
+        Assert.True(second.Retired, second.Detail);
+        Assert.Equal(RetirementState.Adopted, second.State);
+        Assert.True(second.AlreadyAdopted);
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.Equal(adoptedSeqAfterFirst,
+            ReadShard(server, bId).Descriptors
+                .Where(d => d.DeviceId == bId)
+                .Select(d => d.PublishSeq).ToList());
+
+        var round = await b.SyncAsync();
+        Assert.True(round.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
         Assert.Single(await b.Diary.ListAsync());
     }
 
     [Fact]
-    public async Task Retire_UnpinsGcLoserFile()
+    public async Task Retire_TargetAlreadyPhysicallyDeleted_RecordPrunes_RevivalWorks()
+    {
+        var server = NutstoreLikeServer();
+        var a = await CreateDeviceAsync(server);
+        using var _a = a;
+        var init = await a.Engine.InitializeLibraryAsync(SyncMode.Sharded);
+        Assert.True(init.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
+        var aId = await a.DeviceIdAsync();
+        await a.WriteEntryAsync("一篇", "<p>1</p>");
+        await a.SyncAsync();
+        server.SeedCollection(SyncLayout.BootstrapDirectory);
+        server.SeedCollection(SyncLayout.BootstrapDeviceDirectory(aId));
+        server.SeedFile(SyncLayout.BootstrapHeadPath(aId), "{}"u8.ToArray());
+
+        using var b = await CreateDeviceAsync(server, copyKeyFrom: a);
+        var merge = await b.Engine.MergeSameKeyAsync();
+        Assert.True(merge.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange);
+
+        var adopted = await b.Engine.RetireDiaryShardAsync(aId);
+        Assert.True(adopted.Retired, adopted.Detail);
+        Assert.Equal(RetirementState.Adopted, adopted.State);
+
+        // The file then disappears by other means (an older
+        // version's delete, manual removal): the published
+        // retired record is still read, so B prunes via the
+        // gate and syncs instead of deferring, and a repeat
+        // retirement reports the physical deletion as such —
+        // without recursively deleting the bootstrap directory.
+        await server.DeleteAsync(SyncLayout.ShardPath(aId));
+        var again = await b.Engine.RetireDiaryShardAsync(aId);
+        Assert.True(again.Retired, again.Detail);
+        Assert.Equal(RetirementState.PhysicallyDeleted, again.State);
+        Assert.True(server.Exists(SyncLayout.BootstrapHeadPath(aId)));
+
+        var round = await b.SyncAsync();
+        Assert.True(round.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
+            $"round: {round.Outcome} {round.Detail}");
+        Assert.Single(await b.Diary.ListAsync());
+
+        // A revives after a real deletion: it continues its
+        // revision chain from the retired record and new
+        // content flows again.
+        await a.WriteEntryAsync("复活篇", "<p>back</p>");
+        var revive = await a.SyncAsync();
+        Assert.True(revive.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
+            $"revive: {revive.Outcome} {revive.Detail}");
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
+        var bRound = await b.SyncAsync();
+        Assert.True(bRound.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
+            $"b: {bRound.Outcome} {bRound.Detail}");
+        Assert.Contains(await b.Diary.ListAsync(),
+            e => e.Content == "<p>back</p>");
+    }
+
+    [Fact]
+    public async Task Retire_RetainedShardKeepsGcReference_LoserKept()
     {
         var server = NutstoreLikeServer();
         var (a, b) = await CreateShardedPairAsync(server);
@@ -577,12 +631,16 @@ public sealed class SyncShardRetirementTests
 
         var result = await b.Engine.RetireDiaryShardAsync(aId);
         Assert.True(result.Retired, result.Detail);
+        Assert.Equal(RetirementState.Adopted, result.State);
 
-        // With the pinning shard gone, the next round's GC
-        // collects the loser file.
+        // Physical deletion is deferred, so the retained shard
+        // still references the loser version: reference-checked
+        // GC must keep it. (Historical-version cleanup itself
+        // is unchanged; it collects only once no shard
+        // references the file.)
         await b.SyncAsync();
-        Assert.False(server.Exists(loserPath),
-            "loser file collected after retirement");
+        Assert.True(server.Exists(loserPath),
+            "loser file kept while retained shard references it");
         Assert.Equal("<p>B 版</p>", (await b.Diary.ListAsync())[0].Content);
     }
 

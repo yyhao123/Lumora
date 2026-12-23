@@ -18,9 +18,11 @@ namespace Shiguang.Tests;
 /// ruling: never ask the user to retire anything). Policy
 /// gates (heartbeat, legacy-active, budget, daily slot,
 /// election, joining round, accelerated pile-up), engine
-/// housekeeping over the adopt-verify-delete retirement,
-/// target-writes abort, two-executor race, revival, and
-/// accounting/vault orphan-mirror auto-deletion.
+/// housekeeping over the adopt-verify retirement (physical
+/// deletion deferred: no reliable conditional delete, so a
+/// write landing after the final hash recheck must survive
+/// and merge), target-writes abort, two-executor race,
+/// revival, and accounting/vault orphan-mirror adoption.
 /// </summary>
 [Collection("SyncEngineB2")]
 public sealed class SyncAutoRetirementTests
@@ -331,7 +333,9 @@ public sealed class SyncAutoRetirementTests
 
     /// <summary>A authored an entry; B (40 days in the future) joined and pulled it.</summary>
     private static async Task<(Device A, Device B, DiaryEntry Entry)>
-        CreateAgedPairAsync(FakeWebDavServer server, IWebDavRequestGate? gate = null)
+        CreateAgedPairAsync(
+            FakeWebDavServer server, IWebDavRequestGate? gate = null,
+            IWebDavClient? bClient = null)
     {
         var a = await CreateDeviceAsync(server);
         var init = await a.Engine.InitializeLibraryAsync(SyncMode.Sharded);
@@ -341,7 +345,7 @@ public sealed class SyncAutoRetirementTests
         await a.Engine.SyncAsync(SyncTrigger.Manual);
 
         var b = await CreateDeviceAsync(
-            server, copyKeyFrom: a,
+            bClient ?? server, copyKeyFrom: a,
             timeProvider: new OffsetTimeProvider(TimeSpan.FromDays(40)),
             gate: gate);
         var merge = await b.Engine.MergeSameKeyAsync();
@@ -367,17 +371,25 @@ public sealed class SyncAutoRetirementTests
 
         Assert.True(result.Acted, $"reason={result.Reason} {result.Detail}");
         Assert.Equal(aId, result.RetiredDeviceId);
-        Assert.False(server.Exists(SyncLayout.ShardPath(aId)));
+        Assert.Equal(RetirementState.Adopted, result.State);
+        Assert.True(result.PhysicalDeletionDeferred);
+        // Adopted, not physically deleted: the shard stays and
+        // keeps being read normally.
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
         Assert.Contains(await b.Diary.ListAsync(), e => e.Id == entry.Id);
 
-        // Revival: A returns, continues its revision chain,
-        // data intact.
+        // Revival: A returns, writes past the retirement
+        // record, and B merges the new entry.
+        await a.WriteEntryAsync("复活篇", "<p>back</p>");
         var revive = await a.Engine.SyncAsync(SyncTrigger.Manual);
         Assert.True(
             revive.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
             $"revive: {revive.Outcome} {revive.Detail}");
         Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
         Assert.Contains(await a.Diary.ListAsync(), e => e.Id == entry.Id);
+        await b.Engine.SyncAsync(SyncTrigger.Manual);
+        Assert.Contains(await b.Diary.ListAsync(),
+            e => e.Content == "<p>back</p>");
     }
 
     [Fact]
@@ -483,9 +495,13 @@ public sealed class SyncAutoRetirementTests
 
         var first = await b.Engine.RunAutoRetirementHousekeepingAsync();
         Assert.True(first.Acted, $"reason={first.Reason} {first.Detail}");
+        Assert.Equal(RetirementState.Adopted, first.State);
+        // The second executor only re-verifies the adoption:
+        // no rewrite, no daily slot spent, shard retained.
         var second = await c.Engine.RunAutoRetirementHousekeepingAsync();
-        Assert.True(second.Acted, $"reason={second.Reason} {second.Detail}");
-        Assert.False(server.Exists(SyncLayout.ShardPath("aaaaaaaa")));
+        Assert.False(second.Acted, $"reason={second.Reason} {second.Detail}");
+        Assert.Equal(RetirementState.Adopted, second.State);
+        Assert.True(server.Exists(SyncLayout.ShardPath("aaaaaaaa")));
 
         await c.Engine.SyncAsync(SyncTrigger.Manual);
         Assert.Contains(await c.Diary.ListAsync(), e => e.Id == entry.Id);
@@ -581,7 +597,7 @@ public sealed class SyncAutoRetirementTests
     }
 
     [Fact]
-    public async Task Mirrors_AccountingOrphan_AutoDeleted_OwnKept()
+    public async Task Mirrors_AccountingOrphan_AdoptedPhysicalDeletionDeferred_OwnKept()
     {
         var server = new FakeWebDavServer();
         var ownId = new string('a', 32);
@@ -599,7 +615,8 @@ public sealed class SyncAutoRetirementTests
         Assert.False(first.Acted);
         Assert.True(server.Exists(AccountingSyncLayout.MirrorPath(orphanId)));
 
-        // Age the observation past 30 days: now it deletes.
+        // Age the observation past 30 days: now it adopts
+        // (logical retirement; physical deletion deferred).
         var aged = first.AccountingObservations
             .Select(o => o with { FirstSeenUtc = Now.AddDays(-31) })
             .ToList();
@@ -609,13 +626,16 @@ public sealed class SyncAutoRetirementTests
             vaultMergedAndPublished: false);
         Assert.True(second.Acted, second.Detail);
         Assert.Equal(SyncDeviceLine.Accounting, second.Line);
-        Assert.Equal(orphanId, second.DeletedDeviceId);
-        Assert.False(server.Exists(AccountingSyncLayout.MirrorPath(orphanId)));
+        Assert.Equal(orphanId, second.AdoptedDeviceId);
+        Assert.Equal(RetirementState.Adopted, second.State);
+        Assert.True(second.PhysicalDeletionDeferred);
+        // Not physically deleted: the mirror stays readable.
+        Assert.True(server.Exists(AccountingSyncLayout.MirrorPath(orphanId)));
         Assert.True(server.Exists(AccountingSyncLayout.MirrorPath(ownId)));
     }
 
     [Fact]
-    public async Task Mirrors_NotMergedAndPublished_NeverDeletes()
+    public async Task Mirrors_NotMergedAndPublished_NeverAdopts()
     {
         var server = new FakeWebDavServer();
         var ownId = new string('a', 32);
@@ -641,7 +661,7 @@ public sealed class SyncAutoRetirementTests
     }
 
     [Fact]
-    public async Task Mirrors_VaultOrphan_AutoDeleted_OwnKept()
+    public async Task Mirrors_VaultOrphan_AdoptedPhysicalDeletionDeferred_OwnKept()
     {
         var server = new FakeWebDavServer();
         server.SeedCollection(VaultSyncLayout.ShardsDirectory);
@@ -682,8 +702,214 @@ public sealed class SyncAutoRetirementTests
             electionOverride: true);
         Assert.True(second.Acted, second.Detail);
         Assert.Equal(SyncDeviceLine.Vault, second.Line);
-        Assert.False(server.Exists(VaultSyncLayout.ShardPath("orphanvault")));
+        Assert.Equal("orphanvault", second.AdoptedDeviceId);
+        Assert.Equal(RetirementState.Adopted, second.State);
+        Assert.True(second.PhysicalDeletionDeferred);
+        Assert.True(server.Exists(VaultSyncLayout.ShardPath("orphanvault")));
         Assert.True(server.Exists(VaultSyncLayout.ShardPath("ownvault")));
+    }
+
+
+    /// <summary>
+    /// Delegating client that injects a legitimate old-device
+    /// write immediately AFTER the final hash/signature recheck
+    /// read returns (the exact race an unconditional DELETE
+    /// used to lose): for diary, the first GET of the target
+    /// shard after the adoption PUT of the own shard is the
+    /// equivalence reread; for mirrors, the second GET of the
+    /// candidate file is the signature recheck. The recheck
+    /// still sees the old bytes; the server then holds the new
+    /// write before retirement proceeds.
+    /// </summary>
+    private sealed class InjectAfterFinalRecheckClient(
+        IWebDavClient inner) : IWebDavClient
+    {
+        public bool Armed { get; set; }
+        public string? TargetPath { get; set; }
+        public string? TriggerPutPath { get; set; }
+        public int InjectAfterTargetGets { get; set; } = 1;
+        public Func<Task>? Inject { get; set; }
+        public List<string> DeletePaths { get; } = [];
+
+        private bool _triggerSeen;
+        private int _targetGets;
+        private bool _injected;
+
+        public string ServerBindingFingerprint =>
+            inner.ServerBindingFingerprint;
+
+        public async Task<WebDavGetResult> GetAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            var result = await inner.GetAsync(path, cancellationToken);
+            if (Armed && !_injected
+                && string.Equals(path, TargetPath, StringComparison.Ordinal)
+                && (TriggerPutPath is null || _triggerSeen)
+                && ++_targetGets >= InjectAfterTargetGets)
+            {
+                _injected = true;
+                await Inject!();
+            }
+
+            return result;
+        }
+
+        public async Task<WebDavPutResult> PutAsync(
+            string path, ReadOnlyMemory<byte> content,
+            WebDavWriteCondition condition, string? contentType = null,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await inner.PutAsync(
+                path, content, condition, contentType, cancellationToken);
+            if (string.Equals(path, TriggerPutPath, StringComparison.Ordinal))
+            {
+                _triggerSeen = true;
+            }
+
+            return result;
+        }
+
+        public Task DeleteAsync(
+            string path, CancellationToken cancellationToken = default)
+        {
+            DeletePaths.Add(path);
+            return inner.DeleteAsync(path, cancellationToken);
+        }
+
+        public Task CreateCollectionAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.CreateCollectionAsync(path, cancellationToken);
+
+        public Task<IReadOnlyList<WebDavResourceEntry>> ListAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.ListAsync(path, cancellationToken);
+
+        public Task<WebDavHeadResult> HeadAsync(
+            string path, CancellationToken cancellationToken = default) =>
+            inner.HeadAsync(path, cancellationToken);
+    }
+
+    [Fact]
+    public async Task Housekeeping_WriteAfterFinalRecheck_DiaryShardSurvivesAndMerges()
+    {
+        var server = NutstoreLikeServer();
+        var wrapper = new InjectAfterFinalRecheckClient(server);
+        var (a, b, _) = await CreateAgedPairAsync(server, bClient: wrapper);
+        using var _a = a;
+        using var _b = b;
+        var aId = await a.DeviceIdAsync();
+        var bId = await b.DeviceIdAsync();
+
+        await SeedObservationAsync(
+            b, aId, ShardHash(server, aId),
+            DateTimeOffset.UtcNow.AddDays(9));
+        await b.Engine.SyncAsync(SyncTrigger.Manual);
+
+        // A uploads a legitimate new entry after B's final
+        // equivalence reread of A's shard has already returned
+        // the old bytes. An unconditional DELETE here used to
+        // remove exactly that write.
+        DiaryEntry? raced = null;
+        wrapper.TargetPath = SyncLayout.ShardPath(aId);
+        wrapper.TriggerPutPath = SyncLayout.ShardPath(bId);
+        wrapper.Inject = async () =>
+        {
+            raced = await a.WriteEntryAsync("竞态篇", "<p>复核后写入</p>");
+            await a.Engine.SyncAsync(SyncTrigger.Manual);
+        };
+        wrapper.Armed = true;
+        var result = await b.Engine.RunAutoRetirementHousekeepingAsync();
+        wrapper.Armed = false;
+
+        Assert.True(result.Acted, $"reason={result.Reason} {result.Detail}");
+        Assert.Equal(RetirementState.Adopted, result.State);
+        Assert.True(result.PhysicalDeletionDeferred);
+        Assert.NotNull(raced);
+        Assert.DoesNotContain(wrapper.DeletePaths, path =>
+            path == SyncLayout.ShardPath(aId)
+            || path.StartsWith(
+                SyncLayout.BootstrapDeviceDirectory(aId),
+                StringComparison.Ordinal));
+        // The new write is still on the server...
+        Assert.True(server.Exists(SyncLayout.ShardPath(aId)));
+        var aShard = SyncManifestCodec.Deserialize(
+            server.ReadRaw(SyncLayout.ShardPath(aId))!);
+        Assert.Contains(aShard.Descriptors, d =>
+            d.ObjectId == raced!.Id.ToString("D").ToLowerInvariant());
+        // ...and B merges it on the next round.
+        await b.Engine.SyncAsync(SyncTrigger.Manual);
+        Assert.Contains(await b.Diary.ListAsync(),
+            e => e.Content == "<p>复核后写入</p>");
+    }
+
+    private static AccountingPayloadDto Tx(long minor) => new()
+    {
+        LedgerId = AccountingService.DefaultLedgerId,
+        TxType = AccountingTxType.Expense,
+        AmountMinor = minor,
+        OccurredOn = "2026-12-22",
+        CategoryId = AccountingService.SeedCategoryId("food"),
+        AccountId = AccountingService.DefaultAccountId,
+    };
+
+    [Fact]
+    public async Task Mirrors_WriteAfterFinalRecheck_AccountingMirrorSurvivesAndMerges()
+    {
+        var session = new DiaryEncryptionSession(new MemoryMetaStore());
+        await session.SetupAsync(Password, FastParameters());
+        var a = new AccountingService(new MemoryAccountingStore(), session);
+        var b = new AccountingService(new MemoryAccountingStore(), session);
+        await a.LoadAsync();
+        await b.LoadAsync();
+        var server = new FakeWebDavServer();
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        var engineA = new AccountingSyncEngine(server, a);
+        var engineB = new AccountingSyncEngine(server, b);
+        await engineA.SyncAsync();
+        await engineB.SyncAsync();
+        var aId = await a.DeviceIdAsync();
+        var bId = await b.DeviceIdAsync();
+        var now = DateTimeOffset.UtcNow.AddDays(40);
+
+        var first = await SyncDeviceInventory.AutoCleanOrphanMirrorsAsync(
+            server, bId, null, [], [], now, 0, 500, null,
+            accountingMergedAndPublished: true,
+            vaultMergedAndPublished: false);
+        Assert.False(first.Acted);
+        var aged = first.AccountingObservations
+            .Select(o => o with { FirstSeenUtc = now.AddDays(-31) })
+            .ToList();
+
+        // A uploads a legitimate new transaction after the
+        // final signature recheck of its mirror has returned
+        // the old bytes.
+        var wrapper = new InjectAfterFinalRecheckClient(server)
+        {
+            TargetPath = AccountingSyncLayout.MirrorPath(aId),
+            InjectAfterTargetGets = 2,
+            Inject = async () =>
+            {
+                await a.SaveAsync(
+                    AccountingRecordKind.Transaction, null, Tx(777));
+                await engineA.SyncAsync();
+            },
+            Armed = true,
+        };
+        var second = await SyncDeviceInventory.AutoCleanOrphanMirrorsAsync(
+            wrapper, bId, null, aged, [], now, 0, 500, null,
+            accountingMergedAndPublished: true,
+            vaultMergedAndPublished: false);
+
+        Assert.True(second.Acted, second.Detail);
+        Assert.Equal(RetirementState.Adopted, second.State);
+        Assert.True(second.PhysicalDeletionDeferred);
+        Assert.Empty(wrapper.DeletePaths);
+        Assert.True(server.Exists(AccountingSyncLayout.MirrorPath(aId)));
+        // B merges the raced write on its next round.
+        await engineB.SyncAsync();
+        var snapshot = await b.LoadAsync();
+        Assert.Contains(snapshot.Transactions,
+            tx => tx.Payload.AmountMinor == 777);
     }
 
     // ---- accounting mirror lastSeen stamp ----

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Shiguang.Core;
 using Shiguang.Core.Accounting;
@@ -101,55 +103,129 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
     private static AccountingSyncEngine Engine(FakeWebDavServer server, AccountingService service) =>
         new(server, service);
 
-    internal static async Task SeedLegacyAsync(FakeWebDavServer server, AccountingService service)
+    private static async Task<(AccountingService A, MemoryAccountingStore StoreA,
+        AccountingService B, MemoryAccountingStore StoreB,
+        AccountingService C, MemoryAccountingStore StoreC)> ThreeDevicesAsync()
     {
-        var id = await service.DeviceIdAsync();
-        server.SeedCollection(AccountingSyncLayout.DevicesDirectory);
-        server.SeedCollection(AccountingSyncLayout.DeviceDirectory(id));
-        server.SeedFile(AccountingSyncLayout.ManifestPath, JsonSerializer.SerializeToUtf8Bytes(
-            new AccountingManifestDto { DeviceId = id, Fingerprint = service.Fingerprint() },
-            AccountingJsonContext.Default.AccountingManifestDto));
-        foreach (var group in (await service.Store.LoadAllAsync()).GroupBy(e => AccountingSyncLayout.BucketOf(e.Id)))
-        {
-            var bucket = new AccountingBucketDto
-            {
-                DeviceId = id, Bucket = group.Key, Generation = group.Max(e => e.LogicalClock),
-                Records = group.OrderBy(e => e.Id).ToList(),
-            };
-            server.SeedFile(AccountingSyncLayout.BucketPath(id, group.Key),
-                JsonSerializer.SerializeToUtf8Bytes(bucket, AccountingJsonContext.Default.AccountingBucketDto));
-        }
+        var (sessionA, meta) = await NewSessionAsync();
+        var storeA = new MemoryAccountingStore();
+        var storeB = new MemoryAccountingStore();
+        var storeC = new MemoryAccountingStore();
+        return (new AccountingService(storeA, sessionA), storeA,
+            new AccountingService(storeB, await JoinSessionAsync(meta)), storeB,
+            new AccountingService(storeC, await JoinSessionAsync(meta)), storeC);
+    }
+
+    // Pre-V2 residue as literal paths/bytes: production code has
+    // no V1 symbols left, and a round must neither read nor
+    // reclaim these files.
+    private const string V1ManifestPath = "shiguang-sync/accounting/v1/manifest.json";
+    private const string V1BucketPath =
+        "shiguang-sync/accounting/v1/devices/0123456789abcdef0123456789abcdef/bucket-00.json";
+
+    private static void SeedV1Residue(FakeWebDavServer server)
+    {
+        server.SeedCollection("shiguang-sync/accounting/v1");
+        server.SeedCollection("shiguang-sync/accounting/v1/devices");
+        server.SeedCollection(
+            "shiguang-sync/accounting/v1/devices/0123456789abcdef0123456789abcdef");
+        server.SeedFile(V1ManifestPath, Encoding.UTF8.GetBytes(
+            "{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":1,"
+            + "\"deviceId\":\"0123456789abcdef0123456789abcdef\"}"));
+        server.SeedFile(V1BucketPath, Encoding.UTF8.GetBytes(
+            "{\"format\":\"shiguang-accounting-bucket/v1\",\"records\":[]}"));
+    }
+
+    private static void AssertNoV1Access(
+        FakeWebDavServer server, int logFrom, byte[]? manifestBefore, byte[]? bucketBefore)
+    {
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r.Contains("/accounting/v1/"));
+        Assert.Equal(manifestBefore, server.ReadRaw(V1ManifestPath));
+        Assert.Equal(bucketBefore, server.ReadRaw(V1BucketPath));
+    }
+
+    // Same-length corruption: flip one hex char of contentHash.
+    // Listing signature (no/weak ETag + length) is unchanged, so
+    // only an actual re-read can tell bad from repaired.
+    private static byte[] FlipContentHash(byte[] mirrorBytes)
+    {
+        var text = Encoding.UTF8.GetString(mirrorBytes);
+        var at = text.IndexOf("\"contentHash\":\"", StringComparison.Ordinal);
+        Assert.True(at >= 0);
+        var chars = text.ToCharArray();
+        var i = at + "\"contentHash\":\"".Length;
+        chars[i] = chars[i] == '0' ? '1' : '0';
+        var flipped = Encoding.UTF8.GetBytes(new string(chars));
+        Assert.Equal(mirrorBytes.Length, flipped.Length);
+        return flipped;
     }
 
     [Fact]
-    public async Task Migration_IncludesOwnAndMirroredBuckets_IndependentLocalConfirmation()
+    public async Task LegacySourceManifest_EmptyDeviceJoinsV2_NoV1Access()
     {
+        // The migration-era library: schema-3 manifest carrying
+        // legacySource=true, complete per-device mirrors, and
+        // pre-V2 residue still on the server. An empty device
+        // joins straight from V2 — entries, tombstone and the
+        // deterministic conflict copy — without anyone editing
+        // the manifest and without touching the residue.
         var server = new FakeWebDavServer();
-        var (a, sa, b, sb) = await TwoDevicesAsync();
+        var (a, storeA, b, _, c, storeC) = await ThreeDevicesAsync();
         await a.LoadAsync();
-        await b.LoadAsync();
-        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        var keep = await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        var doomed = await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(200));
+        var contested = await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(300));
         await Engine(server, a).SyncAsync();
-        await server.DeleteAsync(AccountingSyncLayout.V2ManifestPath);
-        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(200));
-        await SeedLegacyAsync(server, a);
-        await b.SaveAsync(AccountingRecordKind.Transaction, null, Tx(300));
-        await SeedLegacyAsync(server, b);
-        var old = server.ReadRaw(AccountingSyncLayout.ManifestPath);
-        sb.Rows.Clear();
-        var migrated = await Engine(server, b).SyncAsync();
-        Assert.True(migrated.DownloadedBuckets > 0);
-        Assert.Equal(1, migrated.DownloadedMirrors);
-        Assert.Equal(3, (await b.LoadAsync()).Transactions.Count);
-        Assert.Equal(old, server.ReadRaw(AccountingSyncLayout.ManifestPath));
-        Assert.True((await Engine(server, a).SyncAsync()).DownloadedBuckets > 0);
-        Assert.Equal(3, (await a.LoadAsync()).Transactions.Count);
-        sa.Kv.Remove(AccountingKvKeys.SyncV2Confirmed);
-        Assert.Equal(0, (await Engine(server, a).SyncAsync()).NewConflicts);
-        Assert.Equal(3, (await a.LoadAsync()).Transactions.Count);
-        var start = server.RequestLog.Count;
-        Assert.Equal(0, (await Engine(server, a).SyncAsync()).UploadedMirrors);
-        Assert.DoesNotContain(server.RequestLog.Skip(start), r => r.Contains("/v1/"));
+        await b.LoadAsync();
+        await Engine(server, b).SyncAsync();
+        await a.SaveAsync(AccountingRecordKind.Transaction, contested.Id, Tx(301));
+        await b.SaveAsync(AccountingRecordKind.Transaction, contested.Id, Tx(302));
+        await Engine(server, a).SyncAsync();
+        var conflictRound = await Engine(server, b).SyncAsync();
+        Assert.Equal(1, conflictRound.UnresolvedConflicts);
+        await a.DeleteAsync(doomed.Id); // tombstone
+        await Engine(server, a).SyncAsync();
+
+        // Rewrite the manifest as the migration-era build left
+        // it, and seed the pre-V2 residue beside the V2 tree.
+        var deviceA = storeA.Kv[AccountingKvKeys.DeviceId];
+        var legacyManifest = Encoding.UTF8.GetBytes(
+            "{\"legacySource\":true,\"format\":\"shiguang-accounting-sync/v2\","
+            + "\"schemaVersion\":3,\"fingerprint\":\"" + a.Fingerprint() + "\","
+            + "\"updatedAt\":\"2026-12-22T00:00:00+00:00\",\"deviceId\":\""
+            + deviceA + "\"}");
+        server.Corrupt(AccountingSyncLayout.V2ManifestPath, legacyManifest);
+        SeedV1Residue(server);
+        var v1Manifest = server.ReadRaw(V1ManifestPath);
+        var v1Bucket = server.ReadRaw(V1BucketPath);
+
+        await c.LoadAsync();
+        var logFrom = server.RequestLog.Count;
+        var joined = await Engine(server, c).SyncAsync();
+        Assert.Equal(0, joined.SkippedRemoteRecords);
+        Assert.True(joined.DownloadedMirrors >= 2);
+        Assert.Equal(1, joined.UploadedMirrors);
+        var snapshot = await c.LoadAsync();
+        Assert.Equal(2, snapshot.Transactions.Count);
+        Assert.Contains(snapshot.Transactions, t => t.Id == keep.Id
+            && t.Payload.AmountMinor == 100);
+        Assert.DoesNotContain(snapshot.Transactions, t => t.Id == doomed.Id);
+        Assert.True(storeC.Rows[doomed.Id].Deleted, "tombstone must join");
+        var conflict = Assert.Single(snapshot.UnresolvedConflicts);
+        Assert.Equal(contested.Id, conflict.Payload.ConflictEntryId);
+        // Manifest untouched (legacySource still true), residue
+        // untouched, and not one request touched the V1 tree.
+        Assert.Equal(legacyManifest, server.ReadRaw(AccountingSyncLayout.V2ManifestPath));
+        AssertNoV1Access(server, logFrom, v1Manifest, v1Bucket);
+
+        // Ordinary + idle rounds likewise never probe V1.
+        logFrom = server.RequestLog.Count;
+        await Engine(server, a).SyncAsync();
+        await Engine(server, c).SyncAsync();
+        var idle = await Engine(server, c).SyncAsync();
+        Assert.Equal(0, idle.UploadedMirrors);
+        AssertNoV1Access(server, logFrom, v1Manifest, v1Bucket);
     }
 
     [Theory]
@@ -184,14 +260,14 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task InterruptedReadback_NoConfirmation_ReimportsAllBuckets()
+    public async Task InterruptedReadback_NoConfirmation_RepublishesAfterTornPut()
     {
         var server = new FakeWebDavServer { WeakETags = true };
         var (a, _, b, sb) = await TwoDevicesAsync();
         await a.LoadAsync();
         await b.LoadAsync();
         await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(7));
-        await SeedLegacyAsync(server, a);
+        await Engine(server, a).SyncAsync();
         var own = AccountingSyncLayout.MirrorPath(await b.DeviceIdAsync());
         var meter = new MeasuredDavClient(server)
         {
@@ -204,10 +280,15 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
         Assert.False(sb.Kv.ContainsKey(AccountingKvKeys.SyncV2PublishHash));
         server.Corrupt(own, server.ReadRaw(own)![..100]); // torn PUT before retry
         await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(8));
-        await SeedLegacyAsync(server, a);
-        Assert.True((await Engine(server, b).SyncAsync()).DownloadedBuckets > 0);
+        await Engine(server, a).SyncAsync();
+        // Pending flag standing: own truncated mirror is ignored
+        // and republished from the merged local ledger; the peer
+        // mirror is re-read whole.
+        var retry = await Engine(server, b).SyncAsync();
+        Assert.Equal(0, retry.SkippedRemoteRecords);
         Assert.Equal(2, (await b.LoadAsync()).Transactions.Count);
-        Assert.Equal(0, (await Engine(server, b).SyncAsync()).DownloadedBuckets);
+        // Weak ETags: peer mirror re-reads, but nothing re-uploads.
+        Assert.Equal(0, (await Engine(server, b).SyncAsync()).UploadedMirrors);
     }
 
     [Fact]
@@ -241,19 +322,16 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
 
         var published = await Engine(server, a).SyncAsync();
         Assert.Equal(1, published.UploadedMirrors);
-        Assert.Equal(0, published.UploadedBuckets);
-        Assert.False(server.Exists(AccountingSyncLayout.ManifestPath));
+        Assert.False(server.Exists(V1ManifestPath));
         Assert.True(server.Exists(AccountingSyncLayout.V2ManifestPath));
 
         await b.LoadAsync();
         var logBefore = server.RequestLog.Count;
         var joined = await Engine(server, b).SyncAsync();
         Assert.Equal(1, joined.DownloadedMirrors);
-        Assert.Equal(0, joined.DownloadedBuckets);
         Assert.Single((await b.LoadAsync()).Transactions);
-        var round = server.RequestLog.Skip(logBefore).ToList();
-        Assert.DoesNotContain(round, r => r.Contains("/accounting/v1/")
-            && !r.EndsWith("v1/manifest.json"));
+        Assert.DoesNotContain(server.RequestLog.Skip(logBefore),
+            r => r.Contains("/accounting/v1/"));
 
         // No-change round: manifest GET + mirror listing + own
         // mirror existence from the listing; peer mirror acked by
@@ -285,50 +363,55 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task V2Only_OldOnlyPeerBucketsStillRead()
+    public async Task V1ResidueOnly_NotRead_FreshV2FromLocalLedger()
     {
+        // A library that only ever had the pre-V2 tree is out of
+        // migration scope: the residue is not probed or read, a
+        // fresh V2 tree is initialized from the local ledger,
+        // and the residue is left exactly as found.
         var server = new FakeWebDavServer();
-        var (a, storeA, b, _) = await TwoDevicesAsync();
+        SeedV1Residue(server);
+        var v1Manifest = server.ReadRaw(V1ManifestPath);
+        var v1Bucket = server.ReadRaw(V1BucketPath);
+        var (a, _, b, _) = await TwoDevicesAsync();
         await a.LoadAsync();
         await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(321));
-        await SeedLegacyAsync(server, a);
+        var logFrom = server.RequestLog.Count;
+        var published = await Engine(server, a).SyncAsync();
+        Assert.Equal(1, published.UploadedMirrors);
+        Assert.True(server.Exists(AccountingSyncLayout.V2ManifestPath));
         await b.LoadAsync();
         var joined = await Engine(server, b).SyncAsync();
-        Assert.True(joined.DownloadedBuckets > 0);
+        Assert.Equal(1, joined.DownloadedMirrors);
         Assert.Single((await b.LoadAsync()).Transactions);
-        Assert.Equal(0, joined.UploadedBuckets);
-        Assert.Equal(1, joined.UploadedMirrors);
+        AssertNoV1Access(server, logFrom, v1Manifest, v1Bucket);
     }
 
     [Fact]
-    public async Task ConcurrentEdit_ConflictCopyAfterMigrationAndFresh()
+    public async Task ConcurrentEdit_ConflictCopyConverges()
     {
-        foreach (var migrate in new[] { false, true })
-        {
-            var server = new FakeWebDavServer();
-            var (a, _, b, _) = await TwoDevicesAsync();
-            await a.LoadAsync();
-            var tx = await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
-            if (migrate) await SeedLegacyAsync(server, a);
-            await Engine(server, a).SyncAsync();
-            await b.LoadAsync();
-            await Engine(server, b).SyncAsync();
+        var server = new FakeWebDavServer();
+        var (a, _, b, _) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        var tx = await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        await b.LoadAsync();
+        await Engine(server, b).SyncAsync();
 
-            // Offline concurrent edits of the same record.
-            await a.SaveAsync(AccountingRecordKind.Transaction, tx.Id, Tx(200));
-            await b.SaveAsync(AccountingRecordKind.Transaction, tx.Id, Tx(300));
-            await Engine(server, a).SyncAsync();
-            var merged = await Engine(server, b).SyncAsync();
-            Assert.Equal(1, merged.UnresolvedConflicts);
-            await Engine(server, a).SyncAsync();
-            var snapshotA = await a.LoadAsync();
-            var snapshotB = await b.LoadAsync();
-            Assert.Single(snapshotA.Transactions);
-            Assert.Equal(
-                snapshotA.Transactions[0].Payload.AmountMinor,
-                snapshotB.Transactions[0].Payload.AmountMinor);
-            Assert.Single(snapshotA.UnresolvedConflicts);
-        }
+        // Offline concurrent edits of the same record.
+        await a.SaveAsync(AccountingRecordKind.Transaction, tx.Id, Tx(200));
+        await b.SaveAsync(AccountingRecordKind.Transaction, tx.Id, Tx(300));
+        await Engine(server, a).SyncAsync();
+        var merged = await Engine(server, b).SyncAsync();
+        Assert.Equal(1, merged.UnresolvedConflicts);
+        await Engine(server, a).SyncAsync();
+        var snapshotA = await a.LoadAsync();
+        var snapshotB = await b.LoadAsync();
+        Assert.Single(snapshotA.Transactions);
+        Assert.Equal(
+            snapshotA.Transactions[0].Payload.AmountMinor,
+            snapshotB.Transactions[0].Payload.AmountMinor);
+        Assert.Single(snapshotA.UnresolvedConflicts);
     }
 
     [Fact]
@@ -422,14 +505,13 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task MigrationMirrorPutFails_RetryRecoversWithoutDuplicates()
+    public async Task MirrorPutFails_RetryRecoversWithoutDuplicates()
     {
         var server = new FakeWebDavServer();
         var (a, _, b, _) = await TwoDevicesAsync();
         await a.LoadAsync();
         await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(444));
 
-        await SeedLegacyAsync(server, a);
         var meter = new MeasuredDavClient(server);
         var failMirror = true;
         meter.Before = (method, path, _) =>
@@ -446,10 +528,11 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
         await Assert.ThrowsAsync<Shiguang.Core.Sync.WebDavSyncException>(() =>
             new AccountingSyncEngine(meter, a).SyncAsync());
 
-        Assert.False(server.Exists(AccountingSyncLayout.V2ManifestPath));
+        // Manifest lands before the mirror PUT, so the retry
+        // runs against a known scope with the pending flag up.
+        Assert.True(server.Exists(AccountingSyncLayout.V2ManifestPath));
         failMirror = false;
         var retry = await new AccountingSyncEngine(meter, a).SyncAsync();
-        Assert.Equal(0, retry.UploadedBuckets);
         Assert.Equal(1, retry.UploadedMirrors);
         await b.LoadAsync();
         var joined = await Engine(server, b).SyncAsync();
@@ -458,87 +541,345 @@ public sealed class AccountingV2SyncTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Inventory_DedupesMirrorAndBuckets_DeleteRemovesBoth()
+    public async Task PureV2_RequestCounts_JoinAndIdle()
     {
-        var server = new FakeWebDavServer();
-        var (a, storeA, b, storeB) = await TwoDevicesAsync();
-        await a.LoadAsync();
-        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(555));
-        await SeedLegacyAsync(server, a);
-        await Engine(server, a).SyncAsync();
-        await b.LoadAsync();
-        await Engine(server, b).SyncAsync();
-        var deviceA = storeA.Kv[AccountingKvKeys.DeviceId];
-        var deviceB = storeB.Kv[AccountingKvKeys.DeviceId];
-
-        var inventory = await SyncDeviceInventory.ListAsync(
-            server, null, deviceB, null);
-        var accounting = inventory
-            .Where(d => d.Line == SyncDeviceLine.Accounting).ToList();
-        Assert.Equal(2, accounting.Count);
-        var orphan = Assert.Single(accounting, d => d.DeviceId == deviceA);
-        Assert.True(orphan.CanDelete);
-        Assert.True(orphan.FileCount > 1);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SyncDeviceInventory.DeleteAsync(
-                server, SyncDeviceLine.Accounting, deviceB, deviceB));
-        await SyncDeviceInventory.DeleteAsync(
-            server, SyncDeviceLine.Accounting, deviceA, deviceB);
-        Assert.False(server.Exists(AccountingSyncLayout.MirrorPath(deviceA)));
-        Assert.False(server.Exists(AccountingSyncLayout.DeviceDirectory(deviceA)));
-    }
-
-    [Fact]
-    public async Task FullBuckets_RequestCounts_MigrationAndPureV2()
-    {
-        // Fixed synthetic sample: enough transactions to occupy
-        // (nearly) all 32 buckets.
         var (sessionA, meta) = await NewSessionAsync();
         var a = new AccountingService(new MemoryAccountingStore(), sessionA);
         await a.LoadAsync();
-        var missing = Enumerable.Range(0, 32).ToHashSet();
         for (var i = 0; i < 220; i++)
         {
-            Guid id;
-            do { id = Guid.NewGuid(); } while (missing.Count > 0 && !missing.Remove(AccountingSyncLayout.BucketOf(id)));
-            await a.SaveAsync(AccountingRecordKind.Transaction, id, Tx(100 + i));
+            await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100 + i));
         }
 
-        async Task<(int Gets, int Puts, int Total)> JoinCountsAsync(bool legacy)
+        var server = new FakeWebDavServer { OmitAllETags = true };
+        SeedV1Residue(server);
+        var v1Manifest = server.ReadRaw(V1ManifestPath);
+        var v1Bucket = server.ReadRaw(V1BucketPath);
+        await Engine(server, a).SyncAsync();
+        var b = new AccountingService(new MemoryAccountingStore(), await JoinSessionAsync(meta));
+        await b.LoadAsync();
+        var meter = new MeasuredDavClient(server);
+        var engine = new AccountingSyncEngine(meter, b);
+        var before = server.RequestLog.Count;
+        meter.Start();
+        var joined = await engine.SyncAsync();
+        meter.Report("pure", output);
+        var round = server.RequestLog.Skip(before).ToList();
+        Assert.Equal(220, (await b.LoadAsync()).Transactions.Count);
+        Assert.Equal(1, joined.UploadedMirrors);
+        Assert.True(round.Count(r => r.StartsWith("GET")) <= 3,
+            string.Join(", ", round));
+        Assert.Equal(1, round.Count(r => r.StartsWith("PUT")));
+        AssertNoV1Access(server, before, v1Manifest, v1Bucket);
+
+        meter.Start();
+        var idle = await engine.SyncAsync();
+        meter.Report("idle", output);
+        Assert.Equal(0, idle.UploadedMirrors);
+    }
+
+    [Fact]
+    public async Task Backoff_ConfirmedDevice_DeferredRoundsNeverExtend_ExpiryRereads()
+    {
+        // Spec 3b: a bad peer mirror sets a 30-minute retry
+        // appointment; the 20-minute trigger cadence must not
+        // keep pushing it out while the mirror goes unread.
+        // No ETags at all and a same-length repair: the listing
+        // signature cannot tell bad from fixed, so only the
+        // expiry re-read can recover.
+        var server = new FakeWebDavServer { OmitAllETags = true };
+        var (a, storeA, b, storeB) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        await b.LoadAsync();
+        await Engine(server, b).SyncAsync(); // B confirmed
+
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(200));
+        await Engine(server, a).SyncAsync();
+        var mirrorPath = AccountingSyncLayout.MirrorPath(
+            storeA.Kv[AccountingKvKeys.DeviceId]);
+        var good = server.ReadRaw(mirrorPath)!;
+        server.Corrupt(mirrorPath, FlipContentHash(good));
+
+        var t0 = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+        var now = t0;
+        var engineB = new AccountingSyncEngine(server, b, () => now);
+
+        var first = await engineB.SyncAsync();
+        Assert.True(first.SkippedRemoteRecords > 0);
+        Assert.Equal(t0.AddMinutes(30), first.ScanBackoffUntil);
+        Assert.Single((await b.LoadAsync()).Transactions);
+
+        // +20m trigger: deferred by signature, mirror NOT
+        // re-read, expiry unchanged (this used to extend to
+        // +50m, then +70m, ... forever).
+        now = t0.AddMinutes(20);
+        var logFrom = server.RequestLog.Count;
+        var deferred = await engineB.SyncAsync();
+        Assert.True(deferred.SkippedRemoteRecords > 0);
+        Assert.Equal(t0.AddMinutes(30), deferred.ScanBackoffUntil);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+        Assert.Single((await b.LoadAsync()).Transactions);
+
+        // Same-length repair before expiry is indistinguishable
+        // by listing: still deferred, expiry still original.
+        server.Corrupt(mirrorPath, good);
+        now = t0.AddMinutes(25);
+        logFrom = server.RequestLog.Count;
+        var stillDeferred = await engineB.SyncAsync();
+        Assert.Equal(t0.AddMinutes(30), stillDeferred.ScanBackoffUntil);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+        Assert.Single((await b.LoadAsync()).Transactions);
+
+        // Past expiry the mirror is re-read despite the
+        // unchanged signature, and the repair merges.
+        now = t0.AddMinutes(31);
+        logFrom = server.RequestLog.Count;
+        var recovered = await engineB.SyncAsync();
+        Assert.Equal(0, recovered.SkippedRemoteRecords);
+        Assert.Null(recovered.ScanBackoffUntil);
+        Assert.Contains(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+        Assert.Equal(2, (await b.LoadAsync()).Transactions.Count);
+        Assert.Equal("", storeB.Kv[AccountingKvKeys.SyncV2ScanBackoffUntil]);
+    }
+
+    [Fact]
+    public async Task Backoff_ExpiryRereadStillBad_SetsNewAppointment_ThenDefers()
+    {
+        var server = new FakeWebDavServer { OmitAllETags = true };
+        var (a, storeA, b, _) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        await b.LoadAsync();
+        await Engine(server, b).SyncAsync();
+
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(200));
+        await Engine(server, a).SyncAsync();
+        var mirrorPath = AccountingSyncLayout.MirrorPath(
+            storeA.Kv[AccountingKvKeys.DeviceId]);
+        var good = server.ReadRaw(mirrorPath)!;
+        server.Corrupt(mirrorPath, FlipContentHash(good));
+
+        var t0 = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+        var now = t0;
+        var engineB = new AccountingSyncEngine(server, b, () => now);
+        Assert.Equal(t0.AddMinutes(30),
+            (await engineB.SyncAsync()).ScanBackoffUntil);
+
+        now = t0.AddMinutes(20);
+        Assert.Equal(t0.AddMinutes(30),
+            (await engineB.SyncAsync()).ScanBackoffUntil);
+
+        // Scheduled retry actually re-reads and still fails:
+        // only now does a new appointment get set.
+        now = t0.AddMinutes(31);
+        var logFrom = server.RequestLog.Count;
+        var retry = await engineB.SyncAsync();
+        Assert.True(retry.SkippedRemoteRecords > 0);
+        Assert.Equal(t0.AddMinutes(61), retry.ScanBackoffUntil);
+        Assert.Contains(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+
+        now = t0.AddMinutes(51);
+        logFrom = server.RequestLog.Count;
+        var deferred = await engineB.SyncAsync();
+        Assert.Equal(t0.AddMinutes(61), deferred.ScanBackoffUntil);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+
+        server.Corrupt(mirrorPath, good);
+        now = t0.AddMinutes(62);
+        var recovered = await engineB.SyncAsync();
+        Assert.Equal(0, recovered.SkippedRemoteRecords);
+        Assert.Equal(2, (await b.LoadAsync()).Transactions.Count);
+    }
+
+    [Fact]
+    public async Task Backoff_UnconfirmedJoin_DeferredRoundsNeverExtend()
+    {
+        var server = new FakeWebDavServer { OmitAllETags = true };
+        var (a, storeA, b, storeB) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        var mirrorPath = AccountingSyncLayout.MirrorPath(
+            storeA.Kv[AccountingKvKeys.DeviceId]);
+        var good = server.ReadRaw(mirrorPath)!;
+        server.Corrupt(mirrorPath, FlipContentHash(good));
+
+        await b.LoadAsync();
+        var t0 = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+        var now = t0;
+        var engineB = new AccountingSyncEngine(server, b, () => now);
+
+        var first = await engineB.SyncAsync();
+        Assert.True(first.SkippedRemoteRecords > 0);
+        Assert.Equal(t0.AddMinutes(30), first.ScanBackoffUntil);
+        Assert.Empty((await b.LoadAsync()).Transactions);
+        // Joining device does not publish/confirm over a bad mirror.
+        Assert.False(server.Exists(AccountingSyncLayout.MirrorPath(
+            storeB.Kv[AccountingKvKeys.DeviceId])));
+
+        now = t0.AddMinutes(20);
+        var logFrom = server.RequestLog.Count;
+        var deferred = await engineB.SyncAsync();
+        Assert.Equal(t0.AddMinutes(30), deferred.ScanBackoffUntil);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+
+        server.Corrupt(mirrorPath, good); // same-length repair
+        now = t0.AddMinutes(31);
+        var joined = await engineB.SyncAsync();
+        Assert.Equal(0, joined.SkippedRemoteRecords);
+        Assert.Single((await b.LoadAsync()).Transactions);
+        Assert.True(server.Exists(AccountingSyncLayout.MirrorPath(
+            storeB.Kv[AccountingKvKeys.DeviceId])));
+    }
+
+    [Fact]
+    public async Task Backoff_UndecryptableRecord_DefersThatMirrorOnly()
+    {
+        // Merge-level skip: mirror parses and hashes fine, one
+        // record will not decrypt. That mirror's signature is
+        // deferred; expiry re-reads it.
+        var server = new FakeWebDavServer { OmitAllETags = true };
+        var (a, storeA, b, _) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        await b.LoadAsync();
+        await Engine(server, b).SyncAsync();
+
+        var deviceA = storeA.Kv[AccountingKvKeys.DeviceId];
+        var mirrorPath = AccountingSyncLayout.MirrorPath(deviceA);
+        var good = server.ReadRaw(mirrorPath)!;
+        var badRecord = new AccountingEnvelopeDto
         {
-            var server = new FakeWebDavServer { OmitAllETags = true };
-            if (legacy) await SeedLegacyAsync(server, a);
-            else await Engine(server, a).SyncAsync();
-            var b = new AccountingService(new MemoryAccountingStore(), await JoinSessionAsync(meta));
-            await b.LoadAsync();
-            var meter = new MeasuredDavClient(server);
-            var engine = new AccountingSyncEngine(meter, b);
-            var before = server.RequestLog.Count;
-            meter.Start();
-            var joined = await engine.SyncAsync();
-            meter.Report(legacy ? "migration" : "pure", output);
-            var round = server.RequestLog.Skip(before).ToList();
-            Assert.Equal(220, (await b.LoadAsync()).Transactions.Count);
-            Assert.Equal(0, joined.UploadedBuckets);
-            if (legacy)
-            {
-                Assert.Equal(32, joined.DownloadedBuckets);
-                meter.Start();
-                var idle = await engine.SyncAsync();
-                meter.Report("post-migration", output);
-                Assert.Equal(0, idle.DownloadedBuckets);
-                Assert.Equal(0, idle.UploadedMirrors);
-            }
-            return (round.Count(r => r.StartsWith("GET")), round.Count(r => r.StartsWith("PUT")), round.Count);
-        }
+            Id = Guid.NewGuid(),
+            Kind = AccountingRecordKind.Transaction,
+            VersionId = Guid.NewGuid().ToString("N"),
+            Ancestors = [],
+            LogicalClock = 99,
+            DeviceId = deviceA,
+            Deleted = false,
+            UpdatedAt = DateTimeOffset.UtcNow,
+            Cipher = Convert.ToBase64String(new byte[64]),
+        };
+        var badMirror = new AccountingMirrorDto
+        {
+            DeviceId = deviceA,
+            Fingerprint = a.Fingerprint(),
+            Generation = 99,
+            RecordCount = 1,
+            Records = [badRecord],
+        };
+        badMirror.ContentHash = Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(
+                badMirror.Records,
+                AccountingJsonContext.Default.ListAccountingEnvelopeDto)));
+        var badBytes = JsonSerializer.SerializeToUtf8Bytes(
+            badMirror, AccountingJsonContext.Default.AccountingMirrorDto);
+        server.Corrupt(mirrorPath, badBytes);
 
-        var v1 = await JoinCountsAsync(true);
-        var pure = await JoinCountsAsync(false);
-        Assert.True(v1.Gets >= 30, $"v1 GETs {v1.Gets}");
-        Assert.True(pure.Gets <= 3, $"pure V2 GETs {pure.Gets}");
-        Assert.Equal(1, pure.Puts);
-        Assert.True(pure.Total < v1.Total / 3,
-            $"pure {pure.Total} vs v1 {v1.Total}");
+        var t0 = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+        var now = t0;
+        var engineB = new AccountingSyncEngine(server, b, () => now);
+        var first = await engineB.SyncAsync();
+        Assert.True(first.SkippedRemoteRecords > 0);
+        Assert.Equal(t0.AddMinutes(30), first.ScanBackoffUntil);
+
+        now = t0.AddMinutes(20);
+        var logFrom = server.RequestLog.Count;
+        var deferred = await engineB.SyncAsync();
+        Assert.Equal(t0.AddMinutes(30), deferred.ScanBackoffUntil);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r == "GET " + mirrorPath);
+
+        // Restore the good mirror; expiry re-read merges clean.
+        server.Corrupt(mirrorPath, good);
+        now = t0.AddMinutes(31);
+        var recovered = await engineB.SyncAsync();
+        Assert.Equal(0, recovered.SkippedRemoteRecords);
+        Assert.Single((await b.LoadAsync()).Transactions);
+    }
+
+    [Theory]
+    [InlineData(2)] // known-old dual-read era manifest
+    [InlineData(1)]
+    [InlineData(99)] // newer than this build
+    public async Task ManifestSchemaNotCurrent_ExplicitDiagnostic(int schema)
+    {
+        var server = new FakeWebDavServer();
+        var (a, _, b, _) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await Engine(server, a).SyncAsync();
+        var manifest = JsonSerializer.Deserialize(
+            server.ReadRaw(AccountingSyncLayout.V2ManifestPath)!,
+            AccountingJsonContext.Default.AccountingManifestDto)!;
+        manifest.SchemaVersion = schema;
+        server.Corrupt(AccountingSyncLayout.V2ManifestPath,
+            JsonSerializer.SerializeToUtf8Bytes(manifest,
+                AccountingJsonContext.Default.AccountingManifestDto));
+        await b.LoadAsync();
+        var logFrom = server.RequestLog.Count;
+        var ex = await Assert.ThrowsAsync<AccountingSyncSchemaException>(
+            () => Engine(server, b).SyncAsync());
+        Assert.Equal(schema, ex.RemoteSchemaVersion);
+        // Gate first: manifest GET only, no listing, no writes.
+        Assert.Equal(
+            ["GET " + AccountingSyncLayout.V2ManifestPath],
+            server.RequestLog.Skip(logFrom));
+    }
+
+    [Fact]
+    public async Task ManifestUnknownFormat_ExplicitDiagnostic()
+    {
+        var server = new FakeWebDavServer();
+        var (a, _, b, _) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await Engine(server, a).SyncAsync();
+        server.Corrupt(AccountingSyncLayout.V2ManifestPath, Encoding.UTF8.GetBytes(
+            "{\"format\":\"shiguang-accounting-sync/v1\",\"schemaVersion\":1,"
+            + "\"deviceId\":\"x\",\"fingerprint\":\"y\"}"));
+        await b.LoadAsync();
+        var logFrom = server.RequestLog.Count;
+        await Assert.ThrowsAsync<AccountingSyncManifestException>(
+            () => Engine(server, b).SyncAsync());
+        Assert.Equal(
+            ["GET " + AccountingSyncLayout.V2ManifestPath],
+            server.RequestLog.Skip(logFrom));
+    }
+
+    [Fact]
+    public async Task MirrorsWithoutManifest_DiagnosedNotRecreated()
+    {
+        var server = new FakeWebDavServer();
+        var (a, storeA, b, _) = await TwoDevicesAsync();
+        await a.LoadAsync();
+        await a.SaveAsync(AccountingRecordKind.Transaction, null, Tx(100));
+        await Engine(server, a).SyncAsync();
+        var mirrorPath = AccountingSyncLayout.MirrorPath(
+            storeA.Kv[AccountingKvKeys.DeviceId]);
+        var mirrorBefore = server.ReadRaw(mirrorPath);
+        await server.DeleteAsync(AccountingSyncLayout.V2ManifestPath);
+        SeedV1Residue(server);
+        var v1Manifest = server.ReadRaw(V1ManifestPath);
+        var v1Bucket = server.ReadRaw(V1BucketPath);
+
+        await b.LoadAsync();
+        var logFrom = server.RequestLog.Count;
+        await Assert.ThrowsAsync<AccountingSyncManifestException>(
+            () => Engine(server, b).SyncAsync());
+        Assert.False(server.Exists(AccountingSyncLayout.V2ManifestPath));
+        Assert.Equal(mirrorBefore, server.ReadRaw(mirrorPath));
+        Assert.Empty((await b.LoadAsync()).Transactions);
+        Assert.DoesNotContain(server.RequestLog.Skip(logFrom),
+            r => r.StartsWith("PUT") || r.StartsWith("MKCOL"));
+        AssertNoV1Access(server, logFrom, v1Manifest, v1Bucket);
     }
 }

@@ -168,25 +168,24 @@ public sealed class UnifiedSyncTests
                 (_, _) => server);
 
             // Legacy state: diary joined+enabled, vault enabled,
-            // accounting never opted in.
+            // accounting never opted in (it holds no per-line
+            // switch state; the unified gate is its only gate).
             await syncStore.SetMetaAsync(SyncMetaKeys.LibraryId, "library-1");
             await syncStore.SetMetaAsync(SyncMetaKeys.Enabled, "1");
             await vault.EnableAsync("vault-master-42!");
-            Assert.False(await accounting.IsEnabledAsync());
 
             var unified = new UnifiedSyncCoordinator(
                 syncStore, diary, accounting, vault);
             await unified.InitializeAsync();
 
             // Migration: master on, disclosure owed, legacy lines
-            // keep running, accounting held (flag stays off),
+            // keep running, accounting held by the unified gate,
             // credentials untouched.
             Assert.True(unified.MasterEnabled);
             Assert.True(unified.DisclosurePending);
             Assert.True(unified.IsLineAllowed(SyncLine.Diary));
             Assert.True(unified.IsLineAllowed(SyncLine.Vault));
             Assert.False(unified.IsLineAllowed(SyncLine.Accounting));
-            Assert.False(await accounting.IsEnabledAsync());
             Assert.True(await vault.IsEnabledAsync());
             Assert.NotNull(custody.Credentials);
             Assert.Equal("1", await syncStore.GetMetaAsync(
@@ -195,7 +194,7 @@ public sealed class UnifiedSyncTests
             // Confirming the one-time disclosure un-holds accounting.
             await unified.ConfirmDisclosureAsync();
             Assert.False(unified.DisclosurePending);
-            Assert.True(await accounting.IsEnabledAsync());
+            Assert.True(unified.IsLineAllowed(SyncLine.Accounting));
             Assert.True(diary.IsEnabled);
 
             // Master off stops all three lines; ack is retained.
@@ -203,7 +202,7 @@ public sealed class UnifiedSyncTests
             Assert.False(unified.MasterEnabled);
             Assert.True(unified.DisclosureAcknowledged);
             Assert.False(diary.IsEnabled);
-            Assert.False(await accounting.IsEnabledAsync());
+            Assert.False(unified.IsLineAllowed(SyncLine.Accounting));
             Assert.False(await vault.IsEnabledAsync());
             Assert.Equal("0", await syncStore.GetMetaAsync(
                 SyncMetaKeys.UnifiedEnabled));
@@ -214,7 +213,7 @@ public sealed class UnifiedSyncTests
             await unified.EnableAllAsync(disclosureConfirmed: false);
             Assert.True(unified.MasterEnabled);
             Assert.True(diary.IsEnabled);
-            Assert.True(await accounting.IsEnabledAsync());
+            Assert.True(unified.IsLineAllowed(SyncLine.Accounting));
             Assert.False(await vault.IsEnabledAsync());
         }
         finally

@@ -4,11 +4,15 @@ using Shiguang.Core.Sync;
 namespace Shiguang.App.Services;
 
 /// <summary>
-/// Accounting WebDAV sync coordinator: independent opt-in,
-/// reusing the diary-sync credential custody + insecure-http
+/// Accounting WebDAV sync coordinator: V2-only rounds reusing
+/// the diary-sync credential custody + insecure-http
 /// acknowledgement + request gate (same WebDAV configuration,
-/// own subtree and switch). Rounds run only while the diary is
-/// unlocked; a schema gate stops this line alone.
+/// own subtree). There is no per-line switch state here — the
+/// unified master switch and its one-time disclosure are the
+/// only gate, so callers authorize a round before starting it
+/// and pass a recheck for the moment the round applies. Rounds
+/// run only while the diary is unlocked; a schema/fingerprint
+/// gate stops this line alone.
 /// </summary>
 public sealed class AccountingSyncCoordinator
 {
@@ -42,15 +46,6 @@ public sealed class AccountingSyncCoordinator
             ?? throw new ArgumentNullException(nameof(clientFactory));
     }
 
-    public async Task<bool> IsEnabledAsync(CancellationToken cancellationToken = default) =>
-        await _service.Store.GetKvAsync(AccountingKvKeys.SyncEnabled, cancellationToken)
-            .ConfigureAwait(false) == "1";
-
-    public async Task SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default) =>
-        await _service.Store.SetKvAsync(
-            AccountingKvKeys.SyncEnabled, enabled ? "1" : "0", cancellationToken)
-            .ConfigureAwait(false);
-
     /// <summary>This device's accounting identity, if minted; never creates one.</summary>
     public async Task<string?> CurrentDeviceIdAsync(
         CancellationToken cancellationToken = default) =>
@@ -63,14 +58,21 @@ public sealed class AccountingSyncCoordinator
         return retrieved.Credentials is not null;
     }
 
-    /// <summary>Null when disabled, unconfigured or locked — callers surface the reason separately.</summary>
+    /// <summary>
+    /// One round, authorized by the caller (unified master
+    /// switch). Null when unconfigured, locked or paused —
+    /// callers surface the reason separately.
+    /// </summary>
     public Task<AccountingSyncResult?> SyncNowAsync(CancellationToken cancellationToken = default) =>
         SyncAfterAsync(Task.CompletedTask, cancellationToken);
 
     internal async Task<AccountingSyncResult?> SyncAfterAsync(
-        Task diary, CancellationToken cancellationToken)
+        Task diary, CancellationToken cancellationToken,
+        Func<Task<bool>>? stillAllowed = null)
     {
-        if (_packagePaused || !_service.IsUnlocked || !await IsEnabledAsync(cancellationToken).ConfigureAwait(false))
+        if (_packagePaused || !_service.IsUnlocked
+            || (stillAllowed is not null
+                && !await stillAllowed().ConfigureAwait(false)))
         {
             return null;
         }
@@ -98,6 +100,12 @@ public sealed class AccountingSyncCoordinator
                 var engine = new AccountingSyncEngine(client, _service);
                 if (diary.IsCompletedSuccessfully)
                 {
+                    if (stillAllowed is not null
+                        && !await stillAllowed().ConfigureAwait(false))
+                    {
+                        return null;
+                    }
+
                     return await engine.SyncAsync(cancellationToken).ConfigureAwait(false);
                 }
 
@@ -106,7 +114,9 @@ public sealed class AccountingSyncCoordinator
                 {
                     await diary.ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (!_service.IsUnlocked || !await IsEnabledAsync(cancellationToken).ConfigureAwait(false)
+                    if (!_service.IsUnlocked
+                        || (stillAllowed is not null
+                            && !await stillAllowed().ConfigureAwait(false))
                         || fingerprint != _service.Fingerprint()
                         || (await _custody.TryRetrieveAsync(cancellationToken).ConfigureAwait(false)).Credentials != credentials
                         || await _allowInsecureHttp(cancellationToken).ConfigureAwait(false) != allowInsecureHttp)

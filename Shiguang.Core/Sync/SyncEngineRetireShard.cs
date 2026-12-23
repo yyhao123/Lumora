@@ -3,12 +3,40 @@ using System.Text.Json;
 
 namespace Shiguang.Core.Sync;
 
+/// <summary>
+/// How far one automatic-retirement candidate has progressed.
+/// The three states are deliberately distinct in results and
+/// logs: observing an inactive identity, adopting (logically
+/// retiring) it, and the file actually being gone are not the
+/// same event, and only the last one may be reported as a
+/// physical deletion.
+/// </summary>
+public enum RetirementState
+{
+    /// <summary>Identified / under observation; nothing adopted yet.</summary>
+    Observed,
+
+    /// <summary>
+    /// Logically retired: merged state adopted and verified
+    /// equivalent without the candidate, retirement record
+    /// published. The candidate file itself is still on the
+    /// server and still read normally.
+    /// </summary>
+    Adopted,
+
+    /// <summary>The candidate file is verifiably absent from the server.</summary>
+    PhysicallyDeleted,
+}
+
 /// <summary>Outcome of one diary shard retirement attempt.</summary>
 public sealed record DiaryShardRetirementResult(
     bool Retired,
     int AdoptedDescriptors = 0,
     int AdoptedTombstones = 0,
-    string? Detail = null);
+    string? Detail = null,
+    RetirementState State = RetirementState.Observed,
+    bool AlreadyAdopted = false,
+    bool PhysicalDeletionDeferred = false);
 
 /// <summary>
 /// Diary shard retirement (2026-12-22, user-approved): old
@@ -21,7 +49,22 @@ public sealed record DiaryShardRetirementResult(
 /// other device persists the known-shard set and defers
 /// rounds over a missing shard.
 ///
-/// The safe order is adopt → verify equivalence → delete.
+/// The safe order is adopt → verify equivalence → publish the
+/// retirement record. Physical deletion is DEFERRED: the
+/// transport has no conditional delete (WebDAV DELETE here is
+/// unconditional, and the degraded tier ignores preconditions
+/// on writes, let alone deletes), so a hash recheck can never
+/// close the race — the old device may upload new data after
+/// the final recheck and an unconditional DELETE would remove
+/// exactly that new write. Until a reliable conditional
+/// delete exists, the shard file and its bootstrap directory
+/// stay on the server and keep being read and merged like any
+/// live shard; logical retirement must not shrink the read
+/// scope. The same deferral covers accounting mirrors and
+/// vault shards (<see cref="Shiguang.Core.SyncDeviceInventory"/>).
+/// Reference-checked cleanup of historical version files and
+/// of this device's own superseded snapshot packs is a
+/// different mechanism and is unaffected.
 /// Triggered automatically by background housekeeping once a
 /// shard provably has not written for the policy period (see
 /// <see cref="AutoCleanupPolicy"/>); the user is never asked:
@@ -43,17 +86,22 @@ public sealed record DiaryShardRetirementResult(
 ///    object for object (winner hash, tombstones, horizon,
 ///    keyMaterial, conflicts) — any mismatch aborts before
 ///    deletion, and the adoption alone is harmless;
-/// 5. only then the shard file and its bootstrap snapshot
-///    directory are deleted. Other devices prune the id from
-///    their known set via the retired list; a device that
-///    revives later continues its revision chain from the
-///    recorded retirement and can be retired again.
+/// 5. the shard file is left in place (physical deletion
+///    deferred, above). Peers keep reading it; the retired
+///    record only takes effect if the file later disappears
+///    by other means, letting peers prune instead of
+///    deferring. A device that revives later simply writes
+///    its next revision — the record is scoped to the adopted
+///    revision/hash and drops out of the union once the shard
+///    is present at a newer revision — and can be adopted
+///    again for its new state.
 ///
-/// Interruption is recoverable at every point: before the
-/// delete, a retry re-adopts idempotently; after it, the
-/// retired record is already published and peers prune on
-/// their next round. The current device's own shard and a
-/// shard that fails validation are refused outright.
+/// Interruption is recoverable at every point: a retry
+/// re-verifies adoption idempotently (an already-adopted
+/// shard whose record matches and whose absence would not
+/// change the merged view needs no rewrite). The current
+/// device's own shard and a shard that fails validation are
+/// refused outright.
 /// </summary>
 public sealed partial class SyncEngine
 {
@@ -159,15 +207,19 @@ public sealed partial class SyncEngine
                 StringComparison.Ordinal));
         if (target is null)
         {
-            // Already gone (an earlier attempt deleted it, or
-            // another device retired it): clean the snapshot
-            // directory and the local known set, then done.
-            await DeleteBootstrapDirectoryAsync(targetDeviceId, cancellationToken)
-                .ConfigureAwait(false);
-            await PruneKnownShardAsync(marker.LibraryId, targetDeviceId, cancellationToken)
-                .ConfigureAwait(false);
+            // Already gone (deleted by an older version, or
+            // removed outside the protocol). Nothing to adopt
+            // and nothing more to delete: the bootstrap
+            // directory is a device directory a reviving device
+            // rewrites, and a directory DELETE recurses on the
+            // server, so it is never deleted here. The local
+            // known set is likewise left alone — with a
+            // published retired record the sync round's gate
+            // prunes it (watermark-checked); without one, the
+            // missing shard must keep deferring rounds.
             return new DiaryShardRetirementResult(true,
-                Detail: "该日记分片已不存在，无需再退役。");
+                Detail: "该日记分片已不存在（已物理删除），无需再退役。",
+                State: RetirementState.PhysicallyDeleted);
         }
 
         if (expectedTargetHash is not null
@@ -191,6 +243,44 @@ public sealed partial class SyncEngine
 
         var mergedBefore = shardSet.Merged;
         var own = shardSet.OwnShard;
+
+        // Repeatable adoption verification: the shard stays on
+        // the server after adoption, so later checks meet it
+        // again. If a retired record already covers exactly
+        // this revision/hash and the merged view simulated
+        // without the shard is still equivalent, adoption is
+        // already complete — verify and stop, without
+        // republishing descriptors at ever-higher seqs. A
+        // shard that wrote past its record (newer revision, or
+        // a view that is no longer equivalent without it)
+        // falls through to a fresh adoption of its new state.
+        var existingRecord = RetiredShards.Union(
+                shardSet.Shards.Select(shard => shard.Manifest))
+            .FirstOrDefault(e => e.DeviceId == targetDeviceId);
+        if (existingRecord is not null
+            && existingRecord.Revision == target.Manifest.ManifestRevision
+            && string.Equals(
+                existingRecord.FileSha256Hex, target.FileSha256Hex,
+                StringComparison.Ordinal))
+        {
+            var withoutTarget = ShardedManifestTransport.MergeShards(
+                shardSet.Shards
+                    .Where(shard => !string.Equals(
+                        shard.Manifest.ShardDeviceId, targetDeviceId,
+                        StringComparison.Ordinal))
+                    .ToList(),
+                shardSet.OwnShard);
+            if (withoutTarget is not null
+                && MergedViewsEquivalent(mergedBefore, withoutTarget))
+            {
+                return new DiaryShardRetirementResult(true,
+                    Detail: "该日记分片此前已接管并发布退役记录，本次复核等价；"
+                            + "物理删除暂缓，分片继续正常读取。",
+                    State: RetirementState.Adopted,
+                    AlreadyAdopted: true,
+                    PhysicalDeletionDeferred: true);
+            }
+        }
 
         // Step 3: adoption. Winners authored by the retiring
         // shard are republished as this device's, same hash,
@@ -295,14 +385,15 @@ public sealed partial class SyncEngine
                 StringComparison.Ordinal));
         if (targetNow is null)
         {
-            // Deleted under us after adoption (another device
-            // retired it concurrently): the goal is reached.
-            await DeleteBootstrapDirectoryAsync(targetDeviceId, cancellationToken)
-                .ConfigureAwait(false);
-            await PruneKnownShardAsync(marker.LibraryId, targetDeviceId, cancellationToken)
-                .ConfigureAwait(false);
+            // Deleted under us after adoption (an older
+            // version, or removal outside the protocol): the
+            // retired record is already published, so peers
+            // prune via the gate. Bootstrap directory and
+            // known set are left alone, as above.
             return new DiaryShardRetirementResult(true,
-                adoptedDescriptors.Count, adoptedTombstones.Count);
+                adoptedDescriptors.Count, adoptedTombstones.Count,
+                "接管后该日记分片已不存在（已物理删除）。",
+                State: RetirementState.PhysicallyDeleted);
         }
 
         if (!string.Equals(targetNow.FileSha256Hex, target.FileSha256Hex,
@@ -332,18 +423,24 @@ public sealed partial class SyncEngine
 
         _ = written;
 
-        // Step 5: delete the shard file, then its bootstrap
-        // snapshot directory. The retired record is already
-        // published, so peers prune instead of deferring.
-        await DeleteIfPresentAsync(
-            SyncLayout.ShardPath(targetDeviceId), cancellationToken)
-            .ConfigureAwait(false);
-        await DeleteBootstrapDirectoryAsync(targetDeviceId, cancellationToken)
-            .ConfigureAwait(false);
-        await PruneKnownShardAsync(marker.LibraryId, targetDeviceId, cancellationToken)
-            .ConfigureAwait(false);
+        // Step 5: physical deletion is deferred. There is no
+        // reliable conditional delete, and the equivalence
+        // recheck above cannot close the race: the old device
+        // may upload new data after it, and an unconditional
+        // DELETE of the shard (or a recursive DELETE of its
+        // bootstrap directory) would remove that new write.
+        // The shard therefore stays and keeps being read and
+        // merged; the published retired record only lets peers
+        // prune if the file disappears by other means, and a
+        // revival writes past the record and is adopted again
+        // for its new state. The local known set is not pruned
+        // either — the shard is present, so it stays known.
         return new DiaryShardRetirementResult(true,
-            adoptedDescriptors.Count, adoptedTombstones.Count);
+            adoptedDescriptors.Count, adoptedTombstones.Count,
+            "已接管并发布退役记录；无可靠条件删除，物理删除暂缓，"
+            + "分片继续正常读取。",
+            State: RetirementState.Adopted,
+            PhysicalDeletionDeferred: true);
     }
 
     /// <summary>
@@ -455,68 +552,5 @@ public sealed partial class SyncEngine
         }
 
         return null;
-    }
-
-    private async Task DeleteBootstrapDirectoryAsync(
-        string targetDeviceId, CancellationToken cancellationToken)
-    {
-        var directory = SyncLayout.BootstrapDeviceDirectory(targetDeviceId);
-        IReadOnlyList<WebDavResourceEntry> children;
-        try
-        {
-            children = await _client.ListAsync(directory, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            return;
-        }
-
-        foreach (var child in children)
-        {
-            if (child.IsCollection
-                || child.Name.Contains('/', StringComparison.Ordinal))
-            {
-                continue; // snapshot dirs are flat; never recurse blindly
-            }
-
-            await DeleteIfPresentAsync(
-                $"{directory}/{child.Name}", cancellationToken).ConfigureAwait(false);
-        }
-
-        await DeleteIfPresentAsync(directory, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task DeleteIfPresentAsync(
-        string path, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await _client.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            // Already gone — deletion goal reached.
-        }
-    }
-
-    private async Task PruneKnownShardAsync(
-        string libraryId, string targetDeviceId, CancellationToken cancellationToken)
-    {
-        var raw = await _store.GetMetaAsync(
-            SyncMetaKeys.KnownShards(libraryId), cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(raw))
-        {
-            return;
-        }
-
-        var known = raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Where(id => id != targetDeviceId)
-            .OrderBy(id => id, StringComparer.Ordinal)
-            .ToList();
-        await _store.SetMetaAsync(
-            SyncMetaKeys.KnownShards(libraryId),
-            known.Count == 0 ? null : string.Join(",", known),
-            cancellationToken).ConfigureAwait(false);
     }
 }

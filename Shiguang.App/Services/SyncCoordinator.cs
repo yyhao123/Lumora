@@ -752,9 +752,13 @@ public sealed class SyncCoordinator : IDisposable
 
             var result = await engine.RunAutoRetirementHousekeepingAsync(
                 cancellationToken).ConfigureAwait(false);
+            // State distinguishes observed / adopted (logical
+            // retirement, physical deletion deferred) /
+            // physically deleted.
             CrashLog.Step(
                 $"auto-retire: acted={result.Acted} reason={result.Reason} "
-                + $"elected={result.Elected} "
+                + $"elected={result.Elected} state={result.State} "
+                + $"physicalDeletionDeferred={result.PhysicalDeletionDeferred} "
                 + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget}");
             return result;
         }

@@ -33,10 +33,15 @@ public sealed record SyncDeviceInfo(
     bool CanDelete)
 {
     /// <summary>
-    /// Diary shards are never plain-deleted (<see cref="CanDelete"/>
-    /// stays false); a non-current diary identity can instead be
-    /// retired through the adopt-verify-delete flow
-    /// (<c>SyncEngine.RetireDiaryShardAsync</c>).
+    /// No identity is plain-deleted (<see cref="CanDelete"/>
+    /// stays false on every line): there is no reliable
+    /// conditional delete, so physically deleting a file the
+    /// old device can rewrite would race its next upload. A
+    /// non-current diary identity can instead be logically
+    /// retired through the adopt-verify flow
+    /// (<c>SyncEngine.RetireDiaryShardAsync</c>); accounting
+    /// and vault orphans are adopted the same way, with the
+    /// file left in place and still read normally.
     /// </summary>
     public bool CanRetire => Line == SyncDeviceLine.Diary && !IsCurrent;
 }
@@ -50,24 +55,34 @@ public sealed record SyncDeviceInfo(
 /// (user ruling 2026-12-22: never ask the user to retire or
 /// delete anything by hand).
 ///
-/// Deletion boundary, by line:
-/// - Diary shards are never plain-deleted here: other devices
-///   persist the known-shard set and abort rounds over a
-///   missing shard, and the shard is the only place its
-///   authored descriptors live. A non-current diary identity
-///   is retired instead — the engine adopts its
-///   winners/tombstones under the current device, verifies
-///   the merged view is unchanged without it, publishes a
-///   retired record peers prune by, and only then deletes the
-///   shard (<c>SyncEngine.RunAutoRetirementHousekeepingAsync</c>).
-///   This inventory's <see cref="DeleteAsync"/> still refuses
-///   the diary line outright.
-/// - Accounting device directories and vault shards are
-///   whole-state mirrors: once this device has merged and
-///   published, its own mirror carries the merged state, so
-///   deleting a provably inactive orphan's mirror loses
-///   nothing (<see cref="AutoCleanOrphanMirrorsAsync"/>). The
-///   current device's own identity is always refused.
+/// Deletion boundary: physical deletion is deferred on
+/// every line. The transport offers no conditional delete,
+/// so a signature recheck can never close the race — the old
+/// device may upload new data after the final recheck and an
+/// unconditional DELETE would remove exactly that write
+/// (a directory DELETE additionally recurses server-side
+/// over whatever was just uploaded into it). Accounting is
+/// V2-only here as everywhere: a pre-V2 tree left on the
+/// server is residue — never probed, listed or deleted by
+/// the inventory or the background cleanup. Until a
+/// reliable conditional delete exists:
+/// - Diary shards are logically retired instead — the engine
+///   adopts the shard's winners/tombstones under the current
+///   device, verifies the merged view is unchanged without
+///   it, and publishes a retired record
+///   (<c>SyncEngine.RunAutoRetirementHousekeepingAsync</c>);
+///   the shard file stays and keeps being read and merged.
+/// - Accounting V2 mirrors and vault shards are
+///   whole-state mirrors: once this device has
+///   merged and published, its own mirror carries the merged
+///   state, so the orphan is adopted (logically retired)
+///   with its files left in place and still read normally
+///   (<see cref="AutoCleanOrphanMirrorsAsync"/>).
+/// - This inventory's <see cref="DeleteAsync"/> refuses
+///   every line, and the current device's own identity is
+///   never a candidate. Logical retirement never shrinks
+///   the read scope: when in doubt, the current files keep
+///   being read.
 /// </summary>
 public static class SyncDeviceInventory
 {
@@ -94,10 +109,22 @@ public static class SyncDeviceInventory
     }
 
     /// <summary>
-    /// Deletes one orphan identity's server files. Refuses the
-    /// diary line and the current device's own identity.
+    /// Plain deletion of one orphan identity's server files
+    /// is refused on every line: DELETE is unconditional, so
+    /// deleting a diary shard, an accounting V2 mirror, or
+    /// a vault shard would race the old device's next
+    /// upload — new data written after any
+    /// final hash recheck would be removed by the delete, and
+    /// a device-directory DELETE recurses over files uploaded
+    /// into it meanwhile. Orphans are instead adopted
+    /// (logically retired) with their files left in place and
+    /// still read normally; see
+    /// <see cref="AutoCleanOrphanMirrorsAsync"/> and
+    /// <c>SyncEngine.RetireDiaryShardAsync</c>. Kept as a
+    /// refusing entry point so no caller can reintroduce an
+    /// unconditional delete by accident.
     /// </summary>
-    public static async Task DeleteAsync(
+    public static Task DeleteAsync(
         IWebDavClient client,
         SyncDeviceLine line,
         string deviceId,
@@ -106,82 +133,58 @@ public static class SyncDeviceInventory
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
-        if (line == SyncDeviceLine.Diary)
-        {
-            throw new InvalidOperationException(
-                "Diary shards are never deleted (known-shard integrity).");
-        }
-
-        if (string.Equals(deviceId, currentDeviceId, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "Refusing to delete the current device's sync identity.");
-        }
-
-        if (line == SyncDeviceLine.Vault)
-        {
-            await DeleteIfPresentAsync(
-                client, VaultSyncLayout.ShardPath(deviceId), cancellationToken)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        if (line != SyncDeviceLine.Accounting || !AccountingSyncEngine.IsDeviceDirectoryName(deviceId)
-            || string.IsNullOrWhiteSpace(currentDeviceId)
-            || string.Equals(deviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Cannot verify accounting orphan identity.");
-
-        var directory = AccountingSyncLayout.DeviceDirectory(deviceId);
-        var entries = await ListOrEmptyAsync(client, directory, cancellationToken).ConfigureAwait(false);
-        if (entries.Any(e => !AccountingSyncEngine.IsBucketFileName(e.Name) || e.IsCollection))
-            throw new InvalidOperationException("Unexpected files in legacy accounting directory.");
-        foreach (var entry in entries)
-        {
-            await DeleteIfPresentAsync(
-                client, $"{directory}/{entry.Name}", cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        await DeleteIfPresentAsync(client, directory, cancellationToken)
-            .ConfigureAwait(false);
-        // The V2 mirror is the same identity's other half:
-        // deleting only the buckets would leave the mirror
-        // re-merging every round.
-        await DeleteIfPresentAsync(
-            client, AccountingSyncLayout.MirrorPath(deviceId), cancellationToken)
-            .ConfigureAwait(false);
+        _ = line;
+        _ = currentDeviceId;
+        _ = cancellationToken;
+        throw new InvalidOperationException(
+            "Physical deletion of sync device files is deferred: "
+            + "no reliable conditional delete exists, so an "
+            + "unconditional DELETE could remove data the old "
+            + "device uploads after the final recheck. The "
+            + "identity is adopted (logically retired) instead "
+            + "and its files keep being read normally.");
     }
 
     /// <summary>Outcome of one automatic orphan-mirror cleanup check.</summary>
     public sealed record OrphanMirrorCleanupResult(
         bool Acted,
         SyncDeviceLine? Line,
-        string? DeletedDeviceId,
+        string? AdoptedDeviceId,
         AutoCleanupSkipReason Reason,
         IReadOnlyList<AutoCleanupObservation> AccountingObservations,
         IReadOnlyList<AutoCleanupObservation> VaultObservations,
-        string? Detail = null);
+        string? Detail = null,
+        RetirementState State = RetirementState.Observed,
+        bool PhysicalDeletionDeferred = false);
 
     /// <summary>
     /// Automatic accounting/vault orphan-mirror cleanup
     /// (2026-12-22): both lines publish whole-state mirrors, so
     /// once this device has merged every mirror and published
-    /// its own, deleting an orphan's mirror loses nothing this
-    /// device knows — and no other device has a known-shard
-    /// gate over these lines, so nobody pauses. The same
-    /// inactivity policy as diary retirement decides
+    /// its own, its own mirror carries the merged state and
+    /// the orphan can be adopted (logically retired). Physical
+    /// deletion is deferred: DELETE is unconditional, so
+    /// removing the orphan's V2 mirror or vault shard would
+    /// race the old device's next upload — data written
+    /// after the final signature recheck would
+    /// be deleted, and a device-directory DELETE recurses.
+    /// The files stay and keep being read and merged normally,
+    /// so a revival's new data merges on the next round. The
+    /// same inactivity policy as diary retirement decides
     /// (signature unchanged 30 days, or 7 when the line is
     /// crowded; one action per library per day shared with
     /// diary; budget over half spent skips; smallest active
-    /// device executes). Deletion additionally requires the
+    /// device executes). Adoption additionally requires the
     /// caller to confirm this device merged and published this
     /// round (<paramref name="accountingMergedAndPublished"/> /
     /// <paramref name="vaultMergedAndPublished"/>) and this
     /// device's own mirror/shard to be present on the server;
-    /// the candidate's signature is re-read immediately before
-    /// deleting, and any change aborts. The current device is
-    /// never deleted. Observation tables are returned updated
-    /// for the caller to persist.
+    /// the candidate's signature is re-read as the final
+    /// recheck, and any change aborts back to observation.
+    /// The current device is never a candidate. Observation
+    /// tables are returned updated for the caller to persist;
+    /// an adopted candidate's observation is pruned so its
+    /// next adoption verification runs a policy period later.
     /// </summary>
     public static async Task<OrphanMirrorCleanupResult> AutoCleanOrphanMirrorsAsync(
         IWebDavClient client,
@@ -229,8 +232,10 @@ public static class SyncDeviceInventory
             vaultObservations, vaultIdentities, now);
 
         OrphanMirrorCleanupResult Skip(
-            AutoCleanupSkipReason reason, string? detail = null) => new(
-            false, null, null, reason, updatedAccounting, updatedVault, detail);
+            AutoCleanupSkipReason reason, string? detail = null,
+            RetirementState state = RetirementState.Observed) => new(
+            false, null, null, reason, updatedAccounting, updatedVault, detail,
+            State: state);
 
         // Accounting first: its mirrors carry activity stamps,
         // so its election is self-contained. Vault shards carry
@@ -285,8 +290,12 @@ public static class SyncDeviceInventory
                     .FirstOrDefault(i => i.DeviceId == candidate.DeviceId);
             if (current is null)
             {
+                // Gone by other means before adoption: report
+                // the physical deletion as such, never as an
+                // adoption this check performed.
                 return Skip(AutoCleanupSkipReason.NoCandidate,
-                    "candidate already gone");
+                    "candidate already gone (physically deleted)",
+                    RetirementState.PhysicallyDeleted);
             }
 
             if (!string.Equals(
@@ -297,9 +306,15 @@ public static class SyncDeviceInventory
                     "candidate wrote after the decision; aborted");
             }
 
-            await DeleteAsync(
-                client, attempt.Line, candidate.DeviceId, attempt.OwnId,
-                cancellationToken).ConfigureAwait(false);
+            // Adopted (logically retired): this device has
+            // merged the candidate and published its own
+            // mirror, and the final signature recheck above
+            // still matches. Physical deletion is deferred —
+            // no reliable conditional delete exists, and the
+            // old device may upload new data after that
+            // recheck; an unconditional DELETE of the mirror /
+            // mirror / vault shard would remove it.
+            // The files stay and keep being read normally.
             var prunedAccounting = attempt.Line == SyncDeviceLine.Accounting
                 ? updatedAccounting
                     .Where(o => o.DeviceId != candidate.DeviceId).ToList()
@@ -310,7 +325,11 @@ public static class SyncDeviceInventory
                 : updatedVault;
             return new OrphanMirrorCleanupResult(
                 true, attempt.Line, candidate.DeviceId,
-                AutoCleanupSkipReason.None, prunedAccounting, prunedVault);
+                AutoCleanupSkipReason.None, prunedAccounting, prunedVault,
+                Detail: "已接管（逻辑退役）；无可靠条件删除，物理删除暂缓，"
+                        + "文件继续正常读取。",
+                State: RetirementState.Adopted,
+                PhysicalDeletionDeferred: true);
         }
 
         return Skip(lastReason);
@@ -320,86 +339,71 @@ public static class SyncDeviceInventory
         AccountingIdentitiesAsync(
             IWebDavClient client, CancellationToken cancellationToken)
     {
-        var deviceEntries = (await ListOrEmptyAsync(
-                client, AccountingSyncLayout.DevicesDirectory, cancellationToken)
-                .ConfigureAwait(false))
-            .Where(e => AccountingSyncEngine.IsDeviceDirectoryName(e.Name))
-            .ToList();
+        // V2 mirrors only: a pre-V2 tree on the server is
+        // residue and is never probed, so an identity that
+        // only exists there is invisible to background
+        // cleanup — not observed, not adopted, not deleted.
         var mirrors = (await ListOrEmptyAsync(
                 client, AccountingSyncLayout.V2DevicesDirectory, cancellationToken)
                 .ConfigureAwait(false))
             .Where(e => !e.IsCollection
                         && AccountingSyncEngine.MirrorDeviceId(e.Name) is not null)
-            .ToDictionary(
-                e => AccountingSyncEngine.MirrorDeviceId(e.Name)!,
-                StringComparer.Ordinal);
-        var deviceIds = deviceEntries.Select(e => e.Name)
-            .Concat(mirrors.Keys)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
+            .DistinctBy(
+                e => AccountingSyncEngine.MirrorDeviceId(e.Name),
+                StringComparer.Ordinal)
+            .OrderBy(
+                e => AccountingSyncEngine.MirrorDeviceId(e.Name),
+                StringComparer.Ordinal)
             .ToList();
-        var identities = new List<AutoCleanupIdentity>(deviceIds.Count);
-        foreach (var deviceId in deviceIds)
+        var identities = new List<AutoCleanupIdentity>(mirrors.Count);
+        foreach (var entry in mirrors)
         {
-            var signatureParts = new List<string>();
+            var deviceId = AccountingSyncEngine.MirrorDeviceId(entry.Name)!;
+            string signature;
             DateTimeOffset? authored = null;
             DateTimeOffset? lastSeen = null;
-            if (mirrors.ContainsKey(deviceId))
+            try
             {
+                var got = await client.GetBoundedAsync(
+                    AccountingSyncLayout.MirrorPath(deviceId),
+                    AccountingSyncLayout.MaxMirrorBytes, cancellationToken)
+                    .ConfigureAwait(false);
+                signature = "mirror:" + SyncKeyDerivation.Sha256Hex(got.Content);
                 try
                 {
-                    var got = await client.GetBoundedAsync(
-                        AccountingSyncLayout.MirrorPath(deviceId),
-                        AccountingSyncLayout.MaxMirrorBytes, cancellationToken)
-                        .ConfigureAwait(false);
-                    signatureParts.Add(
-                        "mirror:" + SyncKeyDerivation.Sha256Hex(got.Content));
-                    try
+                    var mirror = JsonSerializer.Deserialize(
+                        got.Content,
+                        AccountingJsonContext.Default.AccountingMirrorDto);
+                    if (mirror is not null
+                        && mirror.DeviceId == deviceId
+                        && mirror.Records is not null)
                     {
-                        var mirror = JsonSerializer.Deserialize(
-                            got.Content,
-                            AccountingJsonContext.Default.AccountingMirrorDto);
-                        if (mirror is not null
-                            && mirror.DeviceId == deviceId)
-                        {
-                            lastSeen = mirror.LastSeen;
-                            authored = mirror.Records
-                                .Select(r => (DateTimeOffset?)r.UpdatedAt)
-                                .DefaultIfEmpty(null).Max();
-                        }
-                    }
-                    catch (JsonException)
-                    {
-                        // Unparseable mirror: signature still
-                        // tracks it; activity stays unknown. The
-                        // caller's merged-and-published gate
-                        // (skipped records block it) keeps an
-                        // unreadable mirror from being deleted
-                        // over records nobody merged.
+                        lastSeen = mirror.LastSeen;
+                        authored = mirror.Records
+                            .Select(r => (DateTimeOffset?)r.UpdatedAt)
+                            .DefaultIfEmpty(null).Max();
                     }
                 }
-                catch (WebDavSyncException ex)
-                    when (ex.Kind == WebDavErrorKind.NotFound)
+                catch (JsonException)
                 {
-                    signatureParts.Add("mirror:gone");
+                    // Unparseable mirror: signature still
+                    // tracks it; activity stays unknown. The
+                    // caller's merged-and-published gate
+                    // (skipped records block it) keeps an
+                    // unreadable mirror from being adopted
+                    // over records nobody merged.
                 }
             }
-
-            if (deviceEntries.Any(e => e.Name == deviceId))
+            catch (WebDavSyncException ex)
+                when (ex.Kind == WebDavErrorKind.NotFound)
             {
-                var buckets = await ListOrEmptyAsync(
-                    client, AccountingSyncLayout.DeviceDirectory(deviceId),
-                    cancellationToken).ConfigureAwait(false);
-                signatureParts.Add("buckets:" + string.Join(",",
-                    buckets.OrderBy(b => b.Name, StringComparer.Ordinal)
-                        .Select(b => $"{b.Name}:{b.ETag}:{b.ContentLength}")));
+                signature = "mirror:gone";
             }
 
             identities.Add(new AutoCleanupIdentity(
                 deviceId,
                 SyncKeyDerivation.Sha256Hex(
-                    System.Text.Encoding.UTF8.GetBytes(
-                        string.Join("|", signatureParts))),
+                    System.Text.Encoding.UTF8.GetBytes(signature)),
                 authored,
                 HasCapability: lastSeen is not null,
                 lastSeen));
@@ -521,63 +525,32 @@ public static class SyncDeviceInventory
         IWebDavClient client, string? currentDeviceId, bool detailed,
         CancellationToken cancellationToken)
     {
-        // One identity may have a V1 bucket directory, a V2
-        // mirror, or both after migration: list it
-        // once, with combined file count and bytes.
-        var entries = await ListOrEmptyAsync(
-            client, AccountingSyncLayout.DevicesDirectory, cancellationToken)
-            .ConfigureAwait(false);
-        var deviceEntries = entries
-            .Where(e => AccountingSyncEngine.IsDeviceDirectoryName(e.Name))
-            .OrderBy(e => e.Name, StringComparer.Ordinal)
-            .ToList();
+        // V2 mirrors only, one file per identity: a pre-V2
+        // tree on the server is residue — never probed, so a
+        // residue-only identity does not list and a migrated
+        // identity lists once with just its mirror. The
+        // listing alone carries count and bytes, so detailed
+        // and light listings cost the same one request.
+        _ = detailed;
         var mirrors = await ListOrEmptyAsync(
             client, AccountingSyncLayout.V2DevicesDirectory, cancellationToken)
             .ConfigureAwait(false);
-        var mirrorByDevice = new Dictionary<string, WebDavResourceEntry>(
-            StringComparer.Ordinal);
-        foreach (var mirror in mirrors)
-        {
-            if (!mirror.IsCollection
-                && AccountingSyncEngine.MirrorDeviceId(mirror.Name) is { } id)
-            {
-                mirrorByDevice[id] = mirror;
-            }
-        }
-
-        var deviceIds = deviceEntries.Select(e => e.Name)
-            .Concat(mirrorByDevice.Keys)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
+        return mirrors
+            .Where(e => !e.IsCollection
+                        && AccountingSyncEngine.MirrorDeviceId(e.Name) is not null)
+            .Select(e => (DeviceId: AccountingSyncEngine.MirrorDeviceId(e.Name)!,
+                Entry: e))
+            .DistinctBy(m => m.DeviceId, StringComparer.Ordinal)
+            .OrderBy(m => m.DeviceId, StringComparer.Ordinal)
+            .Select(m => new SyncDeviceInfo(
+                SyncDeviceLine.Accounting, m.DeviceId,
+                m.DeviceId == currentDeviceId, LastActiveUtc: null,
+                FileCount: 1,
+                TotalBytes: m.Entry.ContentLength ?? 0,
+                // Physical deletion deferred on every line
+                // (no reliable conditional delete).
+                CanDelete: false))
             .ToList();
-        var slots = new SyncDeviceInfo?[deviceIds.Count];
-        await Parallel.ForEachAsync(
-            Enumerable.Range(0, deviceIds.Count),
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = 4,
-                CancellationToken = cancellationToken,
-            },
-            async (index, token) =>
-            {
-                var deviceId = deviceIds[index];
-                var buckets = detailed && deviceEntries.Any(e => e.Name == deviceId)
-                    ? await ListOrEmptyAsync(
-                        client,
-                        AccountingSyncLayout.DeviceDirectory(deviceId),
-                        token).ConfigureAwait(false)
-                    : (IReadOnlyList<WebDavResourceEntry>)[];
-                var hasMirror = mirrorByDevice.TryGetValue(deviceId, out var mirror);
-                slots[index] = new SyncDeviceInfo(
-                    SyncDeviceLine.Accounting, deviceId,
-                    deviceId == currentDeviceId, LastActiveUtc: null,
-                    FileCount: buckets.Count + (hasMirror ? 1 : 0),
-                    TotalBytes: buckets.Sum(b => b.ContentLength ?? 0)
-                        + (hasMirror ? mirror!.ContentLength ?? 0 : 0),
-                    CanDelete: !string.IsNullOrWhiteSpace(currentDeviceId)
-                        && !string.Equals(deviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase));
-            }).ConfigureAwait(false);
-        return slots.Select(s => s!).ToList();
     }
 
     private static async Task<List<SyncDeviceInfo>> ListVaultAsync(
@@ -629,7 +602,7 @@ public static class SyncDeviceInventory
                     SyncDeviceLine.Vault, deviceId,
                     deviceId == currentDeviceId, lastActive,
                     FileCount: 1, TotalBytes: bytes,
-                    CanDelete: deviceId != currentDeviceId);
+                    CanDelete: false);
             }).ConfigureAwait(false);
         return slots.Select(s => s!).ToList();
     }
@@ -645,19 +618,6 @@ public static class SyncDeviceInventory
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
             return [];
-        }
-    }
-
-    private static async Task DeleteIfPresentAsync(
-        IWebDavClient client, string path, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await client.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
-        {
-            // Already gone — deletion goal reached.
         }
     }
 }

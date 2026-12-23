@@ -69,7 +69,7 @@ public sealed class SyncPerfTests
     }
 
     [Fact]
-    public async Task DeviceInventory_ListsAllLines_DeletesOnlyOrphanMirrors()
+    public async Task DeviceInventory_ListsAllLines_PhysicalDeletionDeferred()
     {
         var server = new FakeWebDavServer();
         var diaryCurrent = Guid.NewGuid().ToString("N");
@@ -78,14 +78,26 @@ public sealed class SyncPerfTests
         var accountingOrphan = Guid.NewGuid().ToString("N");
         var vaultCurrent = Guid.NewGuid().ToString("N");
         var vaultOrphan = Guid.NewGuid().ToString("N");
+        // Pre-V2 accounting residue, seeded by literal path
+        // (no layout symbols remain for it): bucket files for
+        // the migrated orphan plus a residue-only identity.
+        // It is never probed, listed or deleted — inventory
+        // and background cleanup recognise V2 mirrors only.
+        var residueOnly = Guid.NewGuid().ToString("N");
+        var residueBucket =
+            $"shiguang-sync/accounting/v1/devices/{accountingOrphan}/bucket-00.json";
+        var residueOnlyBucket =
+            $"shiguang-sync/accounting/v1/devices/{residueOnly}/bucket-00.json";
 
         foreach (var dir in new[]
                  {
                      SyncLayout.Root, SyncLayout.ShardsDirectory,
-                     AccountingSyncLayout.Root, AccountingSyncLayout.V1Directory,
-                     AccountingSyncLayout.DevicesDirectory,
-                     AccountingSyncLayout.DeviceDirectory(accountingCurrent),
-                     AccountingSyncLayout.DeviceDirectory(accountingOrphan),
+                     AccountingSyncLayout.Root, AccountingSyncLayout.V2Directory,
+                     AccountingSyncLayout.V2DevicesDirectory,
+                     "shiguang-sync/accounting/v1",
+                     "shiguang-sync/accounting/v1/devices",
+                     $"shiguang-sync/accounting/v1/devices/{accountingOrphan}",
+                     $"shiguang-sync/accounting/v1/devices/{residueOnly}",
                      VaultSyncLayout.Root, VaultSyncLayout.V1Directory,
                      VaultSyncLayout.ShardsDirectory,
                  })
@@ -96,30 +108,41 @@ public sealed class SyncPerfTests
         server.SeedFile(SyncLayout.ShardPath(diaryCurrent), [1]);
         server.SeedFile(SyncLayout.ShardPath(diaryOrphan), [2]);
         server.SeedFile(
-            AccountingSyncLayout.BucketPath(accountingCurrent, 0), [3]);
+            AccountingSyncLayout.MirrorPath(accountingCurrent), [3, 3, 3]);
         server.SeedFile(
-            AccountingSyncLayout.BucketPath(accountingOrphan, 0), [4]);
-        server.SeedFile(
-            AccountingSyncLayout.BucketPath(accountingOrphan, 1), [5]);
-        server.SeedFile(VaultSyncLayout.ShardPath(vaultCurrent), [6]);
-        server.SeedFile(VaultSyncLayout.ShardPath(vaultOrphan), [7]);
+            AccountingSyncLayout.MirrorPath(accountingOrphan), [4, 4]);
+        server.SeedFile(residueBucket, [5]);
+        server.SeedFile(residueOnlyBucket, [6]);
+        server.SeedFile(VaultSyncLayout.ShardPath(vaultCurrent), [7]);
+        server.SeedFile(VaultSyncLayout.ShardPath(vaultOrphan), [8]);
 
         var devices = await SyncDeviceInventory.ListAsync(
             server, diaryCurrent, accountingCurrent, vaultCurrent);
 
+        // Only the six V2-era identities list; the residue-only
+        // identity is invisible and the migrated orphan lists
+        // once, as its mirror alone.
         Assert.Equal(6, devices.Count);
+        Assert.DoesNotContain(devices, d => d.DeviceId == residueOnly);
         Assert.All(
             devices.Where(d => d.Line == SyncDeviceLine.Diary),
             d => Assert.False(d.CanDelete));
-        Assert.Equal(
-            2,
-            devices.Single(d => d.DeviceId == accountingOrphan).FileCount);
-        Assert.True(devices.Single(d => d.DeviceId == accountingOrphan).CanDelete);
+        var orphanMirror = devices.Single(
+            d => d.DeviceId == accountingOrphan);
+        Assert.Equal(1, orphanMirror.FileCount);
+        Assert.Equal(2, orphanMirror.TotalBytes);
+        // Physical deletion deferred on every line (no
+        // reliable conditional delete).
+        Assert.False(orphanMirror.CanDelete);
         Assert.False(devices.Single(d => d.DeviceId == accountingCurrent).CanDelete);
-        Assert.True(devices.Single(d => d.DeviceId == vaultOrphan).CanDelete);
+        Assert.False(devices.Single(d => d.DeviceId == vaultOrphan).CanDelete);
         Assert.False(devices.Single(d => d.DeviceId == vaultCurrent).CanDelete);
+        // Zero requests touched the pre-V2 tree.
+        Assert.DoesNotContain(server.RequestLog,
+            r => r.Contains("/accounting/v1/"));
 
-        // Diary shards and the current device are refused.
+        // Plain deletion is refused on every line, current
+        // device and orphans alike.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SyncDeviceInventory.DeleteAsync(
                 server, SyncDeviceLine.Diary, diaryOrphan, diaryCurrent));
@@ -128,20 +151,43 @@ public sealed class SyncPerfTests
                 server, SyncDeviceLine.Accounting,
                 accountingCurrent, accountingCurrent));
 
-        await SyncDeviceInventory.DeleteAsync(
-            server, SyncDeviceLine.Accounting,
-            accountingOrphan, accountingCurrent);
-        await SyncDeviceInventory.DeleteAsync(
-            server, SyncDeviceLine.Vault, vaultOrphan, vaultCurrent);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SyncDeviceInventory.DeleteAsync(
+                server, SyncDeviceLine.Accounting,
+                accountingOrphan, accountingCurrent));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SyncDeviceInventory.DeleteAsync(
+                server, SyncDeviceLine.Vault, vaultOrphan, vaultCurrent));
 
-        Assert.False(server.Exists(
-            AccountingSyncLayout.BucketPath(accountingOrphan, 0)));
-        Assert.False(server.Exists(
-            AccountingSyncLayout.DeviceDirectory(accountingOrphan)));
-        Assert.False(server.Exists(VaultSyncLayout.ShardPath(vaultOrphan)));
-        // Current device and diary shards untouched.
+        // Background orphan-mirror maintenance likewise sees
+        // V2 mirrors only: first check observes the two mirror
+        // identities (never the residue-only one), adopts
+        // nothing yet, and spends zero V1 requests.
+        var logBefore = server.RequestLog.Count;
+        var cleanup = await SyncDeviceInventory.AutoCleanOrphanMirrorsAsync(
+            server, accountingCurrent, vaultCurrent, [], [],
+            DateTimeOffset.UtcNow, budgetUsed: 0, budget: 500,
+            lastActionAtUtc: null,
+            accountingMergedAndPublished: true,
+            vaultMergedAndPublished: true,
+            electionOverride: true);
+        Assert.False(cleanup.Acted);
+        Assert.Equal(
+            new[] { accountingCurrent, accountingOrphan }
+                .OrderBy(id => id, StringComparer.Ordinal),
+            cleanup.AccountingObservations.Select(o => o.DeviceId)
+                .OrderBy(id => id, StringComparer.Ordinal));
+        Assert.DoesNotContain(server.RequestLog.Skip(logBefore),
+            r => r.Contains("/accounting/v1/"));
+
+        // Residue and current files all stay exactly as seeded.
+        Assert.True(server.Exists(residueBucket));
+        Assert.True(server.Exists(residueOnlyBucket));
         Assert.True(server.Exists(
-            AccountingSyncLayout.BucketPath(accountingCurrent, 0)));
+            AccountingSyncLayout.MirrorPath(accountingOrphan)));
+        Assert.True(server.Exists(
+            AccountingSyncLayout.MirrorPath(accountingCurrent)));
+        Assert.True(server.Exists(VaultSyncLayout.ShardPath(vaultOrphan)));
         Assert.True(server.Exists(VaultSyncLayout.ShardPath(vaultCurrent)));
         Assert.True(server.Exists(SyncLayout.ShardPath(diaryOrphan)));
     }

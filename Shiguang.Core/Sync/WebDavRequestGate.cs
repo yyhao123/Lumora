@@ -106,6 +106,22 @@ public sealed class WebDavRequestGate : IWebDavRequestGate
     /// </summary>
     public Action<IReadOnlyList<DateTimeOffset>>? SpendPersisted { get; set; }
 
+    /// <summary>
+    /// Spend timestamps are kept at exactly the precision the
+    /// persisted form carries (Unix milliseconds): the runtime
+    /// clock has sub-millisecond ticks, and a spend recorded
+    /// with them never compares equal to its own persisted /
+    /// restored copy, so restoring the window into the shared
+    /// gate after an engine rebuild double-counted every spend
+    /// (250 in window became 500). Flooring at enqueue (and on
+    /// restore, for any caller still handing over raw clock
+    /// values) makes the in-memory log and the persisted log
+    /// the same multiset; several spends inside one millisecond
+    /// keep their multiplicity as duplicate entries.
+    /// </summary>
+    private static DateTimeOffset ToPersistedPrecision(DateTimeOffset timestamp) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(timestamp.ToUnixTimeMilliseconds());
+
     public IReadOnlyList<DateTimeOffset> SnapshotTimestamps()
     {
         lock (_lock)
@@ -132,7 +148,8 @@ public sealed class WebDavRequestGate : IWebDavRequestGate
             var held = _spent.GroupBy(t => t)
                 .ToDictionary(g => g.Key, g => g.Count());
             var additions = new List<DateTimeOffset>();
-            foreach (var group in timestamps.GroupBy(t => t))
+            foreach (var group in timestamps
+                         .Select(ToPersistedPrecision).GroupBy(t => t))
             {
                 var excess = group.Count() - held.GetValueOrDefault(group.Key);
                 for (var i = 0; i < excess; i++)
@@ -218,7 +235,7 @@ public sealed class WebDavRequestGate : IWebDavRequestGate
                     Prune(now);
                     if (_spent.Count < _budget)
                     {
-                        _spent.Enqueue(now);
+                        _spent.Enqueue(ToPersistedPrecision(now));
                         PersistLocked();
                         return new Lease(_concurrency);
                     }
@@ -280,7 +297,7 @@ public sealed class WebDavRequestGate : IWebDavRequestGate
             Prune(now);
             if (_spent.Count < _budget)
             {
-                _spent.Enqueue(now);
+                _spent.Enqueue(ToPersistedPrecision(now));
                 PersistLocked();
                 lease = new Lease(_concurrency);
                 return true;

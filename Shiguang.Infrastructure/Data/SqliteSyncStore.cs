@@ -2770,6 +2770,26 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             OR Key IN ('accounting.sync.collectionsReady', 'accounting.sync.v2Only');
         """;
 
+    /// <summary>
+    /// Rebuilds all transfer state for a confirmed new empty
+    /// library (explicit initialize, or server wipe): diary
+    /// baselines/tombstones, the known-attachment cache (so
+    /// attachment ciphertext re-uploads instead of being
+    /// assumed present), manifest watermark and tombstone
+    /// horizon (the new library's revisions restart at 1 and
+    /// must not trip the old library's rollback checks),
+    /// publish-seq stamps and GC bookkeeping (candidates name
+    /// files in the old library), accounting publish
+    /// confirmation (ResetTransferState) and vault publish
+    /// state. Business rows, attachment rows/keys and every
+    /// device identity survive; a vault that had joined sync
+    /// before is re-enabled so the unified round republishes
+    /// it (publishing still waits for an unlocked vault), a
+    /// never-joined vault stays off behind its
+    /// master-password verification. Vault generation /
+    /// meta generation+hash / entry states are kept: they are
+    /// identity continuity, not server assumptions.
+    /// </summary>
     public async Task ClearSyncBaselinesAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -2783,19 +2803,34 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                      "DELETE FROM SyncTombstones;",
                      "DELETE FROM SyncConflicts;",
                      "DELETE FROM SyncMeta WHERE Key LIKE 'fp:%';",
+                     """
+                     DELETE FROM SyncMeta WHERE Key IN (
+                         'baselineComplete', 'knownAttachmentBlobs',
+                         'knownAttachmentObjects', 'manifestWatermark',
+                         'tombstoneHorizon', 'pendingExpiredHorizon',
+                         'publishSeqStamps', 'pendingGcHashes',
+                         'gcBlobCandidates', 'gcBlobCandidatesPrevRound',
+                         'gcReferenceRecheckAtUtc', 'ancestorGcSweepV1');
+                     """,
+                     """
+                     DELETE FROM VaultSyncKv
+                     WHERE Key IN ('lastPublishedHash', 'collectionsReady')
+                        OR Key LIKE 'highWater:%'
+                        OR Key LIKE 'shardCache:%';
+                     """,
+                     """
+                     INSERT INTO VaultSyncKv (Key, Value)
+                     SELECT 'enabled', '1'
+                     WHERE EXISTS (SELECT 1 FROM VaultSyncKv WHERE Key = 'deviceId')
+                       AND EXISTS (SELECT 1 FROM VaultSyncKv WHERE Key = 'metaHash')
+                     ON CONFLICT(Key) DO UPDATE SET Value = '1';
+                     """,
                  })
         {
             await ExecuteAsync(connection, tx, sql, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        await SyncJournal.SetMetaAsync(connection, tx,
-            SyncMetaKeys.BaselineComplete, null, cancellationToken)
-            .ConfigureAwait(false);
-        await SyncJournal.SetMetaAsync(connection, tx,
-            "knownAttachmentBlobs", null, cancellationToken).ConfigureAwait(false);
-        await SyncJournal.SetMetaAsync(connection, tx,
-            "knownAttachmentObjects", null, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
