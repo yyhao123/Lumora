@@ -60,14 +60,14 @@
           <Color x:Key="SgControlBackgroundColor">#3A3F42</Color>
           <Color x:Key="SgAccentWashColor">#38331F</Color>
           <SolidColorBrush x:Key="SgAccentWash" Color="#38331F" />
-          <SolidColorBrush x:Key="SgSetBg" Color="#171512" />
-          <SolidColorBrush x:Key="SgSetSide" Color="#1E1B16" />
-          <SolidColorBrush x:Key="SgSetPanel" Color="#201D18" />
-          <SolidColorBrush x:Key="SgSetInset" Color="#26221C" />
-          <SolidColorBrush x:Key="SgSetText" Color="#ECE5D8" />
-          <SolidColorBrush x:Key="SgSetText2" Color="#B8B0A0" />
-          <SolidColorBrush x:Key="SgSetText3" Color="#857D6D" />
-          <SolidColorBrush x:Key="SgSetLine" Color="#17ECE5D8" />
+          <SolidColorBrush x:Key="SgSetBg" Color="#141618" />
+          <SolidColorBrush x:Key="SgSetSide" Color="#1A1D20" />
+          <SolidColorBrush x:Key="SgSetPanel" Color="#2B2F31" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#303436" />
+          <SolidColorBrush x:Key="SgSetText" Color="#E6E8EA" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#9BA1A5" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#787F88" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#17E6E8EA" />
           <SolidColorBrush x:Key="SgSetAmber" Color="#D99A4E" />
           <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24D99A4E" />
           <SolidColorBrush x:Key="SgSetAmberText" Color="#EEC088" />
@@ -75,7 +75,7 @@
           <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
           <SolidColorBrush x:Key="SgSetDangerText" Color="#FF9D8A" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#7FC97F" />
-          <SolidColorBrush x:Key="SgScrollBase" Color="#ECE5D8" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#E6E8EA" />
 
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
@@ -120,14 +120,14 @@
           <Color x:Key="SgControlBackgroundColor">#E9E5DB</Color>
           <Color x:Key="SgAccentWashColor">#FDEFD2</Color>
           <SolidColorBrush x:Key="SgAccentWash" Color="#FDEFD2" />
-          <SolidColorBrush x:Key="SgSetBg" Color="#F6F2EA" />
-          <SolidColorBrush x:Key="SgSetSide" Color="#EFE8DB" />
-          <SolidColorBrush x:Key="SgSetPanel" Color="#FFFDF8" />
-          <SolidColorBrush x:Key="SgSetInset" Color="#EAE2D2" />
-          <SolidColorBrush x:Key="SgSetText" Color="#2E2820" />
-          <SolidColorBrush x:Key="SgSetText2" Color="#5F574A" />
-          <SolidColorBrush x:Key="SgSetText3" Color="#948A77" />
-          <SolidColorBrush x:Key="SgSetLine" Color="#1A2E2820" />
+          <SolidColorBrush x:Key="SgSetBg" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="SgSetSide" Color="#F0EBE0" />
+          <SolidColorBrush x:Key="SgSetPanel" Color="#FBFAF7" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#E9E5DB" />
+          <SolidColorBrush x:Key="SgSetText" Color="#26282B" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#6E7276" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#8A8F93" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#1A26282B" />
           <SolidColorBrush x:Key="SgSetAmber" Color="#B97C2E" />
           <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24B97C2E" />
           <SolidColorBrush x:Key="SgSetAmberText" Color="#9C671F" />
@@ -135,7 +135,7 @@
           <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
           <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
-          <SolidColorBrush x:Key="SgScrollBase" Color="#2E2820" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#26282B" />
 
         </ResourceDictionary>
         <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.EyeCare}">
@@ -183,11 +183,11 @@
           <SolidColorBrush x:Key="SgSetBg" Color="#EFE3C2" />
           <SolidColorBrush x:Key="SgSetSide" Color="#EADFB6" />
           <SolidColorBrush x:Key="SgSetPanel" Color="#F7F0DA" />
-          <SolidColorBrush x:Key="SgSetInset" Color="#EAE2D2" />
-          <SolidColorBrush x:Key="SgSetText" Color="#2E2820" />
-          <SolidColorBrush x:Key="SgSetText2" Color="#5F574A" />
-          <SolidColorBrush x:Key="SgSetText3" Color="#948A77" />
-          <SolidColorBrush x:Key="SgSetLine" Color="#1A2E2820" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#E7DCAE" />
+          <SolidColorBrush x:Key="SgSetText" Color="#38301F" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#77684C" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#8A7956" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#1A38301F" />
           <SolidColorBrush x:Key="SgSetAmber" Color="#B97C2E" />
           <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24B97C2E" />
           <SolidColorBrush x:Key="SgSetAmberText" Color="#9C671F" />
@@ -195,7 +195,7 @@
           <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
           <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
-          <SolidColorBrush x:Key="SgScrollBase" Color="#2E2820" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#38301F" />
 
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>

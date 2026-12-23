@@ -131,6 +131,9 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     private bool _showBookFlow;
 
     [ObservableProperty]
+    private bool _showUnlockPanel;
+
+    [ObservableProperty]
     private bool _showVaultFlow;
 
     [ObservableProperty]
@@ -200,6 +203,11 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
         if (Vault is not null)
         {
             Vault.PropertyChanged += (_, _) => NotifySyncState();
+        }
+
+        if (Book is not null)
+        {
+            Book.PropertyChanged += (_, _) => NotifyBookState();
         }
 
         _ = LoadAsync();
@@ -287,6 +295,19 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     public bool ShowDisableConfirm => Sync?.ConfirmingDisable == true;
     public bool SyncCanSyncNow => Sync?.CanSyncNow == true;
     public bool BookIsUnlocked => Book?.IsUnlocked == true;
+    public bool BookIsLocked => Book is not null && !Book.IsUnlocked;
+
+    private void NotifyBookState()
+    {
+        OnPropertyChanged(nameof(BookIsUnlocked));
+        OnPropertyChanged(nameof(BookIsLocked));
+        OnPropertyChanged(nameof(BookStatusText));
+        OnPropertyChanged(nameof(RememberUnlockAvailable));
+        if (BookIsUnlocked)
+        {
+            ShowUnlockPanel = false;
+        }
+    }
     public bool RememberUnlockAvailable =>
         Book?.ShowRememberedUnlockSection == true;
 
@@ -550,6 +571,27 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
         }
 
         ShowBookFlow = true;
+    }
+
+    /// <summary>
+    /// Locked book page: the unlock entry lives on the status row
+    /// and expands an in-page password panel (never a dialog).
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleUnlockPanel()
+    {
+        if (BookIsUnlocked)
+        {
+            ShowUnlockPanel = false;
+            return;
+        }
+
+        if (!ShowUnlockPanel && Book is not null)
+        {
+            await Book.PrepareAsync();
+        }
+
+        ShowUnlockPanel = !ShowUnlockPanel;
     }
 
     [RelayCommand]

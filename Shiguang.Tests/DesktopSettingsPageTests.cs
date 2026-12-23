@@ -185,6 +185,16 @@ public sealed class DesktopSettingsPageTests
         Assert.Contains("Opacity\" Value=\"0.22\"", app);
         Assert.Contains("Opacity\" Value=\"0.36\"", app);
         Assert.Contains("Opacity\" Value=\"0.48\"", app);
+        // Settings surfaces align with the main shell theme
+        // (grey-blue dark), amber is accent only.
+        Assert.Contains(
+            "x:Key=\"SgSetBg\" Color=\"#141618\"", app);
+        Assert.Contains(
+            "x:Key=\"SgSetSide\" Color=\"#1A1D20\"", app);
+        Assert.Contains(
+            "x:Key=\"SgSetPanel\" Color=\"#2B2F31\"", app);
+        Assert.DoesNotContain("#171512", app);
+        Assert.DoesNotContain("#1E1B16", app);
     }
 
     [HostedFact]
@@ -192,7 +202,11 @@ public sealed class DesktopSettingsPageTests
     {
         Session.Dispatch(() =>
         {
-            var fixture = DesktopShellFixture.Create();
+            var fixture = DesktopShellFixture.Create(configureSession: session =>
+            {
+                session.HasEncryption = true;
+                session.Password = "password123";
+            });
             var view = new MainView { DataContext = fixture.Shell };
             var window = new Window { Content = view, Width = 1280, Height = 820 };
             window.Show();
@@ -205,6 +219,7 @@ public sealed class DesktopSettingsPageTests
                 editor.GetVisualDescendants().OfType<NativeWebView>(),
                 webView => IsEffectivelyVisible(webView));
 
+            SaveFrame(window, "pc-main.png");
             fixture.Shell.OpenSettingsCommand.Execute(null);
             Pump(300);
             var overlay = view.GetVisualDescendants()
@@ -263,6 +278,41 @@ public sealed class DesktopSettingsPageTests
             Assert.Contains("导出日记", bookTexts);
             Assert.Contains("新建日记本", bookTexts);
             SaveFrame(window, "pc-settings-book-locked.png");
+
+            // Locked: unlock entry on the status row; change/export
+            // disabled instead of dead clicks.
+            var settings = fixture.Shell.DesktopSettings!;
+            Assert.True(settings.BookIsLocked);
+            var bookButtons = overlay.GetVisualDescendants().OfType<Button>()
+                .Where(button => IsEffectivelyVisible(button)).ToList();
+            Assert.Contains(bookButtons,
+                button => button.Content as string == "解锁");
+            Assert.All(
+                bookButtons.Where(button =>
+                    button.Content as string is "修改" or "导出"),
+                button => Assert.False(button.IsEnabled));
+
+            settings.ToggleUnlockPanelCommand.Execute(null);
+            Pump(300);
+            Assert.True(settings.ShowUnlockPanel);
+            SaveFrame(window, "pc-settings-book-unlock-panel.png");
+
+            settings.Book!.UnlockPassword = "password123";
+            settings.Book.UnlockCommand.Execute(null);
+            Pump(800);
+            Assert.True(settings.BookIsUnlocked);
+            Assert.False(settings.ShowUnlockPanel);
+            var unlockedTexts = overlay.GetVisualDescendants()
+                .OfType<TextBlock>()
+                .Where(block => IsEffectivelyVisible(block))
+                .Select(block => block.Text).ToList();
+            Assert.Contains("已解锁", unlockedTexts);
+            Assert.All(
+                overlay.GetVisualDescendants().OfType<Button>()
+                    .Where(button => IsEffectivelyVisible(button)
+                        && button.Content as string is "修改" or "导出"),
+                button => Assert.True(button.IsEnabled));
+            SaveFrame(window, "pc-settings-book-unlocked.png");
 
             fixture.Shell.OpenSyncCommand.Execute(null);
             Pump(300);
