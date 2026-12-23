@@ -270,6 +270,21 @@ public sealed partial class SyncEngine
     // attempt; a fresh process/configure always re-verifies.
     private SyncLibraryMarker? _verifiedMarker;
 
+    /// <summary>
+    /// Shard identities as read by the last successful sharded
+    /// round, for the automatic-retirement housekeeping that
+    /// runs after it (zero extra requests: the round already
+    /// downloaded every shard). Consumed once by
+    /// <see cref="RunAutoRetirementHousekeepingAsync"/>.
+    /// </summary>
+    private sealed record ShardRoundSnapshot(
+        string LibraryId,
+        string OwnDeviceId,
+        bool JoiningRound,
+        IReadOnlyList<AutoCleanupIdentity> Identities);
+
+    private ShardRoundSnapshot? _lastShardRound;
+
     private long _pendingUploadedBytes;
     private int _spendsSinceWindowPersist;
 
@@ -805,6 +820,12 @@ public sealed partial class SyncEngine
         // view is the S4 merge of every shard, the predecessor
         // is this device's own shard (single-writer, §四).
         var sharded = marker.Mode == SyncMode.Sharded;
+        // Housekeeping snapshot for this round, published to
+        // _lastShardRound only when the round completes
+        // successfully — automatic retirement adopts from the
+        // converged state, so a failed/deferred round must not
+        // leave a snapshot housekeeping could act on.
+        ShardRoundSnapshot? shardSnapshot = null;
         RemoteManifest? remote;
         SyncManifest? manifest;
         IReadOnlyList<SyncObjectDescriptor> shardLosers = [];
@@ -917,6 +938,37 @@ public sealed partial class SyncEngine
             manifest = shardSet.Merged;
             shardLosers = shardSet.LoserCandidates;
             shardMaxSeq = shardSet.MaxPublishSeq;
+            // Automatic-retirement housekeeping snapshot: every
+            // shard's identity, file hash, newest authored time
+            // and activity stamp, from the read this round
+            // already paid for. A round with no own shard yet is
+            // a joining round — housekeeping observes but never
+            // acts on it.
+            shardSnapshot = new ShardRoundSnapshot(
+                marker.LibraryId, deviceId,
+                JoiningRound: remote is null && retiredOwnPredecessor is null,
+                Identities: shardSet.Shards.Select(shard =>
+                {
+                    var owner = shard.Manifest.ShardDeviceId!;
+                    var maxHlc = shard.Manifest.Descriptors
+                        .Where(d => string.Equals(
+                            d.DeviceId, owner, StringComparison.Ordinal))
+                        .Select(d => d.EditHlc)
+                        .Concat(shard.Manifest.Tombstones
+                            .Where(t => string.Equals(
+                                t.DeviceId, owner, StringComparison.Ordinal))
+                            .Select(t => t.DeletedHlc))
+                        .DefaultIfEmpty(0).Max();
+                    var (hasCapability, lastSeen) =
+                        ShardActivity.Parse(shard.Manifest);
+                    return new AutoCleanupIdentity(
+                        owner, shard.FileSha256Hex,
+                        maxHlc > 0
+                            ? DateTimeOffset.FromUnixTimeMilliseconds(
+                                HybridLogicalClock.WallMillis(maxHlc))
+                            : null,
+                        hasCapability, lastSeen);
+                }).ToList());
         }
         else
         {
@@ -1370,9 +1422,21 @@ public sealed partial class SyncEngine
                 remote?.Manifest.Extension
                     ?? new Dictionary<string, JsonElement>(),
                 retiredShards);
+        // Activity stamp (capability + lastSeen) for automatic
+        // retirement: refreshed at most weekly, piggybacking a
+        // write this round already makes; only an overdue stamp
+        // forces a rewrite of its own, so idle rounds inside
+        // the week spend nothing on heartbeats.
+        var activityStale = false;
+        if (sharded)
+        {
+            extensionToWrite = ShardActivity.WithActivityIfStale(
+                extensionToWrite, Now, out activityStale);
+        }
 
         var manifestChanged = keyMaterialChanged
             || retiredListStale
+            || activityStale
             // Only rewrite when OUR predecessor still carries
             // legacy conflicts; a copy stranded in an absent
             // device's shard must not churn every device's
@@ -1617,6 +1681,7 @@ public sealed partial class SyncEngine
             pushedCount + pulled + tombstonesApplied, pulled, pushedCount, cancellationToken)
             .ConfigureAwait(false);
 
+        _lastShardRound = shardSnapshot;
         var pending = await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false);
         var outcome = pushedCount == 0 && pulled == 0 && tombstonesApplied == 0
                       && predecessor == remote

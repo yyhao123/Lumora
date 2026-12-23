@@ -269,9 +269,22 @@ public sealed class UnifiedSyncCoordinator
             await clock.ConfigureAwait(false);
         }
         var discovery = await vault.ConfigureAwait(false);
+        var accountingOk = IsLineAllowed(SyncLine.Accounting)
+            && await accounting.ConfigureAwait(false)
+            && LastAccountingResult is { SkippedRemoteRecords: 0 };
         LastRoundIncomplete = discovery.Failed || !await accounting.ConfigureAwait(false)
             || (_diary.IsEnabled && _diary.LastResult?.Outcome is not (SyncOutcome.Completed or SyncOutcome.NoChange));
         Notify();
+        // Background housekeeping after a successful round:
+        // diary shard retirement (already fired by the diary
+        // round; joined here) plus accounting/vault orphan
+        // mirrors. Never on a joining round, never surfaced to
+        // the user; failures log and back off.
+        if (!discover && (accountingOk || !discovery.Failed))
+        {
+            _ = RunHousekeepingAsync(accountingOk, discovery.Failed);
+        }
+
         return discovery;
 
         async Task RunDiaryAsync()
@@ -299,7 +312,8 @@ public sealed class UnifiedSyncCoordinator
 
     /// <summary>
     /// Device identities on the server across all three lines
-    /// (sync-center orphan cleanup; manual only, never automatic).
+    /// (sync-center read-only diagnostics; cleanup is automatic
+    /// background housekeeping, never a user action).
     /// </summary>
     public async Task<IReadOnlyList<SyncDeviceInfo>> ListSyncDevicesAsync(
         CancellationToken cancellationToken = default, bool detailed = true)
@@ -319,84 +333,163 @@ public sealed class UnifiedSyncCoordinator
     }
 
     /// <summary>
-    /// Once per joined library, the sync center proactively
-    /// checks for deletable orphan identities (listing-only)
-    /// and prompts manual cleanup; deletion itself is never
-    /// automatic.
+    /// Automatic old-device cleanup after a successful unified
+    /// round: joins the diary housekeeping the diary round
+    /// started, then — if the shared one-action-per-day slot is
+    /// still free — checks accounting/vault orphan mirrors.
+    /// Throttled to one mirror check per 20 h, failures back
+    /// off 6 h, and nothing here ever prompts the user.
     /// </summary>
-    public async Task<bool> OrphanPromptPendingAsync(
-        CancellationToken cancellationToken = default)
+    private async Task RunHousekeepingAsync(bool accountingOk, bool vaultFailed)
     {
-        var libraryId = await _store.GetMetaAsync(
-            SyncMetaKeys.LibraryId, cancellationToken).ConfigureAwait(false);
-        if (libraryId is null)
+        try
         {
-            return false;
-        }
-
-        return await _store.GetMetaAsync(
-            "orphanDevicePromptShownLibrary", cancellationToken)
-            .ConfigureAwait(false) != libraryId;
-    }
-
-    public async Task MarkOrphanPromptShownAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var libraryId = await _store.GetMetaAsync(
-            SyncMetaKeys.LibraryId, cancellationToken).ConfigureAwait(false);
-        if (libraryId is not null)
-        {
-            await _store.SetMetaAsync(
-                "orphanDevicePromptShownLibrary", libraryId, cancellationToken)
+            var diary = await _diary.RunAutoHousekeepingAsync()
                 .ConfigureAwait(false);
+            if (diary?.Acted == true)
+            {
+                return; // daily slot spent on the diary shard
+            }
+
+            var vaultOk = !vaultFailed
+                && IsLineAllowed(SyncLine.Vault)
+                && await _vault.IsEnabledAsync().ConfigureAwait(false);
+            if (!accountingOk && !vaultOk)
+            {
+                return;
+            }
+
+            var libraryId = await _store.GetMetaAsync(SyncMetaKeys.LibraryId)
+                .ConfigureAwait(false) ?? "default";
+            var now = DateTimeOffset.UtcNow;
+            var backoffUntil = ParseMetaTime(await _store.GetMetaAsync(
+                AutoCleanupKeys.BackoffUntilUtc(libraryId, "mirrors"))
+                .ConfigureAwait(false));
+            if (backoffUntil is { } backoff && now < backoff)
+            {
+                return;
+            }
+
+            var lastCheck = ParseMetaTime(await _store.GetMetaAsync(
+                AutoCleanupKeys.LastCheckAtUtc(libraryId, "mirrors"))
+                .ConfigureAwait(false));
+            if (lastCheck is { } check && now - check < TimeSpan.FromHours(20))
+            {
+                return;
+            }
+
+            var access = await _diary.InventoryAccessAsync().ConfigureAwait(false);
+            if (access is null)
+            {
+                return;
+            }
+
+            var accountingId = await _accounting.CurrentDeviceIdAsync()
+                .ConfigureAwait(false);
+            var vaultState = await _vault.LoadStateAsync().ConfigureAwait(false);
+            var lastAction = ParseMetaTime(await _store.GetMetaAsync(
+                AutoCleanupKeys.LastActionAtUtc(libraryId)).ConfigureAwait(false));
+            var result = await SyncDeviceInventory.AutoCleanOrphanMirrorsAsync(
+                access.Value.Client, accountingId,
+                vaultState.Get(VaultSyncKeys.DeviceId),
+                await LoadObservationsAsync(libraryId, "accounting")
+                    .ConfigureAwait(false),
+                await LoadObservationsAsync(libraryId, "vault")
+                    .ConfigureAwait(false),
+                now, _diary.BudgetUsed, _diary.Budget, lastAction,
+                accountingMergedAndPublished: accountingOk,
+                vaultMergedAndPublished: vaultOk,
+                electionOverride: diary is { HasSnapshot: true }
+                    ? diary.Elected
+                    : null).ConfigureAwait(false);
+            await SaveObservationsAsync(
+                libraryId, "accounting", result.AccountingObservations)
+                .ConfigureAwait(false);
+            await SaveObservationsAsync(
+                libraryId, "vault", result.VaultObservations)
+                .ConfigureAwait(false);
+            if (result.Reason != AutoCleanupSkipReason.Budget)
+            {
+                await _store.SetMetaAsync(
+                    AutoCleanupKeys.LastCheckAtUtc(libraryId, "mirrors"),
+                    now.ToString("O", System.Globalization.CultureInfo.InvariantCulture))
+                    .ConfigureAwait(false);
+            }
+
+            CrashLog.Step(
+                $"auto-clean-mirrors: acted={result.Acted} line={result.Line} "
+                + $"reason={result.Reason}");
+            if (result.Acted)
+            {
+                await _store.SetMetaAsync(
+                    AutoCleanupKeys.LastActionAtUtc(libraryId),
+                    now.ToString("O", System.Globalization.CultureInfo.InvariantCulture))
+                    .ConfigureAwait(false);
+                await _store.SetMetaAsync(
+                    AutoCleanupKeys.BackoffUntilUtc(libraryId, "mirrors"), null)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("UnifiedSyncCoordinator.Housekeeping", ex);
+            try
+            {
+                var libraryId = await _store.GetMetaAsync(SyncMetaKeys.LibraryId)
+                    .ConfigureAwait(false) ?? "default";
+                await _store.SetMetaAsync(
+                    AutoCleanupKeys.BackoffUntilUtc(libraryId, "mirrors"),
+                    DateTimeOffset.UtcNow.AddHours(6).ToString(
+                        "O", System.Globalization.CultureInfo.InvariantCulture))
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // Backoff persistence is best-effort; the daily
+                // check throttle still bounds retries.
+            }
         }
     }
 
-    /// <summary>Deletes one user-confirmed orphan accounting/vault identity.</summary>
-    public async Task DeleteSyncDeviceAsync(
-        SyncDeviceInfo device, CancellationToken cancellationToken = default)
+    private async Task<IReadOnlyList<AutoCleanupObservation>>
+        LoadObservationsAsync(string libraryId, string line)
     {
-        ArgumentNullException.ThrowIfNull(device);
-        var currentId = device.Line switch
+        var raw = await _store.GetMetaAsync(
+            AutoCleanupKeys.Observations(libraryId, line)).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(raw))
         {
-            SyncDeviceLine.Accounting => await _accounting
-                .CurrentDeviceIdAsync(cancellationToken).ConfigureAwait(false),
-            SyncDeviceLine.Vault => (await _vault.LoadStateAsync(cancellationToken)
-                .ConfigureAwait(false)).Get(VaultSyncKeys.DeviceId),
-            _ => null,
-        };
-        var access = await _diary.InventoryAccessAsync(cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Sync is not configured.");
-        await SyncDeviceInventory.DeleteAsync(
-            access.Client, device.Line, device.DeviceId, currentId,
-            cancellationToken).ConfigureAwait(false);
-        Notify();
-    }
-
-    /// <summary>
-    /// Retires one user-confirmed old diary shard: the diary
-    /// engine adopts its entries, verifies equivalence, then
-    /// deletes it. Diary line only; accounting/vault orphans
-    /// go through <see cref="DeleteSyncDeviceAsync"/>.
-    /// </summary>
-    public async Task<DiaryShardRetirementResult> RetireDiaryShardAsync(
-        SyncDeviceInfo device, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(device);
-        if (device.Line != SyncDeviceLine.Diary || device.IsCurrent)
-        {
-            return new DiaryShardRetirementResult(false,
-                Detail: "Only a non-current diary shard can be retired.");
+            return [];
         }
 
-        var result = await _diary.RetireDiaryShardAsync(
-            device.DeviceId, cancellationToken).ConfigureAwait(false)
-            ?? new DiaryShardRetirementResult(false,
-                Detail: "Sync is not configured.");
-        Notify();
-        return result;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize(
+                raw, SyncJsonContext.Default.ListAutoCleanupObservation) ?? [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return [];
+        }
     }
+
+    private async Task SaveObservationsAsync(
+        string libraryId, string line,
+        IReadOnlyList<AutoCleanupObservation> observations)
+    {
+        await _store.SetMetaAsync(
+            AutoCleanupKeys.Observations(libraryId, line),
+            System.Text.Json.JsonSerializer.Serialize(
+                observations.ToList(),
+                SyncJsonContext.Default.ListAutoCleanupObservation))
+            .ConfigureAwait(false);
+    }
+
+    private static DateTimeOffset? ParseMetaTime(string? raw) =>
+        DateTimeOffset.TryParse(
+            raw, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+            ? parsed
+            : null;
 
     private async Task<bool> RunAccountingRoundAsync(
         CancellationToken cancellationToken = default, Task? diary = null)

@@ -29,22 +29,16 @@ public sealed partial class SyncExpiredItemViewModel : ObservableObject
     private bool _toRecycleBin = true;
 }
 
-/// <summary>One server-side device identity row (orphan cleanup).</summary>
+/// <summary>
+/// One server-side device identity row. Read-only diagnostics:
+/// old identities are tidied by background housekeeping, never
+/// by a button here (user ruling 2026-12-22).
+/// </summary>
 public sealed partial class SyncDeviceItemViewModel : ObservableObject
 {
     public required SyncDeviceInfo Info { get; init; }
     public required string Title { get; init; }
     public required string Detail { get; init; }
-    public bool CanDelete => Info.CanDelete;
-
-    /// <summary>Old diary shard: retire-delete (adopt first), never plain delete.</summary>
-    public bool CanRetire => Info.CanRetire;
-
-    [ObservableProperty]
-    private bool _confirmingDelete;
-
-    [ObservableProperty]
-    private bool _confirmingRetire;
 }
 
 /// <summary>
@@ -369,15 +363,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 result.ScanBackoffUntil?.ToLocalTime().ToString("HH:mm") ?? "-")
             : string.Empty;
 
-    /// <summary>Cleanable orphan identities (deletable copies + retirable diary shards).</summary>
-    public int OrphanDeviceCount =>
-        SyncDevices.Count(d => d.CanDelete || d.CanRetire);
-
-    public bool ShowOrphanHint => SyncDevicesLoaded && OrphanDeviceCount > 0;
-
-    public string OrphanHintText => Localizer.GetFormatString(
-        "Sync.Devices.OrphanHint", OrphanDeviceCount);
-
     public bool CanSyncNow =>
         IsConfigured && IsJoined && IsEnabled && !IsSyncing && !InBackoff && !IsLocked;
 
@@ -590,41 +575,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
         await _coordinator.InitializeAsync().ConfigureAwait(true);
         await RefreshStatusAsync().ConfigureAwait(true);
-        if (Page == SyncPage.Status && _unified is not null && IsJoined && IsEnabled
-            && !SyncDevicesLoaded
-            && await _unified.OrphanPromptPendingAsync().ConfigureAwait(true))
-        {
-            // Once per library: listing-only orphan check so
-            // reinstall leftovers get a cleanup prompt instead
-            // of silently taxing every round. Deletion stays
-            // manual, per identity, below.
-            try
-            {
-                var devices = await _unified.ListSyncDevicesAsync(detailed: false)
-                    .ConfigureAwait(true);
-                SyncDevices.Clear();
-                foreach (var device in devices)
-                {
-                    SyncDevices.Add(new SyncDeviceItemViewModel
-                    {
-                        Info = device,
-                        Title = DeviceTitle(device),
-                        Detail = DeviceDetail(device),
-                    });
-                }
-
-                SyncDevicesLoaded = true;
-                OnPropertyChanged(nameof(HasSyncDevices));
-                OnPropertyChanged(nameof(ShowOrphanHint));
-                OnPropertyChanged(nameof(OrphanHintText));
-                await _unified.MarkOrphanPromptShownAsync().ConfigureAwait(true);
-            }
-            catch (Exception ex)
-            {
-                CrashLog.WriteCrash("SyncSettingsViewModel.OrphanPrompt", ex);
-            }
-        }
-
         if (Page == SyncPage.Status && ShowExpiredBanner)
         {
             await LoadExpiredAsync().ConfigureAwait(true);
@@ -763,74 +713,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
             SyncDevicesLoaded = true;
             OnPropertyChanged(nameof(HasSyncDevices));
-            OnPropertyChanged(nameof(ShowOrphanHint));
-            OnPropertyChanged(nameof(OrphanHintText));
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private void AskDeleteSyncDevice(SyncDeviceItemViewModel item) =>
-        item.ConfirmingDelete = true;
-
-    [RelayCommand]
-    private void CancelDeleteSyncDevice(SyncDeviceItemViewModel item) =>
-        item.ConfirmingDelete = false;
-
-    [RelayCommand]
-    private async Task ConfirmDeleteSyncDeviceAsync(SyncDeviceItemViewModel item)
-    {
-        if (_unified is null || !item.CanDelete)
-        {
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Devices.Deleting");
-            await _unified.DeleteSyncDeviceAsync(item.Info).ConfigureAwait(true);
-            SyncDevices.Remove(item);
-            OnPropertyChanged(nameof(HasSyncDevices));
-            OnPropertyChanged(nameof(ShowOrphanHint));
-            OnPropertyChanged(nameof(OrphanHintText));
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private void AskRetireSyncDevice(SyncDeviceItemViewModel item) =>
-        item.ConfirmingRetire = true;
-
-    [RelayCommand]
-    private void CancelRetireSyncDevice(SyncDeviceItemViewModel item) =>
-        item.ConfirmingRetire = false;
-
-    [RelayCommand]
-    private async Task ConfirmRetireSyncDeviceAsync(SyncDeviceItemViewModel item)
-    {
-        if (_unified is null || !item.CanRetire)
-        {
-            return;
-        }
-
-        item.ConfirmingRetire = false;
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Devices.Retiring");
-            var result = await _unified.RetireDiaryShardAsync(item.Info)
-                .ConfigureAwait(true);
-            if (result.Retired)
-            {
-                SyncDevices.Remove(item);
-                OnPropertyChanged(nameof(HasSyncDevices));
-                OnPropertyChanged(nameof(ShowOrphanHint));
-                OnPropertyChanged(nameof(OrphanHintText));
-                StatusMessage = Localizer.GetString("Sync.Devices.RetireDone");
-                ToastRequested?.Invoke(StatusMessage);
-            }
-            else
-            {
-                ErrorMessage = Localizer.GetFormatString(
-                    "Sync.Devices.RetireFailed", result.Detail ?? string.Empty);
-            }
         }).ConfigureAwait(true);
     }
 

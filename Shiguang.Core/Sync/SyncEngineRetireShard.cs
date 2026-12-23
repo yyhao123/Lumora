@@ -21,8 +21,10 @@ public sealed record DiaryShardRetirementResult(
 /// other device persists the known-shard set and defers
 /// rounds over a missing shard.
 ///
-/// The safe order is adopt → verify equivalence → delete,
-/// always from an explicit user confirmation:
+/// The safe order is adopt → verify equivalence → delete.
+/// Triggered automatically by background housekeeping once a
+/// shard provably has not written for the policy period (see
+/// <see cref="AutoCleanupPolicy"/>); the user is never asked:
 /// 1. one successful sync round, so this device holds the
 ///    merged state;
 /// 2. full shard read with HMAC / watermark / library
@@ -88,7 +90,8 @@ public sealed partial class SyncEngine
     }
 
     private async Task<DiaryShardRetirementResult> RetireDiaryShardCoreAsync(
-        string targetDeviceId, CancellationToken cancellationToken)
+        string targetDeviceId, CancellationToken cancellationToken,
+        bool alreadySynced = false, string? expectedTargetHash = null)
     {
         var deviceId = await _store.EnsureDeviceIdAsync(
             _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
@@ -101,13 +104,20 @@ public sealed partial class SyncEngine
         // Step 1: a successful round first — adoption is only
         // sound from the converged merged state, and the round
         // also creates this device's shard if it has none yet.
-        var round = await SyncRoundWithRetriesAsync(
-            SyncTrigger.Manual, progress: null, cancellationToken)
-            .ConfigureAwait(false);
-        if (round.Outcome is not (SyncOutcome.Completed or SyncOutcome.NoChange))
+        // Automatic housekeeping runs immediately after such a
+        // round and passes alreadySynced, saving a second full
+        // round; the full re-read below still validates every
+        // shard before anything is adopted or deleted.
+        if (!alreadySynced)
         {
-            return new DiaryShardRetirementResult(false,
-                Detail: $"退役前同步未成功（{round.Outcome}），已中止，未删除任何分片。");
+            var round = await SyncRoundWithRetriesAsync(
+                SyncTrigger.Manual, progress: null, cancellationToken)
+                .ConfigureAwait(false);
+            if (round.Outcome is not (SyncOutcome.Completed or SyncOutcome.NoChange))
+            {
+                return new DiaryShardRetirementResult(false,
+                    Detail: $"退役前同步未成功（{round.Outcome}），已中止，未删除任何分片。");
+            }
         }
 
         // Step 2: full read + validation of every shard.
@@ -158,6 +168,19 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
             return new DiaryShardRetirementResult(true,
                 Detail: "该日记分片已不存在，无需再退役。");
+        }
+
+        if (expectedTargetHash is not null
+            && !string.Equals(
+                target.FileSha256Hex, expectedTargetHash, StringComparison.Ordinal))
+        {
+            // Automatic retirement decided from the round
+            // snapshot; the target wrote after that snapshot, so
+            // the inactivity verdict no longer holds. Abort
+            // before adoption — the next housekeeping check
+            // re-observes from the new hash.
+            return new DiaryShardRetirementResult(false,
+                Detail: "待退役分片在判定后又被写入，已中止自动退役，未删除任何分片。");
         }
 
         if (shardSet.OwnShard is null || shardSet.Merged is null)
@@ -228,8 +251,9 @@ public sealed partial class SyncEngine
                 target.FileSha256Hex))
             .OrderBy(e => e.DeviceId, StringComparer.Ordinal)
             .ToList();
-        var extensionToWrite = RetiredShards.WithEntries(
-            own.Manifest.Extension, retiredEntries);
+        var extensionToWrite = ShardActivity.WithActivityIfStale(
+            RetiredShards.WithEntries(own.Manifest.Extension, retiredEntries),
+            Now, out _);
 
         var written = await WriteManifestAsync(
             marker, own, deviceId, descriptorsToWrite, tombstonesToWrite,
