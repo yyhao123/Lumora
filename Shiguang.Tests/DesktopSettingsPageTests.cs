@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -466,6 +467,113 @@ public sealed class DesktopSettingsPageTests
             Assert.Contains(
                 editor.GetVisualDescendants().OfType<NativeWebView>(),
                 webView => IsEffectivelyVisible(webView));
+            window.Close();
+        }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+
+    [HostedFact]
+    public void ContentColumn_FixedWidth_AcrossPagesAndStates()
+    {
+        // Device feedback: pages sized themselves to the longest
+        // text line, so toggling 记住解锁 (longer description)
+        // widened and shifted the whole page. The content column
+        // must stay pinned at 740 wide, same X, on every page and
+        // in every state; only row height may change.
+        Session.Dispatch(() =>
+        {
+            var fixture = DesktopShellFixture.Create(configureSession: session =>
+            {
+                session.HasEncryption = true;
+                session.Password = "password123";
+                session.RememberedSupported = true;
+            });
+            var view = new MainView { DataContext = fixture.Shell };
+            var window = new Window { Content = view, Width = 1280, Height = 820 };
+            window.Show();
+            Pump(300);
+            fixture.Shell.OpenSettingsCommand.Execute(null);
+            Pump(300);
+            var overlay = view.GetVisualDescendants()
+                .OfType<DesktopSettingsView>().Single();
+            var column = overlay.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Single(panel => panel.Name == "SettingsContentColumn");
+            var settings = fixture.Shell.DesktopSettings!;
+
+            (double X, double Width) Measure(string label)
+            {
+                Pump(350);
+                var origin = column.TranslatePoint(
+                    new Avalonia.Point(0, 0), window);
+                Assert.NotNull(origin);
+                SaveFrame(window, $"pc-settings-width-{label}.png");
+                return (origin!.Value.X, column.Bounds.Width);
+            }
+
+            var measurements = new List<(string, double, double)>();
+            foreach (var category in new[]
+                     {
+                         DesktopSettingsCategory.General,
+                         DesktopSettingsCategory.Appearance,
+                         DesktopSettingsCategory.Book,
+                         DesktopSettingsCategory.Accounting,
+                         DesktopSettingsCategory.Vault,
+                         DesktopSettingsCategory.Sync,
+                         DesktopSettingsCategory.Ai,
+                         DesktopSettingsCategory.Storage,
+                         DesktopSettingsCategory.About,
+                     })
+            {
+                settings.SelectCategoryCommand.Execute(category);
+                var (x, width) = Measure(category.ToString().ToLowerInvariant());
+                measurements.Add((category.ToString(), x, width));
+            }
+
+            // Book page: locked -> unlock panel -> unlocked ->
+            // remember on (longer description) -> remember off.
+            settings.SelectCategoryCommand.Execute(
+                DesktopSettingsCategory.Book);
+            var locked = Measure("book-locked");
+            settings.ToggleUnlockPanelCommand.Execute(null);
+            var panel = Measure("book-unlock-panel");
+            settings.Book!.UnlockPassword = "password123";
+            settings.Book.UnlockCommand.Execute(null);
+            Pump(800);
+            var unlocked = Measure("book-unlocked");
+            settings.Book.RememberedUnlockEnabled = true;
+            Pump(800);
+            var rememberOn = Measure("book-remember-on");
+            settings.Book.RememberedUnlockEnabled = false;
+            Pump(500);
+            var rememberOff = Measure("book-remember-off");
+            measurements.Add(("BookLocked", locked.X, locked.Width));
+            measurements.Add(("BookPanel", panel.X, panel.Width));
+            measurements.Add(("BookUnlocked", unlocked.X, unlocked.Width));
+            measurements.Add(("RememberOn", rememberOn.X, rememberOn.Width));
+            measurements.Add(("RememberOff", rememberOff.X, rememberOff.Width));
+
+            // About expansions (long panels) must not widen either.
+            settings.SelectCategoryCommand.Execute(
+                DesktopSettingsCategory.About);
+            settings.ToggleAboutChangelogCommand.Execute(null);
+            settings.ToggleAboutFaqCommand.Execute(null);
+            settings.ToggleAboutPrivacyCommand.Execute(null);
+            settings.ToggleAboutLicensesCommand.Execute(null);
+            var aboutExpanded = Measure("about-expanded");
+            measurements.Add(
+                ("AboutExpanded", aboutExpanded.X, aboutExpanded.Width));
+
+            foreach (var (label, x, width) in measurements)
+            {
+                Assert.True(
+                    Math.Abs(width - 740) < 0.6,
+                    $"{label}: column width {width}, expected 740");
+                Assert.True(
+                    Math.Abs(x - measurements[0].Item2) < 0.6,
+                    $"{label}: column X {x}, expected {measurements[0].Item2}");
+            }
+
             window.Close();
         }, CancellationToken.None).GetAwaiter().GetResult();
     }
