@@ -252,26 +252,25 @@ public interface IDiaryEncryptionSession
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Verifies a password against the CURRENT session key for the
-    /// enable-remembered-unlock flow (review M7): derives the
-    /// candidate key, compares it in fixed time, zeroes the
+    /// Verifies a password against the CURRENT session key: derives
+    /// the candidate key, compares it in fixed time, zeroes the
     /// candidate, and records throttle failure/success — without
     /// replacing the session key, touching activity, or clearing a
-    /// suspension. Never reuse <see cref="UnlockAsync"/> for this:
-    /// it would disturb the unlocked session. False while locked.
+    /// suspension. False while locked.
     /// </summary>
     bool VerifyPassword(string password);
 
     /// <summary>
-    /// Enables remembered unlock: requires an unlocked session and a
-    /// fresh password verification (<see cref="VerifyPassword"/>),
-    /// then hands custody a copy of the Diary Key (zeroed here after
-    /// the call). A wrong password returns
-    /// <see cref="DiaryKeyCustodyStoreResult.TransientFailure"/>-free
-    /// refusal via <see cref="EnableRememberedUnlockResult.WrongPassword"/>.
+    /// Enables remembered unlock directly from the unlocked
+    /// session: the switch is reachable only while unlocked (the
+    /// password was already entered to get there), so no second
+    /// password entry is asked. Hands custody a copy of the
+    /// current Diary Key (zeroed here after the call) to wrap
+    /// (Windows DPAPI / Android Keystore / macOS Keychain); the
+    /// password itself is never stored. Locked callers get
+    /// <see cref="EnableRememberedUnlockResult.NotUnlocked"/>.
     /// </summary>
     Task<EnableRememberedUnlockResult> EnableRememberedUnlockAsync(
-        string password,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -437,7 +436,6 @@ public enum DiaryKeyAdoptionResult
 public enum EnableRememberedUnlockResult
 {
     Enabled,
-    WrongPassword,
     NotUnlocked,
     Unsupported,
     NoSecureLockScreen,

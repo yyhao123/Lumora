@@ -158,7 +158,7 @@ public sealed class RememberedUnlockF3AcceptanceTests
         await process.Session.SetupAsync(DiaryPassword, FastParameters());
         Assert.Equal(
             EnableRememberedUnlockResult.Enabled,
-            await process.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await process.Session.EnableRememberedUnlockAsync());
         var entry = new DiaryEntry { Title = "F3", Content = EntryContent };
         await process.Repository.SaveAsync(entry);
         world.EntryId = entry.Id;

@@ -195,7 +195,7 @@ public sealed class RememberedUnlockF1Tests
             await session.SetupAsync(DiaryPassword, FastParameters());
             Assert.Equal(
                 EnableRememberedUnlockResult.Enabled,
-                await session.EnableRememberedUnlockAsync(DiaryPassword));
+                await session.EnableRememberedUnlockAsync());
         }
 
         return fixture;
@@ -442,7 +442,7 @@ public sealed class RememberedUnlockF1Tests
         fixture.Custody.SecureLockScreen = false;
         Assert.Equal(
             EnableRememberedUnlockResult.NoSecureLockScreen,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         Assert.False(File.Exists(fixture.StateFilePath));
     }
 
@@ -454,7 +454,7 @@ public sealed class RememberedUnlockF1Tests
         fixture.Custody.SoftwareKey = true;
         Assert.Equal(
             EnableRememberedUnlockResult.SoftwareKeyRefused,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         Assert.False(File.Exists(fixture.StateFilePath));
         Assert.True(fixture.Custody.DeleteKeyCount > 0);
     }
@@ -699,14 +699,23 @@ public sealed class RememberedUnlockF1Tests
     }
 
     [Fact]
-    public async Task Enable_WrongPassword_RefusedAndCounted()
+    public async Task Enable_DirectFromUnlocked_NoSecondPassword_LockedRefused()
     {
         var fixture = await CreateFixtureAsync(setupAndEnable: false);
         await fixture.Session.SetupAsync(DiaryPassword, FastParameters());
+        // Already unlocked: enabling wraps the current Diary Key
+        // directly, no password re-entry, no throttle touched.
         Assert.Equal(
-            EnableRememberedUnlockResult.WrongPassword,
-            await fixture.Session.EnableRememberedUnlockAsync(WrongPassword));
-        Assert.Equal(1, fixture.Session.Throttle.ConsecutiveFailures);
+            EnableRememberedUnlockResult.Enabled,
+            await fixture.Session.EnableRememberedUnlockAsync());
+        Assert.Equal(0, fixture.Session.Throttle.ConsecutiveFailures);
+        Assert.True(File.Exists(fixture.StateFilePath));
+
+        await fixture.Session.DisableRememberedUnlockAsync();
+        fixture.Session.Lock();
+        Assert.Equal(
+            EnableRememberedUnlockResult.NotUnlocked,
+            await fixture.Session.EnableRememberedUnlockAsync());
         Assert.False(File.Exists(fixture.StateFilePath));
     }
 

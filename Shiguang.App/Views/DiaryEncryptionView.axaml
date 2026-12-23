@@ -340,12 +340,13 @@
         <TextBlock Text="{localize:Loc Book.Management.PasswordSection}"
                    FontSize="13" FontWeight="SemiBold"
                    Foreground="{DynamicResource SgTextMuted}" />
-        <!-- Remembered unlock switch (F2, plan §四/§五): switch row +
-             resident status line, only in the unlocked session and
-             only where custody is supported. Turning it on opens
-             the confirmation panel below (disclosure + password
-             re-entry in one dialog); turning it off deletes the
-             wrapped key with no password asked. -->
+        <!-- Remembered unlock switch (F2): switch row + resident
+             status/disclosure lines, only in the unlocked session
+             and only where custody is supported. Turning it on
+             takes effect directly (already unlocked, no second
+             password entry); turning it off deletes the wrapped
+             key, also with no password asked. Enable failures
+             show under the switch, never a silent revert. -->
         <Border Background="{DynamicResource SgSurface}"
                 BorderBrush="{DynamicResource SgBorderStrong}"
                 BorderThickness="1" CornerRadius="14" Padding="16"
@@ -372,78 +373,13 @@
                        FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource SgTextMuted}"
                        IsVisible="{Binding ShowRememberedDpapiStatusDisclosure}" />
-            <!-- Enable confirmation dialog: the frozen disclosure and
-                 the password re-entry live in the same panel; only a
-                 verified password generates the wrapped key. -->
-            <Border Background="{DynamicResource SgAccentWash}"
-                    BorderBrush="{DynamicResource SgChipBorder}"
-                    BorderThickness="1" CornerRadius="12" Padding="14"
-                    IsVisible="{Binding ConfirmingRememberedEnable}">
-              <StackPanel Spacing="10">
-                <TextBlock Text="{localize:Loc Book.Remembered.EnableTitle}"
-                           FontSize="15" FontWeight="SemiBold"
-                           Foreground="{DynamicResource SgAccent}" />
-                <TextBlock Text="{Binding RememberedDisclosureText}"
-                           FontSize="13" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding RememberedDpapiDisclosureText}"
-                           FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SgTextMuted}"
-                           IsVisible="{Binding ShowRememberedDpapiDisclosure}" />
-                <StackPanel Spacing="7">
-                  <TextBlock Text="{localize:Loc Book.Remembered.EnablePasswordLabel}"
-                             FontSize="13" FontWeight="SemiBold"
-                             Foreground="{DynamicResource SgTextMuted}" />
-                  <Grid>
-                    <TextBox Classes="book-password"
-                             Text="{Binding RememberedEnablePassword}" PasswordChar="●"
-                             RevealPassword="{Binding ShowRememberedEnablePassword}"
-                             MinHeight="52" FontSize="15" CornerRadius="12"
-                             Padding="14,0,52,0" VerticalContentAlignment="Center"
-                             IsEnabled="{Binding !IsBusy}" />
-                    <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                            Width="48" MinHeight="48" Padding="0"
-                            Background="Transparent" BorderThickness="0"
-                            AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
-                            Command="{Binding ToggleShowRememberedEnablePasswordCommand}">
-                      <Grid Width="24" Height="24">
-                        <Path Stretch="Uniform"
-                              Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
-                              Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
-                        <Path Stretch="Uniform"
-                              Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
-                              Data="M4,4 L20,20"
-                              IsVisible="{Binding ShowRememberedEnablePassword}" />
-                      </Grid>
-                    </Button>
-                  </Grid>
-                </StackPanel>
-                <TextBlock Text="{Binding RememberedEnableError}"
-                           FontSize="13" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SgDanger}"
-                           IsVisible="{Binding HasRememberedEnableError}" />
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                  <Button Content="{localize:Loc Common.Cancel}"
-                          MinHeight="48" FontSize="15"
-                          Background="{DynamicResource SgControlBackground}"
-                          BorderBrush="{DynamicResource SgBorderStrong}"
-                          BorderThickness="1" CornerRadius="12"
-                          HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Center"
-                          IsEnabled="{Binding !IsBusy}"
-                          Command="{Binding CancelRememberedEnableCommand}" />
-                  <Button Grid.Column="1"
-                          Content="{localize:Loc Book.Remembered.EnableButton}"
-                          MinHeight="48" FontSize="15" FontWeight="SemiBold"
-                          CornerRadius="12"
-                          Background="{DynamicResource SgAccent}"
-                          Foreground="{DynamicResource SgOnAccent}"
-                          HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Center"
-                          IsEnabled="{Binding !IsBusy}"
-                          Command="{Binding ConfirmRememberedEnableCommand}" />
-                </Grid>
-              </StackPanel>
-            </Border>
+            <TextBlock Text="{Binding RememberedDisclosureText}"
+                       FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SgTextMuted}" />
+            <TextBlock Text="{Binding RememberedEnableError}"
+                       FontSize="13" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SgDanger}"
+                       IsVisible="{Binding HasRememberedEnableError}" />
           </StackPanel>
         </Border>
         <Button Content="{localize:Loc Diary.Encryption.ChangeButton}"

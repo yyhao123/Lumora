@@ -229,42 +229,25 @@ public sealed class RememberedUnlockF2Tests
     // ---- Switch flow -------------------------------------------------
 
     [Fact]
-    public async Task SwitchOn_OpensConfirm_StaysOffUntilPasswordVerified()
+    public async Task SwitchOn_DirectlyEnables_NoSecondPassword()
     {
         var fixture = await CreateFixtureAsync();
         var management = fixture.Management;
         Assert.True(management.ShowRememberedUnlockSection);
         Assert.False(management.RememberedUnlockEnabled);
-        Assert.Equal("记住解锁已关闭：每次冷启动须输口令。", management.RememberedUnlockStatusText);
-
-        // Flipping the switch only opens the confirmation dialog.
-        management.RememberedUnlockEnabled = true;
-        Assert.True(management.ConfirmingRememberedEnable);
-        Assert.False(management.RememberedUnlockEnabled);
-        Assert.False(File.Exists(fixture.StateFilePath));
+        Assert.Equal("记住解锁已关闭：每次冷启动须输口令，闲置 5 分钟或后台 1 分钟将自动锁定。", management.RememberedUnlockStatusText);
         Assert.Equal(FrozenDisclosure, management.RememberedDisclosureText);
 
-        // Wrong password: nothing generated, failure throttled,
-        // dialog stays open with the reason.
-        management.RememberedEnablePassword = WrongPassword;
-        Assert.Equal(
-            EnableRememberedUnlockResult.WrongPassword,
-            await management.ConfirmEnableRememberedUnlockCoreAsync());
-        Assert.True(management.ConfirmingRememberedEnable);
-        Assert.True(management.HasRememberedEnableError);
-        Assert.False(File.Exists(fixture.StateFilePath));
-        Assert.Equal(1, fixture.Session.Throttle.ConsecutiveFailures);
-        Assert.False(management.RememberedUnlockEnabled);
-
-        // Correct password: wrapped key generated, switch on,
-        // frozen status line resident.
-        management.RememberedEnablePassword = DiaryPassword;
-        Assert.Equal(
-            EnableRememberedUnlockResult.Enabled,
-            await management.ConfirmEnableRememberedUnlockCoreAsync());
-        Assert.False(management.ConfirmingRememberedEnable);
-        Assert.True(management.RememberedUnlockEnabled);
-        Assert.True(File.Exists(fixture.StateFilePath));
+        // Already unlocked: flipping the switch on takes effect
+        // directly — no password panel, wrapped key generated,
+        // switch holds on with the frozen status line resident.
+        management.RememberedUnlockEnabled = true;
+        await WaitUntilAsync(
+            () => management.RememberedUnlockEnabled
+                && File.Exists(fixture.StateFilePath),
+            "remembered unlock to enable directly");
+        Assert.False(management.HasRememberedEnableError);
+        Assert.Equal(0, fixture.Session.Throttle.ConsecutiveFailures);
         Assert.Equal(
             "记住解锁已开启：冷启动自动进入，闲置/后台不自动锁定。手动上锁后须输一次口令。",
             management.RememberedUnlockStatusText);
@@ -276,7 +259,7 @@ public sealed class RememberedUnlockF2Tests
         var fixture = await CreateFixtureAsync();
         Assert.Equal(
             EnableRememberedUnlockResult.Enabled,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         await fixture.Management.RefreshRememberedUnlockStateAsync();
         Assert.True(fixture.Management.RememberedUnlockEnabled);
         var deletesBefore = fixture.Custody.DeleteKeyCount;
@@ -298,11 +281,9 @@ public sealed class RememberedUnlockF2Tests
         var fixture = await CreateFixtureAsync();
         fixture.Custody.SecureLockScreen = false;
         var management = fixture.Management;
-        management.RememberedUnlockEnabled = true;
-        management.RememberedEnablePassword = DiaryPassword;
         Assert.Equal(
             EnableRememberedUnlockResult.NoSecureLockScreen,
-            await management.ConfirmEnableRememberedUnlockCoreAsync());
+            await management.EnableRememberedUnlockCoreAsync());
         Assert.Contains("安全锁屏", management.RememberedEnableError);
         Assert.False(File.Exists(fixture.StateFilePath));
         Assert.False(management.RememberedUnlockEnabled);
@@ -314,11 +295,9 @@ public sealed class RememberedUnlockF2Tests
         var fixture = await CreateFixtureAsync();
         fixture.Custody.SoftwareKey = true;
         var management = fixture.Management;
-        management.RememberedUnlockEnabled = true;
-        management.RememberedEnablePassword = DiaryPassword;
         Assert.Equal(
             EnableRememberedUnlockResult.SoftwareKeyRefused,
-            await management.ConfirmEnableRememberedUnlockCoreAsync());
+            await management.EnableRememberedUnlockCoreAsync());
         Assert.Contains("软件级", management.RememberedEnableError);
         Assert.False(File.Exists(fixture.StateFilePath));
         Assert.False(management.RememberedUnlockEnabled);
@@ -332,7 +311,7 @@ public sealed class RememberedUnlockF2Tests
         var fixture = await CreateFixtureAsync();
         Assert.Equal(
             EnableRememberedUnlockResult.Enabled,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         await fixture.Management.RefreshRememberedUnlockStateAsync();
         fixture.Session.Lock();
         Assert.False(fixture.Management.ShowRememberedUnlockSection);
@@ -359,7 +338,7 @@ public sealed class RememberedUnlockF2Tests
         var fixture = await CreateFixtureAsync();
         Assert.Equal(
             EnableRememberedUnlockResult.Enabled,
-            await fixture.Session.EnableRememberedUnlockAsync(DiaryPassword));
+            await fixture.Session.EnableRememberedUnlockAsync());
         await fixture.Management.RefreshRememberedUnlockStateAsync();
         Assert.Contains("不会撤销", fixture.Management.RememberedChangePasswordNoteText);
 
@@ -879,7 +858,7 @@ public sealed class RememberedUnlockF2Tests
     // ---- View presentation ------------------------------------------------
 
     [HostedFact]
-    public void ManagementView_SwitchRowStatusLineAndConfirmPanel_Render()
+    public void ManagementView_SwitchRowStatusLineAndDirectEnable_Render()
     {
         var session = new StubDiaryEncryptionSession
         {
@@ -907,22 +886,14 @@ public sealed class RememberedUnlockF2Tests
             Assert.False(toggle.IsChecked);
             Assert.Contains("记住解锁", VisibleTexts(view));
             Assert.Contains(
-                "记住解锁已关闭：每次冷启动须输口令。", VisibleTexts(view));
+                "记住解锁已关闭：每次冷启动须输口令，闲置 5 分钟或后台 1 分钟将自动锁定。", VisibleTexts(view));
 
-            // Flipping the switch opens the confirmation panel with
-            // the frozen disclosure; the switch itself stays off.
-            toggle.IsChecked = true;
-            PumpDispatcher(200);
-            Assert.True(management.ConfirmingRememberedEnable);
-            Assert.False(management.RememberedUnlockEnabled);
+            // Disclosure is resident with the switch; flipping it
+            // on enables directly — no password panel anywhere.
             Assert.Contains(FrozenDisclosure, VisibleTexts(view));
-            Assert.Contains("重新输入日记口令", VisibleTexts(view));
-
-            management.RememberedEnablePassword = DiaryPassword;
-            var enable = view.GetVisualDescendants().OfType<Button>()
-                .First(b => ReferenceEquals(b.Command, management.ConfirmRememberedEnableCommand));
-            enable.Command!.Execute(null);
-            PumpUntil(() => management.RememberedUnlockEnabled, "remembered unlock to enable");
+            Assert.DoesNotContain("重新输入日记口令", VisibleTexts(view));
+            toggle.IsChecked = true;
+            PumpUntil(() => management.RememberedUnlockEnabled, "remembered unlock to enable directly");
             PumpDispatcher(200);
             Assert.True(toggle.IsChecked);
             Assert.Contains(
