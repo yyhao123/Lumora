@@ -106,6 +106,12 @@ namespace Shiguang.Infrastructure.Data;
 ///   AccountingKv — whole-payload AES-256-GCM ciphertext only
 ///   (HKDF from the Diary Key), plaintext columns are sync
 ///   bookkeeping alone; add-only, never FTS-indexed.
+/// - v19 (attachment encryption stage 1): DiaryAttachments gains
+///   EncryptionVersion (0 = plaintext file, 1 = SGATT ciphertext)
+///   and WrappedDek (per-attachment DEK wrapped under the
+///   Diary-Key-derived attachment key). Add-only; existing rows
+///   stay version 0 until the background migration encrypts them
+///   after unlock — the schema step itself touches no files.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -147,6 +153,7 @@ internal static class DatabaseMigrator
         new(16, MigrateToV16Async),
         new(17, MigrateToV17Async),
         new(18, MigrateToV18Async),
+        new(19, MigrateToV19Async),
     ];
 
     /// <summary>The schema version a fully migrated database carries.</summary>
@@ -180,6 +187,7 @@ internal static class DatabaseMigrator
                 await EnsureVaultSyncObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureEntrySnapshotObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -656,6 +664,41 @@ internal static class DatabaseMigrator
     private static async Task MigrateToV18Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v19 step (attachment encryption stage 1): metadata columns
+    /// only; DDL shared with the safety net via
+    /// <see cref="EnsureAttachmentEncryptionColumnsAsync"/>.
+    /// </summary>
+    private static async Task MigrateToV19Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureAttachmentEncryptionColumnsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (!await TableExistsAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var columns = await GetColumnNamesAsync(connection, "DiaryAttachments", cancellationToken).ConfigureAwait(false);
+        if (!columns.Contains("EncryptionVersion"))
+        {
+            // DEFAULT 0 is the truthful backfill: every pre-v19 file
+            // is plaintext until the background migration encrypts it.
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryAttachments ADD COLUMN EncryptionVersion INTEGER NOT NULL DEFAULT 0;
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!columns.Contains("WrappedDek"))
+        {
+            await ExecuteAsync(connection, """
+                ALTER TABLE DiaryAttachments ADD COLUMN WrappedDek BLOB NULL;
+                """, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task EnsureAccountingObjectsAsync(SqliteConnection connection, CancellationToken cancellationToken)

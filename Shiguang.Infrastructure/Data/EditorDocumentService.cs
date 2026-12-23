@@ -4,6 +4,8 @@ using System.Text;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using SkiaSharp;
+using Shiguang.Core.Attachments;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Services;
 using Shiguang.Core.Text;
@@ -14,7 +16,9 @@ namespace Shiguang.Infrastructure.Data;
 public sealed partial class EditorDocumentService : IEditorDocumentService
 {
     private readonly string _dataDirectory;
+    private readonly string _databasePath;
     private readonly string _attachmentsRootUriPrefix;
+    private readonly IDiaryEncryptionSession? _session;
 
     /// <summary>
     /// Best-effort diagnostic lines for attachment display
@@ -36,14 +40,48 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
     }
 
-    public EditorDocumentService(StorageOptions options)
+    public EditorDocumentService(
+        StorageOptions options, IDiaryEncryptionSession? session = null)
     {
+        _databasePath = options.DatabasePath;
+        _session = session;
         _dataDirectory = Path.GetDirectoryName(options.DatabasePath)!;
+        // Stage 1: thumbnails are memory-only; purge plaintext
+        // thumbnails older builds cached on disk.
+        AttachmentFileReader.PurgePlaintextThumbnails(_dataDirectory);
         var attachmentsRoot = Path.Combine(_dataDirectory, "attachments");
         var attachmentsUri = new Uri(attachmentsRoot.EndsWith(Path.DirectorySeparatorChar)
             ? attachmentsRoot
             : attachmentsRoot + Path.DirectorySeparatorChar);
         _attachmentsRootUriPrefix = attachmentsUri.AbsoluteUri;
+    }
+
+    /// <summary>
+    /// Plaintext bytes of an attachment file for display: SGATT
+    /// ciphertext is decrypted in memory (metadata looked up by
+    /// path), a not-yet-migrated plaintext file reads as-is. Null
+    /// when the file cannot be opened (locked, damaged, metadata
+    /// lost) — display then leaves the stored reference unresolved
+    /// instead of inlining ciphertext.
+    /// </summary>
+    private byte[]? TryReadPlaintextBytes(string absolutePath)
+    {
+        try
+        {
+            var meta = AttachmentFileReader.LookupByPath(_databasePath, absolutePath);
+            return AttachmentFileReader.ReadPlaintextBytesAsync(
+                absolutePath,
+                meta?.Id ?? Guid.Empty,
+                meta?.EntryId ?? Guid.Empty,
+                meta?.WrappedDek,
+                meta?.EncryptionVersion ?? 0,
+                _session).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            LogDiagnostic($"attach-display: decryptFailed={ex.GetType().Name}");
+            return null;
+        }
     }
 
     public EditorDocumentStatus GetStatus(string content, bool isDirty)
@@ -342,7 +380,8 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         // Identical bytes in two notes must map to each note's own file.
         var cacheKey = $"{entryId:N}:{hash}";
         if (_displayToStoredCache.TryGetValue(cacheKey, out var cached)
-            && File.Exists(Path.Combine(_dataDirectory, cached)))
+            && AttachmentFileReader.ResolveExistingPath(
+                Path.Combine(_dataDirectory, cached)) is not null)
         {
             return cached;
         }
@@ -361,21 +400,29 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         foreach (var file in Directory.EnumerateFiles(
                      attachmentsRoot, "*", SearchOption.AllDirectories))
         {
-            var info = new FileInfo(file);
-            if (info.Length != bytes.Length)
+            if (file.Contains(".tmp-", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // Identity is over PLAINTEXT bytes: an encrypted file is
+            // decrypted in memory for the comparison (its ciphertext
+            // length never equals the plaintext length).
+            var plain = TryReadPlaintextBytes(file);
+            if (plain is null || plain.Length != bytes.Length)
             {
                 continue;
             }
 
             if (!string.Equals(
-                    Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))),
+                    Convert.ToHexString(SHA256.HashData(plain)),
                     hash, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var relative = Path.GetRelativePath(_dataDirectory, file)
-                .Replace('\\', '/');
+            var relative = AttachmentCrypto.LogicalName(
+                Path.GetRelativePath(_dataDirectory, file).Replace('\\', '/'));
             _displayToStoredCache[cacheKey] = relative;
             return relative;
         }
@@ -404,11 +451,15 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
 
         var absolutePath = Path.Combine(_dataDirectory, parts[0], parts[1], parts[2]);
-        if (File.Exists(absolutePath))
+        // Body references name the logical file; on disk it may
+        // already be encrypted ({logical}.sgatt) or still plaintext
+        // awaiting migration.
+        var existing = AttachmentFileReader.ResolveExistingPath(absolutePath);
+        if (existing is not null)
         {
             LogDiagnostic(
-                $"attach-display: exact=1 bytes={new FileInfo(absolutePath).Length}");
-            return absolutePath;
+                $"attach-display: exact=1 bytes={new FileInfo(existing).Length}");
+            return existing;
         }
 
         var directory = Path.GetDirectoryName(absolutePath);
@@ -441,16 +492,16 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
                 : [];
         var files = searchDirectories
             .SelectMany(dir => Directory.EnumerateFiles(dir))
-            .Where(file => Path.GetFileName(file)
+            .Where(file => AttachmentCrypto.LogicalName(Path.GetFileName(file))
                 .EndsWith(extension, StringComparison.OrdinalIgnoreCase))
             .ToList();
         var stemCandidates = files
-            .Where(file => Path.GetFileName(file)
+            .Where(file => AttachmentCrypto.LogicalName(Path.GetFileName(file))
                 .StartsWith(stem + "_", StringComparison.OrdinalIgnoreCase))
             .ToList();
         var baseName = stem[..underscore];
         var baseCandidates = files
-            .Where(file => Path.GetFileName(file)
+            .Where(file => AttachmentCrypto.LogicalName(Path.GetFileName(file))
                 .StartsWith(baseName + "_", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
@@ -534,7 +585,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             return source;
         }
 
-        var extension = Path.GetExtension(absolutePath).ToLowerInvariant();
+        var extension = Path.GetExtension(AttachmentCrypto.LogicalName(absolutePath)).ToLowerInvariant();
         var mimeType = extension switch
         {
             ".jpg" or ".jpeg" => "image/jpeg",
@@ -565,11 +616,17 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             }
         }
 
+        var plainBytes = TryReadPlaintextBytes(absolutePath);
+        if (plainBytes is null)
+        {
+            return source;
+        }
+
         var watch = Stopwatch.StartNew();
-        var dataUri = TryBuildThumbnailDataUri(source, absolutePath, extension, info)
-            ?? $"data:{mimeType};base64,{Convert.ToBase64String(File.ReadAllBytes(absolutePath))}";
+        var dataUri = TryBuildThumbnailDataUri(source, absolutePath, extension, plainBytes)
+            ?? $"data:{mimeType};base64,{Convert.ToBase64String(plainBytes)}";
         LogDiagnostic(
-            $"attach-display: origBytes={info.Length} displayChars={dataUri.Length} " +
+            $"attach-display: origBytes={plainBytes.Length} displayChars={dataUri.Length} " +
             $"convertMs={watch.ElapsedMilliseconds} ext={extension}");
         lock (_dataUriCache)
         {
@@ -591,8 +648,9 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     /// null to fall back to the original bytes (small image,
     /// GIF/SVG, undecodable, thumbnail not smaller, any failure —
     /// display must never break over an optimisation). The
-    /// thumbnail is cached on disk keyed by spec+path+length and
-    /// registered (memory + sidecar) so the save pull maps its
+    /// thumbnail lives only in memory (stage 1: never plaintext on
+    /// disk; the in-process data-URI cache covers repeats) and is
+    /// registered (memory + hash sidecar) so the save pull maps its
     /// bytes back to <paramref name="storedSource"/> instead of
     /// persisting the thumbnail into the body.
     ///
@@ -604,7 +662,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
     /// thumbnail as a megabyte-class PNG (2026-12-20 slow open).
     /// </summary>
     private string? TryBuildThumbnailDataUri(
-        string storedSource, string absolutePath, string extension, FileInfo info)
+        string storedSource, string absolutePath, string extension, byte[] plainBytes)
     {
         if (extension is ".gif" or ".svg")
         {
@@ -613,33 +671,21 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
 
         lock (_thumbnailGate)
         {
-            return TryBuildThumbnailDataUriLocked(storedSource, absolutePath, extension, info);
+            return TryBuildThumbnailDataUriLocked(storedSource, absolutePath, extension, plainBytes);
         }
     }
 
     private string? TryBuildThumbnailDataUriLocked(
-        string storedSource, string absolutePath, string extension, FileInfo info)
+        string storedSource, string absolutePath, string extension, byte[] plainBytes)
     {
         try
         {
             var thumbDirectory = Path.Combine(_dataDirectory, "display-thumbs");
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                $"{ThumbnailSpecVersion}|{absolutePath}|{info.Length}")));
-            foreach (var (suffix, mime) in new[] { (".jpg", "image/jpeg"), (".png", "image/png") })
-            {
-                var cachedPath = Path.Combine(thumbDirectory, key + suffix);
-                if (File.Exists(cachedPath))
-                {
-                    var cachedBytes = File.ReadAllBytes(cachedPath);
-                    RegisterThumbnail(cachedBytes, storedSource, thumbDirectory, key);
-                    LogDiagnostic(
-                        $"attach-thumb: cacheHit=1 origBytes={info.Length} thumbBytes={cachedBytes.Length}");
-                    return $"data:{mime};base64,{Convert.ToBase64String(cachedBytes)}";
-                }
-            }
+                $"{ThumbnailSpecVersion}|{absolutePath}|{plainBytes.Length}")));
 
             var watch = Stopwatch.StartNew();
-            using var stream = File.OpenRead(absolutePath);
+            using var stream = new MemoryStream(plainBytes, writable: false);
             using var codec = SKCodec.Create(stream);
             if (codec is null)
             {
@@ -649,14 +695,14 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
                 // so a device log names the format instead of
                 // leaving it to guesswork.
                 LogDiagnostic(
-                    $"attach-thumb: fallback=nocodec origBytes={info.Length} ext={extension}");
+                    $"attach-thumb: fallback=nocodec origBytes={plainBytes.Length} ext={extension}");
                 return null;
             }
 
             if (codec.EncodedFormat == SKEncodedImageFormat.Gif)
             {
                 LogDiagnostic(
-                    $"attach-thumb: fallback=gif origBytes={info.Length} ext={extension}");
+                    $"attach-thumb: fallback=gif origBytes={plainBytes.Length} ext={extension}");
                 return null;
             }
 
@@ -676,7 +722,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             // gets re-encoded — its bytes are the latency.
             if (displayWidth <= ThumbnailMaxWidth
                 && displayHeight <= ThumbnailMaxHeight
-                && info.Length <= ThumbnailByteThreshold)
+                && plainBytes.Length <= ThumbnailByteThreshold)
             {
                 return null;
             }
@@ -697,7 +743,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             if (decoded is null)
             {
                 LogDiagnostic(
-                    $"attach-thumb: fallback=decode origBytes={info.Length} ext={extension} " +
+                    $"attach-thumb: fallback=decode origBytes={plainBytes.Length} ext={extension} " +
                     $"format={codec.EncodedFormat}");
                 return null;
             }
@@ -740,24 +786,19 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             }
 
             var thumbBytes = encoded.ToArray();
-            if (thumbBytes.Length >= info.Length)
+            if (thumbBytes.Length >= plainBytes.Length)
             {
                 LogDiagnostic(
-                    $"attach-thumb: fallback=notsmaller origBytes={info.Length} " +
+                    $"attach-thumb: fallback=notsmaller origBytes={plainBytes.Length} " +
                     $"thumbBytes={thumbBytes.Length} ext={extension} format={codec.EncodedFormat}");
                 return null;
             }
 
-            Directory.CreateDirectory(thumbDirectory);
-            var thumbPath = Path.Combine(thumbDirectory, key + (hasAlpha ? ".png" : ".jpg"));
-            // Temp + move: a crash mid-write must not leave a
-            // truncated file that every later open cache-hits.
-            var tempPath = thumbPath + $".tmp-{Guid.NewGuid():N}";
-            File.WriteAllBytes(tempPath, thumbBytes);
-            File.Move(tempPath, thumbPath, overwrite: true);
+            // Memory-only thumbnail: only the hash→reference
+            // sidecar is written, never image bytes.
             RegisterThumbnail(thumbBytes, storedSource, thumbDirectory, key);
             LogDiagnostic(
-                $"attach-thumb: cacheHit=0 origBytes={info.Length} thumbBytes={thumbBytes.Length} " +
+                $"attach-thumb: cacheHit=0 origBytes={plainBytes.Length} thumbBytes={thumbBytes.Length} " +
                 $"orig={displayWidth}x{displayHeight} thumb={targetWidth}x{targetHeight} " +
                 $"format={codec.EncodedFormat} alpha={(hasAlpha ? 1 : 0)} " +
                 $"genMs={watch.ElapsedMilliseconds}");
@@ -766,7 +807,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
         }
         catch (Exception ex)
         {
-            LogDiagnostic($"attach-thumb: failed={ex.GetType().Name} origBytes={info.Length} ext={extension}");
+            LogDiagnostic($"attach-thumb: failed={ex.GetType().Name} origBytes={plainBytes.Length} ext={extension}");
             return null;
         }
     }
@@ -849,6 +890,7 @@ public sealed partial class EditorDocumentService : IEditorDocumentService
             // Sidecar survives a restart between display and the
             // save pull; without it a fresh process would see
             // unknown data-URI bytes and persist the thumbnail.
+            Directory.CreateDirectory(thumbDirectory);
             var sidecar = Path.Combine(thumbDirectory, key + ".ref");
             var line = $"{hash}\t{storedSource}";
             if (!File.Exists(sidecar)

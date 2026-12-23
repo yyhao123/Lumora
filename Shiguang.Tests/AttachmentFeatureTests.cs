@@ -11,6 +11,7 @@ using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Services;
 using Shiguang.Core.Text;
+using Shiguang.Core.Vault;
 using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
 
@@ -38,7 +39,7 @@ public sealed class AttachmentFeatureTests
         var repository = new SqliteDiaryRepository(new StorageOptions(databasePath));
         await repository.SaveAsync(new DiaryEntry { Title = "t", Content = "x" });
 
-        Assert.Equal(18L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(19L, await GetUserVersionAsync(databasePath));
         var columns = await GetColumnNamesAsync(databasePath, "DiaryAttachments");
         Assert.Contains("Kind", columns);
         Assert.Contains("SizeBytes", columns);
@@ -88,7 +89,7 @@ public sealed class AttachmentFeatureTests
         await new SqliteDiaryRepository(options).ListAsync();
         var repository = new SqliteAttachmentRepository(options);
         var attachments = await repository.ListByEntryAsync(Guid.Empty);
-        Assert.Equal(18L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(19L, await GetUserVersionAsync(databasePath));
 
         await using var verify = new SqliteConnection($"Data Source={databasePath}");
         await verify.OpenAsync();
@@ -181,11 +182,15 @@ public sealed class AttachmentFeatureTests
         Assert.Equal("季度 报告_.pdf", saved.FileName);       // display name: sanitized original
         Assert.Equal("季度 报告_.pdf", result.FileName);
         Assert.NotEqual(saved.FileName, Path.GetFileName(saved.LocalPath)); // stored name carries the GUID suffix
-        Assert.EndsWith(".pdf", saved.LocalPath);
+        // Stage 1: on disk it is SGATT ciphertext; the logical
+        // reference in RelativePath keeps the .pdf name.
+        Assert.EndsWith(".pdf.sgatt", saved.LocalPath);
+        Assert.EndsWith(".pdf", result.RelativePath);
         Assert.DoesNotContain("..", saved.LocalPath);
         Assert.Equal(AttachmentKind.File, saved.Kind);
         Assert.Equal(bytes.Length, saved.SizeBytes);
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(saved.LocalPath));
+        Assert.NotEqual(bytes, await File.ReadAllBytesAsync(saved.LocalPath));
+        Assert.Equal(bytes, await storage.ReadAllBytesAsync(saved));
         Assert.StartsWith($"attachments/{entryId:N}/", result.RelativePath.Replace('\\', '/'));
     }
 
@@ -348,7 +353,11 @@ public sealed class AttachmentFeatureTests
         var databasePath = NewDatabasePath();
         var options = new StorageOptions(databasePath);
         var repository = new SqliteDiaryRepository(options);
-        var storage = new AttachmentStorageService(options, new SqliteAttachmentRepository(options));
+        var session = new DiaryEncryptionSession(repository);
+        repository.EncryptionSession = session;
+        await session.SetupAsync("attachment-test-password", FastParameters());
+        var storage = new AttachmentStorageService(
+            options, new SqliteAttachmentRepository(options), session);
         var entry = new DiaryEntry { Title = "t", Content = "x", DiaryDate = new DateOnly(2026, 6, 1) };
         await repository.SaveAsync(entry);
 
@@ -584,9 +593,19 @@ public sealed class AttachmentFeatureTests
         // trigger it through the diary repository, as app code does.
         await new SqliteDiaryRepository(options).ListAsync();
 
+        var diaryRepository = new SqliteDiaryRepository(options);
+        var session = new DiaryEncryptionSession(diaryRepository);
+        diaryRepository.EncryptionSession = session;
+        await session.SetupAsync("attachment-test-password", FastParameters());
         var attachments = new SqliteAttachmentRepository(options);
-        return (new AttachmentStorageService(options, attachments), attachments, root);
+        return (new AttachmentStorageService(options, attachments, session), attachments, root);
     }
+
+    private static VaultKdfParameters FastParameters() => new(
+        MemorySizeKiB: 8192,
+        Iterations: 1,
+        DegreeOfParallelism: 1,
+        Salt: new byte[VaultKdfParameters.SaltSizeBytes]);
 
     private static string NewTempDirectory()
     {

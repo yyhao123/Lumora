@@ -380,7 +380,7 @@ public sealed class AccountingTests
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version;";
-        Assert.Equal(18L, (long)(await command.ExecuteScalarAsync())!);
+        Assert.Equal(19L, (long)(await command.ExecuteScalarAsync())!);
         command.CommandText =
             "SELECT name FROM pragma_table_info('AccountingRecords');";
         var columns = new List<string>();

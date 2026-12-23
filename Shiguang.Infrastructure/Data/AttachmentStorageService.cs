@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Shiguang.Core.Attachments;
+using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -6,48 +8,45 @@ using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
 
+/// <summary>
+/// Attachment store (stage 1 encryption): every new attachment is
+/// written as SGATT ciphertext (<c>{logicalName}.sgatt</c>) under a
+/// fresh per-attachment DEK wrapped by the Diary-Key-derived
+/// attachment key; the wrapped DEK lives in the attachment row.
+/// The logical name (what body references and the sync payload
+/// carry) is unchanged, <c>SizeBytes</c>/<c>ContentHash</c> describe
+/// the plaintext, and reads decrypt in memory
+/// (<see cref="OpenReadAsync"/>) — no plaintext file, not even a
+/// temp one, is written. Saving while locked is refused rather
+/// than downgraded to plaintext.
+/// </summary>
 public sealed class AttachmentStorageService : IAttachmentStorageService
 {
     private readonly StorageOptions _options;
     private readonly IAttachmentRepository _attachmentRepository;
+    private readonly IDiaryEncryptionSession? _session;
 
-    public AttachmentStorageService(StorageOptions options, IAttachmentRepository attachmentRepository)
+    public AttachmentStorageService(
+        StorageOptions options,
+        IAttachmentRepository attachmentRepository,
+        IDiaryEncryptionSession? session = null)
     {
         _options = options;
         _attachmentRepository = attachmentRepository;
+        _session = session;
     }
 
     public async Task<AttachmentSaveResult> SaveImageAsync(Guid entryId, Stream content, CancellationToken cancellationToken = default)
     {
-        var entryFolder = CreateEntryFolder(entryId);
-
         var fileName = $"{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.png";
-        var absolutePath = Path.Combine(entryFolder, fileName);
-        long sizeBytes;
-        await using (var fileStream = File.Create(absolutePath))
+        if (content.CanSeek)
         {
-            if (content.CanSeek)
-            {
-                content.Position = 0;
-            }
-
-            sizeBytes = await CopyCountingAsync(content, fileStream, limitBytes: null, cancellationToken).ConfigureAwait(false);
+            content.Position = 0;
         }
 
-        var relativePath = RelativePath(entryId, fileName);
-        var attachment = new DiaryAttachment
-        {
-            DiaryEntryId = entryId,
-            FileName = fileName,
-            LocalPath = absolutePath,
-            ContentType = "image/png",
-            Kind = AttachmentKind.Image,
-            SizeBytes = sizeBytes
-        };
-
-        await _attachmentRepository.SaveAsync(attachment, cancellationToken).ConfigureAwait(false);
-
-        return new AttachmentSaveResult(attachment.Id, fileName, relativePath, absolutePath);
+        return await SaveEncryptedAsync(
+            entryId, content, fileName, fileName, "image/png",
+            AttachmentKind.Image, limitBytes: null, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AttachmentSaveResult> SaveFileAsync(
@@ -57,52 +56,124 @@ public sealed class AttachmentStorageService : IAttachmentStorageService
         string contentType,
         CancellationToken cancellationToken = default)
     {
-        // Reject oversize seekable streams before a single byte is
-        // written; unseekable streams are cut off mid-copy below.
         if (content.CanSeek && content.Length > AttachmentLimits.MaxFileSizeBytes)
         {
             throw new AttachmentTooLargeException(AttachmentLimits.MaxFileSizeBytes);
         }
 
-        // The display name is the user's (sanitized) original; the
-        // on-disk name appends a GUID so two same-named files in one
-        // entry never overwrite each other.
         var displayName = AttachmentFileName.Sanitize(originalFileName);
         var extension = Path.GetExtension(displayName);
         var baseName = extension.Length > 0 ? displayName[..^extension.Length] : displayName;
         var storedName = $"{baseName}_{Guid.NewGuid():N}{extension}";
 
-        var entryFolder = CreateEntryFolder(entryId);
-        var absolutePath = Path.Combine(entryFolder, storedName);
+        return await SaveEncryptedAsync(
+            entryId, content, displayName, storedName,
+            string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
+            AttachmentKind.FromContentType(contentType),
+            AttachmentLimits.MaxFileSizeBytes, cancellationToken).ConfigureAwait(false);
+    }
 
-        long sizeBytes;
+    public async Task<Stream> OpenReadAsync(
+        DiaryAttachment attachment, CancellationToken cancellationToken = default)
+    {
+        var bytes = await AttachmentFileReader.ReadPlaintextBytesAsync(
+            attachment, _session, cancellationToken).ConfigureAwait(false);
+        return new MemoryStream(bytes, writable: false);
+    }
+
+    public async Task<byte[]> ReadAllBytesAsync(
+        DiaryAttachment attachment, CancellationToken cancellationToken = default) =>
+        await AttachmentFileReader.ReadPlaintextBytesAsync(
+            attachment, _session, cancellationToken).ConfigureAwait(false);
+
+    private async Task<AttachmentSaveResult> SaveEncryptedAsync(
+        Guid entryId,
+        Stream content,
+        string displayName,
+        string logicalStoredName,
+        string contentType,
+        string kind,
+        long? limitBytes,
+        CancellationToken cancellationToken)
+    {
+        if (_session is null || !_session.IsUnlocked)
+        {
+            throw new DiaryEncryptionLockedException(
+                "The diary is locked; the attachment was not saved.");
+        }
+
+        var entryFolder = CreateEntryFolder(entryId);
+        var absolutePath = Path.Combine(
+            entryFolder, logicalStoredName + AttachmentCrypto.EncryptedExtension);
+        var tempPath = absolutePath + $".tmp-{Guid.NewGuid():N}";
+        var attachmentId = Guid.NewGuid();
+        var dek = RandomNumberGenerator.GetBytes(AttachmentCrypto.DekSizeBytes);
         try
         {
-            await using var fileStream = File.Create(absolutePath);
-            sizeBytes = await CopyCountingAsync(
-                content, fileStream, AttachmentLimits.MaxFileSizeBytes, cancellationToken).ConfigureAwait(false);
+            var wrappedDek = _session.WrapAttachmentDek(attachmentId, entryId, dek);
+            AttachmentCrypto.EncryptResult encrypted;
+            await using (var fileStream = File.Create(tempPath))
+            {
+                encrypted = await AttachmentCrypto.EncryptAsync(
+                    content, fileStream, dek, limitBytes, cancellationToken)
+                    .ConfigureAwait(false);
+                await fileStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            await using (var verifyStream = File.OpenRead(tempPath))
+            {
+                var roundTrip = await AttachmentCrypto.DecryptToBytesAsync(
+                    verifyStream, dek, cancellationToken).ConfigureAwait(false);
+                var roundTripHash = Convert.ToHexString(SHA256.HashData(roundTrip))
+                    .ToLowerInvariant();
+                if (roundTripHash != encrypted.PlaintextSha256Hex
+                    || roundTrip.Length != encrypted.PlaintextLength)
+                {
+                    throw new AttachmentDecryptionException(
+                        "Attachment encryption verification failed; the attachment was not saved.");
+                }
+            }
+
+            File.Move(tempPath, absolutePath);
+
+            var attachment = new DiaryAttachment
+            {
+                Id = attachmentId,
+                DiaryEntryId = entryId,
+                FileName = displayName,
+                LocalPath = absolutePath,
+                ContentType = contentType,
+                Kind = kind,
+                SizeBytes = encrypted.PlaintextLength,
+                ContentHash = encrypted.PlaintextSha256Hex,
+                EncryptionVersion = AttachmentCrypto.CurrentVersion,
+                WrappedDek = wrappedDek,
+            };
+
+            try
+            {
+                await _attachmentRepository.SaveAsync(attachment, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                TryDeleteFile(absolutePath);
+                throw;
+            }
+
+            return new AttachmentSaveResult(
+                attachment.Id, displayName,
+                RelativePath(entryId, logicalStoredName), absolutePath);
         }
         catch
         {
-            // A rejected (or otherwise failed) save leaves no partial
-            // file behind.
-            TryDeleteFile(absolutePath);
+            TryDeleteFile(tempPath);
             throw;
         }
-
-        var attachment = new DiaryAttachment
+        finally
         {
-            DiaryEntryId = entryId,
-            FileName = displayName,
-            LocalPath = absolutePath,
-            ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
-            Kind = AttachmentKind.FromContentType(contentType),
-            SizeBytes = sizeBytes
-        };
-
-        await _attachmentRepository.SaveAsync(attachment, cancellationToken).ConfigureAwait(false);
-
-        return new AttachmentSaveResult(attachment.Id, displayName, RelativePath(entryId, storedName), absolutePath);
+            CryptographicOperations.ZeroMemory(dek);
+        }
     }
 
     private string CreateEntryFolder(Guid entryId)
@@ -115,30 +186,6 @@ public sealed class AttachmentStorageService : IAttachmentStorageService
 
     private static string RelativePath(Guid entryId, string fileName)
         => Path.Combine("attachments", entryId.ToString("N"), fileName).Replace('\\', '/');
-
-    /// <summary>
-    /// Copies a stream while counting bytes; with a limit set, aborts
-    /// with <see cref="AttachmentTooLargeException"/> the moment the
-    /// running total passes it (the caller deletes the partial file).
-    /// </summary>
-    private static async Task<long> CopyCountingAsync(Stream source, Stream destination, long? limitBytes, CancellationToken cancellationToken)
-    {
-        var buffer = new byte[81920];
-        long total = 0;
-        int read;
-        while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-        {
-            total += read;
-            if (limitBytes is { } limit && total > limit)
-            {
-                throw new AttachmentTooLargeException(limit);
-            }
-
-            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-        }
-
-        return total;
-    }
 
     private static void TryDeleteFile(string path)
     {

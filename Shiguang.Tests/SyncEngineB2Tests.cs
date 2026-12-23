@@ -113,7 +113,7 @@ public sealed class SyncEngineB2Tests
         var diary = new SqliteDiaryRepository(storage);
         var session = new DiaryEncryptionSession(diary);
         diary.EncryptionSession = session;
-        var store = new SqliteSyncStore(storage);
+        var store = new SqliteSyncStore(storage) { EncryptionSession = session };
         var options = optionsOverride ?? new SyncEngineOptions
         {
             NoBackupDirectory = Path.Combine(directory, "no-backup"),
@@ -324,7 +324,7 @@ public sealed class SyncEngineB2Tests
     private static async Task<DiaryEntry> WriteImageEntryAsync(Device device, string title, byte[] bytes)
     {
         var entry = await device.WriteEntryAsync(title, "正文");
-        var storage = new AttachmentStorageService(device.Storage, device.Attachments);
+        var storage = new AttachmentStorageService(device.Storage, device.Attachments, device.Session);
         using var stream = new MemoryStream(bytes);
         var image = await storage.SaveImageAsync(entry.Id, stream);
         entry.EditorMode = EntryEditorMode.Markdown;
@@ -365,7 +365,7 @@ public sealed class SyncEngineB2Tests
         byte[] bytes = [1, 2, 3];
         var first = await WriteImageEntryAsync(a, "第一篇", bytes);
         var second = await WriteImageEntryAsync(a, "第二篇", bytes);
-        var editor = new EditorDocumentService(a.Storage);
+        var editor = new EditorDocumentService(a.Storage, a.Session);
         foreach (var note in new[] { first, second })
         {
             var display = editor.ToDisplayMarkdown(note.Content);

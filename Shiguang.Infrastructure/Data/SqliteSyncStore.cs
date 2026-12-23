@@ -63,6 +63,18 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
     private string AttachmentsRoot =>
         Path.Combine(Path.GetDirectoryName(_options.DatabasePath)!, "attachments");
 
+    /// <summary>
+    /// Diary session for attachment decryption (stage 1), wired at
+    /// bootstrap like the diary repository's. Stage 1 keeps the
+    /// sync wire format unchanged: blobs are still addressed by
+    /// PLAINTEXT hash and uploaded as plaintext (the disclosed
+    /// pre-existing behaviour); encrypting the wire format is
+    /// stage 2. Locally the file is ciphertext, so reading a blob
+    /// for upload decrypts in memory first. Null in tests that
+    /// never encrypt attachments.
+    /// </summary>
+    public IDiaryEncryptionSession? EncryptionSession { get; set; }
+
     // ---- gate / device / meta ----
 
     public async Task<int> CountPlaintextRowsAsync(CancellationToken cancellationToken = default)
@@ -449,11 +461,12 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         }
 
         var attachments = new List<SyncAttachmentRef>();
-        var attachmentRows = new List<(Guid Id, string LocalPath, string? ContentHash)>();
+        var attachmentRows = new List<(Guid Id, string LocalPath, string? ContentHash, int EncryptionVersion, byte[]? WrappedDek)>();
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Id, FileName, LocalPath, ContentType, Kind, SizeBytes, ContentHash
+                SELECT Id, FileName, LocalPath, ContentType, Kind, SizeBytes, ContentHash,
+                       EncryptionVersion, WrappedDek
                 FROM DiaryAttachments WHERE DiaryEntryId = $id
                 ORDER BY CreatedAt, Id;
                 """;
@@ -464,7 +477,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             {
                 attachmentRows.Add((
                     Guid.Parse(reader.GetString(0)), reader.GetString(2),
-                    reader.IsDBNull(6) ? null : reader.GetString(6)));
+                    reader.IsDBNull(6) ? null : reader.GetString(6),
+                    reader.IsDBNull(7) ? 0 : reader.GetInt32(7),
+                    reader.IsDBNull(8) ? null : (byte[])reader.GetValue(8)));
                 attachments.Add(new SyncAttachmentRef
                 {
                     FileName = reader.GetString(1),
@@ -479,9 +494,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         // Lazy ContentHash backfill + missing annotation.
         for (var i = 0; i < attachments.Count; i++)
         {
-            var (attachmentId, localPath, contentHash) = attachmentRows[i];
+            var (attachmentId, localPath, contentHash, encryptionVersion, wrappedDek) = attachmentRows[i];
             var exists = File.Exists(localPath);
-            if (contentHash is null && exists)
+            if (contentHash is null && exists && encryptionVersion == 0)
             {
                 contentHash = await HashFileAsync(localPath, cancellationToken)
                     .ConfigureAwait(false);
@@ -497,6 +512,37 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     ContentHash = contentHash,
                     SizeBytes = attachments[i].SizeBytes ?? new FileInfo(localPath).Length,
                 };
+            }
+
+            if (contentHash is null && exists && encryptionVersion > 0
+                && EncryptionSession is { IsUnlocked: true })
+            {
+                // Hash is over plaintext; never hash the ciphertext.
+                try
+                {
+                    var plain = await AttachmentFileReader.ReadPlaintextBytesAsync(
+                        localPath, attachmentId, entryId, wrappedDek,
+                        encryptionVersion, EncryptionSession, cancellationToken)
+                        .ConfigureAwait(false);
+                    contentHash = SyncKeyDerivation.Sha256Hex(plain);
+                    await using var update = connection.CreateCommand();
+                    update.CommandText =
+                        "UPDATE DiaryAttachments SET ContentHash = $hash, SizeBytes = COALESCE(SizeBytes, $size) WHERE Id = $id;";
+                    update.Parameters.AddWithValue("$hash", contentHash);
+                    update.Parameters.AddWithValue("$size", (long)plain.Length);
+                    update.Parameters.AddWithValue("$id", attachmentId.ToString());
+                    await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                    attachments[i] = attachments[i] with
+                    {
+                        ContentHash = contentHash,
+                        SizeBytes = attachments[i].SizeBytes ?? plain.Length,
+                    };
+                }
+                catch (AttachmentDecryptionException)
+                {
+                    // Damaged/metadata-lost: leave the hash null; the
+                    // blob read will fail honestly at upload time.
+                }
             }
 
             if (!exists)
@@ -1339,11 +1385,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
 
         // Write new attachment files before the transaction;
         // orphan files on rollback are inert.
-        var existingRows = new List<(Guid Id, string? Hash, string FileName, string LocalPath)>();
+        var existingRows = new List<(Guid Id, string? Hash, string FileName, string LocalPath, int EncryptionVersion, byte[]? WrappedDek)>();
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Id, ContentHash, FileName, LocalPath
+                SELECT Id, ContentHash, FileName, LocalPath, EncryptionVersion, WrappedDek
                 FROM DiaryAttachments WHERE DiaryEntryId = $id;
                 """;
             command.Parameters.AddWithValue("$id", entryId.ToString());
@@ -1353,7 +1399,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             {
                 existingRows.Add((Guid.Parse(reader.GetString(0)),
                     reader.IsDBNull(1) ? null : reader.GetString(1),
-                    reader.GetString(2), reader.GetString(3)));
+                    reader.GetString(2), reader.GetString(3),
+                    reader.IsDBNull(4) ? 0 : reader.GetInt32(4),
+                    reader.IsDBNull(5) ? null : (byte[])reader.GetValue(5)));
             }
         }
 
@@ -1408,7 +1456,12 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         }
 
         var unmatched = existingRows.ToList();
-        var planned = new List<(Guid RowId, string LocalPath, SyncAttachmentRef Ref, bool IsNew)>();
+        // KeepEncryption: the matched local row is already encrypted
+        // and its ciphertext file is intact, so applying the pulled
+        // entry must not downgrade it to the plaintext blob landing
+        // (stage 1 wire format is still plaintext; the background
+        // migration re-encrypts any plaintext landing).
+        var planned = new List<(Guid RowId, string LocalPath, SyncAttachmentRef Ref, bool IsNew, bool KeepEncryption)>();
         foreach (var attachment in payload.Attachments)
         {
             // SaveImageAsync already uses the unique stored name as FileName,
@@ -1426,13 +1479,28 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             {
                 var row = unmatched[matchIndex];
                 unmatched.RemoveAt(matchIndex);
-                var alignedPath = referencedName is null
-                    ? row.LocalPath
+                var logicalAlignedPath = referencedName is null
+                    ? AttachmentCrypto.LogicalName(row.LocalPath)
                     : Path.Combine(AttachmentsRoot, entryId.ToString("N"), referencedName);
-                planned.Add((row.Id, alignedPath, attachment, false));
+                var keepEncryption = row.EncryptionVersion > 0
+                    && row.WrappedDek is { Length: > 0 }
+                    && File.Exists(row.LocalPath);
+                // An intact ciphertext file is never renamed by sync;
+                // display resolution maps the body reference to it.
+                var alignedPath = keepEncryption ? row.LocalPath : logicalAlignedPath;
+                planned.Add((row.Id, alignedPath, attachment, false, keepEncryption));
+                if (keepEncryption)
+                {
+                    // Ciphertext intact: nothing to land. A plaintext
+                    // sibling (crash leftover) is the migration
+                    // job's to delete, not sync's.
+                }
                 // Restore a locally-missing file from the blob, at
-                // the path the body references.
-                if (!File.Exists(alignedPath)
+                // the path the body references. The landing is
+                // plaintext (stage 1 wire format) and the row's
+                // encryption metadata is cleared below; the
+                // background migration re-encrypts it after unlock.
+                else if (!File.Exists(alignedPath)
                     && attachment.ContentHash is not null
                     && blobs.TryGetValue(attachment.ContentHash, out var blob))
                 {
@@ -1440,7 +1508,8 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     await File.WriteAllBytesAsync(alignedPath, blob, cancellationToken)
                         .ConfigureAwait(false);
                 }
-                else if (!File.Exists(alignedPath) && File.Exists(row.LocalPath))
+                else if (!File.Exists(alignedPath) && File.Exists(row.LocalPath)
+                         && row.EncryptionVersion == 0)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(alignedPath)!);
                     File.Copy(row.LocalPath, alignedPath);
@@ -1462,7 +1531,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                         .ConfigureAwait(false);
                 }
 
-                planned.Add((Guid.NewGuid(), localPath, attachment, true));
+                planned.Add((Guid.NewGuid(), localPath, attachment, true, false));
             }
         }
 
@@ -1569,20 +1638,22 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             await link.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (rowId, localPath, attachment, isNew) in planned)
+        foreach (var (rowId, localPath, attachment, isNew, keepEncryption) in planned)
         {
             await using var command = connection.CreateCommand();
             command.Transaction = tx;
             command.CommandText = isNew
                 ? """
                   INSERT INTO DiaryAttachments
-                      (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash)
-                  VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash);
+                      (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek)
+                  VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, 0, NULL);
                   """
                 : """
                   UPDATE DiaryAttachments SET
                       FileName = $fileName, LocalPath = $localPath, ContentType = $contentType,
-                      Kind = $kind, SizeBytes = $sizeBytes, ContentHash = $contentHash
+                      Kind = $kind, SizeBytes = $sizeBytes, ContentHash = $contentHash,
+                      EncryptionVersion = CASE WHEN $keepEncryption = 1 THEN EncryptionVersion ELSE 0 END,
+                      WrappedDek = CASE WHEN $keepEncryption = 1 THEN WrappedDek ELSE NULL END
                   WHERE Id = $id;
                   """;
             command.Parameters.AddWithValue("$id", rowId.ToString());
@@ -1600,6 +1671,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 attachment.SizeBytes is { } size ? size : DBNull.Value);
             command.Parameters.AddWithValue("$contentHash",
                 (object?)attachment.ContentHash ?? DBNull.Value);
+            if (!isNew)
+            {
+                command.Parameters.AddWithValue("$keepEncryption", keepEncryption ? 1 : 0);
+            }
+
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -2141,19 +2217,54 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
     {
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT LocalPath FROM DiaryAttachments WHERE ContentHash = $hash;";
+        command.CommandText = """
+            SELECT Id, DiaryEntryId, LocalPath, EncryptionVersion, WrappedDek
+            FROM DiaryAttachments WHERE ContentHash = $hash;
+            """;
         command.Parameters.AddWithValue("$hash", contentHash);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        var candidates = new List<(Guid Id, Guid EntryId, string Path, int Version, byte[]? WrappedDek)>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
-            var path = reader.GetString(0);
-            if (File.Exists(path))
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                candidates.Add((
+                    Guid.Parse(reader.GetString(0)),
+                    Guid.Parse(reader.GetString(1)),
+                    reader.GetString(2),
+                    reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
+                    reader.IsDBNull(4) ? null : (byte[])reader.GetValue(4)));
+            }
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var path = AttachmentFileReader.ResolveExistingPath(candidate.Path);
+            if (path is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                // Plaintext bytes (decrypted in memory when the
+                // local file is ciphertext): the stage 1 wire
+                // format and its plaintext-hash addressing are
+                // unchanged; stage 2 encrypts the wire format.
+                var bytes = await AttachmentFileReader.ReadPlaintextBytesAsync(
+                    path, candidate.Id, candidate.EntryId, candidate.WrappedDek,
+                    candidate.Version, EncryptionSession, cancellationToken)
+                    .ConfigureAwait(false);
                 if (SyncKeyDerivation.Sha256Hex(bytes) == contentHash)
                 {
                     return bytes;
                 }
+            }
+            catch (AttachmentDecryptionException)
+            {
+                // Damaged / metadata-lost / locked: try the next
+                // copy; returning null fails the upload honestly
+                // instead of sending ciphertext under a plaintext
+                // hash.
             }
         }
 

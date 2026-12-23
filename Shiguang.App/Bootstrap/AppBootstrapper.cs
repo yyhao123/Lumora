@@ -160,7 +160,9 @@ public static class AppBootstrapper
         // credentials exist (client + gate + session + store);
         // trigger wiring (open/close/debounce/unlock-resume)
         // lands with the settings page.
-        services.AddSingleton<ISyncLocalStore, SqliteSyncStore>();
+        services.AddSingleton<SqliteSyncStore>();
+        services.AddSingleton<ISyncLocalStore>(
+            provider => provider.GetRequiredService<SqliteSyncStore>());
         // WebDAV sync B3: the coordinator owns the engine
         // lifecycle + triggers; the settings/wizard view-model
         // is a singleton shared by both shells (never coexisting
@@ -212,8 +214,18 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryCalendarService, DiaryCalendarService>();
         services.AddSingleton<IDiaryStatisticsService, DiaryStatisticsService>();
         services.AddSingleton<IDiaryTimelineService, DiaryTimelineService>();
-        services.AddSingleton<IEditorDocumentService>(_ =>
-            new EditorDocumentService(storage)
+        services.AddSingleton<IEditorDocumentService>(provider =>
+            new EditorDocumentService(
+                storage, provider.GetRequiredService<IDiaryEncryptionSession>())
+            {
+                DiagnosticSink = line => CrashLog.Step(line)
+            });
+        // Attachment encryption stage 1: background migration of
+        // existing plaintext attachments after unlock (resolved
+        // eagerly below so its unlock subscription is live).
+        services.AddSingleton<AttachmentEncryptionMigrationJob>(provider =>
+            new AttachmentEncryptionMigrationJob(
+                storage, provider.GetRequiredService<IDiaryEncryptionSession>())
             {
                 DiagnosticSink = line => CrashLog.Step(line)
             });
@@ -602,6 +614,13 @@ public static class AppBootstrapper
         // reads its key material through the repository.
         provider.GetRequiredService<SqliteDiaryRepository>().EncryptionSession =
             provider.GetRequiredService<IDiaryEncryptionSession>();
+        // Attachment encryption stage 1: sync blob reads decrypt
+        // locally-encrypted files in memory (wire format unchanged
+        // until stage 2), and the migration job starts listening
+        // for unlock.
+        provider.GetRequiredService<SqliteSyncStore>().EncryptionSession =
+            provider.GetRequiredService<IDiaryEncryptionSession>();
+        _ = provider.GetRequiredService<AttachmentEncryptionMigrationJob>();
         // Phase 3 B4 wiring: the lock-time FTS clearing waits for the
         // rebuild job to pause, so the repository needs the job the
         // same post-construction way it needs the session.
