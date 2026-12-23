@@ -355,6 +355,82 @@ public sealed class DataPackageTests
         }
     }
 
+    // ---- 2026-12-23 black-screen startup fix (synthetic data only) ----
+
+    [Fact]
+    public void InstallationLockConflictRetriesThenSurfacesAsIOException()
+    {
+        using var home = new Fixture();
+        using var held = DataPackageService.LockInstallation(home.Root.FullName);
+        // A still-exiting previous process holding the lock must not
+        // hang or blank startup: bounded retries, then a visible
+        // IOException for the recovery surface.
+        Assert.ThrowsAny<IOException>(() =>
+            DataPackageService.LockInstallationWithRetry(
+                home.Root.FullName, maxAttempts: 2, delayMilliseconds: 10));
+    }
+
+    [Fact]
+    public async Task OlderPackageMigratesInPlaceOnStartup()
+    {
+        using var home = new Fixture();
+        var service = new DataPackageService(home.Package);
+        await service.PrepareStartupAsync();
+
+        // Simulate a package written before the v21 single-file
+        // schema: older user_version and no DataPackage row. The
+        // old startup path refused it outright (Validate demanded
+        // exact CurrentVersion), leaving no in-app way back.
+        using (var connection = DataPackageService.Open(home.Package.DatabasePath, SqliteOpenMode.ReadWrite))
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                $"DELETE FROM DataPackage; PRAGMA user_version = {DatabaseMigrator.CurrentVersion - 1};";
+            command.ExecuteNonQuery();
+        }
+
+        await service.PrepareStartupAsync();
+        using var check = DataPackageService.Open(home.Package.DatabasePath, SqliteOpenMode.ReadOnly);
+        using var query = check.CreateCommand();
+        query.CommandText = "PRAGMA user_version;";
+        Assert.Equal((long)DatabaseMigrator.CurrentVersion, query.ExecuteScalar());
+        query.CommandText = "SELECT COUNT(*) FROM DataPackage WHERE Id = 1;";
+        Assert.Equal(1L, query.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task StartupUsesLightValidationButOpeningAFileValidatesFully()
+    {
+        using var home = new Fixture();
+        var service = new DataPackageService(home.Package);
+        await service.PrepareStartupAsync();
+
+        // An attachment row whose payload is missing: full
+        // validation (integrity_check + payload scans) rejects it,
+        // but startup must not re-run that scan on every launch —
+        // on a real package it was slow enough to look like a dead
+        // black screen. Explicitly opening a file still validates.
+        using (var connection = DataPackageService.Open(home.Package.DatabasePath, SqliteOpenMode.ReadWrite))
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO DiaryAttachments
+                    (Id, DiaryEntryId, FileName, LocalPath, ContentType, CreatedAt,
+                     Payload, RemoteMissing, EncryptionVersion)
+                VALUES ($id, $entry, 'x.png',
+                        'attachments/' || replace(lower($entry), '-', '') || '/x.png.sgatt',
+                        'image/png', '2026-12-23T00:00:00Z', NULL, 0, 1);
+                """;
+            command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+            command.Parameters.AddWithValue("$entry", Guid.NewGuid().ToString());
+            command.ExecuteNonQuery();
+        }
+
+        await service.PrepareStartupAsync();
+        Assert.Throws<InvalidDataException>(
+            () => service.ValidateFile(home.Package.DatabasePath));
+    }
+
     private sealed class Fixture : IDisposable
     {
         public DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("shiguang-package-");

@@ -88,7 +88,8 @@ internal sealed class MobileShellFixture
     public static MobileShellFixture Create(
         bool firstUseWizardPending = false,
         Action<StubDiaryEncryptionSession>? configureSession = null,
-        string? pin = null)
+        string? pin = null,
+        AccountingViewModel? accounting = null)
     {
         var diaryRepository = new FakeDiaryRepository();
         var attachmentRepository = new FakeAttachmentRepository();
@@ -202,7 +203,8 @@ internal sealed class MobileShellFixture
             encryptionSession: encryptionSession,
             bookSetupWizard: bookSetupWizard,
             lockCoordinator: lockCoordinator,
-            bookLogin: bookLogin);
+            bookLogin: bookLogin,
+            accounting: accounting);
 
         return new MobileShellFixture
         {

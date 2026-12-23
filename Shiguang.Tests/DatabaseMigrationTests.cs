@@ -157,6 +157,68 @@ public sealed class DatabaseMigrationTests
         Assert.Equal(21L, await GetUserVersionAsync(databasePath)); // v21 = single-file data package
     }
 
+    [Fact]
+    public async Task MigratedCache_SkipsSafetyNet_ButRecreatedDatabaseMigrates()
+    {
+        // 2026-12-23 exit freeze: after the first full ensure in
+        // this process, later opens skip the gate + safety-net
+        // DDL (only a PRAGMA user_version guard remains). A
+        // database deleted and recreated at the same path must
+        // still migrate from scratch — the guard sees
+        // user_version 0 and the cache cannot skip it.
+        var databasePath = NewDatabasePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        await DatabaseMigrator.EnsureMigratedAsync(databasePath);
+        Assert.Equal(21L, await GetUserVersionAsync(databasePath));
+
+        // Cache hit: dropping an aux table is NOT repaired by the
+        // next ensure (proves gate + DDL were skipped)…
+        await ExecuteAsync(databasePath, "DROP TABLE AppSettings;");
+        await DatabaseMigrator.EnsureMigratedAsync(databasePath);
+        Assert.False(await TableExistsAsync(databasePath, "AppSettings"));
+
+        // …until the cache entry is invalidated.
+        DatabaseMigrator.InvalidateMigratedCache(databasePath);
+        await DatabaseMigrator.EnsureMigratedAsync(databasePath);
+        Assert.True(await TableExistsAsync(databasePath, "AppSettings"));
+
+        // Same path, brand-new file: full migration runs again.
+        SqliteConnection.ClearAllPools();
+        File.Delete(databasePath);
+        foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+        {
+            if (File.Exists(databasePath + suffix))
+            {
+                File.Delete(databasePath + suffix);
+            }
+        }
+
+        await DatabaseMigrator.EnsureMigratedAsync(databasePath);
+        Assert.Equal(21L, await GetUserVersionAsync(databasePath));
+        Assert.True(await TableExistsAsync(databasePath, "DiaryEntries"));
+        Assert.True(await TableExistsAsync(databasePath, "AccountingRecords"));
+    }
+
+    private static async Task ExecuteAsync(string databasePath, string sql)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<bool> TableExistsAsync(string databasePath, string table)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $name;";
+        command.Parameters.AddWithValue("$name", table);
+        return (long)(await command.ExecuteScalarAsync())! > 0;
+    }
+
     private static string NewDatabasePath()
     {
         return Path.Combine(Path.GetTempPath(), "Shiguang.Tests", $"{Guid.NewGuid():N}.db");

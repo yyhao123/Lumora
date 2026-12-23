@@ -17,11 +17,19 @@ public sealed class CrashView : UserControl
 {
     public CrashView(string message)
     {
+        // Explicit colours, never theme resources: this surface must
+        // stay visible even when the failure is in theme/resource
+        // loading itself (2026-12-23 black screen: the startup host
+        // had no background at all, so any failure before the main
+        // view mounted was a pure black screen).
+        Background = new SolidColorBrush(Color.Parse("#141618"));
+        var foreground = new SolidColorBrush(Color.Parse("#E6E8EA"));
         var header = new TextBlock
         {
             Text = "Shiguang failed to start",
             FontSize = 20,
             FontWeight = FontWeight.Bold,
+            Foreground = foreground,
             Margin = new Thickness(16, 16, 16, 4)
         };
         DockPanel.SetDock(header, Dock.Top);
@@ -32,6 +40,7 @@ public sealed class CrashView : UserControl
                    + Environment.NewLine + CrashLog.CrashLogPath
                    + Environment.NewLine + "Startup trail: " + CrashLog.StartupLogPath,
             TextWrapping = TextWrapping.Wrap,
+            Foreground = foreground,
             Margin = new Thickness(16, 0, 16, 8)
         };
         DockPanel.SetDock(hint, Dock.Top);

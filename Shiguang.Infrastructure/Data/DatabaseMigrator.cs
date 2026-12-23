@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.DiaryEncryption;
 
@@ -196,12 +197,82 @@ internal static class DatabaseMigrator
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
+    // Process-wide "already migrated" cache (2026-12-23 exit
+    // freeze): every repository call opens a connection and used
+    // to queue on the global gate + re-run a dozen safety-net
+    // DDL groups, so one accounting sync merge (an upsert per
+    // record) spent seconds here alone. Once a database file is
+    // fully ensured in this process, later opens skip the gate
+    // and the DDL, keeping only one cheap PRAGMA user_version
+    // read as the guard: a deleted-and-recreated database at
+    // the same path (factory reset, tests rebuilding a path, a
+    // restored older copy) reports a lower user_version and is
+    // migrated again, so the cache can never skip a real
+    // migration. The first open in the process always runs the
+    // full safety net, which is where a same-version database
+    // missing aux tables gets repaired. In-memory databases are
+    // never cached (each connection is its own database).
+    private static readonly ConcurrentDictionary<string, byte> MigratedFiles = new(
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal);
+
+    /// <summary>
+    /// Drops the migrated-cache entry for one database (or all),
+    /// forcing the next open to re-run the full schema check.
+    /// For paths that replace a database file in place.
+    /// </summary>
+    public static void InvalidateMigratedCache(string? databasePath = null)
+    {
+        if (databasePath is null)
+        {
+            MigratedFiles.Clear();
+        }
+        else
+        {
+            MigratedFiles.TryRemove(Path.GetFullPath(databasePath), out _);
+        }
+    }
+
+    private static string? CachePath(SqliteConnection connection)
+    {
+        var dataSource = connection.DataSource;
+        return string.IsNullOrWhiteSpace(dataSource)
+               || dataSource.Equals(":memory:", StringComparison.OrdinalIgnoreCase)
+               || dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : Path.GetFullPath(dataSource);
+    }
+
+    private static async Task<bool> IsCachedCurrentAsync(
+        SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (CachePath(connection) is not { } path || !MigratedFiles.ContainsKey(path))
+        {
+            return false;
+        }
+
+        return await GetUserVersionAsync(connection, cancellationToken).ConfigureAwait(false)
+               >= CurrentVersion;
+    }
+
     /// <summary>Ensures the database behind an open connection is at <see cref="CurrentVersion"/>.</summary>
     public static async Task EnsureMigratedAsync(SqliteConnection connection, CancellationToken cancellationToken = default)
     {
+        if (await IsCachedCurrentAsync(connection, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // Another caller may have migrated while we queued.
+            if (await IsCachedCurrentAsync(connection, cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
             var version = await GetUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
             if (version >= CurrentVersion)
             {
@@ -224,18 +295,24 @@ internal static class DatabaseMigrator
                 await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentSyncObjectColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
-                return;
             }
-
-            foreach (var step in Steps)
+            else
             {
-                if (step.TargetVersion > version)
+                foreach (var step in Steps)
                 {
-                    await step.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
+                    if (step.TargetVersion > version)
+                    {
+                        await step.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
+                    }
                 }
+
+                await ExecuteAsync(connection, $"PRAGMA user_version = {CurrentVersion};", cancellationToken).ConfigureAwait(false);
             }
 
-            await ExecuteAsync(connection, $"PRAGMA user_version = {CurrentVersion};", cancellationToken).ConfigureAwait(false);
+            if (CachePath(connection) is { } migratedPath)
+            {
+                MigratedFiles[migratedPath] = 0;
+            }
         }
         finally
         {

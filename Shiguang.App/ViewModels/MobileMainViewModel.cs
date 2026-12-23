@@ -91,6 +91,20 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [ObservableProperty]
     private string _accountingSubtitle = string.Empty;
 
+    // In-flight background accounting prepare / subtitle refresh.
+    // Open/close never await these (2026-12-23 exit-freeze): while
+    // a sync merge holds the accounting gate, an awaited prepare
+    // or subtitle load kept OpenAccountingCommand running, so the
+    // 记账 tile stayed grey (CanExecute=false) after leaving.
+    private Task? _accountingPrepareTask;
+    private Task? _accountingSubtitleTask;
+
+    /// <summary>Test seam: the background prepare round, if any.</summary>
+    public Task? PendingAccountingPrepare => _accountingPrepareTask;
+
+    /// <summary>Test seam: the background subtitle refresh, if any.</summary>
+    public Task? PendingAccountingSubtitleRefresh => _accountingSubtitleTask;
+
     [ObservableProperty]
     private string _accountingDayCardText = string.Empty;
 
@@ -823,12 +837,12 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private void ToggleFab() => IsFabExpanded = !IsFabExpanded;
 
     [RelayCommand]
-    private async Task OpenAccountingAsync()
+    private Task OpenAccountingAsync()
     {
         IsFabExpanded = false;
         if (Accounting is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         if (!ShowBookContent)
@@ -837,21 +851,85 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             // the intent replays after unlock.
             SubmitBookIntent(new BookUnlockIntent(
                 BookUnlockIntentKind.OpenAccounting, BookUnlockSource.ProfileTab));
-            return;
+            return Task.CompletedTask;
         }
 
         IsAccountingOpen = true;
-        await Accounting.PrepareAsync();
-        await RefreshAccountingSubtitleAsync();
+        // Show the page immediately and prepare in the background:
+        // PrepareAsync's reload queues on the accounting gate
+        // behind any running sync merge, and awaiting it here kept
+        // this command executing (tile grey, reopen blocked) for
+        // the whole merge. A still-running prepare is reused — it
+        // loads the latest state when the gate frees.
+        if (_accountingPrepareTask is not { IsCompleted: false })
+        {
+            _accountingPrepareTask = PrepareAccountingInBackgroundAsync();
+        }
+
+        RefreshAccountingSubtitleFromSnapshot();
+        return Task.CompletedTask;
+    }
+
+    private async Task PrepareAccountingInBackgroundAsync()
+    {
+        try
+        {
+            await Accounting!.PrepareAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.PrepareAccounting", ex);
+        }
+        finally
+        {
+            // The snapshot just landed (or the book locked): the
+            // tile subtitle follows it without another load.
+            PostToUiThread(RefreshAccountingSubtitleFromSnapshot);
+        }
+    }
+
+    /// <summary>
+    /// Subtitle from the loaded snapshot only — never a store load.
+    /// No snapshot yet: refresh in the background so the subtitle
+    /// still lands eventually, without blocking open/close/tab.
+    /// </summary>
+    private void RefreshAccountingSubtitleFromSnapshot()
+    {
+        if (Accounting is null)
+        {
+            return;
+        }
+
+        if (Accounting.TryProfileSubtitleFromSnapshot() is { } subtitle)
+        {
+            AccountingSubtitle = subtitle;
+        }
+        else if (_accountingSubtitleTask is not { IsCompleted: false })
+        {
+            _accountingSubtitleTask = RefreshAccountingSubtitleInBackgroundAsync();
+        }
+    }
+
+    private async Task RefreshAccountingSubtitleInBackgroundAsync()
+    {
+        try
+        {
+            var subtitle = await Accounting!.ProfileSubtitleAsync();
+            PostToUiThread(() => AccountingSubtitle = subtitle);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.RefreshAccountingSubtitle", ex);
+        }
     }
 
     [RelayCommand]
-    private async Task OpenAccountingQuickAsync()
+    private Task OpenAccountingQuickAsync()
     {
         IsFabExpanded = false;
         if (Accounting is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         if (!ShowBookContent)
@@ -859,11 +937,26 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             SubmitBookIntent(new BookUnlockIntent(
                 BookUnlockIntentKind.OpenAccountingQuick, SourceForTab(SelectedTab),
                 TargetTab: SelectedTab));
-            return;
+            return Task.CompletedTask;
         }
 
         IsAccountingOpen = true;
-        await Accounting.OpenQuickAsync();
+        // Same gate reasoning as OpenAccountingAsync: the sheet
+        // shows now, its prepare loads in the background.
+        _ = OpenAccountingQuickInBackgroundAsync();
+        return Task.CompletedTask;
+    }
+
+    private async Task OpenAccountingQuickInBackgroundAsync()
+    {
+        try
+        {
+            await Accounting!.OpenQuickAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.OpenAccountingQuick", ex);
+        }
     }
 
     /// <summary>
@@ -908,11 +1001,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    // Synchronous on purpose: leaving must complete immediately
+    // even while a sync merge holds the accounting gate — the
+    // old awaited subtitle load was the exit freeze itself.
     [RelayCommand]
-    private async Task CloseAccountingAsync()
+    private void CloseAccounting()
     {
         IsAccountingOpen = false;
-        await RefreshAccountingSubtitleAsync();
+        RefreshAccountingSubtitleFromSnapshot();
     }
 
     // ---- Local report overlay (P0 年报/月报) ----
@@ -989,12 +1085,15 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         await Editor.OpenEntryAsync(entryId);
     }
 
-    public async Task RefreshAccountingSubtitleAsync()
+    /// <summary>
+    /// Non-blocking subtitle refresh: snapshot value immediately,
+    /// full load only in the background when nothing is loaded
+    /// yet. Never queues the caller behind the accounting gate.
+    /// </summary>
+    public Task RefreshAccountingSubtitleAsync()
     {
-        if (Accounting is not null)
-        {
-            AccountingSubtitle = await Accounting.ProfileSubtitleAsync();
-        }
+        RefreshAccountingSubtitleFromSnapshot();
+        return Task.CompletedTask;
     }
 
     private async Task LoadReadingDayCardAsync(ReadingViewModel viewModel)
@@ -1262,7 +1361,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             if (Accounting is null || !Accounting.TryHandleBack())
             {
-                _ = CloseAccountingAsync();
+                CloseAccounting();
             }
 
             return true;

@@ -1,4 +1,5 @@
 using Avalonia.Layout;
+using Avalonia.Media;
 using Shiguang.App.Services;
 using Shiguang.Core.Services;
 using Shiguang.Infrastructure.Data;
@@ -47,32 +48,108 @@ public partial class App : Application
         CrashLog.Step("App.Initialize completed (application XAML loaded)");
     }
 
-    private ContentControl _packageHost = new();
+    // Startup surfaces use explicit colours, never theme resources
+    // (2026-12-23 black screen): the single-package refactor
+    // (bb3b0fb) dropped the old startup try/catch + CrashView
+    // fallback, left the host ContentControl with no background,
+    // set the preparing TextBlock OUTSIDE the try, and left
+    // ShowPackageRecovery/CreateActivityHost unguarded — any
+    // failure before the main view mounted (localization, lock
+    // conflict, recovery construction) faulted a fire-and-forget
+    // task and left a pure black screen with no log trail. Every
+    // startup surface below is therefore visible by construction
+    // and every startup step is guarded and logged.
+    private static readonly IBrush StartupBackground = new SolidColorBrush(Color.Parse("#141618"));
+    private static readonly IBrush StartupForeground = new SolidColorBrush(Color.Parse("#E6E8EA"));
+    private static readonly IBrush StartupMuted = new SolidColorBrush(Color.Parse("#9BA1A5"));
+    private static readonly IBrush StartupAccent = new SolidColorBrush(Color.Parse("#F59E0B"));
+
+    private ContentControl _packageHost = CreatePackageHost();
     private FileStream? _installationLock;
     private bool _packageBusy;
+    private DispatcherTimer? _preparingTimer;
+
+    private static ContentControl CreatePackageHost(Control? content = null) => new()
+    {
+        Background = StartupBackground,
+        Content = content,
+    };
+
+    /// <summary>Localized startup text that can never throw or blank.</summary>
+    private static string SafeText(string key, string fallback)
+    {
+        try
+        {
+            var text = DataPackageActionsView.Text(key);
+            return string.IsNullOrWhiteSpace(text) || text == $"DataPackage.{key}"
+                ? fallback
+                : text;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
+        CrashLog.Step("OnFrameworkInitializationCompleted begin");
         string? requestedPackage = null;
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        try
         {
-            requestedPackage = desktop.Args?.FirstOrDefault(arg => new StorageOptions(arg).IsPackage);
-            _desktopMainWindow = desktop.MainWindow = new MainWindow { Content = _packageHost };
-            WireDesktopCloseSync(_desktopMainWindow);
-            desktop.Exit += (_, _) => _installationLock?.Dispose();
+            // Visible preparing surface first, before any lifetime
+            // wiring that could fail: whatever happens next, the
+            // first frame is never an empty black host.
+            ShowPreparing();
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                requestedPackage = desktop.Args?.FirstOrDefault(arg => new StorageOptions(arg).IsPackage);
+                _desktopMainWindow = desktop.MainWindow = new MainWindow { Content = _packageHost };
+                WireDesktopCloseSync(_desktopMainWindow);
+                desktop.Exit += (_, _) => _installationLock?.Dispose();
+            }
+            else if (ApplicationLifetime is IActivityApplicationLifetime activity)
+            {
+                activity.MainViewFactory = CreateActivityHost;
+            }
+            else if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
+            {
+                singleView.MainView = _packageHost;
+            }
+            else
+            {
+                CrashLog.Step(
+                    $"WARNING: unrecognized application lifetime: {ApplicationLifetime?.GetType().FullName ?? "null"}");
+            }
+
+            WireLifetime();
+            StartDiaryIdleLockTimer();
         }
-        else if (ApplicationLifetime is IActivityApplicationLifetime activity)
+        catch (Exception ex)
         {
-            activity.MainViewFactory = CreateActivityHost;
-        }
-        else if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
-        {
-            singleView.MainView = _packageHost;
+            CrashLog.WriteCrash("OnFrameworkInitializationCompleted", ex);
+            ShowStartupFallback(ex);
+            // Still register a host so the activity gets the visible
+            // fallback instead of nothing.
+            try
+            {
+                if (ApplicationLifetime is IActivityApplicationLifetime activity)
+                {
+                    activity.MainViewFactory = CreateActivityHost;
+                }
+                else if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
+                {
+                    singleView.MainView = _packageHost;
+                }
+            }
+            catch (Exception inner)
+            {
+                CrashLog.WriteCrash("OnFrameworkInitializationCompleted fallback host", inner);
+            }
         }
 
-        WireLifetime();
-        StartDiaryIdleLockTimer();
         base.OnFrameworkInitializationCompleted();
+        CrashLog.Step("OnFrameworkInitializationCompleted end");
         if (requestedPackage is { } path)
         {
             _ = OpenStartupPackageAsync(path);
@@ -85,16 +162,133 @@ public partial class App : Application
 
     private Control CreateActivityHost()
     {
-        var previous = _packageHost.Content;
-        _packageHost.Content = null;
-        _packageHost = new ContentControl { IsEnabled = !_packageBusy, Content = previous };
-        if (_mobileViewModel is { } model)
+        try
         {
-            _mobileMainView = new MobileMainView { DataContext = model };
-            _packageHost.Content = _mobileMainView;
+            var previous = _packageHost.Content as Control;
+            _packageHost.Content = null;
+            _packageHost = CreatePackageHost(previous);
+            _packageHost.IsEnabled = !_packageBusy;
+            if (_mobileViewModel is { } model)
+            {
+                _mobileMainView = new MobileMainView { DataContext = model };
+                _packageHost.Content = _mobileMainView;
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("CreateActivityHost", ex);
+            _packageHost = CreatePackageHost(new CrashView(ex.ToString()));
         }
 
         return _packageHost;
+    }
+
+    /// <summary>
+    /// The preparing surface: app background, title, status text, an
+    /// indeterminate progress bar and a live elapsed-seconds line,
+    /// so a slow first migration/validation is visibly alive rather
+    /// than indistinguishable from a dead black screen.
+    /// </summary>
+    private void ShowPreparing()
+    {
+        var elapsed = new TextBlock
+        {
+            Foreground = StartupMuted,
+            FontSize = 13,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var started = DateTimeOffset.UtcNow;
+        void UpdateElapsed() => elapsed.Text =
+            $"已等待 {(int)(DateTimeOffset.UtcNow - started).TotalSeconds} 秒…";
+        UpdateElapsed();
+
+        _packageHost.Content = new Border
+        {
+            Background = StartupBackground,
+            Child = new StackPanel
+            {
+                Spacing = 14,
+                Margin = new Thickness(32),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = "时光",
+                        FontSize = 30,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = StartupForeground,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                    new TextBlock
+                    {
+                        Text = SafeText("Preparing", "正在准备时光数据包…"),
+                        FontSize = 15,
+                        Foreground = StartupForeground,
+                        TextWrapping = TextWrapping.Wrap,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                    new ProgressBar
+                    {
+                        IsIndeterminate = true,
+                        Width = 220,
+                        Height = 4,
+                        Foreground = StartupAccent,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                    elapsed,
+                },
+            },
+        };
+
+        _preparingTimer?.Stop();
+        _preparingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _preparingTimer.Tick += (_, _) => UpdateElapsed();
+        _preparingTimer.Start();
+    }
+
+    private void StopPreparingTimer()
+    {
+        _preparingTimer?.Stop();
+        _preparingTimer = null;
+    }
+
+    /// <summary>Last-resort visible surface; itself guarded.</summary>
+    private void ShowStartupFallback(Exception error)
+    {
+        StopPreparingTimer();
+        try
+        {
+            var retry = new Button
+            {
+                Content = SafeText("Retry", "重试"),
+                Margin = new Thickness(16),
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            retry.Click += async (_, _) => await StartPackageAsync();
+            _packageHost.Content = new Border
+            {
+                Background = StartupBackground,
+                Child = new DockPanel
+                {
+                    Children = { retry, new CrashView(error.ToString()) },
+                },
+            };
+            DockPanel.SetDock(retry, Dock.Bottom);
+        }
+        catch (Exception inner)
+        {
+            CrashLog.WriteCrash("ShowStartupFallback", inner);
+            try
+            {
+                _packageHost.Content = new CrashView(error.ToString());
+            }
+            catch
+            {
+                // Nothing left to try; the crash log holds the error.
+            }
+        }
     }
 
     private async Task OpenStartupPackageAsync(string path)
@@ -117,15 +311,37 @@ public partial class App : Application
         }
 
         _packageBusy = true;
-        _packageHost.Content = new TextBlock { Text = DataPackageActionsView.Text("Preparing"), Margin = new Thickness(24) };
         try
         {
-            var storage = StorageOptions.CreateDefault();
-            _installationLock ??= DataPackageService.LockInstallation(storage.DataDirectory);
-            FactoryResetService.WipePendingIfAny(storage.DataDirectory);
-            storage = StorageOptions.CreateDefault();
-            await Task.Run(() => new DataPackageService(storage).PrepareStartupAsync(password));
+            // Preparing surface INSIDE the guard (it was outside
+            // before: a throw there faulted this fire-and-forget
+            // task and left the empty host black forever).
+            ShowPreparing();
+            CrashLog.Step("data-package: startup prepare begin");
+            // Lock acquisition (with brief conflict retry), pending
+            // factory-reset wipe and package preparation all run off
+            // the UI thread: none of them may freeze the first frame.
+            var storage = await Task.Run(async () =>
+            {
+                var options = StorageOptions.CreateDefault();
+                _installationLock ??= DataPackageService.LockInstallationWithRetry(options.DataDirectory);
+                FactoryResetService.WipePendingIfAny(options.DataDirectory);
+                options = StorageOptions.CreateDefault();
+                await new DataPackageService(options).PrepareStartupAsync(password)
+                    .ConfigureAwait(false);
+                return options;
+            });
+            CrashLog.Step("data-package: startup prepare done; building shell");
+            // Let the preparing surface actually present a frame
+            // before the (UI-thread) shell construction: building
+            // immediately could seize the UI thread before the
+            // first Avalonia frame, so the splash fell through to
+            // pure black with no preparing text (2026-12-23 video).
+            await Dispatcher.UIThread.InvokeAsync(
+                () => { }, DispatcherPriority.Background);
+            await Task.Delay(50);
             ActivatePackage(BuildPackage(storage));
+            CrashLog.Step("data-package: shell activated");
         }
         catch (Exception ex)
         {
@@ -140,38 +356,79 @@ public partial class App : Application
 
     private void ShowPackageRecovery(Exception error)
     {
-        var password = new TextBox
-        {
-            PasswordChar = '●',
-            IsVisible = error is DataPackagePasswordRequiredException or ArgumentException,
-        };
-        password.PlaceholderText = error is DataPackagePasswordRequiredException { HasPassword: false }
-            ? DataPackageActionsView.Text("NewPassword") : DataPackageActionsView.Text("ExistingPassword");
-        var retry = new Button { Content = DataPackageActionsView.Text("Retry") };
-        retry.Click += async (_, _) =>
-        {
-            var input = password.Text;
-            password.Text = string.Empty;
-            await StartPackageAsync(input);
-        };
-        var picker = new DataPackageActionsView { OpenOnly = true };
-        _packageHost.Content = new ScrollViewer
-        {
-            Content = new StackPanel
-            {
-                Margin = new Thickness(24),
-                Spacing = 12,
-                Children =
-                {
-                    new TextBlock { Text = DataPackageActionsView.Text("OpenFailed"), FontSize = 22 },
-                    new TextBlock { Text = DataPackageActionsView.DescribeError(error), TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                    password, retry, picker,
-                },
-            },
-        };
+        StopPreparingTimer();
         if (error is not DataPackagePasswordRequiredException)
         {
-            CrashLog.Step($"data-package: startup failed ({error.GetType().Name})");
+            // Full crash record, not just a step line: the next
+            // black-screen report must be diagnosable from the log.
+            CrashLog.WriteCrash("data-package: startup failed", error);
+        }
+
+        try
+        {
+            var password = new TextBox
+            {
+                PasswordChar = '●',
+                IsVisible = error is DataPackagePasswordRequiredException or ArgumentException,
+            };
+            password.PlaceholderText = error is DataPackagePasswordRequiredException { HasPassword: false }
+                ? SafeText("NewPassword", "设置日记密码")
+                : SafeText("ExistingPassword", "输入日记密码");
+            var retry = new Button { Content = SafeText("Retry", "重试") };
+            retry.Click += async (_, _) =>
+            {
+                var input = password.Text;
+                password.Text = string.Empty;
+                await StartPackageAsync(input);
+            };
+            var picker = new DataPackageActionsView { OpenOnly = true };
+            string describe;
+            try
+            {
+                describe = DataPackageActionsView.DescribeError(error);
+            }
+            catch
+            {
+                describe = error.Message;
+            }
+
+            _packageHost.Content = new Border
+            {
+                Background = StartupBackground,
+                Child = new ScrollViewer
+                {
+                    Content = new StackPanel
+                    {
+                        Margin = new Thickness(24),
+                        Spacing = 12,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = SafeText("OpenFailed", "无法打开时光数据包"),
+                                FontSize = 22,
+                                Foreground = StartupForeground,
+                                TextWrapping = TextWrapping.Wrap,
+                            },
+                            new TextBlock
+                            {
+                                Text = describe,
+                                Foreground = StartupForeground,
+                                TextWrapping = TextWrapping.Wrap,
+                            },
+                            password, retry, picker,
+                        },
+                    },
+                },
+            };
+        }
+        catch (Exception inner)
+        {
+            // Recovery construction itself failed (e.g. localization
+            // or picker): fall back to the code-only crash surface
+            // instead of leaving the preparing/black host up.
+            CrashLog.WriteCrash("ShowPackageRecovery", inner);
+            ShowStartupFallback(error);
         }
     }
 
@@ -219,7 +476,11 @@ public partial class App : Application
         ServiceProvider? next = null;
         try
         {
-            _installationLock ??= DataPackageService.LockInstallation(oldStorage.DataDirectory);
+            if (_installationLock is null)
+            {
+                _installationLock = await Task.Run(
+                    () => DataPackageService.LockInstallationWithRetry(oldStorage.DataDirectory));
+            }
             var packages = new DataPackageService(oldStorage);
             await Task.Run(() => packages.ValidateFile(path));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -293,7 +554,39 @@ public partial class App : Application
 
     private (ServiceProvider Provider, Control View, Func<bool> IsReady) BuildPackage(StorageOptions storage)
     {
+        // Watchdog (2026-12-23 black screen): if shell construction
+        // hangs on the UI thread, a background timer still records
+        // where startup stopped into startup.log (mirrored to
+        // Downloads/ShiguangLogs on next launch), so the next report
+        // is diagnosable instead of another guess.
+        var built = 0;
+        _ = Task.Run(async () =>
+        {
+            for (var i = 0; i < 6 && Volatile.Read(ref built) == 0; i++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                if (Volatile.Read(ref built) == 0)
+                {
+                    CrashLog.Step(
+                        $"data-package: WATCHDOG shell still building after {(i + 1) * 5}s");
+                }
+            }
+        });
+        try
+        {
+            return BuildPackageCore(storage);
+        }
+        finally
+        {
+            Volatile.Write(ref built, 1);
+        }
+    }
+
+    private (ServiceProvider Provider, Control View, Func<bool> IsReady) BuildPackageCore(StorageOptions storage)
+    {
+        CrashLog.Step("data-package: building service provider");
         var provider = AppBootstrapper.BuildServiceProvider(storage);
+        CrashLog.Step("data-package: service provider built; resolving shell view model");
         try
         {
             if (_desktopMainWindow is not null)
@@ -306,7 +599,10 @@ public partial class App : Application
             }
 
             var mobile = provider.GetRequiredService<MobileMainViewModel>();
-            return (provider, new MobileMainView { DataContext = mobile }, () => IsMobileMainUiReady(mobile));
+            CrashLog.Step("data-package: MobileMainViewModel resolved; creating MobileMainView");
+            var view = new MobileMainView { DataContext = mobile };
+            CrashLog.Step("data-package: MobileMainView created");
+            return (provider, view, () => IsMobileMainUiReady(mobile));
         }
         catch
         {
@@ -317,6 +613,7 @@ public partial class App : Application
 
     private void ActivatePackage((ServiceProvider Provider, Control View, Func<bool> IsReady) shell)
     {
+        StopPreparingTimer();
         _serviceProvider = shell.Provider;
         _mobileViewModel = shell.View.DataContext as MobileMainViewModel;
         _mobileMainView = _mobileViewModel is null ? null : shell.View;
