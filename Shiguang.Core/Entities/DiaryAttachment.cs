@@ -36,5 +36,26 @@ public sealed class DiaryAttachment
     /// </summary>
     public string? ContentHash { get; set; }
 
+    /// <summary>
+    /// Attachment encryption (schema v19, stage 1): 0 = the file at
+    /// <see cref="LocalPath"/> is still plaintext (pre-migration, or
+    /// landed plaintext by sync and awaiting the background
+    /// migration); 1 = the file is SGATT ciphertext
+    /// (<c>.sgatt</c>) under a per-attachment DEK whose wrapped form
+    /// is <see cref="WrappedDek"/>. <see cref="SizeBytes"/> and
+    /// <see cref="ContentHash"/> always describe the PLAINTEXT, so
+    /// UI sizes and the sync blob addressing do not change.
+    /// </summary>
+    public int EncryptionVersion { get; set; }
+
+    /// <summary>
+    /// The per-attachment DEK wrapped under the Diary-Key-derived
+    /// attachment wrapping key (nonce ‖ ciphertext ‖ tag), or null
+    /// while <see cref="EncryptionVersion"/> is 0. Losing this blob
+    /// means the attachment cannot be opened — it is stored with the
+    /// row and authenticated (AAD binds attachment + entry id).
+    /// </summary>
+    public byte[]? WrappedDek { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

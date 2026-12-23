@@ -332,6 +332,26 @@ public interface IDiaryEncryptionSession
     /// </summary>
     string AccountingFingerprint();
 
+    /// <summary>
+    /// Wraps one attachment's random DEK under the HKDF-derived
+    /// attachment wrapping key (info="shiguang/diary-attachment/v1"),
+    /// AAD-bound to the attachment + entry ids. The wrapped blob is
+    /// what the attachment row stores; the Diary Key itself never
+    /// leaves the session. Throws while locked. Default
+    /// implementation throws so test fakes that never touch
+    /// attachments need no change.
+    /// </summary>
+    byte[] WrapAttachmentDek(Guid attachmentId, Guid entryId, ReadOnlySpan<byte> dek) =>
+        throw new NotSupportedException();
+
+    /// <summary>
+    /// Unwraps one attachment's DEK. Throws while locked and
+    /// <see cref="Attachments.AttachmentDecryptionException"/> when
+    /// the stored metadata is missing, tampered or transplanted.
+    /// </summary>
+    byte[] UnwrapAttachmentDek(Guid attachmentId, Guid entryId, ReadOnlySpan<byte> wrappedDek) =>
+        throw new NotSupportedException();
+
     // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
     // The sync key (HKDF domain shiguang/diary-sync/v1) is derived
     // inside the session from the Diary Key, used for exactly one

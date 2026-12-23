@@ -814,7 +814,9 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         var normalized = Uri.UnescapeDataString(storedPath.Trim()).Replace('\\', '/');
         var attachments = await _attachmentRepository.ListByEntryAsync(_entry.Id, cancellationToken);
         var match = attachments.FirstOrDefault(attachment =>
-            attachment.LocalPath.Replace('\\', '/').EndsWith(normalized, StringComparison.OrdinalIgnoreCase));
+            Shiguang.Core.Attachments.AttachmentCrypto.LogicalName(
+                attachment.LocalPath.Replace('\\', '/'))
+                .EndsWith(normalized, StringComparison.OrdinalIgnoreCase));
         if (match is null)
         {
             // Entries synced before the landing-name alignment hold
@@ -829,14 +831,21 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
                 var baseName = stem[..underscore];
                 var candidates = attachments.Where(attachment =>
                 {
-                    var name = Path.GetFileName(attachment.LocalPath);
+                    var name = Shiguang.Core.Attachments.AttachmentCrypto.LogicalName(
+                        Path.GetFileName(attachment.LocalPath));
                     return name.StartsWith(baseName + "_", StringComparison.OrdinalIgnoreCase)
                         && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase);
                 }).ToList();
                 match = candidates.Count == 1 ? candidates[0] : null;
             }
         }
+        // Stage 1: an encrypted attachment cannot be handed to an
+        // external app without writing plaintext to disk, which
+        // stage 1 forbids; the caller shows the open-failed hint.
+        // Images still view inline (decrypted in memory). External
+        // open of encrypted files is stage 2 work.
         return match is not null
+            && match.EncryptionVersion == 0
             && await _fileOpenService.OpenFileAsync(match.LocalPath, match.ContentType, cancellationToken);
     }
 
@@ -1403,6 +1412,13 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         var attachment = await _attachmentRepository.GetByIdAsync(attachmentId, cancellationToken);
         if (attachment is null)
         {
+            return false;
+        }
+
+        if (attachment.EncryptionVersion > 0)
+        {
+            // See OpenAttachmentByPathAsync: external open of an
+            // encrypted file is stage 2 (no plaintext temp file).
             return false;
         }
 

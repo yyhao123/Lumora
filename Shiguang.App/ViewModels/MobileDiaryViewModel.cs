@@ -9,6 +9,7 @@ using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
+using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
@@ -33,6 +34,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
     private readonly IAttachmentRepository _attachmentRepository;
     private readonly IDiaryTagRepository _tagRepository;
     private readonly IReaderRepository _readerRepository;
+    private readonly IAttachmentStorageService? _attachmentStorageService;
 
     [ObservableProperty]
     private int _diarySegment;
@@ -49,7 +51,8 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         IDiaryTagRepository tagRepository,
         IReaderRepository readerRepository,
         ISecureClipboardService clipboardService,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IAttachmentStorageService? attachmentStorageService = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryList = diaryList;
@@ -59,6 +62,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         _attachmentRepository = attachmentRepository;
         _tagRepository = tagRepository;
         _readerRepository = readerRepository;
+        _attachmentStorageService = attachmentStorageService;
         ExcerptActions = new MobileExcerptActionsViewModel(readerRepository, clipboardService);
     }
 
@@ -256,12 +260,12 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
                 {
                     try
                     {
-                        if (!File.Exists(attachment.LocalPath))
-                        {
-                            continue;
-                        }
-
-                        await using var stream = File.OpenRead(attachment.LocalPath);
+                        // Transparent read: encrypted attachments
+                        // decrypt in memory, plaintext ones (not yet
+                        // migrated) read as-is.
+                        await using var stream = _attachmentStorageService is not null
+                            ? await _attachmentStorageService.OpenReadAsync(attachment)
+                            : File.OpenRead(attachment.LocalPath);
                         bitmaps.Add(Bitmap.DecodeToWidth(stream, 240));
                     }
                     catch (Exception ex)

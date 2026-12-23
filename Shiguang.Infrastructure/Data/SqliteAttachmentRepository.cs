@@ -21,7 +21,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek
             FROM DiaryAttachments
             WHERE DiaryEntryId = $entryId
             ORDER BY CreatedAt DESC;
@@ -43,7 +43,7 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash
+            SELECT Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek
             FROM DiaryAttachments
             WHERE Id = $id;
             """;
@@ -67,7 +67,9 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
             Kind = reader.GetString(5),
             SizeBytes = reader.IsDBNull(6) ? null : reader.GetInt64(6),
             CreatedAt = DateTimeOffset.Parse(reader.GetString(7)),
-            ContentHash = reader.IsDBNull(8) ? null : reader.GetString(8)
+            ContentHash = reader.IsDBNull(8) ? null : reader.GetString(8),
+            EncryptionVersion = reader.IsDBNull(9) ? 0 : reader.GetInt32(9),
+            WrappedDek = reader.IsDBNull(10) ? null : (byte[])reader.GetValue(10)
         };
     }
 
@@ -78,8 +80,12 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         // Content hash for sync dedup/addressing (v14): computed
         // from the file when present; a missing file leaves it
         // null for the lazy baseline to annotate as missing.
+        // ContentHash/SizeBytes describe the PLAINTEXT. For an
+        // encrypted attachment the storage service supplies both;
+        // hashing the ciphertext file here would corrupt the sync
+        // blob addressing, so it is never done.
         var contentHash = attachment.ContentHash;
-        if (contentHash is null)
+        if (contentHash is null && attachment.EncryptionVersion == 0)
         {
             try
             {
@@ -105,15 +111,17 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
 
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash)
-            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash)
+            INSERT INTO DiaryAttachments (Id, DiaryEntryId, FileName, LocalPath, ContentType, Kind, SizeBytes, CreatedAt, ContentHash, EncryptionVersion, WrappedDek)
+            VALUES ($id, $entryId, $fileName, $localPath, $contentType, $kind, $sizeBytes, $createdAt, $contentHash, $encryptionVersion, $wrappedDek)
             ON CONFLICT(Id) DO UPDATE SET
                 FileName = excluded.FileName,
                 LocalPath = excluded.LocalPath,
                 ContentType = excluded.ContentType,
                 Kind = excluded.Kind,
                 SizeBytes = excluded.SizeBytes,
-                ContentHash = COALESCE(excluded.ContentHash, DiaryAttachments.ContentHash);
+                ContentHash = COALESCE(excluded.ContentHash, DiaryAttachments.ContentHash),
+                EncryptionVersion = excluded.EncryptionVersion,
+                WrappedDek = excluded.WrappedDek;
             """;
         command.Parameters.AddWithValue("$id", attachment.Id.ToString());
         command.Parameters.AddWithValue("$entryId", attachment.DiaryEntryId.ToString());
@@ -124,6 +132,8 @@ public sealed class SqliteAttachmentRepository : IAttachmentRepository
         command.Parameters.AddWithValue("$sizeBytes", attachment.SizeBytes is { } size ? size : DBNull.Value);
         command.Parameters.AddWithValue("$createdAt", attachment.CreatedAt.ToString("O"));
         command.Parameters.AddWithValue("$contentHash", (object?)contentHash ?? DBNull.Value);
+        command.Parameters.AddWithValue("$encryptionVersion", attachment.EncryptionVersion);
+        command.Parameters.AddWithValue("$wrappedDek", (object?)attachment.WrappedDek ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         // Sync journal: attachment add / rename / replace rides

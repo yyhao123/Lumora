@@ -174,15 +174,23 @@ public sealed class DisplayThumbnailTests
     }
 
     [Fact]
-    public void ThumbnailCache_IgnoresMtimeChurn()
+    public void ThumbnailCache_IsMemoryOnly_NoPlaintextThumbOnDisk()
     {
-        // Sync landing / file copies can move mtime without
-        // changing bytes; the cache key is spec+path+length, so a
-        // fresh process still cache-hits instead of regenerating.
+        // Stage 1 (attachment encryption): thumbnails never land on
+        // disk as plaintext. A fresh process regenerates the
+        // thumbnail in memory (cacheHit=0) and the display/save-pull
+        // round-trip still holds via the hash sidecar.
         var (service, stored, originalPath, _) = SetupLargePhoto();
         var body = $"![image]({stored})";
         _ = service.ToDisplayMarkdown(body);
         File.SetLastWriteTimeUtc(originalPath, DateTime.UtcNow.AddHours(3));
+
+        var thumbDirectory = Path.Combine(
+            Path.GetDirectoryName(LastDatabasePath!)!, "display-thumbs");
+        Assert.False(Directory.Exists(thumbDirectory)
+            && Directory.EnumerateFiles(thumbDirectory, "*.jpg").Any());
+        Assert.False(Directory.Exists(thumbDirectory)
+            && Directory.EnumerateFiles(thumbDirectory, "*.png").Any());
 
         var lines = new List<string>();
         var restarted = new EditorDocumentService(
@@ -192,7 +200,7 @@ public sealed class DisplayThumbnailTests
         };
         var display = restarted.ToDisplayMarkdown(body);
 
-        Assert.Contains(lines, line => line.Contains("attach-thumb: cacheHit=1"));
+        Assert.Contains(lines, line => line.Contains("attach-thumb: cacheHit=0"));
         Assert.Equal(body, restarted.FromDisplayMarkdown(display));
     }
 

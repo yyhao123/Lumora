@@ -455,6 +455,13 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
     public string AccountingFingerprint() =>
         Accounting.AccountingCrypto.Fingerprint(RequireKey());
 
+    public byte[] WrapAttachmentDek(Guid attachmentId, Guid entryId, ReadOnlySpan<byte> dek) =>
+        Attachments.AttachmentCrypto.WrapDek(RequireKey(), attachmentId, entryId, dek);
+
+    public byte[] UnwrapAttachmentDek(
+        Guid attachmentId, Guid entryId, ReadOnlySpan<byte> wrappedDek) =>
+        Attachments.AttachmentCrypto.UnwrapDek(RequireKey(), attachmentId, entryId, wrappedDek);
+
     // ---- WebDAV sync key surface (plan freeze 1 / S1) ----
     // Derive-use-zero per call: the sync key is an HMAC key only,
     // lives in memory for the unlocked session, and is never

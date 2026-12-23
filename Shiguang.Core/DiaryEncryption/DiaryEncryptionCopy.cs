@@ -26,9 +26,9 @@ public static class DiaryEncryptionCopy
     public const string ReuseIsNotSameKey =
         "口令相同不等于密钥相同，改其中一个口令不影响另一个。";
 
-    /// <summary>Scope disclosure, shown next to the title on the book-creation / setup page (§一.1/§六.4, M14): titles, attachment names and the attachment files themselves stay plaintext — only entry bodies are encrypted.</summary>
+    /// <summary>Scope disclosure, shown next to the title on the book-creation / setup page (§一.1/§六.4, M14): entry bodies and attachment files are encrypted locally; titles and attachment names stay plaintext.</summary>
     public const string TitleAndAttachmentNamesNotEncrypted =
-        "加密只保护日记正文。标题与附件名不加密：标题保持明文以便列表可用，附件文件名（如“体检报告.pdf”）与附件文件本身也不会被加密。";
+        "日记正文和附件文件本身在本机加密保存。标题与附件名不加密：标题保持明文以便列表可用，附件文件名（如“体检报告.pdf”）也能直接看到。";
 
     /// <summary>
     /// Two-locks explanation (C1, alignment plan §2.4 / D3): shown on the
