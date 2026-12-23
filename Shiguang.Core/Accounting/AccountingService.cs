@@ -26,6 +26,12 @@ public static class AccountingKvKeys
 
     public const string SyncV2ImportPending = "accounting.sync.v2.importPending.";
     public const string SyncV2Confirmed = "accounting.sync.v2.confirmed";
+    // Scan backoff: while skipped remote records block the V2
+    // confirmation, a full legacy+mirror rescan must not run on
+    // every trigger (2026-12-22 request-budget pass).
+    public const string SyncV2ScanBackoffUntil = "accounting.sync.v2.scanBackoffUntil";
+    public const string SyncV2SkippedRemote = "accounting.sync.v2.skippedRemote";
+    public const string SyncV2SkippedMirrors = "accounting.sync.v2.skippedMirrors";
     public const string HideAmounts = "accounting.hideAmounts";
 
     // Values are AES-GCM ciphertext (see AccountingService last-used

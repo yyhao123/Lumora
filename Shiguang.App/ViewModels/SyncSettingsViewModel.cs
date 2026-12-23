@@ -332,6 +332,46 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     public bool WaitingForBudget => _status?.WaitingForBudget == true;
 
+    /// <summary>「本机已用 X/500」plus recovery time while exhausted.</summary>
+    public string BudgetText
+    {
+        get
+        {
+            var used = _status?.RequestsInWindow ?? 0;
+            var budget = _status?.RequestBudget ?? 500;
+            return _status?.BudgetRecoveryAt is { } recovery
+                ? Localizer.GetFormatString(
+                    "Sync.Budget.UsedRecovering", used, budget,
+                    recovery.ToLocalTime().ToString("HH:mm"))
+                : Localizer.GetFormatString(
+                    "Sync.Budget.Used", used, budget);
+        }
+    }
+
+    /// <summary>
+    /// Accounting records that could not be read block the V2
+    /// confirmation; say so instead of rescanning silently.
+    /// </summary>
+    public bool ShowAccountingSkipped =>
+        (_unified?.LastAccountingResult?.SkippedRemoteRecords ?? 0) > 0;
+
+    public string AccountingSkippedText =>
+        _unified?.LastAccountingResult is { } result
+            ? Localizer.GetFormatString(
+                "Sync.Accounting.Skipped",
+                result.SkippedRemoteRecords,
+                result.ScanBackoffUntil?.ToLocalTime().ToString("HH:mm") ?? "-")
+            : string.Empty;
+
+    /// <summary>Deletable orphan identities found by the device inventory.</summary>
+    public int OrphanDeviceCount =>
+        SyncDevices.Count(d => d.CanDelete);
+
+    public bool ShowOrphanHint => SyncDevicesLoaded && OrphanDeviceCount > 0;
+
+    public string OrphanHintText => Localizer.GetFormatString(
+        "Sync.Devices.OrphanHint", OrphanDeviceCount);
+
     public bool CanSyncNow =>
         IsConfigured && IsJoined && IsEnabled && !IsSyncing && !InBackoff && !IsLocked;
 
@@ -544,6 +584,41 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
         await _coordinator.InitializeAsync().ConfigureAwait(true);
         await RefreshStatusAsync().ConfigureAwait(true);
+        if (Page == SyncPage.Status && _unified is not null && IsJoined && IsEnabled
+            && !SyncDevicesLoaded
+            && await _unified.OrphanPromptPendingAsync().ConfigureAwait(true))
+        {
+            // Once per library: listing-only orphan check so
+            // reinstall leftovers get a cleanup prompt instead
+            // of silently taxing every round. Deletion stays
+            // manual, per identity, below.
+            try
+            {
+                var devices = await _unified.ListSyncDevicesAsync(detailed: false)
+                    .ConfigureAwait(true);
+                SyncDevices.Clear();
+                foreach (var device in devices)
+                {
+                    SyncDevices.Add(new SyncDeviceItemViewModel
+                    {
+                        Info = device,
+                        Title = DeviceTitle(device),
+                        Detail = DeviceDetail(device),
+                    });
+                }
+
+                SyncDevicesLoaded = true;
+                OnPropertyChanged(nameof(HasSyncDevices));
+                OnPropertyChanged(nameof(ShowOrphanHint));
+                OnPropertyChanged(nameof(OrphanHintText));
+                await _unified.MarkOrphanPromptShownAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.WriteCrash("SyncSettingsViewModel.OrphanPrompt", ex);
+            }
+        }
+
         if (Page == SyncPage.Status && ShowExpiredBanner)
         {
             await LoadExpiredAsync().ConfigureAwait(true);
@@ -682,6 +757,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
             SyncDevicesLoaded = true;
             OnPropertyChanged(nameof(HasSyncDevices));
+            OnPropertyChanged(nameof(ShowOrphanHint));
+            OnPropertyChanged(nameof(OrphanHintText));
         }).ConfigureAwait(true);
     }
 
@@ -707,6 +784,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             await _unified.DeleteSyncDeviceAsync(item.Info).ConfigureAwait(true);
             SyncDevices.Remove(item);
             OnPropertyChanged(nameof(HasSyncDevices));
+            OnPropertyChanged(nameof(ShowOrphanHint));
+            OnPropertyChanged(nameof(OrphanHintText));
         }).ConfigureAwait(true);
     }
 

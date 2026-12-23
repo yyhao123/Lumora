@@ -171,7 +171,8 @@ public sealed class SyncCoordinator : IDisposable
     /// uploaded while the desktop sat open in the background
     /// stayed invisible until a manual sync or a restart
     /// (2026-12-19 user report). Throttled to one round per
-    /// 20 s across all triggers so alt-tabbing cannot spend
+    /// 20 s across all triggers (5 min while nothing is
+    /// pending locally) so alt-tabbing cannot spend
     /// the 坚果云 request budget, while switching back after
     /// editing on the phone still pulls promptly;
     /// locked/disabled/uninitialized is a no-op
@@ -186,10 +187,26 @@ public sealed class SyncCoordinator : IDisposable
             return;
         }
 
-        if (_lastRoundStartedAt is { } last
-            && DateTimeOffset.UtcNow - last < TimeSpan.FromSeconds(20))
+        if (_lastRoundStartedAt is { } last)
         {
-            return;
+            var sinceLast = DateTimeOffset.UtcNow - last;
+            if (sinceLast < TimeSpan.FromSeconds(20))
+            {
+                return;
+            }
+
+            // Idle throttle (2026-12-22 budget pass): with
+            // nothing pending locally, a foreground round is a
+            // pure pull check that still re-reads every shard;
+            // alt-tabbing every minute burned the request
+            // budget. Five minutes when idle, 20 s when there
+            // is local work to push. Manual sync is unaffected.
+            if (sinceLast < TimeSpan.FromMinutes(5)
+                && await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false) == 0)
+            {
+                return;
+            }
         }
 
         await SyncNowAsync(SyncTrigger.Foreground, cancellationToken)
@@ -234,11 +251,21 @@ public sealed class SyncCoordinator : IDisposable
         IsSyncing = true;
         _lastRoundStartedAt = DateTimeOffset.UtcNow;
         Notify();
+        var gateBefore = _gate.RequestsInWindow;
         try
         {
             var result = await engine.SyncAsync(trigger, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             LastResult = result;
+            // One counts-only line per round so a budget
+            // complaint can be split by trigger from the log
+            // (2026-12-22: 500 spent with no per-round record).
+            CrashLog.Step(
+                $"sync-round: line=diary trigger={trigger} outcome={result.Outcome} "
+                + $"requests={Math.Max(0, _gate.RequestsInWindow - gateBefore)} "
+                + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget} "
+                + $"pushed={result.Pushed} pulled={result.Pulled} "
+                + $"gcDeleted={result.GcDeleted} pending={result.PendingCount}");
             ScheduleRetryIfDeferred(result);
             await LogPendingIfStuckAsync(trigger, result, cancellationToken)
                 .ConfigureAwait(false);
@@ -460,8 +487,12 @@ public sealed class SyncCoordinator : IDisposable
         return new SyncStatus(
             PendingCount: await _store.PendingCountAsync(cancellationToken)
                 .ConfigureAwait(false),
-            LastSyncAt: null, BackoffUntil: null, WaitingForBudget: false,
-            RequestsInWindow: 0, UploadedBytesThisMonth: 0,
+            LastSyncAt: null, BackoffUntil: null,
+            WaitingForBudget: _gate.IsWaitingForBudget,
+            RequestsInWindow: _gate.RequestsInWindow,
+            RequestBudget: _gate.Budget,
+            BudgetRecoveryAt: _gate.NextBudgetRecoveryAt,
+            UploadedBytesThisMonth: 0,
             MissingAttachments: [],
             Capabilities: new SyncCapabilityInfo(null, null, null, null),
             PasswordChangedElsewhere: false, KeyMaterialConflict: false,

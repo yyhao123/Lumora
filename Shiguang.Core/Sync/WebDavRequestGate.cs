@@ -26,6 +26,17 @@ public interface IWebDavRequestGate
     /// <summary>Requests spent inside the current rolling window (diagnostics/status page).</summary>
     int RequestsInWindow { get; }
 
+    /// <summary>Rolling-window budget (status page denominator).</summary>
+    int Budget { get; }
+
+    /// <summary>
+    /// When the oldest spend leaves the window, but only while
+    /// the budget is actually exhausted; null otherwise. The
+    /// status page shows this as the recovery estimate instead
+    /// of leaving the user staring at a full budget.
+    /// </summary>
+    DateTimeOffset? NextBudgetRecoveryAt { get; }
+
     /// <summary>
     /// True while at least one caller is parked in
     /// <see cref="AcquireAsync"/> waiting for the rolling window
@@ -109,9 +120,35 @@ public sealed class WebDavRequestGate : IWebDavRequestGate
         ArgumentNullException.ThrowIfNull(timestamps);
         lock (_lock)
         {
-            foreach (var timestamp in timestamps.OrderBy(t => t))
+            // Multiset merge, never append: the gate is a
+            // process-wide singleton while engines are rebuilt
+            // on reconfigure, so restoring the same persisted
+            // window twice must not double-count it (the
+            // per-engine restored flag could not see that).
+            // Legitimate duplicate timestamps inside one
+            // persisted list (several spends in the same
+            // millisecond) keep their multiplicity: only the
+            // excess over what the gate already holds is added.
+            var held = _spent.GroupBy(t => t)
+                .ToDictionary(g => g.Key, g => g.Count());
+            var additions = new List<DateTimeOffset>();
+            foreach (var group in timestamps.GroupBy(t => t))
             {
-                _spent.Enqueue(timestamp);
+                var excess = group.Count() - held.GetValueOrDefault(group.Key);
+                for (var i = 0; i < excess; i++)
+                {
+                    additions.Add(group.Key);
+                }
+            }
+
+            if (additions.Count > 0)
+            {
+                var merged = _spent.Concat(additions).OrderBy(t => t).ToList();
+                _spent.Clear();
+                foreach (var timestamp in merged)
+                {
+                    _spent.Enqueue(timestamp);
+                }
             }
 
             Prune(_timeProvider.GetUtcNow());
@@ -137,6 +174,22 @@ public sealed class WebDavRequestGate : IWebDavRequestGate
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_window, TimeSpan.Zero);
         _timeProvider = timeProvider ?? TimeProvider.System;
         _concurrency = new SemaphoreSlim(maxConcurrency, maxConcurrency);
+    }
+
+    public int Budget => _budget;
+
+    public DateTimeOffset? NextBudgetRecoveryAt
+    {
+        get
+        {
+            lock (_lock)
+            {
+                Prune(_timeProvider.GetUtcNow());
+                return _spent.Count >= _budget && _spent.Count > 0
+                    ? _spent.Peek() + _window
+                    : null;
+            }
+        }
     }
 
     public int RequestsInWindow

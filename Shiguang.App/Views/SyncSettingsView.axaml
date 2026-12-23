@@ -270,6 +270,9 @@
               <Border Classes="sync-card">
                 <StackPanel Spacing="5">
                   <TextBlock Classes="sync-body" Text="{Binding UploadedText}" />
+                  <TextBlock Classes="sync-note" Text="{Binding BudgetText}" />
+                  <TextBlock Classes="sync-note" Text="{Binding AccountingSkippedText}"
+                             IsVisible="{Binding ShowAccountingSkipped}" />
                   <TextBlock Classes="sync-note"
                              Text="{localize:Loc Sync.Status.UploadedFootnote}" />
                   <TextBlock Classes="sync-note"
@@ -372,6 +375,10 @@
                        Text="{localize:Loc Sync.Devices.Title}" />
             <TextBlock Classes="sync-note"
                        Text="{localize:Loc Sync.Devices.Hint}" />
+            <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                    IsVisible="{Binding ShowOrphanHint}">
+              <TextBlock Classes="sync-body" Text="{Binding OrphanHintText}" />
+            </Border>
             <Button Classes="sync-secondary"
                     Content="{localize:Loc Sync.Devices.Load}"
                     Command="{Binding LoadSyncDevicesCommand}"

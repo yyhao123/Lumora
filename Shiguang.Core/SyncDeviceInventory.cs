@@ -61,16 +61,20 @@ public static class SyncDeviceInventory
         string? currentDiaryDeviceId,
         string? currentAccountingDeviceId,
         string? currentVaultDeviceId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool detailed = true)
     {
         ArgumentNullException.ThrowIfNull(client);
+        // detailed=false is the once-per-library orphan prompt:
+        // directory listings only, no per-shard GETs, so the
+        // prompt itself does not spend the budget it protects.
         var devices = new List<SyncDeviceInfo>();
         devices.AddRange(await ListDiaryAsync(
-            client, currentDiaryDeviceId, cancellationToken).ConfigureAwait(false));
+            client, currentDiaryDeviceId, detailed, cancellationToken).ConfigureAwait(false));
         devices.AddRange(await ListAccountingAsync(
-            client, currentAccountingDeviceId, cancellationToken).ConfigureAwait(false));
+            client, currentAccountingDeviceId, detailed, cancellationToken).ConfigureAwait(false));
         devices.AddRange(await ListVaultAsync(
-            client, currentVaultDeviceId, cancellationToken).ConfigureAwait(false));
+            client, currentVaultDeviceId, detailed, cancellationToken).ConfigureAwait(false));
         return devices;
     }
 
@@ -134,7 +138,7 @@ public static class SyncDeviceInventory
     }
 
     private static async Task<List<SyncDeviceInfo>> ListDiaryAsync(
-        IWebDavClient client, string? currentDeviceId,
+        IWebDavClient client, string? currentDeviceId, bool detailed,
         CancellationToken cancellationToken)
     {
         var entries = await ListOrEmptyAsync(
@@ -159,7 +163,7 @@ public static class SyncDeviceInventory
                 var deviceId = entry.Name[..^".json".Length];
                 DateTimeOffset? lastActive = null;
                 long bytes = entry.ContentLength ?? 0;
-                try
+                if (detailed) try
                 {
                     var got = await client.GetAsync(
                         $"{SyncLayout.ShardsDirectory}/{entry.Name}", token)
@@ -192,7 +196,7 @@ public static class SyncDeviceInventory
     }
 
     private static async Task<List<SyncDeviceInfo>> ListAccountingAsync(
-        IWebDavClient client, string? currentDeviceId,
+        IWebDavClient client, string? currentDeviceId, bool detailed,
         CancellationToken cancellationToken)
     {
         // One identity may have a V1 bucket directory, a V2
@@ -235,7 +239,7 @@ public static class SyncDeviceInventory
             async (index, token) =>
             {
                 var deviceId = deviceIds[index];
-                var buckets = deviceEntries.Any(e => e.Name == deviceId)
+                var buckets = detailed && deviceEntries.Any(e => e.Name == deviceId)
                     ? await ListOrEmptyAsync(
                         client,
                         AccountingSyncLayout.DeviceDirectory(deviceId),
@@ -255,7 +259,7 @@ public static class SyncDeviceInventory
     }
 
     private static async Task<List<SyncDeviceInfo>> ListVaultAsync(
-        IWebDavClient client, string? currentDeviceId,
+        IWebDavClient client, string? currentDeviceId, bool detailed,
         CancellationToken cancellationToken)
     {
         var entries = await ListOrEmptyAsync(
@@ -280,7 +284,7 @@ public static class SyncDeviceInventory
                 var deviceId = entry.Name[..^".json".Length];
                 DateTimeOffset? lastActive = null;
                 long bytes = entry.ContentLength ?? 0;
-                try
+                if (detailed) try
                 {
                     var got = await client.GetAsync(
                         $"{VaultSyncLayout.ShardsDirectory}/{entry.Name}", token)

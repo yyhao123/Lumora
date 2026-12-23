@@ -3058,6 +3058,18 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Budget.Waiting" xml:space="preserve">
     <value>Local request budget reached; continuing when the window recovers.</value>
   </data>
+  <data name="Sync.Budget.Used" xml:space="preserve">
+    <value>Local request budget: {0}/{1} used (last 30 minutes).</value>
+  </data>
+  <data name="Sync.Budget.UsedRecovering" xml:space="preserve">
+    <value>Local request budget: {0}/{1} used (last 30 minutes), recovering from about {2}.</value>
+  </data>
+  <data name="Sync.Accounting.Skipped" xml:space="preserve">
+    <value>{0} remote accounting records could not be read; rescanning is paused and will retry automatically at about {1}.</value>
+  </data>
+  <data name="Sync.Devices.OrphanHint" xml:space="preserve">
+    <value>Found {0} removable old device identities (usually left by reinstalls or factory resets). They cost extra requests on every sync; delete them below once you are sure they are no longer used.</value>
+  </data>
   <data name="Sync.NoRevoke.Note" xml:space="preserve">
     <value>Please note: after you change the diary password, devices that have already joined sync can still open this diary with the old password. If the old password has been exposed, changing it alone will not revoke that access.</value>
   </data>
