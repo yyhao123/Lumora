@@ -348,6 +348,28 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
     }
 
+    /// <summary>Per-round metrics for the last completed sync round, distinct from the 30-min rolling window.</summary>
+    public bool HasLastRoundMetrics => _coordinator.LastRoundMetrics is not null;
+
+    public int LastRoundRequests => _coordinator.LastRoundMetrics?.TotalRequests ?? 0;
+
+    public long LastRoundDurationMs => _coordinator.LastRoundMetrics?.DurationMs ?? 0;
+
+    public int LastRoundPushed => _coordinator.LastRoundMetrics?.Pushed ?? 0;
+
+    public int LastRoundPulled => _coordinator.LastRoundMetrics?.Pulled ?? 0;
+
+    public string LastRoundSummaryText => _coordinator.LastRoundMetrics is { } m
+        ? Localizer.GetFormatString(
+            "Sync.LastRound.Summary",
+            m.TotalRequests,
+            (m.DurationMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.CurrentCulture))
+        : string.Empty;
+
+    public string LastRoundTransfersText => _coordinator.LastRoundMetrics is { } m
+        ? Localizer.GetFormatString("Sync.LastRound.Transfers", m.Pushed, m.Pulled)
+        : string.Empty;
+
     /// <summary>
     /// Accounting records that could not be read block the V2
     /// confirmation; say so instead of rescanning silently.

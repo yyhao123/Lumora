@@ -778,6 +778,7 @@ public partial class App : Application
 
             provider.GetService<IVaultSession>()?.NotifyBackgrounded(DateTimeOffset.UtcNow);
             provider.GetService<IDiaryEncryptionSession>()?.NotifyBackgrounded(DateTimeOffset.UtcNow);
+            provider.GetService<SyncCoordinator>()?.NotifyBackgrounded();
             _mobileViewModel?.NotifyBackgrounded();
             if (provider.GetService<ReaderSessionViewModel>() is { IsBookOpen: true } reader)
             {
@@ -978,9 +979,9 @@ public partial class App : Application
                     await reader.CloseBookAsync();
                 }
 
-                while (provider.GetService<DiaryEditorViewModel>() is { IsSaving: true })
+                if (provider.GetService<DiaryEditorViewModel>() is { } editor)
                 {
-                    await Task.Delay(50);
+                    await editor.WaitForPendingSavesAsync();
                 }
 
                 if (diary is not null)

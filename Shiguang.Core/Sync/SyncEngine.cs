@@ -48,7 +48,8 @@ public sealed record SyncResult(
     int PendingCount = 0,
     DateTimeOffset? NextEligibleAt = null,
     IReadOnlyList<(string ObjectType, string ObjectId)>? SuspectedDeleted = null,
-    string? Detail = null);
+    string? Detail = null,
+    SyncRoundMetrics? Metrics = null);
 
 /// <summary>Capability bits the B3 wizard/settings must surface (B1 review deviation 4).</summary>
 public sealed record SyncCapabilityInfo(
@@ -311,6 +312,7 @@ public sealed partial class SyncEngine
     {
         _ensuredCollections.Clear();
         _verifiedMarker = null;
+        _shardedTransport.ClearCache();
     }
 
     public SyncEngine(
@@ -325,11 +327,12 @@ public sealed partial class SyncEngine
         ArgumentNullException.ThrowIfNull(client);
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _gate = gate;
-        _client = options.EngineOwnsGating && gate is not null
+        var baseClient = options.EngineOwnsGating && gate is not null
             ? new GatedWebDavClient(client, gate)
             : client;
+        _client = new RoundCountingWebDavClient(baseClient);
         _transport = new CentralManifestTransport(_client);
-        _shardedTransport = new ShardedManifestTransport(_client);
+        _shardedTransport = new ShardedManifestTransport(_client, EnsureCollectionAsync);
         if (_gate is not null)
         {
             // Persist the rolling window on every spend (韩峻定：
@@ -707,21 +710,39 @@ public sealed partial class SyncEngine
         SyncTrigger trigger, IProgress<SyncBaselineProgress>? progress,
         CancellationToken cancellationToken)
     {
+        var counter = new SyncRoundRequestCounter("diary", trigger.ToString(), Now);
+        using var counterScope = RoundCountingWebDavClient.Attach(counter);
+        var pendingBefore = await _store.PendingCountAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        SyncResult Finish(SyncResult result, string? skipReason = null) =>
+            result with
+            {
+                Metrics = counter.Snapshot(
+                    Now,
+                    pendingBefore,
+                    result.PendingCount,
+                    result.Pushed,
+                    result.Pulled,
+                    result.GcDeleted,
+                    skipReason),
+            };
+
         await RestoreRateWindowAsync(cancellationToken).ConfigureAwait(false);
 
         // Unlock-session only (M14): locked = paused, pending
         // count visible, zero network requests.
         if (!_session.IsUnlocked)
         {
-            return new SyncResult(SyncOutcome.LockedPaused,
-                PendingCount: await _store.PendingCountAsync(cancellationToken)
-                    .ConfigureAwait(false));
+            return Finish(new SyncResult(SyncOutcome.LockedPaused,
+                PendingCount: pendingBefore), skipReason: "locked");
         }
 
         var gate = await CheckEncryptionGateAsync(cancellationToken).ConfigureAwait(false);
         if (gate is not null)
         {
-            return gate;
+            return Finish(gate with { PendingCount = pendingBefore },
+                skipReason: "encryption-gate");
         }
 
         var backoffUntil = ParseMetaTime(await _store.GetMetaAsync(
@@ -737,10 +758,10 @@ public sealed partial class SyncEngine
             var outcome = backoffUntil is { } b && Now < b
                 ? SyncOutcome.Backoff
                 : SyncOutcome.Deferred;
-            return new SyncResult(outcome,
-                PendingCount: await _store.PendingCountAsync(cancellationToken)
-                    .ConfigureAwait(false),
-                NextEligibleAt: nextEligible);
+            return Finish(new SyncResult(outcome,
+                PendingCount: pendingBefore,
+                NextEligibleAt: nextEligible),
+                skipReason: outcome == SyncOutcome.Backoff ? "backoff" : "debounce");
         }
 
         var conditionalAttempts = 0;
@@ -773,7 +794,7 @@ public sealed partial class SyncEngine
                 await FlushUploadedBytesAsync(cancellationToken)
                     .ConfigureAwait(false);
                 await FlushRateWindowAsync().ConfigureAwait(false);
-                return result;
+                return Finish(result);
             }
             catch (WebDavSyncException ex) when (
                 ex.Kind == WebDavErrorKind.PreconditionFailed
@@ -781,6 +802,7 @@ public sealed partial class SyncEngine
             {
                 // Another device committed first: re-read,
                 // re-merge, retry (bounded).
+                counter.RecordRetry();
                 conditionalAttempts++;
             }
             catch (WebDavSyncException ex) when (
@@ -805,34 +827,35 @@ public sealed partial class SyncEngine
                         .ConfigureAwait(false);
                 }
 
-                return new SyncResult(SyncOutcome.RateLimited,
+                return Finish(new SyncResult(SyncOutcome.RateLimited,
                     PendingCount: await _store.PendingCountAsync(cancellationToken)
                         .ConfigureAwait(false),
                     NextEligibleAt: until,
-                    Detail: $"被服务端限流，{Math.Ceiling(delay.TotalMinutes)} 分钟后自动继续。");
+                    Detail: $"被服务端限流，{Math.Ceiling(delay.TotalMinutes)} 分钟后自动继续。"));
             }
             catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.Unauthorized)
             {
                 // 401 never retries; the wizard re-checks the
                 // app password (B3).
-                return new SyncResult(SyncOutcome.Unauthorized,
+                return Finish(new SyncResult(SyncOutcome.Unauthorized,
                     PendingCount: await _store.PendingCountAsync(cancellationToken)
-                        .ConfigureAwait(false));
+                        .ConfigureAwait(false)));
             }
             catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.CertificateError)
             {
                 // Explicit unsupported path for self-signed
                 // servers (B1 review deviation 1).
-                return new SyncResult(SyncOutcome.CertificateUnsupported,
+                return Finish(new SyncResult(SyncOutcome.CertificateUnsupported,
                     PendingCount: await _store.PendingCountAsync(cancellationToken)
                         .ConfigureAwait(false),
-                    Detail: "证书验证失败：自签证书服务器暂不支持（Android 默认不信任用户 CA）。");
+                    Detail: "证书验证失败：自签证书服务器暂不支持（Android 默认不信任用户 CA）。"));
             }
             catch (WebDavSyncException ex) when (
                 ex.Kind is WebDavErrorKind.ServerError or WebDavErrorKind.NetworkError
                     or WebDavErrorKind.Locked
                 && transientAttempts < _options.MaxTransientRetries)
             {
+                counter.RecordRetry();
                 transientAttempts++;
                 var delay = TimeSpan.FromSeconds(Math.Pow(2, transientAttempts));
                 if (_options.DelayAsync is { } delayAsync)
@@ -847,17 +870,17 @@ public sealed partial class SyncEngine
             }
             catch (SyncIntegrityException ex)
             {
-                return new SyncResult(SyncOutcome.IntegrityStopped,
+                return Finish(new SyncResult(SyncOutcome.IntegrityStopped,
                     PendingCount: await _store.PendingCountAsync(cancellationToken)
                         .ConfigureAwait(false),
-                    Detail: ex.Message);
+                    Detail: ex.Message));
             }
             catch (WebDavSyncException ex)
             {
-                return new SyncResult(SyncOutcome.Failed,
+                return Finish(new SyncResult(SyncOutcome.Failed,
                     PendingCount: await _store.PendingCountAsync(cancellationToken)
                         .ConfigureAwait(false),
-                    Detail: ex.Message);
+                    Detail: ex.Message));
             }
         }
     }
@@ -964,6 +987,7 @@ public sealed partial class SyncEngine
         // the retired file's recorded revision/hash, absent on
         // the server by design.
         RemoteManifest? retiredOwnPredecessor = null;
+        var ownShardVerifiedThisRound = false;
         var binding = new SyncServerBinding(
             await _store.GetMetaAsync(SyncMetaKeys.ServerBindingFingerprint, cancellationToken)
                 .ConfigureAwait(false) ?? "",
@@ -1037,6 +1061,7 @@ public sealed partial class SyncEngine
             }
 
             remote = shardSet.OwnShard;
+            ownShardVerifiedThisRound = shardSet.OwnShardVerified && remote is not null;
             if (remote is null
                 && retiredShards.FirstOrDefault(e => e.DeviceId == deviceId)
                     is { } ownRetirement)
@@ -1486,8 +1511,12 @@ public sealed partial class SyncEngine
         // snapshot cache only supplies bytes for versions the
         // merge already decided to pull (exact hash match,
         // same verification as a direct GET).
-        var snapshotCache = await TryLoadSnapshotCacheAsync(
-            pulls, marker, deviceId, cancellationToken).ConfigureAwait(false);
+        Dictionary<(string, string), (string SemanticHash, byte[] Payload)> snapshotCache;
+        using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Snapshot))
+        {
+            snapshotCache = await TryLoadSnapshotCacheAsync(
+                pulls, marker, deviceId, cancellationToken).ConfigureAwait(false);
+        }
         var pulledBytes =
             new Dictionary<(string, string), (string SemanticHash, byte[] Payload)>();
         var pulled = await PullObjectsAsync(
@@ -1558,28 +1587,33 @@ public sealed partial class SyncEngine
                 extensionToWrite, Now, out activityStale);
         }
 
-        var manifestChanged = keyMaterialChanged
-            || retiredListStale
-            || activityStale
-            // Only rewrite when OUR predecessor still carries
-            // legacy conflicts; a copy stranded in an absent
-            // device's shard must not churn every device's
-            // shard every round (suppression-key differences
-            // below still propagate the conversion once).
-            || (remote?.Manifest.Conflicts.Count ?? 0) > 0
-            || !predecessorResolved.SetEquals(resolvedToWrite)
-            || ownShardStale
-            || (remote is not null
-                && remote.Manifest.SchemaVersion < SyncManifest.MaxSupportedSchemaVersion)
-            || horizon != remoteHorizon
-            || expiredTombstones.Count > 0
-            || finalDescriptors.Count != remoteDescriptors.Count
-            || allTombstones.Keys.Any(k => !remoteTombstones.ContainsKey(k))
-            || manifest is null
-            // Sharded: a joined device with no shard yet
-            // creates one on its first round (S4: 新设备加入
-            // 即新建分片）, even when it only pulled.
-            || (sharded && remote is null);
+        var manifestChangedReasons = new List<string>();
+        if (keyMaterialChanged) manifestChangedReasons.Add("keyMaterial");
+        if (retiredListStale) manifestChangedReasons.Add("retiredList");
+        if (activityStale) manifestChangedReasons.Add("activity");
+        if ((remote?.Manifest.Conflicts.Count ?? 0) > 0) manifestChangedReasons.Add("legacyConflicts");
+        if (!predecessorResolved.SetEquals(resolvedToWrite)) manifestChangedReasons.Add("resolved");
+        if (ownShardStale) manifestChangedReasons.Add("ownShardStale");
+        if (remote is not null && remote.Manifest.SchemaVersion < SyncManifest.MaxSupportedSchemaVersion)
+            manifestChangedReasons.Add("schema");
+        if (horizon != remoteHorizon) manifestChangedReasons.Add("horizon");
+        if (expiredTombstones.Count > 0) manifestChangedReasons.Add("expiredTombstones");
+        if (finalDescriptors.Count != remoteDescriptors.Count) manifestChangedReasons.Add("descriptorCount");
+        if (allTombstones.Keys.Any(k => !remoteTombstones.ContainsKey(k))) manifestChangedReasons.Add("tombstones");
+        if (manifest is null) manifestChangedReasons.Add("empty");
+        if (sharded && remote is null) manifestChangedReasons.Add("newShard");
+        var manifestChanged = manifestChangedReasons.Count > 0;
+        if (RoundCountingWebDavClient.Current is { } roundCounter)
+        {
+            var reasonList = pushDescriptors.Count > 0
+                ? new[] { "push" }.Concat(manifestChangedReasons)
+                : manifestChangedReasons;
+            var reasonText = string.Join(",", reasonList);
+            if (!string.IsNullOrEmpty(reasonText))
+            {
+                roundCounter.ManifestWriteReason = reasonText;
+            }
+        }
 
         var predecessor = retiredOwnPredecessor ?? remote;
         var pushedCount = 0;
@@ -1649,8 +1683,11 @@ public sealed partial class SyncEngine
                     baselines: localObjects.ToDictionary(
                         pair => pair.Key, pair => pair.Value.LastSyncedHash),
                     predecessorMayBeAbsent: retiredOwnPredecessor is not null
-                        && ReferenceEquals(predecessor, retiredOwnPredecessor))
+                        && ReferenceEquals(predecessor, retiredOwnPredecessor),
+                    predecessorVerifiedThisRound: ownShardVerifiedThisRound
+                        && ReferenceEquals(predecessor, remote))
                     .ConfigureAwait(false);
+                ownShardVerifiedThisRound = sharded;
                 manifestChanged = false;
                 await _store.MarkSyncedAsync(pushedDescriptors, cancellationToken)
                     .ConfigureAwait(false);
@@ -1682,7 +1719,9 @@ public sealed partial class SyncEngine
                 baselines: localObjects.ToDictionary(
                     pair => pair.Key, pair => pair.Value.LastSyncedHash),
                 predecessorMayBeAbsent: retiredOwnPredecessor is not null
-                    && ReferenceEquals(predecessor, retiredOwnPredecessor))
+                    && ReferenceEquals(predecessor, retiredOwnPredecessor),
+                predecessorVerifiedThisRound: ownShardVerifiedThisRound
+                    && ReferenceEquals(predecessor, remote))
                 .ConfigureAwait(false);
             if (pendingGeneration is { } generation)
             {
@@ -1783,14 +1822,32 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false));
             var roundMovedData = pushedCount > 0 || pulled > 0
                 || tombstonesApplied > 0 || predecessor != remote;
-            var gcDue = roundMovedData
-                || lastGcRecheck is null
-                || Now - lastGcRecheck.Value >= _options.GcReferenceRecheckInterval;
+            // Defer superseded-version GC out of edit/close
+            // hot paths (2026-12-24 perf pass): pending hashes
+            // are already persisted above, so an EditorExit /
+            // DebouncedEdit / AppClose round never re-reads
+            // every shard just to delete an old version file.
+            // Manual, AppOpen, Foreground, and UnlockResume
+            // rounds drain GC on the normal interval (or
+            // immediately when tombstones were applied, when
+            // Manual moved data, or when GcReferenceRecheckInterval
+            // is zero in tests).
+            var allowGcForTrigger = trigger is SyncTrigger.Manual
+                or SyncTrigger.AppOpen or SyncTrigger.Foreground
+                or SyncTrigger.UnlockResume;
+            var gcDue = allowGcForTrigger
+                && (lastGcRecheck is null
+                    || Now - lastGcRecheck.Value >= _options.GcReferenceRecheckInterval
+                    || tombstonesApplied > 0
+                    || (trigger == SyncTrigger.Manual && roundMovedData));
             if (gcDue)
             {
-                (gcDeleted, pendingGc) = await GarbageCollectAsync(
-                    gcTombstoneObjects, pendingGc, predecessor, marker, deviceId,
-                    roundShardIds, cancellationToken).ConfigureAwait(false);
+                using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Gc))
+                {
+                    (gcDeleted, pendingGc) = await GarbageCollectAsync(
+                        gcTombstoneObjects, pendingGc, predecessor, marker, deviceId,
+                        roundShardIds, cancellationToken).ConfigureAwait(false);
+                }
                 await SavePendingGcAsync(pendingGc, cancellationToken)
                     .ConfigureAwait(false);
                 await _store.SetMetaAsync("gcReferenceRecheckAtUtc",
@@ -1806,10 +1863,18 @@ public sealed partial class SyncEngine
         // P2-C generation: after the authoritative round has
         // fully landed (commit, tombstones, GC). Best-effort
         // cache maintenance; never changes the outcome.
-        await MaybeGenerateSnapshotAsync(
-            finalDescriptors, localObjects, pulledBytes, marker, deviceId,
-            pushedCount + pulled + tombstonesApplied, pulled, pushedCount, cancellationToken)
-            .ConfigureAwait(false);
+        // Skip on AppClose so shutting down never uploads a
+        // full snapshot pack.
+        if (trigger != SyncTrigger.AppClose)
+        {
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Snapshot))
+            {
+                await MaybeGenerateSnapshotAsync(
+                    finalDescriptors, localObjects, pulledBytes, marker, deviceId,
+                    pushedCount + pulled + tombstonesApplied, pulled, pushedCount, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
 
         _lastShardRound = shardSnapshot;
         var pending = await _store.PendingCountAsync(cancellationToken).ConfigureAwait(false);
@@ -1893,7 +1958,8 @@ public sealed partial class SyncEngine
         SyncKeyMaterial? keyMaterial, CancellationToken cancellationToken,
         IReadOnlyList<SyncObjectDescriptor>? ancestorSources = null,
         IReadOnlyDictionary<(string, string), string?>? baselines = null,
-        bool predecessorMayBeAbsent = false)
+        bool predecessorMayBeAbsent = false,
+        bool predecessorVerifiedThisRound = false)
     {
         var sharded = marker.Mode == SyncMode.Sharded;
         // Ancestor chain stamps in BOTH tiers (central winners
@@ -1946,7 +2012,7 @@ public sealed partial class SyncEngine
         var written = sharded
             ? await _shardedTransport.WriteOwnShardAsync(
                 next, predecessor, deviceId, cancellationToken,
-                predecessorMayBeAbsent).ConfigureAwait(false)
+                predecessorMayBeAbsent, predecessorVerifiedThisRound).ConfigureAwait(false)
             : await _transport.WriteAsync(next, predecessor, cancellationToken)
                 .ConfigureAwait(false);
         AddUploadedBytes(written.FileBytes.Length);
@@ -2242,9 +2308,12 @@ public sealed partial class SyncEngine
                 .ConfigureAwait(false);
             try
             {
-                await _client.PutAsync(SyncLayout.AttachmentPath(objectId), blob,
-                    WebDavWriteCondition.CreateOnly, "application/octet-stream",
-                    cancellationToken).ConfigureAwait(false);
+                using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Attachment))
+                {
+                    await _client.PutAsync(SyncLayout.AttachmentPath(objectId), blob,
+                        WebDavWriteCondition.CreateOnly, "application/octet-stream",
+                        cancellationToken).ConfigureAwait(false);
+                }
                 AddUploadedBytes(blob.Length);
             }
             catch (WebDavSyncException ex) when (
@@ -2279,22 +2348,59 @@ public sealed partial class SyncEngine
             var directory = obj.ObjectType == SyncObjectType.Entry
                 ? $"{SyncLayout.EntriesDirectory}/{id:D}"
                 : $"{SyncLayout.TemplatesDirectory}/{id:D}";
-            await EnsureCollectionAsync(SyncLayout.Root, cancellationToken)
-                .ConfigureAwait(false);
-            await EnsureCollectionAsync(
-                obj.ObjectType == SyncObjectType.Entry
-                    ? SyncLayout.EntriesDirectory
-                    : SyncLayout.TemplatesDirectory,
-                cancellationToken).ConfigureAwait(false);
-            await EnsureCollectionAsync(directory, cancellationToken).ConfigureAwait(false);
+            var parentDirectory = obj.ObjectType == SyncObjectType.Entry
+                ? SyncLayout.EntriesDirectory
+                : SyncLayout.TemplatesDirectory;
             var path = obj.ObjectType == SyncObjectType.Entry
                 ? SyncLayout.EntryVersionPath(id, obj.SemanticHash)
                 : SyncLayout.TemplateVersionPath(id, obj.SemanticHash);
+            // Editing an already-synced object: its remote
+            // directory almost certainly exists, so try PUT
+            // directly and only run MKCOLs on 404 (saves up to
+            // 3 MKCOL requests on the first edit after restart).
+            var ensuredFirst = obj.LastSyncedHash is null;
+            if (ensuredFirst)
+            {
+                await EnsureCollectionAsync(SyncLayout.Root, cancellationToken)
+                    .ConfigureAwait(false);
+                await EnsureCollectionAsync(parentDirectory, cancellationToken)
+                    .ConfigureAwait(false);
+                await EnsureCollectionAsync(directory, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             try
             {
-                await _client.PutAsync(path, bytes, WebDavWriteCondition.CreateOnly,
-                    "application/json", cancellationToken).ConfigureAwait(false);
+                using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ObjectUpload))
+                {
+                    await _client.PutAsync(path, bytes, WebDavWriteCondition.CreateOnly,
+                        "application/json", cancellationToken).ConfigureAwait(false);
+                }
                 AddUploadedBytes(bytes.Length);
+            }
+            catch (WebDavSyncException ex) when (
+                ex.Kind == WebDavErrorKind.NotFound && !ensuredFirst)
+            {
+                await EnsureCollectionAsync(SyncLayout.Root, cancellationToken)
+                    .ConfigureAwait(false);
+                await EnsureCollectionAsync(parentDirectory, cancellationToken)
+                    .ConfigureAwait(false);
+                await EnsureCollectionAsync(directory, cancellationToken)
+                    .ConfigureAwait(false);
+                try
+                {
+                    using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ObjectUpload))
+                    {
+                        await _client.PutAsync(path, bytes, WebDavWriteCondition.CreateOnly,
+                            "application/json", cancellationToken).ConfigureAwait(false);
+                    }
+                    AddUploadedBytes(bytes.Length);
+                }
+                catch (WebDavSyncException retryEx) when (
+                    retryEx.Kind == WebDavErrorKind.PreconditionFailed)
+                {
+                    // Same version already uploaded (idempotent).
+                }
             }
             catch (WebDavSyncException ex) when (
                 ex.Kind == WebDavErrorKind.PreconditionFailed)
@@ -2476,8 +2582,12 @@ public sealed partial class SyncEngine
 
             if (attachmentObjects is null)
             {
-                var downloaded = await _client.GetAsync(path, cancellationToken)
-                    .ConfigureAwait(false);
+                WebDavGetResult downloaded;
+                using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ObjectDownload))
+                {
+                    downloaded = await _client.GetAsync(path, cancellationToken)
+                        .ConfigureAwait(false);
+                }
                 versionBytes = downloaded.Content;
                 attachmentObjects = VerifyDownloadedPayload(descriptor, versionBytes);
             }
@@ -2516,9 +2626,13 @@ public sealed partial class SyncEngine
 
                     try
                     {
-                        var blob = await _client.GetAsync(
-                            SyncLayout.AttachmentPath(objectId), token)
-                            .ConfigureAwait(false);
+                        WebDavGetResult blob;
+                        using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Attachment))
+                        {
+                            blob = await _client.GetAsync(
+                                SyncLayout.AttachmentPath(objectId), token)
+                                .ConfigureAwait(false);
+                        }
                         // Ciphertext is verified against the
                         // encrypted metadata (DEK unwrap, decrypt,
                         // plaintext hash) before anything applies;

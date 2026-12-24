@@ -692,14 +692,22 @@ public sealed class SyncB4GateTests
                 // Sanctioned mentions only: the unified-disclosure
                 // line naming the vault line, the VaultJoinPending
                 // join-flow flag (coordination vocabulary, no vault
-                // data), and UnifiedSyncState
-                // (the single-switch state model — coordination
-                // vocabulary, no vault data or engine participation;
-                // the diary engine paths themselves stay zero).
+                // data), UnifiedSyncState (the single-switch state
+                // model — coordination vocabulary, no vault data or
+                // engine participation), and the unified status UI
+                // note in SyncSettingsViewModel when the vault line
+                // was deferred because the vault is locked. The
+                // diary engine and coordinator paths stay zero.
+                var isUnifiedUiNote = file.EndsWith(
+                        "SyncSettingsViewModel.cs", StringComparison.Ordinal)
+                    && (line.Contains("VaultDeferredLocked", StringComparison.Ordinal)
+                        || line.Contains("UnifiedSyncIssue.VaultLocked", StringComparison.Ordinal)
+                        || line.Contains("Sync.Unified.VaultLockedNote", StringComparison.Ordinal));
                 if (line.Contains("Vault", StringComparison.Ordinal)
                     && !line.Contains("VaultIncluded", StringComparison.Ordinal)
                     && !line.Contains("VaultJoinPending", StringComparison.Ordinal)
-                    && !file.EndsWith("UnifiedSyncState.cs", StringComparison.Ordinal))
+                    && !file.EndsWith("UnifiedSyncState.cs", StringComparison.Ordinal)
+                    && !isUnifiedUiNote)
                 {
                     hits.Add($"{Path.GetRelativePath(root, file)}: {line.Trim()}");
                 }

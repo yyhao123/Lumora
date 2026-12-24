@@ -193,7 +193,8 @@ public sealed partial class SyncEngine
                 SyncMetaKeys.ServerBindingFingerprint, cancellationToken)
                 .ConfigureAwait(false) ?? "",
             marker.LibraryId, marker.KeyFingerprint, marker.Mode);
-        var shardSet = await _shardedTransport.ReadAllAsync(deviceId, cancellationToken)
+        var shardSet = await _shardedTransport.ReadAllAsync(
+                deviceId, cancellationToken, bypassCache: true)
             .ConfigureAwait(false);
         var validationFailure = await ValidateShardSetAsync(
             marker, binding, shardSet, cancellationToken).ConfigureAwait(false);
@@ -369,7 +370,8 @@ public sealed partial class SyncEngine
         // Step 4: equivalence. Re-read everything, validate,
         // simulate the merged view without the retiring shard,
         // and compare against the pre-retirement view.
-        var reread = await _shardedTransport.ReadAllAsync(deviceId, cancellationToken)
+        var reread = await _shardedTransport.ReadAllAsync(
+                deviceId, cancellationToken, bypassCache: true)
             .ConfigureAwait(false);
         validationFailure = await ValidateShardSetAsync(
             marker, binding, reread, cancellationToken).ConfigureAwait(false);

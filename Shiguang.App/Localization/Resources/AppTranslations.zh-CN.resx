@@ -2944,6 +2944,18 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Status.UploadedFootnote" xml:space="preserve">
     <value>坚果云免费版等服务商有请求/流量上限，估算仅供参考。</value>
   </data>
+  <data name="Sync.LastRound.Title" xml:space="preserve">
+    <value>上次同步</value>
+  </data>
+  <data name="Sync.LastRound.Summary" xml:space="preserve">
+    <value>{0} 次请求 · 耗时 {1} 秒</value>
+  </data>
+  <data name="Sync.LastRound.Transfers" xml:space="preserve">
+    <value>上传 {0} 项 · 下载 {1} 项</value>
+  </data>
+  <data name="Sync.LastRound.Hint" xml:space="preserve">
+    <value>仅统计本轮日记同步；上方请求预算为所有业务共享的 30 分钟滚动额度。</value>
+  </data>
   <data name="Sync.Status.TriggerLine" xml:space="preserve">
     <value>打开/关闭 App、编辑后防抖、手动 · 仅解锁后 · 不轮询</value>
   </data>

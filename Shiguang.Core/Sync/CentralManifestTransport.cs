@@ -53,8 +53,12 @@ public sealed class CentralManifestTransport(IWebDavClient client)
     {
         try
         {
-            var result = await _client.GetAsync(SyncLayout.ManifestPath, cancellationToken)
-                .ConfigureAwait(false);
+            WebDavGetResult result;
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
+            {
+                result = await _client.GetAsync(SyncLayout.ManifestPath, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             return new RemoteManifest(
                 SyncManifestCodec.Deserialize(result.Content), result.Content,
                 await ResolveETagAsync(result.ETag, cancellationToken)
@@ -112,9 +116,12 @@ public sealed class CentralManifestTransport(IWebDavClient client)
                     "Predecessor carries no ETag; re-read the manifest before writing.",
                     nameof(predecessor)));
 
-        await _client.PutAsync(
-            SyncLayout.ManifestPath, bytes, condition, "application/json", cancellationToken)
-            .ConfigureAwait(false);
+        using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestWrite))
+        {
+            await _client.PutAsync(
+                SyncLayout.ManifestPath, bytes, condition, "application/json", cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         // Read-back verification (S6②): revision + file hash must
         // be exactly what we wrote. Anything else means the
@@ -126,8 +133,11 @@ public sealed class CentralManifestTransport(IWebDavClient client)
         WebDavGetResult readBackRaw;
         try
         {
-            readBackRaw = await _client.GetAsync(SyncLayout.ManifestPath, cancellationToken)
-                .ConfigureAwait(false);
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestReadBack))
+            {
+                readBackRaw = await _client.GetAsync(SyncLayout.ManifestPath, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
@@ -196,8 +206,12 @@ public sealed class CentralManifestTransport(IWebDavClient client)
     {
         try
         {
-            var result = await _client.GetAsync(SyncLayout.LibraryMarkerPath, cancellationToken)
-                .ConfigureAwait(false);
+            WebDavGetResult result;
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Marker))
+            {
+                result = await _client.GetAsync(SyncLayout.LibraryMarkerPath, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             return SyncManifestCodec.DeserializeLibraryMarker(result.Content);
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)

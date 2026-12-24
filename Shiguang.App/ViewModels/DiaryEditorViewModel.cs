@@ -28,6 +28,8 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
     private readonly IDiaryLockCoordinator? _lockCoordinator;
     private readonly IEntrySnapshotRepository? _snapshotRepository;
     private readonly IDiaryTagRepository? _tagRepository;
+    private readonly object _saveTaskLock = new();
+    private readonly List<(Guid EntryId, Task SaveTask)> _inFlightSaves = [];
     private DiaryEntry? _entry;
     // Status-bar counts for the OPEN entry (desktop bottom bar:
     // 附件：N 标签：N). They were never assigned anywhere, so the
@@ -625,134 +627,217 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
         }
     }
 
-    public async Task SaveAsync(bool isAutoSave = false)
+    /// <summary>
+    /// Waits for all in-flight local save transactions (including
+    /// saves started for a previously open entry before switching)
+    /// to finish committing to SQLite.
+    /// </summary>
+    public async Task WaitForPendingSavesAsync(CancellationToken cancellationToken = default)
     {
-        if (_entry is null)
+        while (true)
         {
-            return;
+            Task[] snapshot;
+            lock (_saveTaskLock)
+            {
+                if (_inFlightSaves.Count == 0)
+                {
+                    return;
+                }
+
+                snapshot = _inFlightSaves.Select(item => item.SaveTask).ToArray();
+            }
+
+            await Task.WhenAll(snapshot).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    public Task SaveAsync(bool isAutoSave = false)
+    {
+        var entry = _entry;
+        if (entry is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        // Capture editor state synchronously before any await so
+        // switching to another entry mid-save never mixes fields
+        // or drops the original entry's commit.
+        var snapshotTitle = string.IsNullOrWhiteSpace(Title) ? UiFormat.UntitledSentinel : Title.Trim();
+        var shouldConvertLegacy = IsLegacyRichText && _legacyBodyEdited && !IsDecryptionFailed;
+        var isMarkdown = IsMarkdownMode;
+        var snapshotMarkdown = MarkdownSource;
+        var snapshotContent = Content;
 
         IsBusy = true;
         IsSaving = true;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+
+        var entryId = entry.Id;
+        var saveTask = SaveEntryCoreAsync(
+            entry, snapshotTitle, shouldConvertLegacy, isMarkdown,
+            snapshotMarkdown, snapshotContent, isAutoSave);
+        var record = (entryId, saveTask);
+        lock (_saveTaskLock)
+        {
+            _inFlightSaves.Add(record);
+        }
+
+        _ = saveTask.ContinueWith(
+            _ =>
+            {
+                lock (_saveTaskLock)
+                {
+                    _inFlightSaves.Remove(record);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        return saveTask;
+    }
+
+    private async Task SaveEntryCoreAsync(
+        DiaryEntry entry,
+        string snapshotTitle,
+        bool shouldConvertLegacy,
+        bool isMarkdown,
+        string snapshotMarkdown,
+        string snapshotContent,
+        bool isAutoSave)
+    {
         var convertedThisSave = false;
         try
         {
-            _entry.Title = string.IsNullOrWhiteSpace(Title) ? UiFormat.UntitledSentinel : Title.Trim();
-            if (IsLegacyRichText && _legacyBodyEdited && !IsDecryptionFailed)
+            entry.Title = snapshotTitle;
+            if (shouldConvertLegacy)
             {
                 // Lazy conversion (Markdown-unique model): the body
                 // was really edited, so this save converts. The
                 // edited rich state is snapshotted FIRST — if the
                 // snapshot is refused (locked diary) nothing has
                 // mutated yet and the entry stays dirty for retry.
-                var richHtml = _documentService.NormalizeStoredHtml(Content);
+                var richHtml = _documentService.NormalizeStoredHtml(snapshotContent);
                 EntrySnapshot? snapshot = null;
                 if (_snapshotRepository is not null)
                 {
                     snapshot = await _snapshotRepository.CreateAsync(
-                        _entry.Id, EntrySnapshotReason.BeforeMarkdownConversion,
-                        EntryEditorMode.RichText, _entry.Title, richHtml);
+                        entry.Id, EntrySnapshotReason.BeforeMarkdownConversion,
+                        EntryEditorMode.RichText, entry.Title, richHtml);
                 }
 
-                _pendingConversionLosses = RichTextLossAnalyzer.Analyze(richHtml);
-                _suppressDirtyTracking = true;
-                MarkdownSource = EntryMarkdownExporter.ConvertBody(richHtml);
-                Content = MarkdownSource;
-                IsMarkdownMode = true;
-                IsLegacyRichText = false;
-                IsSourceView = false;
-                _suppressDirtyTracking = false;
-                _legacyBodyEdited = false;
-                IsConversionBannerVisible = false;
-                _lastConversionSnapshotId = snapshot?.Id;
-                EditorModeText = Localizer.GetString("Diary.Editor.Mode.Markdown");
+                var convertedMarkdown = EntryMarkdownExporter.ConvertBody(richHtml);
+                var losses = RichTextLossAnalyzer.Analyze(richHtml);
+                if (ReferenceEquals(_entry, entry))
+                {
+                    _pendingConversionLosses = losses;
+                    _suppressDirtyTracking = true;
+                    MarkdownSource = convertedMarkdown;
+                    Content = convertedMarkdown;
+                    IsMarkdownMode = true;
+                    IsLegacyRichText = false;
+                    IsSourceView = false;
+                    _suppressDirtyTracking = false;
+                    _legacyBodyEdited = false;
+                    IsConversionBannerVisible = false;
+                    _lastConversionSnapshotId = snapshot?.Id;
+                    EditorModeText = Localizer.GetString("Diary.Editor.Mode.Markdown");
+                    DocumentGeneration++;
+                }
+
+                isMarkdown = true;
+                snapshotMarkdown = convertedMarkdown;
                 convertedThisSave = true;
-                DocumentGeneration++;
             }
 
-            if (IsMarkdownMode)
+            if (isMarkdown)
             {
                 // Markdown entries store the source verbatim — the
                 // write → save → reopen loop must be lossless, so no
                 // HTML normalization ever touches it.
-                _entry.EditorMode = EntryEditorMode.Markdown;
-                _entry.Content = MarkdownSource;
-                Content = _entry.Content;
+                entry.EditorMode = EntryEditorMode.Markdown;
+                entry.Content = snapshotMarkdown;
+                if (ReferenceEquals(_entry, entry))
+                {
+                    Content = entry.Content;
+                }
             }
             else
             {
-                _entry.EditorMode = EntryEditorMode.RichText;
-                _entry.Content = _documentService.NormalizeStoredHtml(Content);
-                Content = _entry.Content;
+                entry.EditorMode = EntryEditorMode.RichText;
+                entry.Content = _documentService.NormalizeStoredHtml(snapshotContent);
+                if (ReferenceEquals(_entry, entry))
+                {
+                    Content = entry.Content;
+                }
             }
 
-            await _diaryRepository.SaveAsync(_entry);
-            SaveRequiresUnlock = false;
-            SaveBlockedDecryptionFailed = false;
-            IsDirty = false;
-            LockDeferredNotice = string.Empty;
-            LastSavedAt = DateTimeOffset.Now;
+            await _diaryRepository.SaveAsync(entry);
+            var stillCurrent = ReferenceEquals(_entry, entry);
+            if (stillCurrent)
+            {
+                SaveRequiresUnlock = false;
+                SaveBlockedDecryptionFailed = false;
+                IsDirty = false;
+                LockDeferredNotice = string.Empty;
+                LastSavedAt = DateTimeOffset.Now;
+            }
+
             // A successful save is user activity (resets the idle
             // clock) and releases any lock deferred for this editor.
             _encryptionSession?.Touch();
-            _lockCoordinator?.NotifySaveCompleted();
-            RefreshEntryChrome();
-            if (convertedThisSave)
+            if (stillCurrent)
             {
-                // Quiet post-conversion notice + undo; the surface
-                // switch to wysiwyg rides the reload below.
-                ConvertedNoticeText = BuildConvertedNoticeText(_pendingConversionLosses);
-                IsConvertedNoticeVisible = _lastConversionSnapshotId is not null;
-                EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
-            }
+                _lockCoordinator?.NotifySaveCompleted();
+                RefreshEntryChrome();
+                if (convertedThisSave)
+                {
+                    // Quiet post-conversion notice + undo; the surface
+                    // switch to wysiwyg rides the reload below.
+                    ConvertedNoticeText = BuildConvertedNoticeText(_pendingConversionLosses);
+                    IsConvertedNoticeVisible = _lastConversionSnapshotId is not null;
+                    EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+                }
 
-            StatusChanged?.Invoke(this, EventArgs.Empty);
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
 
             if (isAutoSave)
             {
                 if (EntryAutoSaved is not null)
                 {
-                    await EntryAutoSaved.Invoke(_entry);
+                    await EntryAutoSaved.Invoke(entry);
                 }
             }
             else if (EntrySaved is not null)
             {
-                await EntrySaved.Invoke(_entry);
+                await EntrySaved.Invoke(entry);
             }
         }
         catch (DiaryEncryptionLockedException)
         {
-            // Phase 3 B2 (plan §六.5): a locked content save is
-            // refused, not failed — the entry stays dirty and the
-            // in-memory content is untouched, so nothing is lost and
-            // the next save (after unlock) retries. Swallowed here
-            // (not rethrown) because the manual-save path is async
-            // void in the view; the flag above is the signal B3's
-            // unlock prompt reads, and the status bar keeps showing
-            // "未保存" until the save lands.
-            SaveRequiresUnlock = true;
-            StatusChanged?.Invoke(this, EventArgs.Empty);
+            if (ReferenceEquals(_entry, entry))
+            {
+                SaveRequiresUnlock = true;
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
         catch (DiaryDecryptionFailedException)
         {
-            // Phase 3 B4.5 (plan §六.1 / M12): same shape as the
-            // locked refusal — the entry stays dirty, the in-memory
-            // content is untouched, nothing is lost, and the status
-            // bar shows 「无法解密」 until the user reloads a
-            // decryptable read of the entry. Swallowed here for the
-            // same async-void reason as the locked catch; the
-            // auto-save tick's own try/catch would also swallow it,
-            // so the flag + status text are the signal, never the
-            // exception.
-            SaveBlockedDecryptionFailed = true;
-            StatusChanged?.Invoke(this, EventArgs.Empty);
+            if (ReferenceEquals(_entry, entry))
+            {
+                SaveBlockedDecryptionFailed = true;
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
         finally
         {
-            IsSaving = false;
-            IsBusy = false;
-            StatusChanged?.Invoke(this, EventArgs.Empty);
+            if (ReferenceEquals(_entry, entry))
+            {
+                IsSaving = false;
+                IsBusy = false;
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 

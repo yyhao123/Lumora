@@ -2944,6 +2944,18 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Status.UploadedFootnote" xml:space="preserve">
     <value>Providers such as Jianguoyun free tier cap requests/traffic; this estimate is indicative only.</value>
   </data>
+  <data name="Sync.LastRound.Title" xml:space="preserve">
+    <value>Last sync round</value>
+  </data>
+  <data name="Sync.LastRound.Summary" xml:space="preserve">
+    <value>{0} requests · {1} s</value>
+  </data>
+  <data name="Sync.LastRound.Transfers" xml:space="preserve">
+    <value>Uploaded {0} · Downloaded {1}</value>
+  </data>
+  <data name="Sync.LastRound.Hint" xml:space="preserve">
+    <value>Diary sync round only; request budget above is shared across all features over a 30-minute window.</value>
+  </data>
   <data name="Sync.Status.TriggerLine" xml:space="preserve">
     <value>On app open/close, debounced after edits, manual · unlocked only · no polling</value>
   </data>

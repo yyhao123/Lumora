@@ -19,7 +19,12 @@ public sealed record ShardSet(
     // ancestor-eliminated candidates included: a new stamp
     // must outrank every seq ever published, or an absent
     // device's high-seq ancestor could resurrect later.
-    long MaxPublishSeq = 0);
+    long MaxPublishSeq = 0,
+    // True when every shard in this set (or at least the own
+    // shard) was checked against a live PROPFIND listing in
+    // this read call; lets WriteOwnShardAsync skip a duplicate
+    // GET of the own shard during the same round.
+    bool OwnShardVerified = false);
 
 /// <summary>
 /// Sharded-tier manifest transport (plan §四, sign-off S4).
@@ -51,15 +56,37 @@ public sealed record ShardSet(
 /// read (PUT atomicity is not assumed) fails format/HMAC
 /// checks and stops the round with local data untouched.
 /// </summary>
-public sealed class ShardedManifestTransport(IWebDavClient client)
+public sealed class ShardedManifestTransport(
+    IWebDavClient client,
+    Func<string, CancellationToken, Task>? ensureCollection = null)
 {
+    private sealed record CachedShard(string ETag, long Length, RemoteManifest Manifest);
+
     private readonly IWebDavClient _client =
         client ?? throw new ArgumentNullException(nameof(client));
+    private readonly Func<string, CancellationToken, Task>? _ensureCollection =
+        ensureCollection;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CachedShard>
+        _shardCache = new(StringComparer.Ordinal);
 
     // Collections ensured once per transport instance instead
     // of two MKCOLs per shard write (2026-12-21 perf pass);
     // a PUT 404 clears the flag, rebuilds, and retries once.
     private bool _collectionsEnsured;
+
+    /// <summary>
+    /// Drops cached ETag-indexed shards and collection assumptions
+    /// (called on failed rounds, integrity errors, or rebinding).
+    /// </summary>
+    public void ClearCache()
+    {
+        _shardCache.Clear();
+        _collectionsEnsured = false;
+    }
+
+    private static bool IsStrongReusableETag(string? etag) =>
+        !string.IsNullOrEmpty(etag)
+        && !etag.StartsWith("W/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Enumerates and merges all shards. A missing
@@ -70,18 +97,24 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
     /// engine's gate, exactly as for the central manifest.
     /// </summary>
     public async Task<ShardSet> ReadAllAsync(
-        string ownDeviceId, CancellationToken cancellationToken = default)
+        string ownDeviceId,
+        CancellationToken cancellationToken = default,
+        bool bypassCache = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ownDeviceId);
         IReadOnlyList<WebDavResourceEntry> children;
         try
         {
-            children = await _client.ListAsync(
-                SyncLayout.ShardsDirectory, cancellationToken).ConfigureAwait(false);
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
+            {
+                children = await _client.ListAsync(
+                    SyncLayout.ShardsDirectory, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
-            return new ShardSet([], null, null, []);
+            _shardCache.Clear();
+            return new ShardSet([], null, null, [], OwnShardVerified: true);
         }
 
         // Shard GETs are independent: fetch concurrently (the
@@ -92,6 +125,17 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                         && c.Name.EndsWith(".json", StringComparison.Ordinal))
             .OrderBy(c => c.Name, StringComparer.Ordinal)
             .ToList();
+        var presentNames = shardEntries
+            .Select(c => c.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var staleKey in _shardCache.Keys)
+        {
+            if (!presentNames.Contains(staleKey))
+            {
+                _shardCache.TryRemove(staleKey, out _);
+            }
+        }
+
         var slots = new RemoteManifest?[shardEntries.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, shardEntries.Count),
@@ -103,9 +147,28 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
             async (index, token) =>
             {
                 var child = shardEntries[index];
-                var result = await _client.GetAsync(
-                    $"{SyncLayout.ShardsDirectory}/{child.Name}", token)
-                    .ConfigureAwait(false);
+                // ETag cache hit: when the server provides a
+                // non-weak ETag matching a previously fetched
+                // and parsed shard (and length agrees if
+                // reported), skip re-downloading unchanged bytes.
+                if (!bypassCache
+                    && IsStrongReusableETag(child.ETag)
+                    && _shardCache.TryGetValue(child.Name, out var cached)
+                    && string.Equals(cached.ETag, child.ETag, StringComparison.Ordinal)
+                    && (child.ContentLength is null || child.ContentLength == cached.Length))
+                {
+                    slots[index] = cached.Manifest;
+                    return;
+                }
+
+                WebDavGetResult result;
+                using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
+                {
+                    result = await _client.GetAsync(
+                        $"{SyncLayout.ShardsDirectory}/{child.Name}", token)
+                        .ConfigureAwait(false);
+                }
+
                 SyncManifest manifest;
                 try
                 {
@@ -133,8 +196,28 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                         $"'{manifest.ShardDeviceId ?? "(null)"}'; refusing to merge.");
                 }
 
-                slots[index] = new RemoteManifest(
+                var loaded = new RemoteManifest(
                     manifest, result.Content, result.ETag ?? child.ETag);
+                // Cache only when PROPFIND supplied a strong ETag
+                // and GET either omitted its ETag or agreed with
+                // PROPFIND. A weak or disagreeing GET ETag means
+                // the directory listing cannot be trusted for
+                // cache validation — drop the entry instead.
+                var canCache = IsStrongReusableETag(child.ETag)
+                    && (string.IsNullOrEmpty(result.ETag)
+                        || (IsStrongReusableETag(result.ETag)
+                            && string.Equals(result.ETag, child.ETag, StringComparison.Ordinal)));
+                if (canCache)
+                {
+                    _shardCache[child.Name] = new CachedShard(
+                        child.ETag!, result.Content.LongLength, loaded);
+                }
+                else
+                {
+                    _shardCache.TryRemove(child.Name, out _);
+                }
+
+                slots[index] = loaded;
             }).ConfigureAwait(false);
         var shards = slots.Select(slot => slot!).ToList();
 
@@ -142,7 +225,7 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
             string.Equals(s.Manifest.ShardDeviceId, ownDeviceId, StringComparison.Ordinal));
         if (shards.Count == 0)
         {
-            return new ShardSet(shards, null, null, []);
+            return new ShardSet(shards, null, null, [], OwnShardVerified: true);
         }
 
         var (merged, losers) = Merge(shards, own);
@@ -152,7 +235,7 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                     d.DeviceId, shard.Manifest.ShardDeviceId, StringComparison.Ordinal))
                 .Select(d => d.PublishSeq))
             .DefaultIfEmpty(0).Max();
-        return new ShardSet(shards, own, merged, losers, maxSeq);
+        return new ShardSet(shards, own, merged, losers, maxSeq, OwnShardVerified: true);
     }
 
     /// <summary>
@@ -304,7 +387,8 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
         RemoteManifest? predecessor,
         string ownDeviceId,
         CancellationToken cancellationToken = default,
-        bool predecessorMayBeAbsent = false)
+        bool predecessorMayBeAbsent = false,
+        bool predecessorVerifiedThisRound = false)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentException.ThrowIfNullOrWhiteSpace(ownDeviceId);
@@ -338,26 +422,43 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                 nameof(manifest));
         }
 
-        await EnsureCollectionsAsync(cancellationToken).ConfigureAwait(false);
+        // When predecessor already exists on the server, both
+        // root and manifests/ collections already exist too —
+        // skip speculative MKCOLs and only rebuild on 404 below.
+        if (predecessor is null || predecessorMayBeAbsent)
+        {
+            await EnsureCollectionsAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         var path = SyncLayout.ShardPath(ownDeviceId);
+        var fileName = $"{ownDeviceId}.json";
 
-        // Direct-read predecessor verification: enumeration may
-        // have been stale (own shard omitted or an older
-        // revision listed). Writing revision 1 over an existing
-        // shard, or forking from a stale predecessor, would
-        // roll every other device's watermark back. A mismatch
-        // is a precondition failure — the round re-reads and
-        // re-merges instead of overwriting.
+        // Direct-read predecessor verification: ALWAYS re-read
+        // the own shard immediately before PUT. Skipping this
+        // GET based on an earlier round read allowed a remote
+        // shard updated during the upload phase (e.g. rev 11)
+        // to be silently rolled back to rev 2 with Completed
+        // outcome. Note: on servers that ignore If-Match,
+        // GET + unconditional PUT narrows rather than fully
+        // eliminates the TOCTOU window; a mismatch is treated
+        // as a precondition failure so the round stops, re-reads,
+        // and merges instead of overwriting.
+        _ = predecessorVerifiedThisRound;
         try
         {
-            var current = await _client.GetAsync(path, cancellationToken)
-                .ConfigureAwait(false);
+            WebDavGetResult current;
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
+            {
+                current = await _client.GetAsync(path, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             if (predecessor is null
                 || !string.Equals(
                     SyncKeyDerivation.Sha256Hex(current.Content),
                     predecessor.FileSha256Hex, StringComparison.Ordinal))
             {
+                _shardCache.TryRemove(fileName, out _);
                 throw new WebDavSyncException(
                     WebDavErrorKind.PreconditionFailed, "PUT");
             }
@@ -371,6 +472,7 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
             // the hash check above.
             if (predecessor is not null && !predecessorMayBeAbsent)
             {
+                _shardCache.TryRemove(fileName, out _);
                 throw new WebDavSyncException(
                     WebDavErrorKind.PreconditionFailed, "PUT");
             }
@@ -381,31 +483,42 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
         // the server ignores preconditions); single-writer plus
         // read-back verification is the guard. The named opt-out
         // keeps this grep-able next to the probe scratch writes.
+        WebDavPutResult putResult;
         try
         {
-            await _client.PutAsync(
-                path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
-                .ConfigureAwait(false);
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestWrite))
+            {
+                putResult = await _client.PutAsync(
+                    path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
             // Collections vanished server-side while this
             // instance believed them ensured: rebuild, retry once.
             _collectionsEnsured = false;
-            await EnsureCollectionsAsync(cancellationToken).ConfigureAwait(false);
-            await _client.PutAsync(
-                path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
-                .ConfigureAwait(false);
+            await EnsureCollectionsAsync(cancellationToken, force: true).ConfigureAwait(false);
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestWrite))
+            {
+                putResult = await _client.PutAsync(
+                    path, bytes, WebDavWriteCondition.None, "application/json", cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         WebDavGetResult readBackRaw;
         try
         {
-            readBackRaw = await _client.GetAsync(path, cancellationToken)
-                .ConfigureAwait(false);
+            using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestReadBack))
+            {
+                readBackRaw = await _client.GetAsync(path, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
         {
+            _shardCache.TryRemove(fileName, out _);
             throw new WebDavSyncException(
                 WebDavErrorKind.ConditionalWriteIgnored, "PUT");
         }
@@ -415,19 +528,47 @@ public sealed class ShardedManifestTransport(IWebDavClient client)
                 SyncKeyDerivation.Sha256Hex(bytes),
                 StringComparison.Ordinal))
         {
+            _shardCache.TryRemove(fileName, out _);
             throw new WebDavSyncException(
                 WebDavErrorKind.ConditionalWriteIgnored, "PUT");
         }
 
-        return new RemoteManifest(
+        var committed = new RemoteManifest(
             SyncManifestCodec.Deserialize(readBackRaw.Content),
             readBackRaw.Content,
-            readBackRaw.ETag);
+            readBackRaw.ETag ?? putResult.ETag);
+        var etagsDisagree = IsStrongReusableETag(readBackRaw.ETag)
+            && IsStrongReusableETag(putResult.ETag)
+            && !string.Equals(readBackRaw.ETag, putResult.ETag, StringComparison.Ordinal);
+        var readBackWeak = !string.IsNullOrEmpty(readBackRaw.ETag)
+            && !IsStrongReusableETag(readBackRaw.ETag);
+        var committedETag = readBackRaw.ETag ?? putResult.ETag;
+        if (!etagsDisagree && !readBackWeak && IsStrongReusableETag(committedETag))
+        {
+            _shardCache[fileName] = new CachedShard(
+                committedETag!, readBackRaw.Content.LongLength, committed);
+        }
+        else
+        {
+            _shardCache.TryRemove(fileName, out _);
+        }
+
+        return committed;
     }
 
-    private async Task EnsureCollectionsAsync(CancellationToken cancellationToken)
+    private async Task EnsureCollectionsAsync(
+        CancellationToken cancellationToken, bool force = false)
     {
-        if (_collectionsEnsured)
+        if (_ensureCollection is not null && !force)
+        {
+            await _ensureCollection(SyncLayout.Root, cancellationToken)
+                .ConfigureAwait(false);
+            await _ensureCollection(SyncLayout.ShardsDirectory, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (_collectionsEnsured && !force)
         {
             return;
         }

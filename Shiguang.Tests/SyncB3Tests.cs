@@ -123,9 +123,16 @@ public sealed class SyncB3Tests
         }
     }
 
+    private sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan delta) => _now += delta;
+    }
+
     private static async Task<Device> CreateDeviceAsync(
         FakeWebDavServer server, string password, Device? copyKeyFrom = null,
-        bool setupBook = true)
+        bool setupBook = true, TimeProvider? timeProvider = null)
     {
         var directory = Path.Combine(
             Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
@@ -141,7 +148,8 @@ public sealed class SyncB3Tests
             store, session, new FakeCustody(), new WebDavRequestGate(),
             Path.Combine(directory, "no-backup"),
             (_, _) => server,
-            rebuildJob);
+            rebuildJob,
+            timeProvider);
         var export = new FakeExport();
         var device = new Device
         {
@@ -612,8 +620,9 @@ public sealed class SyncB3Tests
         // the push interval must retry itself instead of being
         // silently dropped.
         var server = new FakeWebDavServer();
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         using var a = await CreateInitializedAsync(server);
-        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false);
+        using var b = await CreateDeviceAsync(server, PasswordA, setupBook: false, timeProvider: clock);
         await b.ConfigureWizardAsync();
         b.ViewModel.LibraryPassword = PasswordA;
         await b.ViewModel.JoinEmptyCommand.ExecuteAsync(null);
@@ -625,7 +634,15 @@ public sealed class SyncB3Tests
         await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
         Assert.Single(await b.Diary.ListAsync());
 
-        // Desktop returns to the foreground: pulls it.
+        // Short window activation right after join is throttled:
+        // no requests, no premature re-sync.
+        var afterJoinRequests = server.RequestCount;
+        await b.Coordinator.NotifyForegroundAsync();
+        Assert.Equal(afterJoinRequests, server.RequestCount);
+
+        // After staying idle beyond the freshness window (6 min),
+        // returning to the foreground pulls the phone edit.
+        clock.Advance(TimeSpan.FromMinutes(6));
         await b.Coordinator.NotifyForegroundAsync();
         Assert.Equal(2, (await b.Diary.ListAsync()).Count);
 
@@ -642,7 +659,7 @@ public sealed class SyncB3Tests
         await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
         await b.Store.SetMetaAsync(
             "lastPushAtUtc",
-            DateTimeOffset.UtcNow.AddSeconds(-28).ToString("O"));
+            clock.GetUtcNow().AddSeconds(-28).ToString("O"));
         var deferred = await b.Coordinator.SyncNowAsync(SyncTrigger.DebouncedEdit);
         Assert.Equal(SyncOutcome.Deferred, deferred!.Outcome);
         Assert.Equal(2, (await b.Diary.ListAsync()).Count);

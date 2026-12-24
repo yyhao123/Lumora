@@ -379,7 +379,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                     && _syncCoordinator is not null
                     && _syncCoordinator.IsEditingSession)
                 {
-                    _ = _syncCoordinator.NotifyEditorExitedAsync();
+                    _ = WaitForSaveThenNotifyEditorExitedAsync();
                 }
             }
         };
@@ -1291,6 +1291,27 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             {
                 item.IsSelected = DiaryList.SelectedEntry?.Id == item.Entry.Id;
             }
+        }
+    }
+
+    private async Task WaitForSaveThenNotifyEditorExitedAsync()
+    {
+        // Await the real in-flight local save task(s) (including
+        // any save started for the previous entry before switching)
+        // so EditorExit observes the committed PendingCount instead
+        // of racing ahead and skipping the upload.
+        try
+        {
+            await DiaryEditor.WaitForPendingSavesAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.WriteCrash("MainViewModel.WaitForSaveThenNotifyEditorExitedAsync", ex);
+        }
+
+        if (_syncCoordinator is not null)
+        {
+            await _syncCoordinator.NotifyEditorExitedAsync().ConfigureAwait(false);
         }
     }
 

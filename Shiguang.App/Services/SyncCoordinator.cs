@@ -32,6 +32,8 @@ public sealed class SyncCoordinator : IDisposable
     private readonly string _noBackupDirectory;
     private readonly Func<WebDavCredentials, bool, IWebDavClient> _clientFactory;
     private readonly DiarySearchIndexRebuildJob? _rebuildJob;
+    private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _appOpenDelay;
     private readonly SemaphoreSlim _engineLock = new(1, 1);
     private SyncEngine? _engine;
     private WebDavCredentials? _credentials;
@@ -39,6 +41,9 @@ public sealed class SyncCoordinator : IDisposable
     private Timer? _debounceTimer;
     private Timer? _retryTimer;
     private DateTimeOffset? _lastRoundStartedAt;
+    private long _backgroundedAtUtcTicks;
+    private int _coldStartCheckPending;
+    private int _coldStartRoundScheduled;
     private int _stuckPendingCount;
     private DateTimeOffset? _stuckRoundAt;
     private bool _initialized;
@@ -81,7 +86,9 @@ public sealed class SyncCoordinator : IDisposable
         IWebDavRequestGate gate,
         string noBackupDirectory,
         Func<WebDavCredentials, bool, IWebDavClient> clientFactory,
-        DiarySearchIndexRebuildJob? rebuildJob = null)
+        DiarySearchIndexRebuildJob? rebuildJob = null,
+        TimeProvider? timeProvider = null,
+        TimeSpan? appOpenDelay = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -92,6 +99,8 @@ public sealed class SyncCoordinator : IDisposable
         _clientFactory = clientFactory
             ?? throw new ArgumentNullException(nameof(clientFactory));
         _rebuildJob = rebuildJob;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _appOpenDelay = appOpenDelay ?? TimeSpan.FromSeconds(3);
         _session.StateChanged += OnSessionStateChanged;
     }
 
@@ -144,20 +153,40 @@ public sealed class SyncCoordinator : IDisposable
         Notify();
     }
 
-    /// <summary>Editor closed / entry switched: end the session and sync now.</summary>
+    /// <summary>Editor closed / entry switched: end the session and sync only if local changes are pending.</summary>
     public async Task NotifyEditorExitedAsync(CancellationToken cancellationToken = default)
     {
         var wasEditing = IsEditingSession;
         IsEditingSession = false;
         Notify();
-        if (wasEditing && IsEnabled && _session.IsUnlocked && !IsSyncing)
+        if (!wasEditing || !IsEnabled || !_session.IsUnlocked || IsSyncing)
         {
-            await SyncNowAsync(SyncTrigger.EditorExit, cancellationToken)
-                .ConfigureAwait(false);
+            return;
         }
+
+        // Only run an EditorExit upload round when local work
+        // is actually pending (avoids burning requests on
+        // unmodified views, reverted edits, or edits an
+        // autosave already synced).
+        var pending = await _store.PendingCountAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (pending == 0)
+        {
+            CrashLog.Step(
+                "sync-round: line=diary trigger=EditorExit outcome=NoChange requests=0 "
+                + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget} "
+                + "pushed=0 pulled=0 gcDeleted=0 pending=0 skipped=no-pending");
+            return;
+        }
+
+        await SyncNowAsync(SyncTrigger.EditorExit, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public SyncResult? LastResult { get; private set; }
+
+    /// <summary>Per-round metrics from the last diary sync round (isolated from rolling window).</summary>
+    public SyncRoundMetrics? LastRoundMetrics { get; private set; }
 
     /// <summary>
     /// Loads enabled/credentials state and, when enabled and
@@ -182,22 +211,37 @@ public sealed class SyncCoordinator : IDisposable
             await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
             StartDebounceTimer();
             Notify();
-            if (IsEnabled && _session.IsUnlocked)
+            if (IsEnabled)
             {
-                // Not the instant the shell appears (2026-12-23
-                // user report: opening the app immediately spun
-                // the sync icon, every time): let the main UI
-                // settle first, then run the app-open round only
-                // when there is local work pending or the last
-                // successful sync is stale. Just synced + nothing
-                // pending = no round, no spinner, no requests.
-                _ = RunAppOpenRoundDelayedAsync();
+                // Cold start must always run one lightweight
+                // remote check (ignoring the 5-minute idle
+                // freshness gate): local PendingCount == 0
+                // cannot prove another device did not upload
+                // while this app was closed. If the session is
+                // locked at startup, keep the pending flag so
+                // unlock runs that deferred startup check once.
+                Interlocked.Exchange(ref _coldStartCheckPending, 1);
+                if (_session.IsUnlocked)
+                {
+                    ScheduleColdStartRoundOnce();
+                }
             }
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("SyncCoordinator.InitializeAsync", ex);
         }
+    }
+
+    /// <summary>
+    /// Records when the app actually went to the background
+    /// (mobile Deactivated/Background or desktop minimized) so
+    /// resuming can distinguish a brief window switch from a
+    /// real return after time away.
+    /// </summary>
+    public void NotifyBackgrounded()
+    {
+        Interlocked.Exchange(ref _backgroundedAtUtcTicks, _timeProvider.GetUtcNow().UtcTicks);
     }
 
     /// <summary>
@@ -210,9 +254,8 @@ public sealed class SyncCoordinator : IDisposable
     /// 20 s across all triggers (5 min while nothing is
     /// pending locally) so alt-tabbing cannot spend
     /// the 坚果云 request budget, while switching back after
-    /// editing on the phone still pulls promptly;
-    /// locked/disabled/uninitialized is a no-op
-    /// (unlock-resume and app-open cover those).
+    /// time away still pulls promptly; locked/disabled/
+    /// uninitialized or a pending cold-start check is a no-op.
     /// </summary>
     public async Task NotifyForegroundAsync(
         CancellationToken cancellationToken = default)
@@ -223,19 +266,44 @@ public sealed class SyncCoordinator : IDisposable
             return;
         }
 
-        if (_lastRoundStartedAt is null
-            && !await IsAutomaticRoundDueAsync(cancellationToken)
-                .ConfigureAwait(false))
+        // Initial window activation during cold start must not
+        // race with or duplicate the scheduled AppOpen check.
+        if (Volatile.Read(ref _coldStartCheckPending) == 1)
         {
-            // Activation right after launch (or alt-tabbing back
-            // within the freshness window) with nothing pending:
-            // the app-open gate already decided no round is due.
             return;
         }
 
-        if (_lastRoundStartedAt is { } last)
+        var now = _timeProvider.GetUtcNow();
+        var backgroundedTicks = Interlocked.Exchange(ref _backgroundedAtUtcTicks, 0);
+        if (backgroundedTicks != 0)
         {
-            var sinceLast = DateTimeOffset.UtcNow - last;
+            var bg = new DateTimeOffset(backgroundedTicks, TimeSpan.Zero);
+            var away = now - bg;
+            if (away < TimeSpan.FromSeconds(20))
+            {
+                return;
+            }
+
+            if (away < AutomaticRoundFreshness
+                && _lastRoundStartedAt is not null
+                && await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false) == 0)
+            {
+                return;
+            }
+        }
+        else if (_lastRoundStartedAt is null
+                 && !await IsAutomaticRoundDueAsync(cancellationToken)
+                     .ConfigureAwait(false))
+        {
+            // No round has run in this session yet and no
+            // cold-start check is pending; apply the idle
+            // freshness gate.
+            return;
+        }
+        else if (_lastRoundStartedAt is { } last)
+        {
+            var sinceLast = now - last;
             if (sinceLast < TimeSpan.FromSeconds(20))
             {
                 return;
@@ -247,7 +315,7 @@ public sealed class SyncCoordinator : IDisposable
             // alt-tabbing every minute burned the request
             // budget. Five minutes when idle, 20 s when there
             // is local work to push. Manual sync is unaffected.
-            if (sinceLast < TimeSpan.FromMinutes(5)
+            if (sinceLast < AutomaticRoundFreshness
                 && await _store.PendingCountAsync(cancellationToken)
                     .ConfigureAwait(false) == 0)
             {
@@ -260,10 +328,12 @@ public sealed class SyncCoordinator : IDisposable
     }
 
     /// <summary>
-    /// Freshness window for automatic rounds: a successful sync
-    /// younger than this with nothing pending locally needs no
-    /// repeat round on open/foreground (matches the foreground
-    /// idle throttle). Manual sync is never gated.
+    /// Freshness window for automatic foreground/resume rounds:
+    /// a successful sync younger than this with nothing pending
+    /// locally needs no repeat round on ordinary window
+    /// activation. Cold start always performs one lightweight
+    /// remote check regardless of this window. Manual sync is
+    /// never gated.
     /// </summary>
     internal static readonly TimeSpan AutomaticRoundFreshness =
         TimeSpan.FromMinutes(5);
@@ -284,24 +354,37 @@ public sealed class SyncCoordinator : IDisposable
                 System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.RoundtripKind,
                 out var lastSync)
-            || DateTimeOffset.UtcNow - lastSync >= AutomaticRoundFreshness;
+            || _timeProvider.GetUtcNow() - lastSync >= AutomaticRoundFreshness;
+    }
+
+    private void ScheduleColdStartRoundOnce()
+    {
+        if (Interlocked.CompareExchange(ref _coldStartRoundScheduled, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = RunAppOpenRoundDelayedAsync();
     }
 
     private async Task RunAppOpenRoundDelayedAsync()
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            if (_appOpenDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(_appOpenDelay).ConfigureAwait(false);
+            }
+
             if (_disposed || !IsEnabled || !_session.IsUnlocked || IsSyncing
                 || _lastRoundStartedAt is not null)
             {
+                Interlocked.Exchange(ref _coldStartCheckPending, 0);
                 return;
             }
 
-            if (!await IsAutomaticRoundDueAsync().ConfigureAwait(false))
+            if (Interlocked.Exchange(ref _coldStartCheckPending, 0) == 0)
             {
-                CrashLog.Step(
-                    "sync-round: line=diary trigger=AppOpen skipped=fresh-no-pending");
                 return;
             }
 
@@ -384,27 +467,47 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         IsSyncing = true;
-        _lastRoundStartedAt = DateTimeOffset.UtcNow;
+        _lastRoundStartedAt = _timeProvider.GetUtcNow();
+        if (trigger is SyncTrigger.AppOpen or SyncTrigger.UnlockResume
+            or SyncTrigger.Manual or SyncTrigger.Foreground)
+        {
+            Interlocked.Exchange(ref _coldStartCheckPending, 0);
+        }
         Notify();
-        var gateBefore = _gate.RequestsInWindow;
         try
         {
             var result = await engine.SyncAsync(trigger, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             LastResult = result;
-            // One counts-only line per round so a budget
-            // complaint can be split by trigger from the log
-            // (2026-12-22: 500 spent with no per-round record).
-            CrashLog.Step(
-                $"sync-round: line=diary trigger={trigger} outcome={result.Outcome} "
-                + $"requests={Math.Max(0, _gate.RequestsInWindow - gateBefore)} "
-                + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget} "
-                + $"pushed={result.Pushed} pulled={result.Pulled} "
-                + $"gcDeleted={result.GcDeleted} pending={result.PendingCount}");
+            LastRoundMetrics = result.Metrics;
+            // One counts-only line per round using the exact
+            // per-round counter (isolated from historical window
+            // restore, rolling-window expiry, and concurrent
+            // accounting/vault rounds).
+            if (result.Metrics is { } metrics)
+            {
+                CrashLog.Step(metrics.ToLogLine(
+                    result.Outcome.ToString(),
+                    _gate.RequestsInWindow,
+                    _gate.Budget));
+            }
+            else
+            {
+                CrashLog.Step(
+                    $"sync-round: line=diary trigger={trigger} outcome={result.Outcome} "
+                    + $"requests=0 gateUsed={_gate.RequestsInWindow}/{_gate.Budget} "
+                    + $"pushed={result.Pushed} pulled={result.Pulled} "
+                    + $"gcDeleted={result.GcDeleted} pending={result.PendingCount}");
+            }
             ScheduleRetryIfDeferred(result);
             await LogPendingIfStuckAsync(trigger, result, cancellationToken)
                 .ConfigureAwait(false);
-            if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
+            // Skip background housekeeping and clock-skew HEAD
+            // on AppClose (shutting down) and on idle NoChange
+            // EditorExit rounds.
+            var runMaintenance = trigger != SyncTrigger.AppClose
+                && !(trigger == SyncTrigger.EditorExit && result.Outcome == SyncOutcome.NoChange);
+            if (runMaintenance && result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
             {
                 // Background housekeeping: observe shard
                 // activity and, at most once a day, retire one
@@ -412,13 +515,16 @@ public sealed class SyncCoordinator : IDisposable
                 // the unified coordinator joins the same task
                 // when it needs the verdict for mirror cleanup.
                 _ = RunAutoHousekeepingAsync();
-                if (trackClock is null)
+                if (trigger is SyncTrigger.AppOpen or SyncTrigger.Manual or SyncTrigger.Foreground)
                 {
-                    _ = engine.MeasureClockSkewAsync(CancellationToken.None);
-                }
-                else
-                {
-                    trackClock(engine.MeasureClockSkewAsync(cancellationToken));
+                    if (trackClock is null)
+                    {
+                        _ = engine.MeasureClockSkewAsync(CancellationToken.None);
+                    }
+                    else
+                    {
+                        trackClock(engine.MeasureClockSkewAsync(cancellationToken));
+                    }
                 }
             }
 
@@ -879,7 +985,11 @@ public sealed class SyncCoordinator : IDisposable
     {
         var engine = new SyncEngine(
             _store, _session, client,
-            new SyncEngineOptions { NoBackupDirectory = _noBackupDirectory },
+            new SyncEngineOptions
+            {
+                NoBackupDirectory = _noBackupDirectory,
+                TimeProvider = _timeProvider,
+            },
             _gate);
         engine.StateChanged += (_, _) => Notify();
         return engine;
@@ -967,6 +1077,8 @@ public sealed class SyncCoordinator : IDisposable
         LastResult = result;
         if (result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
         {
+            Interlocked.Exchange(ref _coldStartCheckPending, 0);
+            _lastRoundStartedAt = _timeProvider.GetUtcNow();
             await SetEnabledAsync(true, cancellationToken).ConfigureAwait(false);
         }
 
@@ -1031,8 +1143,23 @@ public sealed class SyncCoordinator : IDisposable
         Notify();
         if (_session.IsUnlocked && IsEnabled && _initialized)
         {
+            // Claim any deferred cold-start check so startup while
+            // locked performs exactly one remote check on unlock.
+            if (Interlocked.Exchange(ref _coldStartCheckPending, 0) == 1)
+            {
+                if (!IsSyncing && _lastRoundStartedAt is null)
+                {
+                    _ = SyncNowAsync(SyncTrigger.UnlockResume);
+                }
+
+                return;
+            }
+
             // M14: manual lock paused sync; unlock补一轮.
-            _ = SyncNowAsync(SyncTrigger.UnlockResume);
+            if (!IsSyncing)
+            {
+                _ = SyncNowAsync(SyncTrigger.UnlockResume);
+            }
         }
     }
 
@@ -1073,7 +1200,7 @@ public sealed class SyncCoordinator : IDisposable
                 // changed count (new edit) runs immediately.
                 if (pending == _stuckPendingCount
                     && _stuckRoundAt is { } stuckAt
-                    && DateTimeOffset.UtcNow - stuckAt
+                    && _timeProvider.GetUtcNow() - stuckAt
                         < TimeSpan.FromMinutes(1))
                 {
                     return;
@@ -1111,7 +1238,7 @@ public sealed class SyncCoordinator : IDisposable
             or SyncOutcome.NoChange)
         {
             _stuckPendingCount = result.PendingCount;
-            _stuckRoundAt = DateTimeOffset.UtcNow;
+            _stuckRoundAt = _timeProvider.GetUtcNow();
         }
 
         try
@@ -1121,7 +1248,7 @@ public sealed class SyncCoordinator : IDisposable
             var composition = string.Join(",",
                 breakdown.Select(pair => $"{pair.Key}={pair.Value}"));
             var gateSeconds = result.NextEligibleAt is { } eligible
-                ? Math.Max(0, (int)(eligible - DateTimeOffset.UtcNow).TotalSeconds)
+                ? Math.Max(0, (int)(eligible - _timeProvider.GetUtcNow()).TotalSeconds)
                 : -1;
             CrashLog.Step(
                 $"sync-pending: trigger={trigger} outcome={result.Outcome} "
@@ -1156,8 +1283,8 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         var eligible = result.NextEligibleAt
-            ?? DateTimeOffset.UtcNow + SyncDebouncePolicy.MinimumPushInterval;
-        var delay = eligible - DateTimeOffset.UtcNow
+            ?? _timeProvider.GetUtcNow() + SyncDebouncePolicy.MinimumPushInterval;
+        var delay = eligible - _timeProvider.GetUtcNow()
             + TimeSpan.FromSeconds(1);
         if (delay < TimeSpan.FromSeconds(1))
         {

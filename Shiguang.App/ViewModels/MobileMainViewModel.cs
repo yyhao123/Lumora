@@ -1535,7 +1535,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 _softKeyboardService.HideKeyboard();
                 if (_syncCoordinator is not null)
                 {
-                    _ = _syncCoordinator.NotifyEditorExitedAsync();
+                    _ = WaitForSaveThenNotifyEditorExitedAsync();
                 }
             }
         }
@@ -1575,7 +1575,42 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         // background lock clock runs out).
         if (_syncCoordinator is not null)
         {
-            _ = _syncCoordinator.NotifyAppCloseAsync();
+            _syncCoordinator.NotifyBackgrounded();
+            _ = WaitForSaveThenNotifyAppCloseAsync();
+        }
+    }
+
+    private async Task WaitForSaveThenNotifyEditorExitedAsync()
+    {
+        try
+        {
+            await Editor.DiaryEditor.WaitForPendingSavesAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.WaitForSaveThenNotifyEditorExitedAsync", ex);
+        }
+
+        if (_syncCoordinator is not null)
+        {
+            await _syncCoordinator.NotifyEditorExitedAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitForSaveThenNotifyAppCloseAsync()
+    {
+        try
+        {
+            await Editor.DiaryEditor.WaitForPendingSavesAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.WaitForSaveThenNotifyAppCloseAsync", ex);
+        }
+
+        if (_syncCoordinator is not null)
+        {
+            await _syncCoordinator.NotifyAppCloseAsync().ConfigureAwait(false);
         }
     }
 

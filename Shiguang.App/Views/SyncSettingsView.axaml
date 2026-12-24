@@ -271,6 +271,12 @@
                 <StackPanel Spacing="5">
                   <TextBlock Classes="sync-body" Text="{Binding UploadedText}" />
                   <TextBlock Classes="sync-note" Text="{Binding BudgetText}" />
+                  <StackPanel Spacing="2" Margin="0,4,0,0" IsVisible="{Binding HasLastRoundMetrics}">
+                    <TextBlock Classes="sync-body" Text="{localize:Loc Sync.LastRound.Title}" />
+                    <TextBlock Classes="sync-note" Text="{Binding LastRoundSummaryText}" />
+                    <TextBlock Classes="sync-note" Text="{Binding LastRoundTransfersText}" />
+                    <TextBlock Classes="sync-note" Text="{localize:Loc Sync.LastRound.Hint}" />
+                  </StackPanel>
                   <TextBlock Classes="sync-note" Text="{Binding AccountingSkippedText}"
                              IsVisible="{Binding ShowAccountingSkipped}" />
                   <TextBlock Classes="sync-note"
