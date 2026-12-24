@@ -5775,6 +5775,21 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Accounting.Asset.UpdatePreview" xml:space="preserve">
     <value>Total assets after update: {0}</value>
   </data>
+  <data name="Accounting.Asset.AmountInvalid" xml:space="preserve">
+    <value>Amount format looks wrong, e.g. 156275 or 156275.50</value>
+  </data>
+  <data name="Accounting.Asset.Saving" xml:space="preserve">
+    <value>Saving…</value>
+  </data>
+  <data name="Accounting.Asset.AmountNegative" xml:space="preserve">
+    <value>Asset balance cannot be negative, e.g. 156275 or 156275.50</value>
+  </data>
+  <data name="Accounting.Asset.UpdateFailed" xml:space="preserve">
+    <value>Asset update failed; reopen this category and retry.</value>
+  </data>
+  <data name="Accounting.Asset.UpdateFailedReason" xml:space="preserve">
+    <value>Asset update failed: {0}</value>
+  </data>
   <data name="Accounting.Goal.TargetTotal" xml:space="preserve">
     <value>Target total</value>
   </data>

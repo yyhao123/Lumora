@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Shiguang.App.Diagnostics;
 using Shiguang.Core.Accounting;
 
 namespace Shiguang.App.ViewModels;
@@ -142,6 +143,30 @@ public sealed partial class AccountingViewModel
 
     [ObservableProperty]
     private string _assetUpdatePreviewText = string.Empty;
+
+    [ObservableProperty]
+    private string _assetUpdateErrorText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isAssetUpdateValid;
+
+    [ObservableProperty]
+    private bool _isAssetUpdateSaving;
+
+    public bool CanConfirmAssetUpdate => IsAssetUpdateValid && !IsAssetUpdateSaving;
+
+    public string AssetUpdateSaveText => IsAssetUpdateSaving
+        ? Localizer.GetString("Accounting.Asset.Saving")
+        : Localizer.GetString("Accounting.Save");
+
+    partial void OnIsAssetUpdateValidChanged(bool value) =>
+        OnPropertyChanged(nameof(CanConfirmAssetUpdate));
+
+    partial void OnIsAssetUpdateSavingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanConfirmAssetUpdate));
+        OnPropertyChanged(nameof(AssetUpdateSaveText));
+    }
 
     private long _totalAssetsMinor;
     private AccountingGoalItemViewModel? _goalAdjustItem;
@@ -856,6 +881,11 @@ public sealed partial class AccountingViewModel
     [RelayCommand]
     private void OpenAssetUpdate(AccountingAssetItemViewModel? item)
     {
+        if (IsAssetUpdateSaving)
+        {
+            return;
+        }
+
         var record = item is null
             ? null
             : _snapshot?.AssetCategories.FirstOrDefault(c => c.Id == item.Id);
@@ -866,6 +896,11 @@ public sealed partial class AccountingViewModel
 
         _assetUpdateId = record.Id;
         _assetUpdateItem = item;
+        // A stale toast from an earlier failed attempt must not
+        // sit over the sheet (or the assets page after success)
+        // claiming this update failed too.
+        ToastText = string.Empty;
+        ShowUndo = false;
         AssetUpdateTitle = Localizer.GetFormatString(
             "Accounting.Asset.UpdateTitle", NameOf(record));
         AssetBalanceInput = AccountingAmount.FormatPlain(record.Payload.BalanceMinor);
@@ -878,35 +913,115 @@ public sealed partial class AccountingViewModel
 
     private void UpdateAssetUpdatePreview()
     {
-        if (_assetUpdateItem is not { } item
-            || AccountingAmount.EvaluateExpression(AssetBalanceInput) is not { } minor)
+        var minor = AccountingAmount.EvaluateExpression(AssetBalanceInput);
+        IsAssetUpdateValid = _assetUpdateItem is not null
+            && minor is >= 0;
+        if (!IsAssetUpdateValid)
         {
             AssetUpdatePreviewText = string.Empty;
+            // Say what is wrong while typing, in asset terms —
+            // never the generic quick-entry "check amount and
+            // account" toast after the fact.
+            AssetUpdateErrorText = minor is < 0
+                ? Localizer.GetString("Accounting.Asset.AmountNegative")
+                : Localizer.GetString("Accounting.Asset.AmountInvalid");
             return;
         }
 
+        AssetUpdateErrorText = string.Empty;
         AssetUpdatePreviewText = Localizer.GetFormatString(
             "Accounting.Asset.UpdatePreview",
-            MoneyTrim(_totalAssetsMinor - item.BalanceMinor + Math.Max(0, minor)));
+            MoneyTrim(_totalAssetsMinor - _assetUpdateItem!.BalanceMinor + minor!.Value));
     }
 
     [RelayCommand]
-    private void CloseAssetUpdate() => IsAssetUpdateOpen = false;
+    private void CloseAssetUpdate()
+    {
+        if (!IsAssetUpdateSaving)
+        {
+            IsAssetUpdateOpen = false;
+        }
+    }
 
     [RelayCommand]
     private async Task ConfirmAssetUpdateAsync()
     {
-        var minor = AccountingAmount.EvaluateExpression(AssetBalanceInput);
-        if (_assetUpdateId is not { } id || minor is null || minor < 0)
+        // Re-entry guard (2026-12-24 device report): save takes
+        // a beat, the user taps again — the repeat must be
+        // silently ignored, never re-run against a cleared id /
+        // changed input and surface a bogus "save failed" toast
+        // over a balance that actually saved.
+        if (IsAssetUpdateSaving || !IsAssetUpdateOpen)
         {
-            ToastText = Localizer.GetString("Accounting.SaveFailed");
+            return;
+        }
+
+        var minor = AccountingAmount.EvaluateExpression(AssetBalanceInput);
+        if (minor is null || minor < 0)
+        {
+            // Format problem: the sheet already shows the inline
+            // hint and Save is disabled; keep the sheet open.
+            UpdateAssetUpdatePreview();
+            return;
+        }
+
+        if (_assetUpdateId is not { } id)
+        {
+            ToastText = Localizer.GetString("Accounting.Asset.UpdateFailed");
             ShowUndo = false;
             return;
         }
 
-        await _service.UpdateAssetBalanceAsync(id, minor.Value);
-        IsAssetUpdateOpen = false;
-        await ReloadAsync();
+        IsAssetUpdateSaving = true;
+        try
+        {
+            var saved = await _service.UpdateAssetBalanceAsync(id, minor.Value);
+
+            // Local merge instead of ReloadAsync: a full reload
+            // re-decrypts every envelope and rebuilds every
+            // list, which was most of the perceived save lag.
+            // The two returned records are the only changes.
+            if (_snapshot?.Records is List<AccountingRecord> records)
+            {
+                foreach (var record in saved)
+                {
+                    var index = records.FindIndex(r => r.Id == record.Id);
+                    if (index >= 0)
+                    {
+                        records[index] = record;
+                    }
+                    else
+                    {
+                        records.Add(record);
+                    }
+                }
+
+                RebuildWealth(_snapshot);
+            }
+            else
+            {
+                await ReloadAsync();
+            }
+
+            _assetUpdateId = null;
+            _assetUpdateItem = null;
+            IsAssetUpdateOpen = false;
+            ToastText = string.Empty;
+            ShowUndo = false;
+        }
+        catch (Exception ex)
+        {
+            // A service failure is not a format problem: log it
+            // and name the reason instead of the generic toast.
+            CrashLog.Step($"asset-update failed: {ex.GetType().Name}: {ex.Message}");
+            ToastText = Localizer.GetFormatString(
+                "Accounting.Asset.UpdateFailedReason", ex.Message);
+            ShowUndo = false;
+        }
+        finally
+        {
+            IsAssetUpdateSaving = false;
+        }
     }
 
     [RelayCommand]

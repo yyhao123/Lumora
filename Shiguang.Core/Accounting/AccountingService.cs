@@ -633,7 +633,7 @@ public sealed class AccountingService
     /// id per bucket+day, so two devices updating the same day
     /// converge instead of forking the trend).
     /// </summary>
-    public async Task UpdateAssetBalanceAsync(
+    public async Task<IReadOnlyList<AccountingRecord>> UpdateAssetBalanceAsync(
         Guid assetCategoryId, long balanceMinor,
         CancellationToken cancellationToken = default)
     {
@@ -644,31 +644,58 @@ public sealed class AccountingService
         }
 
         using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
-        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-        var category = snapshot.AssetCategories.FirstOrDefault(c => c.Id == assetCategoryId)
+
+        // Batched fast path (2026-12-24 device lag on save): the
+        // old route ran LoadCore (full decrypt) three times plus
+        // seven LoadAll scans (FindEnvelope/NextClock per
+        // SaveCore) before the view model reloaded everything a
+        // fourth time. One envelope scan here finds both rows
+        // and the clock ceiling; only the category payload is
+        // decrypted. Asset validation is just "balance >= 0"
+        // (checked above), so no full snapshot is needed.
+        var envelopes = await _store.LoadAllAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var categoryEnvelope = envelopes.FirstOrDefault(e =>
+            e.Id == assetCategoryId
+            && e.Kind == AccountingRecordKind.AssetCategory
+            && !e.Deleted)
             ?? throw new InvalidOperationException("Asset category not found.");
+        if (!TryDecrypt(categoryEnvelope, out var category))
+        {
+            throw new InvalidOperationException("Asset category not found.");
+        }
+
         var now = _clock();
+        var day = now.ToString("yyyy-MM-dd");
+        var pointId = AccountingDeterministicId.For($"asset-balance:{assetCategoryId}:{day}");
+        var pointEnvelope = envelopes.FirstOrDefault(e => e.Id == pointId);
+        var clock = (envelopes.Count == 0
+            ? 0
+            : envelopes.Max(e => e.LogicalClock)) + 1;
+
         var payload = category.Payload.Clone();
         payload.BalanceMinor = balanceMinor;
         payload.BalanceUpdatedAt = now;
-        await SaveCoreAsync(
-            AccountingRecordKind.AssetCategory, assetCategoryId, payload, cancellationToken)
-            .ConfigureAwait(false);
-
-        var day = now.ToString("yyyy-MM-dd");
-        var pointId = AccountingDeterministicId.For($"asset-balance:{assetCategoryId}:{day}");
-        await SaveCoreAsync(
-            AccountingRecordKind.AssetBalance,
-            pointId,
-            new AccountingPayloadDto
-            {
-                LedgerId = DefaultLedgerId,
-                AssetCategoryId = assetCategoryId,
-                BalanceMinor = balanceMinor,
-                BalanceUpdatedAt = now,
-                OccurredOn = day,
-            },
-            cancellationToken).ConfigureAwait(false);
+        var savedCategory = new AccountingRecord(
+            await NextVersionAsync(
+                categoryEnvelope, payload, deleted: false, cancellationToken,
+                logicalClock: clock).ConfigureAwait(false),
+            payload.Clone());
+        var pointPayload = new AccountingPayloadDto
+        {
+            LedgerId = DefaultLedgerId,
+            AssetCategoryId = assetCategoryId,
+            BalanceMinor = balanceMinor,
+            BalanceUpdatedAt = now,
+            OccurredOn = day,
+        };
+        var savedPoint = new AccountingRecord(
+            await NextVersionAsync(
+                pointEnvelope, pointPayload, deleted: false, cancellationToken,
+                pointId, AccountingRecordKind.AssetBalance,
+                logicalClock: clock + 1).ConfigureAwait(false),
+            pointPayload.Clone());
+        return [savedCategory, savedPoint];
     }
 
     /// <summary>
@@ -992,7 +1019,8 @@ public sealed class AccountingService
         bool deleted,
         CancellationToken cancellationToken,
         Guid? newId = null,
-        AccountingRecordKind? newKind = null)
+        AccountingRecordKind? newKind = null,
+        long? logicalClock = null)
     {
         var id = existing?.Id ?? newId ?? Guid.NewGuid();
         var ancestors = new List<string>();
@@ -1009,7 +1037,7 @@ public sealed class AccountingService
             VersionId = Guid.NewGuid().ToString("N"),
             ParentVersionId = existing?.VersionId,
             Ancestors = ancestors,
-            LogicalClock = await NextClockAsync(cancellationToken).ConfigureAwait(false),
+            LogicalClock = logicalClock ?? await NextClockAsync(cancellationToken).ConfigureAwait(false),
             DeviceId = await DeviceIdCoreAsync(cancellationToken).ConfigureAwait(false),
             Deleted = deleted,
             UpdatedAt = _clock(),

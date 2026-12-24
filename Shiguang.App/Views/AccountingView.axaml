@@ -2527,12 +2527,17 @@
             </Grid>
           </Border>
           <TextBlock Text="{Binding AssetUpdatePreviewText}" FontSize="13.5"
-                     Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap" />
+                     Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap"
+                     IsVisible="{Binding IsAssetUpdateValid}" />
+          <TextBlock Text="{Binding AssetUpdateErrorText}" FontSize="13.5"
+                     Foreground="{DynamicResource AcctRed}" TextWrapping="Wrap"
+                     IsVisible="{Binding !IsAssetUpdateValid}" />
           <TextBlock Text="{localize:Loc Accounting.Asset.ManualNote}" Classes="faint"
                      TextWrapping="Wrap" />
-          <Button Content="{localize:Loc Accounting.Save}" Classes="primary"
+          <Button Content="{Binding AssetUpdateSaveText}" Classes="primary"
                   Height="52" CornerRadius="15" FontSize="16"
                   HorizontalAlignment="Stretch"
+                  IsEnabled="{Binding CanConfirmAssetUpdate}"
                   Command="{Binding ConfirmAssetUpdateCommand}" />
           <Button Content="{localize:Loc Accounting.Cancel}" Classes="cancel-text"
                   Height="44" HorizontalAlignment="Stretch"

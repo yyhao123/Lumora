@@ -192,8 +192,8 @@ public sealed class ReportColumnChart : Control
             var y = Y(tick);
             context.DrawLine(gridPen, new Point(LeftPad, y), new Point(w - 8, y));
             var label = WordsMode
-                ? tick.ToString("N0")
-                : "¥" + tick.ToString("N0");
+                ? tick.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                : "¥" + tick.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
             var text = new FormattedText(
                 label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 Typeface.Default, 11.5, AxisBrush);
@@ -219,7 +219,7 @@ public sealed class ReportColumnChart : Control
                 if (point.IsCurrent && point.Words > 0)
                 {
                     DrawValueLabel(context, center, Y(point.Words),
-                        point.Words.ToString("N0"), ExpenseBrightBrush);
+                        point.Words.ToString("N0", System.Globalization.CultureInfo.InvariantCulture), ExpenseBrightBrush);
                 }
 
                 continue;
@@ -258,7 +258,7 @@ public sealed class ReportColumnChart : Control
             {
                 DrawValueLabel(context, expenseX + expenseWidth / 2,
                     Y(ValueOf(point, false)),
-                    Math.Round(point.ExpenseMinor / 100.0).ToString("N0"),
+                    Math.Round(point.ExpenseMinor / 100.0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
                     point.ExpenseMinor == maxExpense
                         ? ExpenseBrightBrush
                         : LabelBrush);
@@ -268,7 +268,7 @@ public sealed class ReportColumnChart : Control
             {
                 DrawValueLabel(context, center + 1 + expenseWidth / 2,
                     Y(ValueOf(point, true)),
-                    Math.Round(point.IncomeMinor / 100.0).ToString("N0"),
+                    Math.Round(point.IncomeMinor / 100.0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
                     IncomeBrush);
             }
 
@@ -276,7 +276,7 @@ public sealed class ReportColumnChart : Control
             {
                 DrawValueLabel(context, expenseX + expenseWidth / 2,
                     Y(ValueOf(point, false)),
-                    "¥" + (point.ExpenseMinor / 100.0).ToString("N2"),
+                    "¥" + (point.ExpenseMinor / 100.0).ToString("N2", System.Globalization.CultureInfo.InvariantCulture),
                     ExpenseBrightBrush);
             }
         }
@@ -587,7 +587,7 @@ public sealed class ReportHeatmapChart : Control
             var label = hovered.Words > 0 && TooltipFormat is not null
                 ? string.Format(TooltipFormat,
                     hovered.Date.Year, hovered.Date.Month, hovered.Date.Day,
-                    hovered.Words.ToString("N0"))
+                    hovered.Words.ToString("N0", System.Globalization.CultureInfo.InvariantCulture))
                 : TooltipNoneFormat is not null
                     ? string.Format(TooltipNoneFormat,
                         hovered.Date.Year, hovered.Date.Month, hovered.Date.Day)

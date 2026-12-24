@@ -202,7 +202,7 @@ public static class AccountingAmount
     {
         var sign = minor < 0 ? "-" : signed ? "+" : string.Empty;
         var abs = AbsMinor(minor);
-        return $"{sign}{abs / 100:N0}.{abs % 100:00}";
+        return $"{sign}{(abs / 100).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}.{abs % 100:00}";
     }
 
     // Math.Abs(long.MinValue) overflows; amounts are capped far
@@ -225,13 +225,16 @@ public static class AccountingAmount
     /// </summary>
     public static long? EvaluateExpression(string? expression)
     {
-        if (string.IsNullOrWhiteSpace(expression)
-            || expression.Trim().Length > MaxExpressionLength)
+        if (string.IsNullOrWhiteSpace(expression))
         {
             return null;
         }
 
-        var text = expression.Trim().Replace(",", string.Empty);
+        var text = Normalize(expression);
+        if (text.Length == 0 || text.Length > MaxExpressionLength)
+        {
+            return null;
+        }
         decimal total = 0;
         var sign = 1m;
         var current = string.Empty;
@@ -269,7 +272,7 @@ public static class AccountingAmount
 
         foreach (var ch in text)
         {
-            if (char.IsDigit(ch) || ch == '.')
+            if (ch is >= '0' and <= '9' || ch == '.')
             {
                 if (ch == '.' && current.Contains('.'))
                 {
@@ -312,5 +315,42 @@ public static class AccountingAmount
         return minor is > MaxAmountMinor or < -MaxAmountMinor
             ? null
             : (long)minor;
+    }
+
+    /// <summary>
+    /// Input tolerance for amounts typed/pasted on a phone IME:
+    /// full-width digits/punctuation, the ¥ sign and spaces are
+    /// folded to plain ASCII; grouping commas (half- or
+    /// full-width) are dropped. Anything else survives and the
+    /// parser rejects it, so garbage still returns null.
+    /// </summary>
+    private static string Normalize(string expression)
+    {
+        var builder = new System.Text.StringBuilder(expression.Length);
+        foreach (var ch in expression)
+        {
+            switch (ch)
+            {
+                case >= '０' and <= '９':
+                    builder.Append((char)('0' + (ch - '０')));
+                    break;
+                case '．' or '。':
+                    builder.Append('.');
+                    break;
+                case '＋':
+                    builder.Append('+');
+                    break;
+                case '－' or '−':
+                    builder.Append('-');
+                    break;
+                case ',' or '，' or '¥' or '￥' or ' ' or '\u3000' or '\u00A0' or '\t':
+                    break;
+                default:
+                    builder.Append(ch);
+                    break;
+            }
+        }
+
+        return builder.ToString();
     }
 }
