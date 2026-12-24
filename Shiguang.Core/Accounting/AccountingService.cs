@@ -437,6 +437,20 @@ public sealed class AccountingService
         using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
         var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
         var existing = id is { } goalId ? snapshot.Find(goalId) : null;
+        var oldSaved = existing is null ? 0 : Math.Max(0, existing.Payload.SavedAmountMinor);
+        var newSaved = Math.Max(0, savedMinor);
+        if (existing is not null)
+        {
+            // Legacy goals (saved before 存取记录 existed) and goals
+            // edited by an old client carry a saved total their
+            // entries do not add up to. Book the difference first —
+            // 期初已存 when there is no history at all, 余额校准
+            // otherwise — so entries always sum to the jar total
+            // without inventing a deposit that never happened.
+            await ReconcileGoalEntriesAsync(snapshot, existing, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var payload = existing?.Payload.Clone() ?? new AccountingPayloadDto
         {
             LedgerId = DefaultLedgerId,
@@ -444,15 +458,39 @@ public sealed class AccountingService
         };
         payload.Name = name.Trim();
         payload.TargetAmountMinor = targetMinor;
-        payload.SavedAmountMinor = Math.Max(0, savedMinor);
+        payload.SavedAmountMinor = newSaved;
         payload.MonthlyAmountMinor = Math.Max(0, monthlyMinor);
         payload.LinkedAssetCategoryId = linkedAssetCategoryId;
-        return await SaveCoreAsync(
+        var goal = await SaveCoreAsync(
             AccountingRecordKind.SavingsGoal, id, payload, cancellationToken)
             .ConfigureAwait(false);
+        if (existing is null && newSaved > 0)
+        {
+            // Initial saved amount typed at creation is an opening
+            // balance, not a deposit made today.
+            await AppendGoalEntryAsync(
+                goal.Id, "opening", newSaved, newSaved, payload.LedgerId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (existing is not null && newSaved != oldSaved)
+        {
+            // Editing the saved total by hand is a manual adjustment,
+            // recorded as such — never disguised as 存钱/取出.
+            await AppendGoalEntryAsync(
+                goal.Id, "adjustment", newSaved - oldSaved, newSaved,
+                payload.LedgerId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return goal;
     }
 
-    /// <summary>Deposit (positive) / withdraw (negative) on a jar; clamped at zero, may pass the target.</summary>
+    /// <summary>
+    /// Deposit (positive) / withdraw (negative) on a jar; clamped at
+    /// zero, may pass the target. The entry records the ACTUAL
+    /// applied delta (a withdrawal past the jar total only books
+    /// what was really taken out); a no-op adjustment writes nothing.
+    /// Archived jars must be restored before money moves.
+    /// </summary>
     public async Task<AccountingRecord> AdjustSavingsGoalAsync(
         Guid id, long deltaMinor, CancellationToken cancellationToken = default)
     {
@@ -466,11 +504,108 @@ public sealed class AccountingService
         var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
         var goal = snapshot.SavingsGoals.FirstOrDefault(g => g.Id == id)
             ?? throw new InvalidOperationException("Savings goal not found.");
+        if (goal.Payload.ArchivedAt is not null)
+        {
+            throw new InvalidOperationException(
+                "Savings goal is archived; restore it before depositing or withdrawing.");
+        }
+
+        var oldSaved = Math.Max(0, goal.Payload.SavedAmountMinor);
+        var newSaved = Math.Max(0, oldSaved + deltaMinor);
+        var actualDelta = newSaved - oldSaved;
+        if (actualDelta == 0)
+        {
+            return goal;
+        }
+
+        await ReconcileGoalEntriesAsync(snapshot, goal, cancellationToken)
+            .ConfigureAwait(false);
         var payload = goal.Payload.Clone();
-        payload.SavedAmountMinor = Math.Max(0, payload.SavedAmountMinor + deltaMinor);
+        payload.SavedAmountMinor = newSaved;
+        var saved = await SaveCoreAsync(
+            AccountingRecordKind.SavingsGoal, id, payload, cancellationToken)
+            .ConfigureAwait(false);
+        await AppendGoalEntryAsync(
+            id, actualDelta > 0 ? "deposit" : "withdraw", actualDelta, newSaved,
+            payload.LedgerId, cancellationToken).ConfigureAwait(false);
+        return saved;
+    }
+
+    /// <summary>
+    /// Archive / restore a jar. Archiving only stamps ArchivedAt —
+    /// saved total and history stay intact, the goal leaves the
+    /// active list and home card, and restoring brings it back.
+    /// </summary>
+    public async Task<AccountingRecord> SetSavingsGoalArchivedAsync(
+        Guid id, bool archived, CancellationToken cancellationToken = default)
+    {
+        RequireUnlocked();
+        using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+        var goal = snapshot.SavingsGoals.FirstOrDefault(g => g.Id == id)
+            ?? throw new InvalidOperationException("Savings goal not found.");
+        if ((goal.Payload.ArchivedAt is not null) == archived)
+        {
+            return goal;
+        }
+
+        var payload = goal.Payload.Clone();
+        payload.ArchivedAt = archived ? _clock() : null;
         return await SaveCoreAsync(
             AccountingRecordKind.SavingsGoal, id, payload, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>Delete a jar together with its 存取记录 (tombstones sync like any record).</summary>
+    public async Task DeleteSavingsGoalAsync(
+        Guid id, CancellationToken cancellationToken = default)
+    {
+        RequireUnlocked();
+        using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var entry in snapshot.SavingsGoalEntriesFor(id))
+        {
+            await DeleteCoreAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+        }
+
+        await DeleteCoreAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ReconcileGoalEntriesAsync(
+        AccountingSnapshot snapshot, AccountingRecord goal,
+        CancellationToken cancellationToken)
+    {
+        var entries = snapshot.SavingsGoalEntriesFor(goal.Id);
+        var oldSaved = Math.Max(0, goal.Payload.SavedAmountMinor);
+        var diff = oldSaved - entries.Sum(e => e.Payload.GoalEntryDeltaMinor);
+        if (diff == 0)
+        {
+            return;
+        }
+
+        await AppendGoalEntryAsync(
+            goal.Id, entries.Count == 0 ? "opening" : "reconcile",
+            diff, oldSaved, goal.Payload.LedgerId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task AppendGoalEntryAsync(
+        Guid goalId, string semanticCode, long deltaMinor, long balanceAfterMinor,
+        Guid ledgerId, CancellationToken cancellationToken)
+    {
+        await SaveCoreAsync(
+            AccountingRecordKind.SavingsGoalEntry,
+            null,
+            new AccountingPayloadDto
+            {
+                LedgerId = ledgerId,
+                SemanticCode = semanticCode,
+                GoalId = goalId,
+                GoalEntryDeltaMinor = deltaMinor,
+                GoalBalanceAfterMinor = balanceAfterMinor,
+                OccurredOn = _clock().ToString("yyyy-MM-dd"),
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AccountingRecord> AddAssetCategoryAsync(
@@ -945,6 +1080,20 @@ public sealed class AccountingService
                 {
                     throw new ArgumentException(
                         "Goal target must be positive; saved/monthly must not be negative.",
+                        nameof(payload));
+                }
+
+                return;
+            case AccountingRecordKind.SavingsGoalEntry:
+                if (payload.GoalId == Guid.Empty
+                    || payload.GoalEntryDeltaMinor == 0
+                    || payload.GoalBalanceAfterMinor < 0
+                    || payload.SemanticCode is not ("deposit" or "withdraw"
+                        or "opening" or "adjustment" or "reconcile")
+                    || !DateOnly.TryParseExact(payload.OccurredOn, "yyyy-MM-dd", out _))
+                {
+                    throw new ArgumentException(
+                        "Goal entry needs a goal, a non-zero delta, a known kind and a yyyy-MM-dd date.",
                         nameof(payload));
                 }
 

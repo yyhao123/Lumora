@@ -5284,4 +5284,178 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Accounting.Actions" xml:space="preserve">
     <value>更多操作</value>
   </data>
+  <data name="Accounting.Filter.All" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="Accounting.MonthTxCount" xml:space="preserve">
+    <value>共 {0} 笔</value>
+  </data>
+  <data name="Accounting.Summary.Title" xml:space="preserve">
+    <value>本月小结</value>
+  </data>
+  <data name="Accounting.Summary.DailyAverage" xml:space="preserve">
+    <value>日均支出</value>
+  </data>
+  <data name="Accounting.Summary.Largest" xml:space="preserve">
+    <value>最大一笔</value>
+  </data>
+  <data name="Accounting.Summary.ActiveDays" xml:space="preserve">
+    <value>记账天数</value>
+  </data>
+  <data name="Accounting.Summary.ActiveDaysValue" xml:space="preserve">
+    <value>{0} 天</value>
+  </data>
+  <data name="Accounting.MonthLabel" xml:space="preserve">
+    <value>{0}月</value>
+  </data>
+  <data name="Accounting.Goal.DepositOne" xml:space="preserve">
+    <value>存一笔</value>
+  </data>
+  <data name="Accounting.Goal.SavedLabel" xml:space="preserve">
+    <value>已存</value>
+  </data>
+  <data name="Accounting.Goal.TargetLabel" xml:space="preserve">
+    <value>目标</value>
+  </data>
+  <data name="Accounting.Goal.RemainingLabel" xml:space="preserve">
+    <value>还差</value>
+  </data>
+  <data name="Accounting.Goal.MonthlyLabel" xml:space="preserve">
+    <value>每月存</value>
+  </data>
+  <data name="Accounting.Goal.EtaLabel" xml:space="preserve">
+    <value>预计达成</value>
+  </data>
+  <data name="Accounting.Entry.ReportSub" xml:space="preserve">
+    <value>查看年报和月报</value>
+  </data>
+  <data name="Accounting.Entry.SyncSub" xml:space="preserve">
+    <value>同步状态与设置</value>
+  </data>
+  <data name="Accounting.Stats.CategoryShare" xml:space="preserve">
+    <value>分类占比</value>
+  </data>
+  <data name="Accounting.Stats.TrendTitle" xml:space="preserve">
+    <value>近 6 个月收支</value>
+  </data>
+  <data name="Accounting.Refunded" xml:space="preserve">
+    <value>已退款</value>
+  </data>
+  <data name="Accounting.Goal.DetailTitle" xml:space="preserve">
+    <value>目标详情</value>
+  </data>
+  <data name="Accounting.Asset.OneLineNote" xml:space="preserve">
+    <value>一共存了多少钱</value>
+  </data>
+  <data name="Accounting.Entry.ReportTitle" xml:space="preserve">
+    <value>年报 / 月报</value>
+  </data>
+  <data name="Accounting.Entry.SyncTitle" xml:space="preserve">
+    <value>同步中心</value>
+  </data>
+  <data name="Accounting.ManageTitle" xml:space="preserve">
+    <value>管理账户与分类</value>
+  </data>
+  <data name="Accounting.BudgetLine" xml:space="preserve">
+    <value>预算 {0} · 还剩 {1}</value>
+  </data>
+  <data name="Accounting.MonthTitle" xml:space="preserve">
+    <value>{0}年{1}月</value>
+  </data>
+  <data name="Accounting.DayTitle" xml:space="preserve">
+    <value>{0}月{1}日 · 周{2}</value>
+  </data>
+  <data name="Accounting.Asset.MonthChangeNone" xml:space="preserve">
+    <value>本月 —</value>
+  </data>
+  <data name="Accounting.Goal.AllCount" xml:space="preserve">
+    <value>全部 {0} 个</value>
+  </data>
+  <data name="Accounting.Asset.Overview" xml:space="preserve">
+    <value>资产总览</value>
+  </data>
+  <data name="Accounting.Goal.Subtitle" xml:space="preserve">
+    <value>给想买的东西、想去的地方单独攒一笔。</value>
+  </data>
+  <data name="Accounting.Asset.AddExample" xml:space="preserve">
+    <value>如公积金、借出款</value>
+  </data>
+  <data name="Accounting.Tx.Hint" xml:space="preserve">
+    <value>流水左滑或长按出现退款 / 删除</value>
+  </data>
+  <data name="Accounting.Goal.HistoryTitle" xml:space="preserve">
+    <value>存取记录</value>
+  </data>
+  <data name="Accounting.Goal.HistoryEmpty" xml:space="preserve">
+    <value>暂无存取记录，存一笔后会记在这里。</value>
+  </data>
+  <data name="Accounting.Goal.AdjustPreview" xml:space="preserve">
+    <value>调整后已存 {0} · {1} · 还差 {2}</value>
+  </data>
+  <data name="Accounting.Asset.UpdatePreview" xml:space="preserve">
+    <value>更新后总资产 {0}</value>
+  </data>
+  <data name="Accounting.Goal.TargetTotal" xml:space="preserve">
+    <value>目标总额</value>
+  </data>
+  <data name="Accounting.Goal.MonthlyPlan" xml:space="preserve">
+    <value>每月计划存</value>
+  </data>
+  <data name="Accounting.Goal.LinkedRow" xml:space="preserve">
+    <value>关联资产：{0}（仅作参照，不重复计入总资产）</value>
+  </data>
+  <data name="Accounting.Goal.Reached" xml:space="preserve">
+    <value>目标达成</value>
+  </data>
+  <data name="Accounting.Goal.SavedLine" xml:space="preserve">
+    <value>已存 {0}</value>
+  </data>
+  <data name="Accounting.Goal.EtaShort" xml:space="preserve">
+    <value>预计 {0}</value>
+  </data>
+  <data name="Accounting.Stats.ExpenseTrend" xml:space="preserve">
+    <value>近 6 个月支出</value>
+  </data>
+  <data name="Accounting.Asset.RelationNote" xml:space="preserve">
+    <value>目标是独立记数牌，不计入总资产；关联资产只是参照，不会重复计算。</value>
+  </data>
+  <data name="Accounting.Goal.DepositOneShort" xml:space="preserve">
+    <value>存一笔</value>
+  </data>
+  <data name="Accounting.Asset.ThisMonth" xml:space="preserve">
+    <value>本月</value>
+  </data>
+  <data name="Accounting.Goal.LinkedPrefix" xml:space="preserve">
+    <value>关联资产：</value>
+  </data>
+  <data name="Accounting.Goal.LinkedSuffix" xml:space="preserve">
+    <value>（仅作参照，不重复计入总资产）</value>
+  </data>
+  <data name="Accounting.SearchShort" xml:space="preserve">
+    <value>搜索备注/商户</value>
+  </data>
+  <data name="Accounting.Goal.HistoryOpening" xml:space="preserve">
+    <value>期初已存</value>
+  </data>
+  <data name="Accounting.Goal.HistoryAdjustment" xml:space="preserve">
+    <value>手动调整</value>
+  </data>
+  <data name="Accounting.Goal.HistoryReconcile" xml:space="preserve">
+    <value>余额校准</value>
+  </data>
+  <data name="Accounting.Goal.HistoryBalanceAfter" xml:space="preserve">
+    <value>已存 {0}</value>
+  </data>
+  <data name="Accounting.Goal.Archive" xml:space="preserve">
+    <value>归档</value>
+  </data>
+  <data name="Accounting.Goal.Archived" xml:space="preserve">
+    <value>已归档</value>
+  </data>
+  <data name="Accounting.Goal.Restore" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="Accounting.Goal.ArchivedSection" xml:space="preserve">
+    <value>已归档目标</value>
+  </data>
 </root>

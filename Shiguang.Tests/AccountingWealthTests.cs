@@ -164,6 +164,19 @@ public sealed class AccountingWealthTests
         Assert.Equal("opaque", merged.Winners[goal.Id].Cipher);
         Assert.Empty(merged.Losers);
 
+        // Kind 9 (存取记录) gets the same unknown-kind preservation.
+        var entry = new AccountingEnvelopeDto
+        {
+            Id = Guid.NewGuid(),
+            Kind = (AccountingRecordKind)9,
+            VersionId = "v1",
+            LogicalClock = 10,
+            DeviceId = "new-device",
+            Cipher = "opaque-entry",
+        };
+        var entryMerged = AccountingSyncMerge.Merge([entry]);
+        Assert.Equal("opaque-entry", entryMerged.Winners[entry.Id].Cipher);
+
         // Concurrent goal edits conflict like any record (inbox, not silent loss).
         var other = goal.Clone();
         other.VersionId = "v2";
@@ -171,5 +184,121 @@ public sealed class AccountingWealthTests
         other.Cipher = "opaque-2";
         var conflicted = AccountingSyncMerge.Merge([goal, other]);
         Assert.Single(conflicted.Losers);
+    }
+
+    [Fact]
+    public async Task GoalHistory_OpeningDepositWithdrawAdjustment_SumsToSaved()
+    {
+        var now = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.FromHours(8));
+        var service = await NewServiceAsync(new MemoryStore(), () => now);
+        // Initial saved typed at creation books as 期初已存, not a deposit.
+        var goal = await service.SaveSavingsGoalAsync(
+            null, "换新手机", 600_000, 195_000, 50_000, null);
+        await service.AdjustSavingsGoalAsync(goal.Id, 50_000);
+        // Withdrawal past the jar total books only the actual amount.
+        await service.AdjustSavingsGoalAsync(goal.Id, -999_999);
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(0, Assert.Single(snapshot.SavingsGoals).Payload.SavedAmountMinor);
+        var entries = snapshot.SavingsGoalEntriesFor(goal.Id);
+        Assert.Equal(
+            ["withdraw", "deposit", "opening"],
+            entries.Select(e => e.Payload.SemanticCode).ToArray());
+        Assert.Equal(-245_000, entries[0].Payload.GoalEntryDeltaMinor);
+        Assert.Equal(0, entries[0].Payload.GoalBalanceAfterMinor);
+        Assert.Equal("2026-12-24", entries[0].Payload.OccurredOn);
+        Assert.Equal(0, entries.Sum(e => e.Payload.GoalEntryDeltaMinor));
+
+        // Editing the saved total by hand books a 手动调整 entry.
+        await service.SaveSavingsGoalAsync(
+            goal.Id, "换新手机", 600_000, 120_000, 50_000, null);
+        snapshot = await service.LoadAsync();
+        entries = snapshot.SavingsGoalEntriesFor(goal.Id);
+        Assert.Equal("adjustment", entries[0].Payload.SemanticCode);
+        Assert.Equal(120_000, entries[0].Payload.GoalEntryDeltaMinor);
+        Assert.Equal(
+            Assert.Single(snapshot.SavingsGoals).Payload.SavedAmountMinor,
+            entries.Sum(e => e.Payload.GoalEntryDeltaMinor));
+
+        // A no-op withdrawal on an empty jar writes no entry.
+        var empty = await service.SaveSavingsGoalAsync(
+            null, "空罐", 100_000, 0, 0, null);
+        await service.AdjustSavingsGoalAsync(empty.Id, -10_000);
+        snapshot = await service.LoadAsync();
+        Assert.Empty(snapshot.SavingsGoalEntriesFor(empty.Id));
+    }
+
+    [Fact]
+    public async Task GoalHistory_LegacyAndOldClientEdits_ReconcileHonestly()
+    {
+        var service = await NewServiceAsync(new MemoryStore());
+        var snapshot = await service.LoadAsync();
+        // Legacy goal: saved total exists, no entries (pre-存取记录 build).
+        var legacy = await service.SaveAsync(
+            AccountingRecordKind.SavingsGoal, null, new AccountingPayloadDto
+            {
+                Name = "旧目标",
+                LedgerId = snapshot.DefaultLedger!.Id,
+                TargetAmountMinor = 200_000,
+                SavedAmountMinor = 80_000,
+            });
+        await service.AdjustSavingsGoalAsync(legacy.Id, 20_000);
+        snapshot = await service.LoadAsync();
+        var entries = snapshot.SavingsGoalEntriesFor(legacy.Id);
+        Assert.Equal(
+            ["deposit", "opening"],
+            entries.Select(e => e.Payload.SemanticCode).ToArray());
+        Assert.Equal(80_000, entries[1].Payload.GoalEntryDeltaMinor);
+        Assert.Equal(100_000, entries.Sum(e => e.Payload.GoalEntryDeltaMinor));
+
+        // Old client rewrites the saved total without an entry;
+        // the next new-client move books the gap as 余额校准.
+        var current = Assert.Single(snapshot.SavingsGoals);
+        var payload = current.Payload.Clone();
+        payload.SavedAmountMinor = 130_000;
+        await service.SaveAsync(AccountingRecordKind.SavingsGoal, legacy.Id, payload);
+        await service.AdjustSavingsGoalAsync(legacy.Id, -30_000);
+        snapshot = await service.LoadAsync();
+        entries = snapshot.SavingsGoalEntriesFor(legacy.Id);
+        Assert.Contains(entries, e =>
+            e.Payload.SemanticCode == "reconcile"
+            && e.Payload.GoalEntryDeltaMinor == 30_000);
+        Assert.Equal(
+            Assert.Single(snapshot.SavingsGoals).Payload.SavedAmountMinor,
+            entries.Sum(e => e.Payload.GoalEntryDeltaMinor));
+    }
+
+    [Fact]
+    public async Task GoalArchive_Restore_ArchivedRefusesAdjust_DeleteCascades()
+    {
+        var store = new MemoryStore();
+        var service = await NewServiceAsync(store);
+        var goal = await service.SaveSavingsGoalAsync(
+            null, "应急金", 300_000, 300_000, 0, null);
+
+        var archived = await service.SetSavingsGoalArchivedAsync(goal.Id, archived: true);
+        Assert.NotNull(archived.Payload.ArchivedAt);
+        Assert.Equal(300_000, archived.Payload.SavedAmountMinor);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.AdjustSavingsGoalAsync(goal.Id, 10_000));
+        // Archiving twice is a no-op, not a new version.
+        var again = await service.SetSavingsGoalArchivedAsync(goal.Id, archived: true);
+        Assert.Equal(archived.Envelope.VersionId, again.Envelope.VersionId);
+
+        var restored = await service.SetSavingsGoalArchivedAsync(goal.Id, archived: false);
+        Assert.Null(restored.Payload.ArchivedAt);
+        await service.AdjustSavingsGoalAsync(goal.Id, -50_000);
+
+        await service.DeleteSavingsGoalAsync(goal.Id);
+        var snapshot = await service.LoadAsync();
+        Assert.Empty(snapshot.SavingsGoals);
+        Assert.Empty(snapshot.SavingsGoalEntries);
+        // Tombstones (goal + entries) stay for sync convergence.
+        Assert.Contains(store.Rows.Values, r =>
+            r.Kind == AccountingRecordKind.SavingsGoal && r.Deleted);
+        Assert.All(
+            store.Rows.Values.Where(r => r.Kind == AccountingRecordKind.SavingsGoalEntry),
+            r => Assert.True(r.Deleted));
+        Assert.Contains(store.Rows.Values,
+            r => r.Kind == AccountingRecordKind.SavingsGoalEntry);
     }
 }

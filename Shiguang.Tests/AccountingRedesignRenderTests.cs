@@ -70,31 +70,53 @@ public sealed class AccountingRedesignRenderTests
         var service = new AccountingService(new MemoryStore(), session);
         var today = DateOnly.FromDateTime(DateTime.Now);
         var snapshot = service.LoadAsync().GetAwaiter().GetResult();
-        var food = snapshot.Categories.Single(c => c.Payload.SemanticCode == "food");
-        var shopping = snapshot.Categories.Single(c => c.Payload.SemanticCode == "shopping");
+        AccountingRecord Cat(string code) =>
+            snapshot.Categories.Single(c => c.Payload.SemanticCode == code);
         var account = snapshot.Accounts[0];
-        foreach (var (category, minor, daysAgo, note) in new[]
+        foreach (var (code, type, minor, daysAgo, merchant, note) in new[]
                  {
-                     (food, 2_000L, 0, ""), (shopping, 2_000L, 1, "烟"),
-                     (food, 2_000L, 2, ""), (food, 1_800L, 5, ""),
+                     ("food", AccountingTxType.Expense, 3_800L, 0, "午餐", ""),
+                     ("shopping", AccountingTxType.Expense, 12_900L, 0, "超市", "日用品"),
+                     ("transport", AccountingTxType.Expense, 1_500L, 1, "地铁", ""),
+                     ("food", AccountingTxType.Expense, 6_600L, 1, "晚餐", "和朋友"),
+                     ("salary", AccountingTxType.Income, 1_200_000L, 2, "工资", ""),
+                     ("housing", AccountingTxType.Expense, 180_000L, 3, "房租", ""),
+                     ("entertainment", AccountingTxType.Expense, 4_500L, 4, "电影", ""),
+                     ("food", AccountingTxType.Expense, 2_800L, 5, "早餐", ""),
                  })
         {
             service.SaveAsync(AccountingRecordKind.Transaction, null, new AccountingPayloadDto
             {
                 LedgerId = snapshot.DefaultLedger!.Id,
-                TxType = AccountingTxType.Expense,
+                TxType = type,
                 AmountMinor = minor,
-                CategoryId = category.Id,
+                CategoryId = Cat(code).Id,
                 AccountId = account.Id,
                 OccurredOn = today.AddDays(-daysAgo).ToString("yyyy-MM-dd"),
+                Merchant = merchant,
                 Note = note,
             }).GetAwaiter().GetResult();
         }
 
+        service.SetBudgetAsync(snapshot.DefaultLedger!.Id,
+            today.ToString("yyyy-MM"), 300_000).GetAwaiter().GetResult();
+
+        var cash = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_cash");
+        service.UpdateAssetBalanceAsync(cash.Id, 320_000).GetAwaiter().GetResult();
         var bank = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_bank");
-        service.SaveSavingsGoalAsync(null, "换新手机", 600_000, 245_000, 50_000, bank.Id)
+        var phoneGoal = service.SaveSavingsGoalAsync(
+                null, "换新手机", 600_000, 195_000, 50_000, bank.Id)
             .GetAwaiter().GetResult();
+        // 存取记录 rows on the detail page: 期初已存 + 存钱 = ¥2,450 (41%).
+        service.AdjustSavingsGoalAsync(phoneGoal.Id, 50_000).GetAwaiter().GetResult();
         service.SaveSavingsGoalAsync(null, "旅行基金", 1_000_000, 820_000, 30_000, null)
+            .GetAwaiter().GetResult();
+        service.SaveSavingsGoalAsync(null, "应急金", 300_000, 300_000, 0, null)
+            .GetAwaiter().GetResult();
+        var archivedGoal = service.SaveSavingsGoalAsync(
+                null, "旧相机", 200_000, 200_000, 0, null)
+            .GetAwaiter().GetResult();
+        service.SetSavingsGoalArchivedAsync(archivedGoal.Id, archived: true)
             .GetAwaiter().GetResult();
         service.UpdateAssetBalanceAsync(bank.Id, 5_000_000).GetAwaiter().GetResult();
         var stock = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_stock");
@@ -104,7 +126,9 @@ public sealed class AccountingRedesignRenderTests
 
         var viewModel = new AccountingViewModel(service);
         viewModel.PrepareAsync(autoSync: false).GetAwaiter().GetResult();
-        Assert.Equal(2, viewModel.Goals.Count);
+        Assert.Equal(3, viewModel.Goals.Count);
+        Assert.Single(viewModel.ArchivedGoals);
+        Assert.True(viewModel.Goals[2].IsCompleted);
         Assert.Equal(5, viewModel.AssetItems.Count);
         Assert.NotNull(viewModel.PrimaryGoal);
 
@@ -131,8 +155,26 @@ public sealed class AccountingRedesignRenderTests
             };
             phone.Show();
             Shot(phone, "accounting-phone-home.png");
+            // Swipe-open state: refund/delete revealed behind the row.
+            var firstTx = viewModel.Groups[0].Items[0];
+            firstTx.ShowActions = true;
+            firstTx.SwipeOffset = -128;
+            Shot(phone, "accounting-phone-swipe.png");
+            firstTx.ShowActions = false;
+            firstTx.SwipeOffset = 0;
+            viewModel.OpenQuickCommand.Execute(null);
+            Shot(phone, "accounting-phone-quick.png");
+            viewModel.CloseQuickCommand.Execute(null);
+            viewModel.ToggleStatsCommand.Execute(null);
+            Shot(phone, "accounting-phone-stats.png");
             viewModel.OpenGoalsCommand.Execute(null);
             Shot(phone, "accounting-phone-goals.png");
+            viewModel.OpenGoalDetailCommand.Execute(viewModel.Goals[0]);
+            Assert.Equal(2, viewModel.GoalHistory.Count);
+            // Taller frame so the 存取记录 rows are fully in shot.
+            phone.Height = 1024;
+            Shot(phone, "accounting-phone-goal-detail.png");
+            phone.Height = 844;
             viewModel.OpenAssetsCommand.Execute(null);
             Shot(phone, "accounting-phone-assets.png");
             viewModel.BackToListCommand.Execute(null);
@@ -140,12 +182,16 @@ public sealed class AccountingRedesignRenderTests
 
             var desktop = new Window
             {
-                Width = 1280,
-                Height = 820,
+                Width = 1440,
+                Height = 900,
                 Content = new AccountingView { DataContext = viewModel },
             };
             desktop.Show();
             Shot(desktop, "accounting-desktop.png");
+            // Taller frame: right-column goals incl. completed
+            // 取出+归档 and the archived section below the fold.
+            desktop.Height = 1900;
+            Shot(desktop, "accounting-desktop-goals.png");
             desktop.Close();
             return Task.CompletedTask;
         }, CancellationToken.None).GetAwaiter().GetResult();

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
@@ -22,9 +23,15 @@ public sealed partial class AccountingTxItemViewModel : ViewModelBase
 
     public bool IsRefund { get; init; }
 
-    /// <summary>退款/删除收起在行内操作区（点 ⋯ 展开），不再常驻占行宽（2026-12-24 重设计）。</summary>
+    public bool IsIncome { get; init; }
+
+    /// <summary>退款/删除默认隐藏：左滑/长按（手机）或悬停（桌面）露出，不常驻占行宽。</summary>
     [ObservableProperty]
     private bool _showActions;
+
+    /// <summary>Row foreground X offset while swiping / actions revealed (0 or -128).</summary>
+    [ObservableProperty]
+    private double _swipeOffset;
 }
 
 /// <summary>日记阅读页「这一天」消费卡 data; null card = locked or no entries that day.</summary>
@@ -62,8 +69,26 @@ public sealed class AccountingBarViewModel
     public required string Name { get; init; }
     public required string AmountText { get; init; }
 
-    /// <summary>0..100 for a ProgressBar.</summary>
+    /// <summary>0..100 relative to the largest bar.</summary>
     public required double Percent { get; init; }
+
+    /// <summary>Mockup category colour (donut segment / legend dot / thin bar).</summary>
+    public string ColorHex { get; init; } = "#F6A91C";
+
+    /// <summary>0..100 share of the whole (donut + legend percent).</summary>
+    public double SharePercent { get; init; }
+
+    public string ShareText { get; init; } = string.Empty;
+
+    /// <summary>Raw minor units (trend line / column heights).</summary>
+    public long ValueMinor { get; init; }
+
+    public double ExpenseHeight { get; init; }
+    public double IncomeHeight { get; init; }
+    public string MonthLabel { get; init; } = string.Empty;
+    public bool IsCurrent { get; init; }
+
+    public IBrush ColorBrush => new SolidColorBrush(Color.Parse(ColorHex));
 }
 
 public sealed class AccountingConflictItemViewModel
@@ -137,6 +162,62 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _searchText = string.Empty;
 
+    /// <summary>流水筛选胶囊：0 全部 / 1 支出 / 2 收入 (mockup filter).</summary>
+    [ObservableProperty]
+    private int _txFilter;
+
+    public bool IsFilterAll => TxFilter == 0;
+    public bool IsFilterExpense => TxFilter == 1;
+    public bool IsFilterIncome => TxFilter == 2;
+
+    partial void OnTxFilterChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterExpense));
+        OnPropertyChanged(nameof(IsFilterIncome));
+        Rebuild();
+    }
+
+    [RelayCommand]
+    private void SetTxFilter(string? value)
+    {
+        if (int.TryParse(value, out var filter))
+        {
+            TxFilter = filter;
+        }
+    }
+
+    [ObservableProperty]
+    private string _monthTxCountText = string.Empty;
+
+    [ObservableProperty]
+    private string _dailyAverageText = string.Empty;
+
+    [ObservableProperty]
+    private string _largestText = string.Empty;
+
+    [ObservableProperty]
+    private string _activeDaysText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isBudgetEditOpen;
+
+    [RelayCommand]
+    private void ToggleBudgetEdit() => IsBudgetEditOpen = !IsBudgetEditOpen;
+
+    [ObservableProperty]
+    private bool _isSearchOpen;
+
+    [RelayCommand]
+    private void ToggleSearch()
+    {
+        IsSearchOpen = !IsSearchOpen;
+        if (!IsSearchOpen)
+        {
+            SearchText = string.Empty;
+        }
+    }
+
     [ObservableProperty]
     private string _monthExpenseText = string.Empty;
 
@@ -148,6 +229,9 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private string _budgetText = string.Empty;
+
+    [ObservableProperty]
+    private string _budgetHintText = string.Empty;
 
     [ObservableProperty]
     private double _budgetPercent;
@@ -191,7 +275,12 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     public ObservableCollection<AccountingConflictItemViewModel> Conflicts { get; } = [];
     public ObservableCollection<string> Months { get; } = [];
 
-    public string MonthText => Month;
+    public string MonthText =>
+        Month.Length == 7
+        && int.TryParse(Month.AsSpan(0, 4), out var year)
+        && int.TryParse(Month.AsSpan(5, 2), out var month)
+            ? Localizer.GetFormatString("Accounting.MonthTitle", year, month)
+            : Month;
     public bool HasConflicts => Conflicts.Count > 0;
     public bool HasRecycled => Recycled.Count > 0;
     public bool IsEmptyMonth => Groups.Count == 0 && !IsLocked;
@@ -349,7 +438,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         Conflicts.Clear();
         QuickCategories.Clear();
         Months.Clear();
-        MonthExpenseText = MonthIncomeText = MonthNetText = BudgetText = string.Empty;
+        MonthExpenseText = MonthIncomeText = MonthNetText = BudgetText = BudgetHintText = string.Empty;
         BudgetPercent = 0;
         HasBudget = false;
         BudgetInput = string.Empty;
@@ -412,7 +501,16 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
 
     private string Money(long minor) =>
         HideAmounts ? Localizer.GetString("Accounting.Hidden")
-            : "¥" + AccountingAmount.Format(minor);
+            : minor < 0
+                ? "-¥" + AccountingAmount.Format(-minor)
+                : "¥" + AccountingAmount.Format(minor);
+
+    /// <summary>Mockup big amounts drop a trailing .00 (¥86,420, not ¥86,420.00).</summary>
+    private string MoneyTrim(long minor)
+    {
+        var text = Money(minor);
+        return text.EndsWith(".00", StringComparison.Ordinal) ? text[..^3] : text;
+    }
 
     public string NameOf(AccountingRecord record) => NameOfRecord(Localizer, record);
 
@@ -469,28 +567,50 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         MonthIncomeText = Money(summary.IncomeMinor);
         MonthNetText = Money(summary.NetMinor);
 
+        // 本月小结卡 + 概览卡头「共 N 笔」 (mockup summary card).
+        var monthTxs = snapshot.Transactions
+            .Where(t => t.Payload.OccurredOn.StartsWith(Month, StringComparison.Ordinal))
+            .ToList();
+        MonthTxCountText = Localizer.GetFormatString(
+            "Accounting.MonthTxCount", monthTxs.Count);
+        var monthDate = AccountingAnalyticsService.ParseMonth(Month);
+        var daysInMonth = DateTime.DaysInMonth(monthDate.Year, monthDate.Month);
+        DailyAverageText = Money(summary.ExpenseMinor / Math.Max(1, daysInMonth));
+        var largest = monthTxs
+            .Where(t => t.Payload.TxType == AccountingTxType.Expense && t.Payload.AmountMinor > 0)
+            .OrderByDescending(t => t.Payload.AmountMinor)
+            .FirstOrDefault();
+        LargestText = largest is null ? Money(0) : Money(largest.Payload.AmountMinor);
+        ActiveDaysText = Localizer.GetFormatString(
+            "Accounting.Summary.ActiveDaysValue",
+            monthTxs.Select(t => t.Payload.OccurredOn).Distinct().Count());
+
         var budget = _analytics.BudgetProgress(snapshot, Month);
         HasBudget = budget is not null;
         if (budget is not null)
         {
             BudgetPercent = Math.Min(100, budget.Fraction * 100);
+            // Mockup budget row is one short line; the forecast
+            // hint lives on the statistics budget card instead.
             BudgetText = budget.IsOver
                 ? Localizer.GetFormatString(
                     "Accounting.BudgetOver", Money(-budget.RemainingMinor))
                 : Localizer.GetFormatString(
-                    "Accounting.BudgetRemaining", Money(budget.RemainingMinor));
+                    "Accounting.BudgetRemaining", MoneyTrim(budget.RemainingMinor));
+            BudgetHintText = string.Empty;
             var today = DateOnly.FromDateTime(DateTime.Now);
             if (AccountingAnalyticsService.MonthOf(today) == Month && today.Day > 1)
             {
                 var projected = summary.ExpenseMinor * DateTime.DaysInMonth(today.Year, today.Month)
                                 / today.Day;
-                BudgetText += " " + Localizer.GetFormatString(
+                BudgetHintText = Localizer.GetFormatString(
                     "Accounting.BudgetHint", Money(projected));
             }
         }
         else
         {
             BudgetPercent = 0;
+            BudgetHintText = string.Empty;
             BudgetText = Localizer.GetString("Accounting.BudgetNone");
         }
 
@@ -501,20 +621,40 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             : snapshot.Transactions
                 .Where(t => t.Payload.OccurredOn.StartsWith(Month, StringComparison.Ordinal))
                 .ToList();
+        if (TxFilter == 1)
+        {
+            txs = txs.Where(t => t.Payload.TxType == AccountingTxType.Expense).ToList();
+        }
+        else if (TxFilter == 2)
+        {
+            txs = txs.Where(t => t.Payload.TxType == AccountingTxType.Income).ToList();
+        }
         Groups.Clear();
         foreach (var day in txs
                      .GroupBy(t => t.Payload.OccurredOn)
                      .OrderByDescending(g => g.Key))
         {
-            var daySummary = _analytics.DaySummary(snapshot, day.Key);
+            // Day total = net of the shown rows (income day reads
+            // +12,000.00, not -0.00; refunds net back in).
+            var dayNet = day.Sum(t => t.Payload.TxType switch
+            {
+                AccountingTxType.Income => t.Payload.AmountMinor,
+                AccountingTxType.Expense => -t.Payload.AmountMinor,
+                _ => 0L,
+            });
             Groups.Add(new AccountingDayGroupViewModel
             {
-                DateText = day.Key,
+                DateText = DateOnly.TryParseExact(
+                        day.Key, "yyyy-MM-dd", out var dayDate)
+                    ? Localizer.GetFormatString(
+                        "Accounting.DayTitle", dayDate.Month, dayDate.Day,
+                        "日一二三四五六"[(int)dayDate.DayOfWeek].ToString())
+                    : day.Key,
                 TotalText = HideAmounts
                     ? Localizer.GetString("Accounting.Hidden")
-                    : daySummary.ExpenseMinor >= 0
-                        ? $"-{AccountingAmount.Format(daySummary.ExpenseMinor)}"
-                        : $"+{AccountingAmount.Format(-daySummary.ExpenseMinor)}",
+                    : dayNet >= 0
+                        ? $"+{AccountingAmount.Format(dayNet)}"
+                        : $"-{AccountingAmount.Format(-dayNet)}",
                 Items = day
                     .OrderByDescending(t => t.Envelope.LogicalClock)
                     .Select(t => ToItem(snapshot, t))
@@ -544,27 +684,40 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         CategoryBars.Clear();
         var ranking = _analytics.CategoryRanking(snapshot, Month);
         var maxCategory = ranking.Count == 0 ? 1 : Math.Max(1, ranking[0].ExpenseMinor);
-        foreach (var total in ranking)
+        var totalExpense = Math.Max(1, ranking.Sum(r => r.ExpenseMinor));
+        for (var i = 0; i < ranking.Count; i++)
         {
+            var total = ranking[i];
             var category = snapshot.Find(total.CategoryId);
+            var share = (double)total.ExpenseMinor / totalExpense * 100;
             CategoryBars.Add(new AccountingBarViewModel
             {
                 Name = category is null ? "?" : NameOf(category),
-                AmountText = Money(total.ExpenseMinor),
+                AmountText = MoneyTrim(total.ExpenseMinor),
                 Percent = (double)total.ExpenseMinor / maxCategory * 100,
+                ColorHex = CategoryColorFor(category?.Payload.SemanticCode, i),
+                SharePercent = share,
+                ShareText = $"{share:0}%",
+                ValueMinor = total.ExpenseMinor,
             });
         }
 
         TrendBars.Clear();
         var trend = _analytics.Trend(snapshot, Month, 6);
-        var maxTrend = Math.Max(1, trend.Max(t => Math.Max(t.ExpenseMinor, t.IncomeMinor)));
-        foreach (var point in trend)
+        var maxTrend = Math.Max(1, trend.Max(t => t.ExpenseMinor));
+        for (var trendIndex = 0; trendIndex < trend.Count; trendIndex++)
         {
+            var point = trend[trendIndex];
             TrendBars.Add(new AccountingBarViewModel
             {
                 Name = point.Month,
                 AmountText = $"{Money(point.ExpenseMinor)} / {Money(point.IncomeMinor)}",
                 Percent = (double)point.ExpenseMinor / maxTrend * 100,
+                ValueMinor = point.ExpenseMinor,
+                ExpenseHeight = Math.Max(3, (double)point.ExpenseMinor / maxTrend * 96),
+                IncomeHeight = Math.Max(3, (double)point.IncomeMinor / maxTrend * 96),
+                MonthLabel = MonthLabelOf(point.Month),
+                IsCurrent = trendIndex == trend.Count - 1,
             });
         }
 
@@ -579,6 +732,8 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
                 Name = point.Month,
                 AmountText = Money(point.ExpenseMinor),
                 Percent = (double)point.ExpenseMinor / maxYear * 100,
+                ValueMinor = point.ExpenseMinor,
+                MonthLabel = MonthLabelOf(point.Month),
             });
         }
 
@@ -661,6 +816,8 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
                         && payload.AmountMinor > 0
                         && payload.RecycledAt is null,
             IsRefund = payload.RefundOfId is not null,
+            IsIncome = payload.TxType == AccountingTxType.Income
+                       || (payload.TxType == AccountingTxType.Expense && payload.AmountMinor < 0),
         };
     }
 
@@ -760,6 +917,30 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         }
     }
 
+    /// <summary>Mockup category colours: 餐饮琥珀 / 购物蓝 / 交通绿 / 工资绿 / 其他紫, rest cycle.</summary>
+    public static string CategoryColorFor(string? semanticCode, int index = 0) => semanticCode switch
+    {
+        "food" => "#F6A91C",
+        "shopping" => "#5B8DEF",
+        "transport" => "#58B08C",
+        "salary" or "bonus" or "other_income" => "#58B08C",
+        "housing" => "#E0655A",
+        "entertainment" => "#9A7BFF",
+        "health" => "#E0655A",
+        "education" => "#5B8DEF",
+        "investment" => "#FFC14D",
+        "other_expense" => "#9A7BFF",
+        _ => new[] { "#F6A91C", "#5B8DEF", "#58B08C", "#9A7BFF", "#E0655A" }[Math.Abs(index) % 5],
+    };
+
+    private string MonthLabelOf(string monthKey)
+    {
+        var parts = monthKey.Split('-');
+        return parts.Length == 2 && int.TryParse(parts[1], out var m)
+            ? Localizer.GetFormatString("Accounting.MonthLabel", m)
+            : monthKey;
+    }
+
     /// <summary>Thin-line category icons (24×24 stroke paths); selected chip turns amber.</summary>
     public static string IconFor(string? semanticCode) => semanticCode switch
     {
@@ -767,14 +948,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         "transport" => "M4,16 L5.5,8 A2,2 0 0 1 7.5,6.5 L16.5,6.5 A2,2 0 0 1 18.5,8 L20,16 M4,16 L20,16 M4,16 L4,19 M20,16 L20,19 M7.5,13.5 L7.6,13.5 M16.4,13.5 L16.5,13.5",
         "shopping" => "M5,8 L19,8 L18,20 L6,20 Z M9,8 A3,3 0 0 1 15,8",
         "housing" => "M4,11 L12,4 L20,11 M6,9.5 L6,20 L18,20 L18,9.5 M10,20 L10,14 L14,14 L14,20",
-        "entertainment" => "M4,5 L20,5 L20,19 L4,19 Z M4,9 L20,9 M8,5 L8,9 M16,5 L16,9",
+        "entertainment" => "M7,4.5 L19,12 L7,19.5 Z",
         "health" => "M12,20 C6,16 4,12.5 4,9 A4.5,4.5 0 0 1 12,6 A4.5,4.5 0 0 1 20,9 C20,12.5 18,16 12,20 Z",
         "education" => "M5,4 L19,4 L19,20 L5,20 Z M5,4 L5,20 M9,8 L15,8 M9,12 L15,12",
         "salary" => "M4,7 L20,7 L20,18 L4,18 Z M4,11 L20,11 M16.5,15 L16.6,15",
         "bonus" => "M5,11 L19,11 L19,20 L5,20 Z M12,11 L12,20 M12,11 C9,11 7.5,9.5 8,7.5 C8.5,5.8 11,6 12,11 C13,6 15.5,5.8 16,7.5 C16.5,9.5 15,11 12,11",
         "investment" => "M4,19 L9,12 L13,15 L20,6 M15,6 L20,6 L20,11",
         "cash" => "M3,7 L21,7 L21,17 L3,17 Z M12,10 A2.5,2.5 0 1 0 12,15 A2.5,2.5 0 1 0 12,10",
-        _ => "M5,5 L19,5 L19,19 L5,19 Z M9,12 L15,12",
+        _ => "M6,9.8 C7.2,9.8 8.2,10.8 8.2,12 C8.2,13.2 7.2,14.2 6,14.2 C4.8,14.2 3.8,13.2 3.8,12 C3.8,10.8 4.8,9.8 6,9.8 Z M12,9.8 C13.2,9.8 14.2,10.8 14.2,12 C14.2,13.2 13.2,14.2 12,14.2 C10.8,14.2 9.8,13.2 9.8,12 C9.8,10.8 10.8,9.8 12,9.8 Z M18,9.8 C19.2,9.8 20.2,10.8 20.2,12 C20.2,13.2 19.2,14.2 18,14.2 C16.8,14.2 15.8,13.2 15.8,12 C15.8,10.8 16.8,9.8 18,9.8 Z",
     };
 
     // ---- commands --------------------------------------------------
@@ -809,7 +990,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         ShowStats = !ShowStats;
         if (ShowStats)
         {
-            ShowGoals = ShowAssets = false;
+            ShowGoals = ShowAssets = ShowGoalDetail = ShowManage = false;
         }
     }
 

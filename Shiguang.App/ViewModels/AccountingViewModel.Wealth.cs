@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shiguang.Core.Accounting;
@@ -18,6 +19,37 @@ public sealed class AccountingGoalItemViewModel
     public string MonthlyText { get; init; } = string.Empty;
     public string EtaText { get; init; } = string.Empty;
     public string LinkedAssetText { get; init; } = string.Empty;
+
+    /// <summary>Mockup goal icon tile (phone / plane / shield / target by name).</summary>
+    public string IconPath { get; init; } = string.Empty;
+    public string SavedText { get; init; } = string.Empty;
+    public string TargetText { get; init; } = string.Empty;
+    public string RemainingAmountText { get; init; } = string.Empty;
+
+    /// <summary>Detail-page values without the label prefix (label is its own row).</summary>
+    public string MonthlyAmountText { get; init; } = string.Empty;
+    public string EtaDateText { get; init; } = string.Empty;
+
+    /// <summary>Android mockup: each goal carries its own colour (icon/progress).</summary>
+    public string ColorHex { get; init; } = "#F6A609";
+    public IBrush ColorBrush => new SolidColorBrush(Color.Parse(ColorHex));
+    public IBrush ColorTintBrush =>
+        new SolidColorBrush(Color.Parse("#22" + ColorHex.TrimStart('#')));
+    public bool IsArchived { get; init; }
+    public long SavedMinor { get; init; }
+    public long TargetMinor { get; init; }
+    public long MonthlyMinor { get; init; }
+    public string LinkedAssetName { get; init; } = string.Empty;
+}
+
+/// <summary>One 存取记录 row on the goal detail page.</summary>
+public sealed class AccountingGoalEntryItemViewModel
+{
+    public required string LabelText { get; init; }
+    public required string DateText { get; init; }
+    public required string AmountText { get; init; }
+    public required string BalanceAfterText { get; init; }
+    public required bool IsPositive { get; init; }
 }
 
 /// <summary>One asset bucket row （现金/银行存款/基金/股票/其他/自定义）.</summary>
@@ -29,6 +61,20 @@ public sealed class AccountingAssetItemViewModel
     public required string ShareText { get; init; }
     public required double SharePercent { get; init; }
     public string UpdatedText { get; init; } = string.Empty;
+
+    /// <summary>Desktop mockup asset colour: 现金绿 / 银行存款琥珀 / 基金蓝 / 股票红 / 其他紫.</summary>
+    public string ColorHex { get; init; } = "#9A7BFF";
+
+    public IBrush ColorBrush => new SolidColorBrush(Color.Parse(ColorHex));
+
+    /// <summary>Android mockup asset colour: 现金琥珀 / 银行蓝 / 基金 teal / 股票紫 / 其他灰.</summary>
+    public string PhoneColorHex { get; init; } = "#8A94A3";
+    public IBrush PhoneColorBrush => new SolidColorBrush(Color.Parse(PhoneColorHex));
+    public IBrush PhoneColorTintBrush =>
+        new SolidColorBrush(Color.Parse("#22" + PhoneColorHex.TrimStart('#')));
+    public string IconPath { get; init; } = string.Empty;
+    public long BalanceMinor { get; init; }
+    public string ShareTextPhone { get; init; } = string.Empty;
 }
 
 /// <summary>Linked-asset picker row; Id null = 不关联.</summary>
@@ -43,6 +89,8 @@ public sealed partial class AccountingViewModel
     // ---- savings goals + asset overview state ----------------------
 
     public ObservableCollection<AccountingGoalItemViewModel> Goals { get; } = [];
+    public ObservableCollection<AccountingGoalItemViewModel> ArchivedGoals { get; } = [];
+    public ObservableCollection<AccountingGoalEntryItemViewModel> GoalHistory { get; } = [];
     public ObservableCollection<AccountingAssetItemViewModel> AssetItems { get; } = [];
     public ObservableCollection<AccountingBarViewModel> AssetTrendBars { get; } = [];
     public ObservableCollection<AccountingAssetChoiceViewModel> AssetChoices { get; } = [];
@@ -60,17 +108,106 @@ public sealed partial class AccountingViewModel
     private string _assetMonthChangeText = string.Empty;
 
     [ObservableProperty]
+    private bool _assetMonthChangePositive = true;
+
+    [ObservableProperty]
+    private string _assetMonthChangeShortText = string.Empty;
+
+    [ObservableProperty]
+    private string _assetMonthChangeFullText = string.Empty;
+
+    [ObservableProperty]
+    private string _assetMonthChangeAmountText = string.Empty;
+
+    [ObservableProperty]
+    private bool _assetMonthChangeHasBaseline;
+
+    [ObservableProperty]
+    private string _assetTrendStartText = string.Empty;
+
+    [ObservableProperty]
+    private string _assetTrendEndText = string.Empty;
+
+    [ObservableProperty]
+    private string _goalsCountText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isGoalMenuOpen;
+
+    [ObservableProperty]
+    private bool _isAssetMenuOpen;
+
+    [ObservableProperty]
+    private string _goalAdjustPreviewText = string.Empty;
+
+    [ObservableProperty]
+    private string _assetUpdatePreviewText = string.Empty;
+
+    private long _totalAssetsMinor;
+    private AccountingGoalItemViewModel? _goalAdjustItem;
+    private AccountingAssetItemViewModel? _assetUpdateItem;
+
+    [ObservableProperty]
+    private bool _isAssetAddOpen;
+
+    [RelayCommand]
+    private void ToggleAssetAdd() => IsAssetAddOpen = !IsAssetAddOpen;
+
+    [ObservableProperty]
     private string _assetUpdatedText = string.Empty;
 
     [ObservableProperty]
     private AccountingGoalItemViewModel? _primaryGoal;
 
     public bool HasGoals => Goals.Count > 0;
-    public bool ShowHomeList => !ShowStats && !ShowGoals && !ShowAssets;
+    public bool HasArchivedGoals => ArchivedGoals.Count > 0;
+    public bool HasGoalHistory => GoalHistory.Count > 0;
+    public bool ShowHomeList => !ShowStats && !ShowGoals && !ShowAssets && !ShowGoalDetail && !ShowManage;
 
     partial void OnShowStatsChanged(bool value) => OnPropertyChanged(nameof(ShowHomeList));
     partial void OnShowGoalsChanged(bool value) => OnPropertyChanged(nameof(ShowHomeList));
     partial void OnShowAssetsChanged(bool value) => OnPropertyChanged(nameof(ShowHomeList));
+    partial void OnShowGoalDetailChanged(bool value) => OnPropertyChanged(nameof(ShowHomeList));
+    partial void OnShowManageChanged(bool value) => OnPropertyChanged(nameof(ShowHomeList));
+
+    // Goal detail screen （进度环 + 已存/剩余/月存/预计， mockup detail page)
+    [ObservableProperty]
+    private bool _showGoalDetail;
+
+    // Accounts/categories/conflicts/recycle management screen.
+    // Kept off the mockup home columns (desktop left = overview /
+    // category / entry only); reached from the entry card on
+    // desktop and the 更多 sheet on phone.
+    [ObservableProperty]
+    private bool _showManage;
+
+    [ObservableProperty]
+    private AccountingGoalItemViewModel? _selectedGoal;
+
+    [RelayCommand]
+    private void OpenGoalDetail(AccountingGoalItemViewModel? goal)
+    {
+        if (goal is null)
+        {
+            return;
+        }
+
+        SelectedGoal = goal;
+        if (_snapshot is not null)
+        {
+            BuildGoalHistory(_snapshot, goal.Id);
+        }
+
+        ShowGoalDetail = true;
+        ShowGoals = ShowAssets = ShowStats = ShowManage = false;
+    }
+
+    [RelayCommand]
+    private void BackToGoals()
+    {
+        ShowGoalDetail = false;
+        ShowGoals = true;
+    }
 
     // Goal adjust sheet （存钱/取出）
     [ObservableProperty]
@@ -125,23 +262,25 @@ public sealed partial class AccountingViewModel
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         Goals.Clear();
+        ArchivedGoals.Clear();
+        var goalIndex = 0;
         foreach (var goal in snapshot.SavingsGoals)
         {
             var progress = AccountingWealth.Progress(goal.Payload, today);
             var linked = goal.Payload.LinkedAssetCategoryId is { } linkedId
                 ? snapshot.AssetCategories.FirstOrDefault(c => c.Id == linkedId)
                 : null;
-            Goals.Add(new AccountingGoalItemViewModel
+            var item = new AccountingGoalItemViewModel
             {
                 Id = goal.Id,
                 Name = goal.Payload.Name,
                 SavedOfText = Localizer.GetFormatString(
                     "Accounting.Goal.SavedOf",
-                    Money(progress.SavedMinor), Money(progress.TargetMinor)),
+                    MoneyTrim(progress.SavedMinor), MoneyTrim(progress.TargetMinor)),
                 RemainingText = progress.IsCompleted
                     ? Localizer.GetString("Accounting.Goal.Completed")
                     : Localizer.GetFormatString(
-                        "Accounting.Goal.Remaining", Money(progress.RemainingMinor)),
+                        "Accounting.Goal.Remaining", MoneyTrim(progress.RemainingMinor)),
                 PercentText = HideAmounts
                     ? Localizer.GetString("Accounting.Hidden")
                     : $"{progress.Fraction * 100:0}%",
@@ -149,23 +288,77 @@ public sealed partial class AccountingViewModel
                 IsCompleted = progress.IsCompleted,
                 MonthlyText = goal.Payload.MonthlyAmountMinor > 0
                     ? Localizer.GetFormatString(
-                        "Accounting.Goal.Monthly", Money(goal.Payload.MonthlyAmountMinor))
+                        "Accounting.Goal.Monthly", MoneyTrim(goal.Payload.MonthlyAmountMinor))
                     : string.Empty,
                 EtaText = progress.EtaMonth is { } eta
-                    ? Localizer.GetFormatString("Accounting.Goal.Eta", eta)
+                    ? Localizer.GetFormatString(
+                        "Accounting.Goal.EtaShort", MonthTitleOf(eta))
                     : string.Empty,
                 LinkedAssetText = linked is null
                     ? string.Empty
                     : Localizer.GetFormatString(
                         "Accounting.Goal.LinkedAssetRef", NameOf(linked)),
-            });
+                IconPath = GoalIconFor(goal.Payload.Name),
+                SavedText = MoneyTrim(progress.SavedMinor),
+                TargetText = MoneyTrim(progress.TargetMinor),
+                RemainingAmountText = MoneyTrim(progress.RemainingMinor),
+                MonthlyAmountText = goal.Payload.MonthlyAmountMinor > 0
+                    ? MoneyTrim(goal.Payload.MonthlyAmountMinor)
+                    : "—",
+                EtaDateText = progress.EtaMonth is { } etaMonth
+                    ? MonthTitleOf(etaMonth)
+                    : "—",
+                ColorHex = GoalColorFor(goalIndex++),
+                SavedMinor = progress.SavedMinor,
+                TargetMinor = progress.TargetMinor,
+                MonthlyMinor = goal.Payload.MonthlyAmountMinor,
+                LinkedAssetName = linked is null ? string.Empty : NameOf(linked),
+                IsArchived = goal.Payload.ArchivedAt is not null,
+            };
+            (item.IsArchived ? ArchivedGoals : Goals).Add(item);
         }
 
         PrimaryGoal = Goals.FirstOrDefault(g => !g.IsCompleted) ?? Goals.FirstOrDefault();
+        if (SelectedGoal is not null)
+        {
+            SelectedGoal = Goals.Concat(ArchivedGoals)
+                               .FirstOrDefault(g => g.Id == SelectedGoal.Id)
+                           ?? SelectedGoal;
+            BuildGoalHistory(snapshot, SelectedGoal.Id);
+        }
+        else
+        {
+            GoalHistory.Clear();
+            OnPropertyChanged(nameof(HasGoalHistory));
+        }
+
         OnPropertyChanged(nameof(HasGoals));
+        OnPropertyChanged(nameof(HasArchivedGoals));
+        GoalsCountText = Localizer.GetFormatString(
+            "Accounting.Goal.AllCount", Goals.Count);
 
         var overview = AccountingWealth.Overview(snapshot, today);
-        TotalAssetsText = Money(overview.TotalMinor);
+        _totalAssetsMinor = overview.TotalMinor;
+        TotalAssetsText = MoneyTrim(overview.TotalMinor);
+        AssetMonthChangeShortText = overview.HasMonthBaseline
+            ? Localizer.GetFormatString(
+                "Accounting.Asset.MonthChange",
+                (overview.MonthChangeMinor >= 0 ? "+" : "-")
+                + MoneyTrim(Math.Abs(overview.MonthChangeMinor)))
+            : Localizer.GetString("Accounting.Asset.MonthChangeNone");
+        AssetMonthChangeHasBaseline = overview.HasMonthBaseline;
+        AssetMonthChangeAmountText = overview.HasMonthBaseline
+            ? (overview.MonthChangeMinor >= 0 ? "+" : "-")
+              + MoneyTrim(Math.Abs(overview.MonthChangeMinor))
+            : "—";
+        AssetMonthChangeFullText = overview.HasMonthBaseline
+            ? AssetMonthChangeShortText
+              + (overview.TotalMinor - overview.MonthChangeMinor > 0
+                  ? $"（{(overview.MonthChangeMinor >= 0 ? "+" : "-")}"
+                    + $"{Math.Abs((double)overview.MonthChangeMinor / (overview.TotalMinor - overview.MonthChangeMinor)) * 100:0.0}%）"
+                  : string.Empty)
+            : Localizer.GetString("Accounting.Asset.NoBaseline");
+        AssetMonthChangePositive = overview.MonthChangeMinor >= 0;
         AssetMonthChangeText = overview.HasMonthBaseline
             ? Localizer.GetFormatString(
                 "Accounting.Asset.MonthChange",
@@ -178,14 +371,21 @@ public sealed partial class AccountingViewModel
             : Localizer.GetString("Accounting.Asset.NotUpdated");
 
         AssetItems.Clear();
-        foreach (var line in overview.Lines)
+        for (var assetIndex = 0; assetIndex < overview.Lines.Count; assetIndex++)
         {
+            var line = overview.Lines[assetIndex];
             AssetItems.Add(new AccountingAssetItemViewModel
             {
                 Id = line.Category.Id,
                 Name = NameOf(line.Category),
-                BalanceText = Money(line.BalanceMinor),
+                ColorHex = AssetColorFor(line.Category.Payload.SemanticCode, assetIndex),
+                PhoneColorHex = AssetPhoneColorFor(
+                    line.Category.Payload.SemanticCode, assetIndex),
+                IconPath = AssetIconFor(line.Category.Payload.SemanticCode),
+                BalanceMinor = line.BalanceMinor,
+                BalanceText = MoneyTrim(line.BalanceMinor),
                 ShareText = $"{line.ShareFraction * 100:0}%",
+                ShareTextPhone = $"{line.ShareFraction * 100:0.0}%",
                 SharePercent = line.ShareFraction * 100,
                 UpdatedText = line.UpdatedAt is { } at
                     ? Localizer.GetFormatString(
@@ -201,10 +401,19 @@ public sealed partial class AccountingViewModel
             AssetTrendBars.Add(new AccountingBarViewModel
             {
                 Name = point.Month,
-                AmountText = Money(point.TotalMinor),
+                AmountText = MoneyTrim(point.TotalMinor),
                 Percent = (double)point.TotalMinor / maxTrend * 100,
+                ValueMinor = point.TotalMinor,
+                MonthLabel = MonthLabelOf(point.Month),
             });
         }
+
+        AssetTrendStartText = AssetTrendBars.Count > 0
+            ? $"{AssetTrendBars[0].MonthLabel} {AssetTrendBars[0].AmountText}"
+            : string.Empty;
+        AssetTrendEndText = AssetTrendBars.Count > 0
+            ? $"{AssetTrendBars[^1].MonthLabel} {AssetTrendBars[^1].AmountText}"
+            : string.Empty;
 
         var selectedLinkedId = GoalLinkedAsset?.Id;
         AssetChoices.Clear();
@@ -226,13 +435,116 @@ public sealed partial class AccountingViewModel
                           ?? AssetChoices[0];
     }
 
+    private void BuildGoalHistory(AccountingSnapshot snapshot, Guid goalId)
+    {
+        GoalHistory.Clear();
+        foreach (var entry in snapshot.SavingsGoalEntriesFor(goalId))
+        {
+            var delta = entry.Payload.GoalEntryDeltaMinor;
+            GoalHistory.Add(new AccountingGoalEntryItemViewModel
+            {
+                LabelText = entry.Payload.SemanticCode switch
+                {
+                    "deposit" => Localizer.GetString("Accounting.Goal.Deposit"),
+                    "withdraw" => Localizer.GetString("Accounting.Goal.Withdraw"),
+                    "opening" => Localizer.GetString("Accounting.Goal.HistoryOpening"),
+                    "adjustment" => Localizer.GetString("Accounting.Goal.HistoryAdjustment"),
+                    _ => Localizer.GetString("Accounting.Goal.HistoryReconcile"),
+                },
+                DateText = entry.Payload.OccurredOn,
+                AmountText = HideAmounts
+                    ? Localizer.GetString("Accounting.Hidden")
+                    : (delta > 0 ? "+" : "-") + MoneyTrim(Math.Abs(delta)),
+                BalanceAfterText = Localizer.GetFormatString(
+                    "Accounting.Goal.HistoryBalanceAfter",
+                    MoneyTrim(entry.Payload.GoalBalanceAfterMinor)),
+                IsPositive = delta > 0,
+            });
+        }
+
+        OnPropertyChanged(nameof(HasGoalHistory));
+    }
+
+    /// <summary>Mockup asset colours by seeded semantic code; custom categories cycle.</summary>
+    public static string AssetColorFor(string? semanticCode, int index = 0) => semanticCode switch
+    {
+        "asset_cash" => "#58B08C",
+        "asset_bank" => "#F6A91C",
+        "asset_fund" => "#5B8DEF",
+        "asset_stock" => "#E0655A",
+        "asset_other" => "#9A7BFF",
+        _ => new[] { "#58B08C", "#F6A91C", "#5B8DEF", "#E0655A", "#9A7BFF" }[Math.Abs(index) % 5],
+    };
+
+    /// <summary>Android mockup asset colours (differ from desktop mockup).</summary>
+    public static string AssetPhoneColorFor(string? semanticCode, int index = 0) =>
+        semanticCode switch
+        {
+            "asset_cash" => "#F6A609",
+            "asset_bank" => "#5B8DEF",
+            "asset_fund" => "#3FB8A6",
+            "asset_stock" => "#9A7BFF",
+            "asset_other" => "#8A94A3",
+            _ => new[] { "#F6A609", "#5B8DEF", "#3FB8A6", "#9A7BFF", "#E56B9A" }
+                [Math.Abs(index) % 5],
+        };
+
+    /// <summary>Android mockup asset row icons (linear, category colour).</summary>
+    public static string AssetIconFor(string? semanticCode) => semanticCode switch
+    {
+        "asset_cash" => "M3,7 L21,7 L21,17 L3,17 Z M12,10.2 A1.8,1.8 0 1 0 12,13.8 A1.8,1.8 0 1 0 12,10.2 M6,10 L6.01,10 M18,14 L18.01,14",
+        "asset_bank" => "M3,9.5 L12,4 L21,9.5 M5,9.5 L5,18 M9.5,9.5 L9.5,18 M14.5,9.5 L14.5,18 M19,9.5 L19,18 M3,20.5 L21,20.5",
+        "asset_fund" => "M4,19 L9,12.5 L13,15.5 L20,6.5 M15,6.5 L20,6.5 L20,11.5",
+        "asset_stock" => "M5,20 L5,11 M10,20 L10,5 M15,20 L15,14 M20,20 L20,8",
+        _ => "M4,8 L12,4 L20,8 L20,16 L12,20 L4,16 Z M4,8 L12,12 L20,8 M12,12 L12,20",
+    };
+
+    /// <summary>Android mockup goal colours cycle per goal.</summary>
+    public static string GoalColorFor(int index) =>
+        new[] { "#F6A609", "#3FB8A6", "#45C483", "#5B8DEF", "#9A7BFF", "#E56B9A" }
+            [Math.Abs(index) % 6];
+
+    private string MonthTitleOf(string monthKey) =>
+        monthKey.Length == 7
+        && int.TryParse(monthKey.AsSpan(0, 4), out var y)
+        && int.TryParse(monthKey.AsSpan(5, 2), out var m)
+            ? Localizer.GetFormatString("Accounting.MonthTitle", y, m)
+            : monthKey;
+
+    /// <summary>Mockup goal icons: phone / paper plane / shield-check / target fallback.</summary>
+    public static string GoalIconFor(string name)
+    {
+        if (name.Contains('机') || name.Contains("phone", StringComparison.OrdinalIgnoreCase))
+        {
+            return "M7,3 L17,3 A1,1 0 0 1 18,4 L18,20 A1,1 0 0 1 17,21 L7,21 A1,1 0 0 1 6,20 L6,4 A1,1 0 0 1 7,3 M10.5,18.5 L13.5,18.5";
+        }
+
+        if (name.Contains('旅') || name.Contains('游') || name.Contains('行'))
+        {
+            return "M21,3 L10.5,13.5 M21,3 L14,21 L10.5,13.5 L3,10 Z";
+        }
+
+        if (name.Contains('应') || name.Contains('备') || name.Contains('保'))
+        {
+            return "M12,3 L19,5.5 L19,11 C19,16 16,19.5 12,21 C8,19.5 5,16 5,11 L5,5.5 Z M9,11.5 L11.2,13.7 L15,9.8";
+        }
+
+        return "M12,21 A9,9 0 1 0 12,3 A9,9 0 1 0 12,21 M12,16.5 A4.5,4.5 0 1 0 12,7.5 A4.5,4.5 0 1 0 12,16.5 M12,12 L12.01,12";
+    }
+
     private void ClearWealthForLock()
     {
         Goals.Clear();
+        ArchivedGoals.Clear();
+        GoalHistory.Clear();
         AssetItems.Clear();
         AssetTrendBars.Clear();
         AssetChoices.Clear();
         PrimaryGoal = null;
+        SelectedGoal = null;
+        ShowGoalDetail = false;
+        ShowManage = false;
+        IsGoalMenuOpen = false;
         TotalAssetsText = AssetMonthChangeText = AssetUpdatedText = string.Empty;
         ShowGoals = ShowAssets = false;
         IsMoreOpen = false;
@@ -243,6 +555,8 @@ public sealed partial class AccountingViewModel
         AssetUpdateTitle = AssetBalanceInput = NewAssetCategoryName = string.Empty;
         _goalAdjustId = _goalEditId = _assetUpdateId = null;
         OnPropertyChanged(nameof(HasGoals));
+        OnPropertyChanged(nameof(HasArchivedGoals));
+        OnPropertyChanged(nameof(HasGoalHistory));
         OnPropertyChanged(nameof(ShowHomeList));
     }
 
@@ -252,8 +566,10 @@ public sealed partial class AccountingViewModel
     private void OpenGoals()
     {
         ShowGoals = true;
+        ShowGoalDetail = false;
         ShowAssets = false;
         ShowStats = false;
+        ShowManage = false;
     }
 
     [RelayCommand]
@@ -261,14 +577,40 @@ public sealed partial class AccountingViewModel
     {
         ShowAssets = true;
         ShowGoals = false;
+        ShowGoalDetail = false;
         ShowStats = false;
+        ShowManage = false;
     }
 
     [RelayCommand]
     private void BackToList()
     {
-        ShowGoals = ShowAssets = ShowStats = false;
+        ShowGoals = ShowAssets = ShowStats = ShowGoalDetail = ShowManage = false;
     }
+
+    [RelayCommand]
+    private void OpenManage()
+    {
+        ShowManage = true;
+        ShowGoals = ShowAssets = ShowStats = ShowGoalDetail = false;
+        IsMoreOpen = false;
+    }
+
+    [RelayCommand]
+    private void MenuManage() => OpenManage();
+
+    [RelayCommand]
+    private void MenuHideAmounts()
+    {
+        IsMoreOpen = false;
+        ToggleHideAmounts();
+    }
+
+    [RelayCommand]
+    private void ToggleGoalMenu() => IsGoalMenuOpen = !IsGoalMenuOpen;
+
+    [RelayCommand]
+    private void ToggleAssetMenu() => IsAssetMenuOpen = !IsAssetMenuOpen;
 
     [ObservableProperty]
     private bool _isMoreOpen;
@@ -324,11 +666,13 @@ public sealed partial class AccountingViewModel
         }
 
         _goalAdjustId = goal.Id;
+        _goalAdjustItem = goal;
         _goalAdjustIsDeposit = deposit;
         GoalAdjustTitle = Localizer.GetFormatString(
             deposit ? "Accounting.Goal.DepositTitle" : "Accounting.Goal.WithdrawTitle",
             goal.Name);
         GoalAdjustAmount = string.Empty;
+        UpdateGoalAdjustPreview();
         IsGoalAdjustOpen = true;
     }
 
@@ -339,6 +683,28 @@ public sealed partial class AccountingViewModel
         {
             GoalAdjustAmount = yuan;
         }
+    }
+
+    partial void OnGoalAdjustAmountChanged(string value) => UpdateGoalAdjustPreview();
+
+    private void UpdateGoalAdjustPreview()
+    {
+        if (_goalAdjustItem is not { } goal)
+        {
+            GoalAdjustPreviewText = string.Empty;
+            return;
+        }
+
+        var minor = AccountingAmount.EvaluateExpression(GoalAdjustAmount) ?? 0;
+        var saved = Math.Max(0,
+            goal.SavedMinor + (_goalAdjustIsDeposit ? minor : -minor));
+        var percent = goal.TargetMinor > 0
+            ? Math.Min(100, (double)saved / goal.TargetMinor * 100)
+            : 0;
+        var remaining = Math.Max(0, goal.TargetMinor - saved);
+        GoalAdjustPreviewText = Localizer.GetFormatString(
+            "Accounting.Goal.AdjustPreview",
+            MoneyTrim(saved), $"{percent:0}%", MoneyTrim(remaining));
     }
 
     [RelayCommand]
@@ -381,6 +747,7 @@ public sealed partial class AccountingViewModel
     [RelayCommand]
     private void OpenGoalEdit(AccountingGoalItemViewModel? goal)
     {
+        IsGoalMenuOpen = false;
         var record = goal is null
             ? null
             : _snapshot?.SavingsGoals.FirstOrDefault(g => g.Id == goal.Id);
@@ -441,12 +808,46 @@ public sealed partial class AccountingViewModel
     [RelayCommand]
     private async Task DeleteGoalAsync(AccountingGoalItemViewModel? goal)
     {
+        IsGoalMenuOpen = false;
         if (goal is null)
         {
             return;
         }
 
-        await _service.DeleteAsync(goal.Id);
+        await _service.DeleteSavingsGoalAsync(goal.Id);
+        if (SelectedGoal?.Id == goal.Id)
+        {
+            SelectedGoal = null;
+            ShowGoalDetail = false;
+            ShowGoals = true;
+        }
+
+        await ReloadAsync();
+    }
+
+    [RelayCommand]
+    private async Task ArchiveGoalAsync(AccountingGoalItemViewModel? goal)
+    {
+        IsGoalMenuOpen = false;
+        if (goal is null)
+        {
+            return;
+        }
+
+        await _service.SetSavingsGoalArchivedAsync(goal.Id, archived: true);
+        await ReloadAsync();
+    }
+
+    [RelayCommand]
+    private async Task RestoreGoalAsync(AccountingGoalItemViewModel? goal)
+    {
+        IsGoalMenuOpen = false;
+        if (goal is null)
+        {
+            return;
+        }
+
+        await _service.SetSavingsGoalArchivedAsync(goal.Id, archived: false);
         await ReloadAsync();
     }
 
@@ -464,10 +865,29 @@ public sealed partial class AccountingViewModel
         }
 
         _assetUpdateId = record.Id;
+        _assetUpdateItem = item;
         AssetUpdateTitle = Localizer.GetFormatString(
             "Accounting.Asset.UpdateTitle", NameOf(record));
         AssetBalanceInput = AccountingAmount.FormatPlain(record.Payload.BalanceMinor);
+        UpdateAssetUpdatePreview();
         IsAssetUpdateOpen = true;
+    }
+
+    partial void OnAssetBalanceInputChanged(string value) =>
+        UpdateAssetUpdatePreview();
+
+    private void UpdateAssetUpdatePreview()
+    {
+        if (_assetUpdateItem is not { } item
+            || AccountingAmount.EvaluateExpression(AssetBalanceInput) is not { } minor)
+        {
+            AssetUpdatePreviewText = string.Empty;
+            return;
+        }
+
+        AssetUpdatePreviewText = Localizer.GetFormatString(
+            "Accounting.Asset.UpdatePreview",
+            MoneyTrim(_totalAssetsMinor - item.BalanceMinor + Math.Max(0, minor)));
     }
 
     [RelayCommand]
@@ -499,6 +919,20 @@ public sealed partial class AccountingViewModel
 
         await _service.AddAssetCategoryAsync(NewAssetCategoryName);
         NewAssetCategoryName = string.Empty;
+        await ReloadAsync();
+    }
+
+    [RelayCommand]
+    private async Task DeleteAssetCategoryFromSheetAsync()
+    {
+        if (_assetUpdateId is not { } id)
+        {
+            return;
+        }
+
+        IsAssetUpdateOpen = false;
+        _assetUpdateId = null;
+        await _service.DeleteAsync(id);
         await ReloadAsync();
     }
 

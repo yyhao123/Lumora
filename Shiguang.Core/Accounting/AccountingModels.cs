@@ -42,6 +42,16 @@ public enum AccountingRecordKind
     /// id per bucket+day so same-day updates converge across devices.
     /// </summary>
     AssetBalance = 8,
+
+    /// <summary>
+    /// One savings-goal deposit/withdraw/adjustment entry
+    /// (存取记录, 2026-12-24). Payload carries GoalId, signed actual
+    /// delta and OccurredOn; SemanticCode is deposit / withdraw /
+    /// opening / adjustment / reconcile. Separate records merge
+    /// per-entry on sync; an old client preserves the unknown
+    /// numeric kind + cipher untouched.
+    /// </summary>
+    SavingsGoalEntry = 9,
 }
 
 public enum AccountingTxType
@@ -133,6 +143,19 @@ public sealed class AccountingPayloadDto
     /// <summary>Optional reference link to an asset bucket; display only, never double-counted.</summary>
     public Guid? LinkedAssetCategoryId { get; set; }
 
+    /// <summary>Archive stamp: archived goals leave the active list/home card; restore clears it.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+
+    // Savings-goal entry (存取记录; AmountMinor is NOT reused so a
+    // goal entry can never be mistaken for a transaction amount)
+    public Guid GoalId { get; set; }
+
+    /// <summary>Signed actual change applied to the jar (withdrawals clamp at zero first).</summary>
+    public long GoalEntryDeltaMinor { get; set; }
+
+    /// <summary>Jar saved total right after this entry, as recorded on the writing device.</summary>
+    public long GoalBalanceAfterMinor { get; set; }
+
     // Asset bucket + balance history
     public long BalanceMinor { get; set; }
     public DateTimeOffset? BalanceUpdatedAt { get; set; }
@@ -172,6 +195,10 @@ public sealed class AccountingPayloadDto
         SavedAmountMinor = SavedAmountMinor,
         MonthlyAmountMinor = MonthlyAmountMinor,
         LinkedAssetCategoryId = LinkedAssetCategoryId,
+        ArchivedAt = ArchivedAt,
+        GoalId = GoalId,
+        GoalEntryDeltaMinor = GoalEntryDeltaMinor,
+        GoalBalanceAfterMinor = GoalBalanceAfterMinor,
         BalanceMinor = BalanceMinor,
         BalanceUpdatedAt = BalanceUpdatedAt,
         AssetCategoryId = AssetCategoryId,
@@ -280,6 +307,16 @@ public sealed class AccountingSnapshot
             .OrderBy(g => g.Payload.SortOrder)
             .ThenBy(g => g.Envelope.LogicalClock)
             .ToList();
+
+    /// <summary>Goal deposit/withdraw history, newest first (date, then logical clock).</summary>
+    public IReadOnlyList<AccountingRecord> SavingsGoalEntries =>
+        Live(AccountingRecordKind.SavingsGoalEntry)
+            .OrderByDescending(e => e.Payload.OccurredOn, StringComparer.Ordinal)
+            .ThenByDescending(e => e.Envelope.LogicalClock)
+            .ToList();
+
+    public IReadOnlyList<AccountingRecord> SavingsGoalEntriesFor(Guid goalId) =>
+        SavingsGoalEntries.Where(e => e.Payload.GoalId == goalId).ToList();
 
     public IReadOnlyList<AccountingRecord> AssetCategories =>
         Live(AccountingRecordKind.AssetCategory)
