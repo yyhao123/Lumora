@@ -52,6 +52,9 @@ public sealed class AccountingSyncCoordinator
         await _service.Store.GetKvAsync(AccountingKvKeys.DeviceId, cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>Accounting is keyed by the diary key: locked diary = locked accounting.</summary>
+    public bool IsUnlocked => _service.IsUnlocked;
+
     public async Task<bool> IsConfiguredAsync(CancellationToken cancellationToken = default)
     {
         var retrieved = await _custody.TryRetrieveAsync(cancellationToken).ConfigureAwait(false);

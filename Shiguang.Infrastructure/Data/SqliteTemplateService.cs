@@ -246,6 +246,21 @@ public sealed class SqliteTemplateService : ITemplateService
 
     private static async Task SeedBuiltInsAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
+        // Read-first: seeding used to INSERT OR IGNORE on every
+        // list, turning the 写日记 tap into a write transaction
+        // that waits out the SQLite busy timeout behind any sync
+        // write lock. Built-ins already present = pure read path.
+        await using (var count = connection.CreateCommand())
+        {
+            count.CommandText = "SELECT COUNT(*) FROM DiaryTemplates WHERE IsBuiltIn = 1;";
+            var existing = Convert.ToInt32(
+                await count.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false));
+            if (existing >= BuiltInTemplates.All.Count)
+            {
+                return;
+            }
+        }
+
         foreach (var template in BuiltInTemplates.All)
         {
             await using var command = connection.CreateCommand();

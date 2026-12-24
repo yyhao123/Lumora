@@ -68,11 +68,26 @@ public partial class App : Application
     private FileStream? _installationLock;
     private bool _packageBusy;
     private DispatcherTimer? _preparingTimer;
+    private DispatcherTimer? _preparingDelayTimer;
+    private bool _preparingShown;
+    private bool _shellActivated;
 
     private static ContentControl CreatePackageHost(Control? content = null) => new()
     {
         Background = StartupBackground,
         Content = content,
+    };
+
+    /// <summary>
+    /// Static first frame: app background only — no wordmark,
+    /// no progress bar on a normal launch (2026-12-23 black-
+    /// screen emergency fix). The shell replaces it as soon as
+    /// it is ready; the preparing surface appears only past
+    /// the 700 ms slow-start grace period.
+    /// </summary>
+    private static Control CreateStartupFrame() => new Border
+    {
+        Background = StartupBackground,
     };
 
     /// <summary>Localized startup text that can never throw or blank.</summary>
@@ -97,10 +112,30 @@ public partial class App : Application
         string? requestedPackage = null;
         try
         {
-            // Visible preparing surface first, before any lifetime
-            // wiring that could fail: whatever happens next, the
-            // first frame is never an empty black host.
-            ShowPreparing();
+            // No preparing surface on the normal path
+            // (2026-12-23): the host already carries the app
+            // background, and a fast relaunch goes splash →
+            // main UI like before the single-package refactor.
+            // The preparing progress surface appears only if
+            // startup is still running after a grace period
+            // (first migration, recovery) — never as a ritual
+            // on every open.
+            SchedulePreparingSurface();
+            // First frame is the app background, never pure
+            // black and never a wordmark/progress waiting page
+            // on a normal launch: preparation and shell
+            // construction run in the background (the verified
+            // 1.0.0.14 asynchronous path), the UI thread only
+            // mounts the finished view, and the preparing
+            // surface appears only if startup is genuinely
+            // slow (>700 ms). The 1.0.0.17 synchronous direct
+            // startup was removed after a device black-screen
+            // hang: it ran package probes (incl. sync-over-async
+            // migration), provider/VM construction and the
+            // ~4259-line MobileMainView inflation on the UI
+            // thread before the first frame, so any lock wait
+            // or slow construction froze the splash/black.
+            _packageHost.Content = CreateStartupFrame();
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 requestedPackage = desktop.Args?.FirstOrDefault(arg => new StorageOptions(arg).IsPackage);
@@ -168,7 +203,13 @@ public partial class App : Application
             _packageHost.Content = null;
             _packageHost = CreatePackageHost(previous);
             _packageHost.IsEnabled = !_packageBusy;
-            if (_mobileViewModel is { } model)
+            if (_mobileMainView is not null)
+            {
+                // Reuse the already-built shell view: recreating
+                // MobileMainView re-inflates its ~4259-line XAML.
+                _packageHost.Content = _mobileMainView;
+            }
+            else if (_mobileViewModel is { } model)
             {
                 _mobileMainView = new MobileMainView { DataContext = model };
                 _packageHost.Content = _mobileMainView;
@@ -189,8 +230,40 @@ public partial class App : Application
     /// so a slow first migration/validation is visibly alive rather
     /// than indistinguishable from a dead black screen.
     /// </summary>
+    /// <summary>
+    /// Shows the preparing surface only when startup is
+    /// genuinely slow (first migration / recovery). A normal
+    /// relaunch of an already-migrated package activates the
+    /// shell well inside the grace period and never sees a
+    /// progress bar.
+    /// </summary>
+    private void SchedulePreparingSurface()
+    {
+        if (_preparingShown || _shellActivated)
+        {
+            return;
+        }
+
+        _preparingDelayTimer?.Stop();
+        _preparingDelayTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(700),
+        };
+        _preparingDelayTimer.Tick += (_, _) =>
+        {
+            _preparingDelayTimer?.Stop();
+            if (!_shellActivated && !_preparingShown)
+            {
+                CrashLog.Step("data-package: startup slow, showing preparing surface");
+                ShowPreparing();
+            }
+        };
+        _preparingDelayTimer.Start();
+    }
+
     private void ShowPreparing()
     {
+        _preparingShown = true;
         var elapsed = new TextBlock
         {
             Foreground = StartupMuted,
@@ -252,6 +325,9 @@ public partial class App : Application
     {
         _preparingTimer?.Stop();
         _preparingTimer = null;
+        _preparingDelayTimer?.Stop();
+        _preparingDelayTimer = null;
+        _preparingShown = false;
     }
 
     /// <summary>Last-resort visible surface; itself guarded.</summary>
@@ -313,35 +389,70 @@ public partial class App : Application
         _packageBusy = true;
         try
         {
-            // Preparing surface INSIDE the guard (it was outside
-            // before: a throw there faulted this fire-and-forget
-            // task and left the empty host black forever).
-            ShowPreparing();
+            // Preparing surface only if startup outlasts the
+            // grace period (see SchedulePreparingSurface).
+            SchedulePreparingSurface();
             CrashLog.Step("data-package: startup prepare begin");
+            var startupWatch = System.Diagnostics.Stopwatch.StartNew();
             // Lock acquisition (with brief conflict retry), pending
             // factory-reset wipe and package preparation all run off
             // the UI thread: none of them may freeze the first frame.
-            var storage = await Task.Run(async () =>
+            // The service provider (registrations + light wiring,
+            // no database opens) builds IN PARALLEL with package
+            // preparation instead of after it — sequentially they
+            // stacked into the ~1 s black gap after the splash
+            // (2026-12-23 video). Only view-model resolution waits
+            // for preparation, so a migration/password failure
+            // still surfaces before any shell touches the package;
+            // the unused provider is then disposed.
+            var storage = StorageOptions.CreateDefault();
+            var providerTask = Task.Run(
+                () => AppBootstrapper.BuildServiceProvider(storage));
+            StorageOptions prepared;
+            try
             {
-                var options = StorageOptions.CreateDefault();
-                _installationLock ??= DataPackageService.LockInstallationWithRetry(options.DataDirectory);
-                FactoryResetService.WipePendingIfAny(options.DataDirectory);
-                options = StorageOptions.CreateDefault();
-                await new DataPackageService(options).PrepareStartupAsync(password)
-                    .ConfigureAwait(false);
-                return options;
-            });
-            CrashLog.Step("data-package: startup prepare done; building shell");
+                prepared = await Task.Run(async () =>
+                {
+                    var options = StorageOptions.CreateDefault();
+                    _installationLock ??= DataPackageService.LockInstallationWithRetry(options.DataDirectory);
+                    FactoryResetService.WipePendingIfAny(options.DataDirectory);
+                    options = StorageOptions.CreateDefault();
+                    await new DataPackageService(options).PrepareStartupAsync(password)
+                        .ConfigureAwait(false);
+                    return options;
+                });
+            }
+            catch
+            {
+                try
+                {
+                    (await providerTask.ConfigureAwait(false)).Dispose();
+                }
+                catch
+                {
+                    // Preparation failure is the one to surface.
+                }
+
+                throw;
+            }
+
+            storage = prepared;
+            CrashLog.Step(
+                $"data-package: startup prepare done in {startupWatch.ElapsedMilliseconds}ms; building shell");
             // Let the preparing surface actually present a frame
             // before the (UI-thread) shell construction: building
             // immediately could seize the UI thread before the
             // first Avalonia frame, so the splash fell through to
             // pure black with no preparing text (2026-12-23 video).
-            await Dispatcher.UIThread.InvokeAsync(
-                () => { }, DispatcherPriority.Background);
-            await Task.Delay(50);
-            ActivatePackage(BuildPackage(storage));
-            CrashLog.Step("data-package: shell activated");
+            if (_preparingShown)
+            {
+                await Dispatcher.UIThread.InvokeAsync(
+                    () => { }, DispatcherPriority.Background);
+                await Task.Delay(50);
+            }
+            ActivatePackage(await BuildPackageAsync(storage, providerTask));
+            CrashLog.Step(
+                $"data-package: shell activated in {startupWatch.ElapsedMilliseconds}ms total");
         }
         catch (Exception ex)
         {
@@ -500,7 +611,7 @@ public partial class App : Application
             }
 
             await Task.Run(() => new DataPackageService(newStorage).PrepareStartupAsync());
-            var shell = BuildPackage(newStorage);
+            var shell = await BuildPackageAsync(newStorage);
             next = shell.Provider;
             current?.GetService<IDiaryEncryptionSession>()?.Lock();
             current?.GetService<IVaultSession>()?.Lock();
@@ -552,17 +663,25 @@ public partial class App : Application
         }
     }
 
-    private (ServiceProvider Provider, Control View, Func<bool> IsReady) BuildPackage(StorageOptions storage)
+    // Shell construction split (2026-12-23 ANR round 3): the
+    // preparing surface rendered but its elapsed-seconds timer
+    // froze at 0 and Android reported "not responding" — the UI
+    // thread was seized AFTER the first frame by synchronous
+    // shell construction (service graph + ~40 view-models whose
+    // constructors kick off database-backed initialization whose
+    // SQLite awaits complete synchronously, plus lock busy-waits
+    // in single-file journal mode). Provider and view-model are
+    // therefore built on a background thread; the UI thread only
+    // creates the view and activates it, so the preparing timer
+    // keeps ticking however slow construction is. Each phase is
+    // timed into startup.log so a future hang names its phase.
+    private async Task<(ServiceProvider Provider, Control View, Func<bool> IsReady)>
+        BuildPackageAsync(StorageOptions storage, Task<ServiceProvider>? providerTask = null)
     {
-        // Watchdog (2026-12-23 black screen): if shell construction
-        // hangs on the UI thread, a background timer still records
-        // where startup stopped into startup.log (mirrored to
-        // Downloads/ShiguangLogs on next launch), so the next report
-        // is diagnosable instead of another guess.
         var built = 0;
         _ = Task.Run(async () =>
         {
-            for (var i = 0; i < 6 && Volatile.Read(ref built) == 0; i++)
+            for (var i = 0; i < 12 && Volatile.Read(ref built) == 0; i++)
             {
                 await Task.Delay(TimeSpan.FromSeconds(5));
                 if (Volatile.Read(ref built) == 0)
@@ -574,7 +693,53 @@ public partial class App : Application
         });
         try
         {
-            return BuildPackageCore(storage);
+            var desktop = _desktopMainWindow is not null;
+            var (provider, model) = await Task.Run(async () =>
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                CrashLog.Step("data-package: building service provider (background)");
+                var provider = providerTask is not null
+                    ? await providerTask.ConfigureAwait(false)
+                    : AppBootstrapper.BuildServiceProvider(storage);
+                CrashLog.Step(
+                    $"data-package: provider built in {watch.ElapsedMilliseconds}ms; resolving shell view model (background)");
+                try
+                {
+                    object model = desktop
+                        ? provider.GetRequiredService<MainViewModel>()
+                        : provider.GetRequiredService<MobileMainViewModel>();
+                    CrashLog.Step(
+                        $"data-package: shell view model resolved in {watch.ElapsedMilliseconds}ms total");
+                    return (provider, model);
+                }
+                catch
+                {
+                    provider.Dispose();
+                    throw;
+                }
+            }).ConfigureAwait(true);
+
+            // View creation is the only UI-thread construction left.
+            var viewWatch = System.Diagnostics.Stopwatch.StartNew();
+            Control view;
+            Func<bool> isReady;
+            if (model is MainViewModel main)
+            {
+                view = new MainView { DataContext = main };
+                isReady = () => main.BookGateState is BookGateState.NoEncryption or BookGateState.Unlocked
+                        or BookGateState.Deferred or BookGateState.Locking
+                    && provider.GetService<SyncCoordinator>() is not { IsEditingSession: true };
+            }
+            else
+            {
+                var mobile = (MobileMainViewModel)model;
+                view = new MobileMainView { DataContext = mobile };
+                isReady = () => IsMobileMainUiReady(mobile);
+            }
+
+            CrashLog.Step(
+                $"data-package: shell view created on UI thread in {viewWatch.ElapsedMilliseconds}ms");
+            return (provider, view, isReady);
         }
         finally
         {
@@ -582,37 +747,9 @@ public partial class App : Application
         }
     }
 
-    private (ServiceProvider Provider, Control View, Func<bool> IsReady) BuildPackageCore(StorageOptions storage)
-    {
-        CrashLog.Step("data-package: building service provider");
-        var provider = AppBootstrapper.BuildServiceProvider(storage);
-        CrashLog.Step("data-package: service provider built; resolving shell view model");
-        try
-        {
-            if (_desktopMainWindow is not null)
-            {
-                var model = provider.GetRequiredService<MainViewModel>();
-                return (provider, new MainView { DataContext = model },
-                    () => model.BookGateState is BookGateState.NoEncryption or BookGateState.Unlocked
-                        or BookGateState.Deferred or BookGateState.Locking
-                        && provider.GetService<SyncCoordinator>() is not { IsEditingSession: true });
-            }
-
-            var mobile = provider.GetRequiredService<MobileMainViewModel>();
-            CrashLog.Step("data-package: MobileMainViewModel resolved; creating MobileMainView");
-            var view = new MobileMainView { DataContext = mobile };
-            CrashLog.Step("data-package: MobileMainView created");
-            return (provider, view, () => IsMobileMainUiReady(mobile));
-        }
-        catch
-        {
-            provider.Dispose();
-            throw;
-        }
-    }
-
     private void ActivatePackage((ServiceProvider Provider, Control View, Func<bool> IsReady) shell)
     {
+        _shellActivated = true;
         StopPreparingTimer();
         _serviceProvider = shell.Provider;
         _mobileViewModel = shell.View.DataContext as MobileMainViewModel;

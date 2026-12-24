@@ -405,10 +405,32 @@ public sealed class JoinVaultSyncTests(Xunit.Abstractions.ITestOutputHelper outp
             : Task.CompletedTask;
         await phone.Unified.SyncAllAsync();
         Assert.True(phone.Unified.LastRoundIncomplete);
+        Assert.Contains(UnifiedSyncIssue.AccountingFailed,
+            phone.Unified.LastRoundIssues);
+        Assert.Contains("记账", phone.ViewModel.PartialHeadlineText);
         Assert.Equal(0, meter.Active);
         meter.Before = null;
         await phone.Unified.SyncAllAsync();
         Assert.False(phone.Unified.LastRoundIncomplete);
+    }
+
+    [Fact]
+    public async Task VaultLocked_IsExpectedDeferral_NotPartialSync()
+    {
+        // Regression (2026-12-23 device screenshot): diary+accounting
+        // synced, pending 0, yet the status page said 部分同步尚未完成
+        // forever — the vault is never remembered, so it is locked
+        // during almost every round and its Locked exception was
+        // aggregated as a failure.
+        var server = new FakeWebDavServer();
+        using var phone = await CreatePhoneWithVaultAsync(server);
+        phone.VaultSession.Lock();
+        await phone.Unified.SyncAllAsync();
+        Assert.False(phone.Unified.LastRoundIncomplete);
+        Assert.Contains(UnifiedSyncIssue.VaultLocked,
+            phone.Unified.LastRoundIssues);
+        Assert.True(phone.ViewModel.VaultDeferredLocked);
+        Assert.DoesNotContain("部分", phone.ViewModel.HeadlineText);
     }
 
     [Fact]

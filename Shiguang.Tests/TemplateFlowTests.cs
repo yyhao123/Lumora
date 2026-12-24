@@ -70,6 +70,52 @@ public sealed class TemplateFlowTests
         Assert.Equal(string.Empty, repository.Entries.Single().Content);
     }
 
+    // 2026-12-24 device: tapping 写日记 did nothing at all. The
+    // sheet only opened after the template SQLite load finished;
+    // a locked/throwing store meant no visible reaction and the
+    // async command swallowed the failure. The sheet must open
+    // first, stay usable (blank row), and report the failure.
+    [Fact]
+    public async Task MobileSession_TemplateLoadThrows_SheetStillOpensAndBlankWorks()
+    {
+        var repository = new FakeDiaryRepository();
+        var templateService = new FakeTemplateService
+        {
+            ListFailure = new InvalidOperationException("database is locked"),
+        };
+        var session = CreateSession(repository, templateService);
+        string? status = null;
+        session.StatusMessageRequested += message => status = message;
+
+        await session.NewEntryCommand.ExecuteAsync(null);
+
+        Assert.True(session.IsTemplateSheetOpen);
+        Assert.False(session.NewEntryCommand.IsRunning);
+        Assert.NotNull(status);
+
+        await session.PickBlankTemplateCommand.ExecuteAsync(null);
+        Assert.True(session.IsEditorOpen);
+        Assert.Single(repository.Entries);
+    }
+
+    [Fact]
+    public async Task MobileSession_TemplateLoadHangs_SheetOpensBeforeLoadFinishes()
+    {
+        var repository = new FakeDiaryRepository();
+        var gate = new TaskCompletionSource();
+        var templateService = new FakeTemplateService { ListGate = gate };
+        var session = CreateSession(repository, templateService);
+
+        var tap = session.NewEntryCommand.ExecuteAsync(null);
+        // Sheet is up while the load is still parked on the gate.
+        Assert.True(session.IsTemplateSheetOpen);
+
+        gate.SetResult();
+        await tap;
+        Assert.True(session.IsTemplateSheetOpen);
+        Assert.False(session.NewEntryCommand.IsRunning);
+    }
+
     private static MobileEditorSessionViewModel CreateSession(
         FakeDiaryRepository repository, FakeTemplateService templateService)
     {

@@ -131,7 +131,7 @@ public sealed partial class SyncButtonViewModel : ObservableObject
                 if (_unified.LastRoundIncomplete
                     && _coordinator?.LastResult?.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
                 {
-                    _reportMessage(_localizer.GetString("Sync.Unified.Partial"));
+                    _reportMessage(UnifiedSyncIssueText.Detail(_localizer, _unified));
                     return;
                 }
             }

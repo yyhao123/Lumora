@@ -83,12 +83,12 @@ public sealed partial class TemplateLibraryViewModel : LocalizedViewModelBase
     /// <summary>True when the user explicitly picked "blank" over any template.</summary>
     public bool BlankChosen { get; private set; }
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         // A fresh surface must not inherit a previous dialog's pick.
         ChosenTemplate = null;
         BlankChosen = false;
-        var templates = await _templateService.ListAsync();
+        var templates = await _templateService.ListAsync(cancellationToken);
         Templates.Clear();
         foreach (var template in templates)
         {

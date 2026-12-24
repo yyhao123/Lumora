@@ -477,8 +477,26 @@ internal sealed class FakeTemplateService : ITemplateService
 {
     public List<DiaryTemplate> Templates { get; } = [];
 
-    public Task<IReadOnlyList<DiaryTemplate>> ListAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult<IReadOnlyList<DiaryTemplate>>(Templates.ToList());
+    /// <summary>When set, ListAsync throws it (locked/corrupt template store).</summary>
+    public Exception? ListFailure { get; set; }
+
+    /// <summary>When set, ListAsync waits on it (write-lock wait) honoring cancellation.</summary>
+    public TaskCompletionSource? ListGate { get; set; }
+
+    public async Task<IReadOnlyList<DiaryTemplate>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        if (ListFailure is not null)
+        {
+            throw ListFailure;
+        }
+
+        if (ListGate is not null)
+        {
+            await ListGate.Task.WaitAsync(cancellationToken);
+        }
+
+        return Templates.ToList();
+    }
 
     public Task<DiaryTemplate?> GetAsync(Guid id, CancellationToken cancellationToken = default)
         => Task.FromResult(Templates.FirstOrDefault(template => template.Id == id));

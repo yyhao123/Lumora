@@ -284,12 +284,32 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         }
 
         _templateTargetDate = date;
-        if (_templateLibrary is not null)
+
+        // Show the sheet FIRST (2026-12-24 device: tapping
+        // 写日记 did nothing). The template load touches SQLite
+        // (migration gate + seed writes) and can wait on a write
+        // lock held by sync, or throw; awaiting it before opening
+        // meant the tap produced no visible reaction at all and
+        // AsyncRelayCommand silently swallowed the failure. The
+        // blank row needs no templates, so the sheet is usable
+        // immediately and the list fills in when the load lands.
+        IsTemplateSheetOpen = true;
+        if (_templateLibrary is null)
         {
-            await _templateLibrary.LoadAsync();
+            return;
         }
 
-        IsTemplateSheetOpen = true;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _templateLibrary.LoadAsync(timeout.Token);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileEditorSessionViewModel.OpenTemplateSheetAsync", ex);
+            StatusMessageRequested?.Invoke(
+                Localizer.GetFormatString("Mobile.Editor.CreateFailed", ex.Message));
+        }
     }
 
     [RelayCommand]

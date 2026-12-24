@@ -3436,6 +3436,42 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Unified.Partial" xml:space="preserve">
     <value>部分同步尚未完成</value>
   </data>
+  <data name="Sync.Unified.IssueSeparator" xml:space="preserve">
+    <value>；</value>
+  </data>
+  <data name="Sync.Unified.VaultLockedNote" xml:space="preserve">
+    <value>日记和记账已同步；保险库未解锁，解锁后自动同步。</value>
+  </data>
+  <data name="Sync.Unified.Issue.DiaryFailed.Headline" xml:space="preserve">
+    <value>日记未同步完成</value>
+  </data>
+  <data name="Sync.Unified.Issue.DiaryFailed.Detail" xml:space="preserve">
+    <value>日记同步失败，下次同步会重试。</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingFailed.Headline" xml:space="preserve">
+    <value>记账未同步完成</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingFailed.Detail" xml:space="preserve">
+    <value>记账同步失败，下次同步会重试。</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingSkipped.Headline" xml:space="preserve">
+    <value>记账有记录待重试</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingSkipped.Detail" xml:space="preserve">
+    <value>记账有 {0} 条远端记录暂时读不了，会自动重试。</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultFailed.Headline" xml:space="preserve">
+    <value>保险库未同步完成</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultFailed.Detail" xml:space="preserve">
+    <value>保险库同步失败，下次解锁保险库后会重试。</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultJoinPending.Headline" xml:space="preserve">
+    <value>保险库还没加入同步</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultJoinPending.Detail" xml:space="preserve">
+    <value>保险库还没加入：输入主密码验证后才能同步。</value>
+  </data>
   <data name="Sync.Outcome.Failed" xml:space="preserve">
     <value>同步失败：{0}</value>
   </data>

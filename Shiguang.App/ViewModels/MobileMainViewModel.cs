@@ -1503,6 +1503,16 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsTemplateSheetOpen)
+            && Editor.IsTemplateSheetOpen)
+        {
+            // The sheet is the reaction to the FAB tap; the
+            // expanded 写日记/记一笔 buttons must not stay up
+            // behind it (they also read as "tap did nothing"
+            // when the sheet was slow to appear).
+            IsFabExpanded = false;
+        }
+
         if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsEditorOpen))
         {
             OnPropertyChanged(nameof(ShowFab));
@@ -1990,6 +2000,26 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
     }
 
+    private async Task LoadSecondarySurfacesDeferredAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(1000));
+            await Task.WhenAll(
+                RefreshFavoritesSurfaceAsync(),
+                Diary.IsReviewSegment
+                    ? LoadReviewSurfaceAsync() : Task.CompletedTask,
+                LoadStatisticsSurfaceAsync(),
+                Categories.LoadAsync(),
+                Profile.RefreshAsync(),
+                Reminders.LoadAsync());
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileMainViewModel.LoadSecondarySurfacesDeferredAsync", ex);
+        }
+    }
+
     private async Task InitializeAsync()
     {
         // Same contract as the desktop shell: startup data-load failures are
@@ -2025,9 +2055,9 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             if (AppLock.IsLocked && _bookGate.IsColdRememberedAttemptPending)
             {
                 _coldAttemptDeferredForPin = true;
-                await Categories.LoadAsync();
-                await Profile.RefreshAsync();
-                await Reminders.LoadAsync();
+                await Task.WhenAll(
+                    Categories.LoadAsync(), Profile.RefreshAsync(),
+                    Reminders.LoadAsync());
             }
             else if (await RunColdAttemptThenCheckLockedAsync())
             {
@@ -2041,22 +2071,22 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                         TargetTab: SelectedTab));
                 }
 
-                await Categories.LoadAsync();
-                await Profile.RefreshAsync();
-                await Reminders.LoadAsync();
+                await Task.WhenAll(
+                    Categories.LoadAsync(), Profile.RefreshAsync(),
+                    Reminders.LoadAsync());
             }
             else
             {
+                // Diary surface first (what the user sees). The
+                // secondary surfaces (favorites/statistics/
+                // categories/profile/reminders) are not on the
+                // first screen, so they load after a short idle
+                // delay instead of competing with the diary list
+                // for database and CPU during the first second
+                // (2026-12-23 startup regression: restore the
+                // pre-refactor direct-open feel).
                 await RefreshDiarySurfaceAsync();
-                await RefreshFavoritesSurfaceAsync();
-                if (Diary.IsReviewSegment)
-                {
-                    await LoadReviewSurfaceAsync();
-                }
-                await LoadStatisticsSurfaceAsync();
-                await Categories.LoadAsync();
-                await Profile.RefreshAsync();
-                await Reminders.LoadAsync();
+                _ = LoadSecondarySurfacesDeferredAsync();
             }
 
             if (!_coldAttemptDeferredForPin)

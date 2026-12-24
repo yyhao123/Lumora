@@ -1,3 +1,4 @@
+using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.Core;
 using Shiguang.Core.Sync;
@@ -33,6 +34,67 @@ namespace Shiguang.App.Services;
 ///   vault line needs master-password verification again because
 ///   disabling clears its joined flag.
 /// </summary>
+/// <summary>Why one line did not finish the last unified round.</summary>
+public enum UnifiedSyncIssue
+{
+    DiaryFailed,
+    AccountingFailed,
+    AccountingSkipped,
+    VaultFailed,
+    VaultJoinPending,
+    /// <summary>Expected deferral, not a failure: the vault only
+    /// syncs while unlocked and is never remembered, so a locked
+    /// vault must not turn every round into "partially synced".</summary>
+    VaultLocked,
+    /// <summary>Diary locked, so accounting (keyed by the diary
+    /// key) waits too; the locked diary status already says so.</summary>
+    AccountingLocked,
+}
+
+/// <summary>Localized per-line partial-sync copy shared by the sync
+/// center headline/detail and the sync button toast.</summary>
+public static class UnifiedSyncIssueText
+{
+    public static IReadOnlyList<UnifiedSyncIssue> RealIssues(
+        UnifiedSyncCoordinator? unified)
+    {
+        var issues = (unified?.LastRoundIssues ?? [])
+            .Where(issue => issue is not (UnifiedSyncIssue.VaultLocked
+                or UnifiedSyncIssue.AccountingLocked))
+            .ToList();
+        if (unified?.VaultJoinPending == true
+            && !issues.Contains(UnifiedSyncIssue.VaultJoinPending))
+        {
+            issues.Add(UnifiedSyncIssue.VaultJoinPending);
+        }
+
+        return issues;
+    }
+
+    public static string Headline(IFuXLocalizer localizer, UnifiedSyncCoordinator? unified)
+    {
+        var issues = RealIssues(unified);
+        return issues.Count == 0
+            ? localizer.GetString("Sync.Unified.Partial")
+            : string.Join(localizer.GetString("Sync.Unified.IssueSeparator"),
+                issues.Select(issue => localizer.GetString(
+                    $"Sync.Unified.Issue.{issue}.Headline")));
+    }
+
+    public static string Detail(IFuXLocalizer localizer, UnifiedSyncCoordinator? unified)
+    {
+        var issues = RealIssues(unified);
+        return issues.Count == 0
+            ? localizer.GetString("Sync.Unified.Partial")
+            : string.Join(localizer.GetString("Sync.Unified.IssueSeparator"),
+                issues.Select(issue => issue == UnifiedSyncIssue.AccountingSkipped
+                    ? localizer.GetFormatString(
+                        "Sync.Unified.Issue.AccountingSkipped.Detail",
+                        unified?.LastAccountingResult?.SkippedRemoteRecords ?? 0)
+                    : localizer.GetString($"Sync.Unified.Issue.{issue}.Detail")));
+    }
+}
+
 public sealed class UnifiedSyncCoordinator
 {
     private readonly ISyncLocalStore _store;
@@ -73,6 +135,11 @@ public sealed class UnifiedSyncCoordinator
     public bool VaultJoinPending { get; private set; }
 
     public bool LastRoundIncomplete { get; private set; }
+
+    /// <summary>Per-line reasons behind <see cref="LastRoundIncomplete"/>
+    /// (plus expected locked deferrals) so the status page names the
+    /// line instead of a bare "partially synced".</summary>
+    public IReadOnlyList<UnifiedSyncIssue> LastRoundIssues { get; private set; } = [];
 
     /// <summary>Last accounting round outcome (sync-center skip/backoff line).</summary>
     public Shiguang.Core.Accounting.AccountingSyncResult? LastAccountingResult { get; private set; }
@@ -119,7 +186,12 @@ public sealed class UnifiedSyncCoordinator
             Notify();
             if (firstLoad && IsLineAllowed(SyncLine.Accounting))
             {
-                _ = RunAccountingRoundAsync();
+                // Same startup rule as the diary line: settle into
+                // the main UI first, and skip entirely when the
+                // last successful sync is fresh with nothing
+                // pending — opening the app must not spin sync
+                // when it just synced (2026-12-23 user report).
+                _ = RunStartupAccountingRoundDelayedAsync();
             }
         }
         catch (Exception ex)
@@ -207,7 +279,7 @@ public sealed class UnifiedSyncCoordinator
         }
     }
 
-    public sealed record JoinDiscovery(bool? HasServerVault, bool Failed);
+    public sealed record JoinDiscovery(bool? HasServerVault, bool Failed, VaultSyncErrorKind? VaultError = null);
 
     // A successful join has already completed its diary round. A deferred
     // join still goes through the normal retry/backoff gate.
@@ -269,11 +341,49 @@ public sealed class UnifiedSyncCoordinator
             await clock.ConfigureAwait(false);
         }
         var discovery = await vault.ConfigureAwait(false);
+        var accountingRan = await accounting.ConfigureAwait(false);
         var accountingOk = IsLineAllowed(SyncLine.Accounting)
-            && await accounting.ConfigureAwait(false)
+            && accountingRan
             && LastAccountingResult is { SkippedRemoteRecords: 0 };
-        LastRoundIncomplete = discovery.Failed || !await accounting.ConfigureAwait(false)
-            || (_diary.IsEnabled && _diary.LastResult?.Outcome is not (SyncOutcome.Completed or SyncOutcome.NoChange));
+        var issues = new List<UnifiedSyncIssue>();
+        if (_diary.IsEnabled && _diary.LastResult?.Outcome is { } diaryOutcome
+            and not (SyncOutcome.Completed or SyncOutcome.NoChange
+                or SyncOutcome.LockedPaused or SyncOutcome.Deferred
+                or SyncOutcome.Backoff or SyncOutcome.RateLimited))
+        {
+            // Locked/deferred/backoff/rate-limited have their own
+            // status lines; only real diary failures are partial.
+            issues.Add(UnifiedSyncIssue.DiaryFailed);
+        }
+
+        if (IsLineAllowed(SyncLine.Accounting) && !accountingRan)
+        {
+            issues.Add(_accounting.IsUnlocked
+                ? UnifiedSyncIssue.AccountingFailed
+                : UnifiedSyncIssue.AccountingLocked);
+        }
+        else if (accountingRan && LastAccountingResult is { SkippedRemoteRecords: > 0 })
+        {
+            issues.Add(UnifiedSyncIssue.AccountingSkipped);
+        }
+
+        if (discovery.VaultError == VaultSyncErrorKind.Locked)
+        {
+            issues.Add(UnifiedSyncIssue.VaultLocked);
+        }
+        else if (discovery.Failed)
+        {
+            issues.Add(UnifiedSyncIssue.VaultFailed);
+        }
+
+        if (VaultJoinPending)
+        {
+            issues.Add(UnifiedSyncIssue.VaultJoinPending);
+        }
+
+        LastRoundIssues = issues;
+        LastRoundIncomplete = issues.Any(issue => issue
+            is not (UnifiedSyncIssue.VaultLocked or UnifiedSyncIssue.AccountingLocked));
         Notify();
         // Background housekeeping after a successful round:
         // diary shard retirement (already fired by the diary
@@ -305,7 +415,7 @@ public sealed class UnifiedSyncCoordinator
             catch (VaultSyncException ex)
             {
                 CrashLog.Step($"unified-sync: vault round skipped ({ex.Kind})");
-                return new JoinDiscovery(null, true);
+                return new JoinDiscovery(null, true, ex.Kind);
             }
         }
     }
@@ -498,6 +608,27 @@ public sealed class UnifiedSyncCoordinator
             System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
             ? parsed
             : null;
+
+    private async Task RunStartupAccountingRoundDelayedAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            if (!IsLineAllowed(SyncLine.Accounting)
+                || !await _diary.IsAutomaticRoundDueAsync().ConfigureAwait(false))
+            {
+                CrashLog.Step(
+                    "sync-round: line=accounting trigger=AppOpen skipped=fresh-no-pending");
+                return;
+            }
+
+            await RunAccountingRoundAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("UnifiedSyncCoordinator.StartupAccounting", ex);
+        }
+    }
 
     private async Task<bool> RunAccountingRoundAsync(
         CancellationToken cancellationToken = default, Task? diary = null)

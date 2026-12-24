@@ -3436,6 +3436,42 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Unified.Partial" xml:space="preserve">
     <value>Some sync steps are still pending.</value>
   </data>
+  <data name="Sync.Unified.IssueSeparator" xml:space="preserve">
+    <value>; </value>
+  </data>
+  <data name="Sync.Unified.VaultLockedNote" xml:space="preserve">
+    <value>Diary and accounting are synced; the vault is locked and will sync after you unlock it.</value>
+  </data>
+  <data name="Sync.Unified.Issue.DiaryFailed.Headline" xml:space="preserve">
+    <value>Diary sync incomplete</value>
+  </data>
+  <data name="Sync.Unified.Issue.DiaryFailed.Detail" xml:space="preserve">
+    <value>Diary sync failed and will retry next round.</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingFailed.Headline" xml:space="preserve">
+    <value>Accounting sync incomplete</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingFailed.Detail" xml:space="preserve">
+    <value>Accounting sync failed and will retry next round.</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingSkipped.Headline" xml:space="preserve">
+    <value>Accounting records awaiting retry</value>
+  </data>
+  <data name="Sync.Unified.Issue.AccountingSkipped.Detail" xml:space="preserve">
+    <value>{0} remote accounting records could not be read yet and will be retried automatically.</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultFailed.Headline" xml:space="preserve">
+    <value>Vault sync incomplete</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultFailed.Detail" xml:space="preserve">
+    <value>Vault sync failed and will retry after you next unlock the vault.</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultJoinPending.Headline" xml:space="preserve">
+    <value>Vault has not joined sync yet</value>
+  </data>
+  <data name="Sync.Unified.Issue.VaultJoinPending.Detail" xml:space="preserve">
+    <value>The vault has not joined yet: verify with the master password to sync it.</value>
+  </data>
   <data name="Sync.Outcome.Failed" xml:space="preserve">
     <value>Sync failed: {0}</value>
   </data>
