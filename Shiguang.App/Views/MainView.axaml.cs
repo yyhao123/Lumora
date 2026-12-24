@@ -14,12 +14,7 @@ public partial class MainView : UserControl
 {
     private MainViewModel? _viewModel;
     private Window? _hostWindow;
-    private Window? _terminalWindow;
-    private Window? _readingWindow;
-    private Window? _vaultWindow;
-    private Window? _accountingWindow;
-    private Window? _reportWindow;
-    private Window? _aiChatWindow;
+    private bool _settingsOverlayOpen;
     private readonly List<MenuItem> _fontFamilyItems = [];
     private readonly List<MenuItem> _fontSizeItems = [];
 
@@ -58,7 +53,11 @@ public partial class MainView : UserControl
         }
 
         TitleBarBorder.PointerPressed += OnTitleBarPointerPressed;
-        SizeChanged += (_, e) => ApplyTitleBarWidth(e.NewSize.Width);
+        SizeChanged += (_, e) =>
+        {
+            ApplyTitleBarWidth(e.NewSize.Width);
+            ApplySshLayout(e.NewSize.Width);
+        };
     }
 
     private void OnAttachedToVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
@@ -178,14 +177,6 @@ public partial class MainView : UserControl
             _viewModel.SaveAsTemplateRequested -= OnSaveAsTemplateRequested;
             _viewModel.DesktopSettingsRequested -= OnDesktopSettingsRequested;
             _viewModel.EntryReadingRequested -= OnEntryReadingRequested;
-            _viewModel.ServersRequested -= OnServersRequested;
-            _viewModel.ReaderRequested -= OnReaderRequested;
-            _viewModel.VaultRequested -= OnVaultRequested;
-            _viewModel.AccountingRequested -= OnAccountingRequested;
-            _viewModel.ReportRequested -= OnReportRequested;
-            _viewModel.AiChatRequested -= OnAiChatRequested;
-            _viewModel.VaultSshHostEditRequested -= OnVaultSshHostEditRequested;
-            _viewModel.TerminalCloseRequested -= OnTerminalCloseRequested;
             _viewModel.BookLoginRequested -= OnBookLoginRequested;
             _viewModel.BookSetupWizardRequested -= OnBookSetupWizardRequested;
             _viewModel.ExitRequested -= OnExitRequested;
@@ -205,14 +196,6 @@ public partial class MainView : UserControl
         _viewModel.SaveAsTemplateRequested += OnSaveAsTemplateRequested;
         _viewModel.DesktopSettingsRequested += OnDesktopSettingsRequested;
         _viewModel.EntryReadingRequested += OnEntryReadingRequested;
-        _viewModel.ServersRequested += OnServersRequested;
-        _viewModel.ReaderRequested += OnReaderRequested;
-        _viewModel.VaultRequested += OnVaultRequested;
-        _viewModel.AccountingRequested += OnAccountingRequested;
-        _viewModel.ReportRequested += OnReportRequested;
-        _viewModel.AiChatRequested += OnAiChatRequested;
-        _viewModel.VaultSshHostEditRequested += OnVaultSshHostEditRequested;
-        _viewModel.TerminalCloseRequested += OnTerminalCloseRequested;
         _viewModel.BookLoginRequested += OnBookLoginRequested;
         _viewModel.BookSetupWizardRequested += OnBookSetupWizardRequested;
         _viewModel.ExitRequested += OnExitRequested;
@@ -414,9 +397,13 @@ public partial class MainView : UserControl
                 // Hide the overlay first, then let the editor's
                 // native surface back — restoring it first would
                 // paint the WebView over the still-visible page
-                // for a frame.
+                // for a frame. Back to whichever module page was
+                // showing: the editor surface only returns on the
+                // diary page.
                 DesktopSettingsOverlay.IsVisible = false;
-                EditorView.SuppressNativeSurfaces = false;
+                _settingsOverlayOpen = false;
+                EditorView.SuppressNativeSurfaces =
+                    _viewModel is { IsDiaryModule: false };
             };
         }
 
@@ -428,6 +415,7 @@ public partial class MainView : UserControl
         // hide without unloading the WebViews, so editing state
         // survives and closing restores the active pane as-is.
         EditorView.SuppressNativeSurfaces = true;
+        _settingsOverlayOpen = true;
         DesktopSettingsOverlay.IsVisible = true;
     }
 
@@ -559,400 +547,6 @@ public partial class MainView : UserControl
         };
 
         await window.ShowDialog(owner);
-    }
-
-    private async void OnReaderRequested(object? sender, ReaderShelfViewModel readerViewModel)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-        {
-            return;
-        }
-
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.ReaderShelf"),
-            Content = new ReaderShelfView { DataContext = readerViewModel },
-            Width = 560,
-            Height = 680,
-            MinWidth = 420,
-            MinHeight = 480,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        // The reading window (B2) stacks over THIS dialog, not over
-        // the main window — the same z-order contract as the SSH
-        // terminal over the servers dialog.
-        async void OnReadingRequested(object? _, Guid bookId)
-        {
-            await OpenReadingAsync(window, bookId);
-        }
-
-        if (_viewModel is not null)
-        {
-            _viewModel.ReadingRequested += OnReadingRequested;
-        }
-
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            if (_viewModel is not null)
-            {
-                _viewModel.ReadingRequested -= OnReadingRequested;
-            }
-        }
-    }
-
-    private async Task OpenReadingAsync(Window owner, Guid bookId)
-    {
-        if (_viewModel is null || _readingWindow is not null)
-        {
-            return;
-        }
-
-        var session = _viewModel.ReaderSession;
-        var readerView = new ReaderView { DataContext = session };
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.Reader"),
-            Content = readerView,
-            Width = 600,
-            Height = 800,
-            MinWidth = 380,
-            MinHeight = 480,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        _readingWindow = window;
-        readerView.Closed += () => window.Close();
-        window.Closed += (_, _) =>
-        {
-            _readingWindow = null;
-            // Closing the window directly (title-bar X) must end the
-            // session like the in-page back button does (progress
-            // flush + platform states restored).
-            if (session.IsBookOpen)
-            {
-                _ = session.CloseBookAsync();
-            }
-        };
-
-        var open = session.OpenBookAsync(bookId);
-        await window.ShowDialog(owner);
-        await open;
-    }
-
-    private async void OnAccountingRequested(object? sender, AccountingViewModel accountingViewModel)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner || _accountingWindow is not null)
-        {
-            return;
-        }
-
-        await accountingViewModel.PrepareAsync();
-        var view = new AccountingView { DataContext = accountingViewModel };
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.Accounting"),
-            Content = view,
-            Width = 1180,
-            Height = 760,
-            MinWidth = 860,
-            MinHeight = 560,
-            Background = ThemeBrush("SgBackground"),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        _accountingWindow = window;
-        view.CloseRequested += (_, _) => window.Close();
-        void OnAccountingSyncCenter(object? _, EventArgs __)
-        {
-            window.Close();
-            _viewModel?.OpenSyncCommand.Execute(null);
-        }
-
-        accountingViewModel.SyncCenterRequested += OnAccountingSyncCenter;
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            accountingViewModel.SyncCenterRequested -= OnAccountingSyncCenter;
-            _accountingWindow = null;
-        }
-    }
-
-    private async void OnReportRequested(object? sender, string? presetMonth)
-    {
-        // Stack over the accounting window when opened from its
-        // statistics button, else over the main window.
-        var owner = _accountingWindow
-                    ?? TopLevel.GetTopLevel(this) as Window;
-        if (owner is null || _reportWindow is not null
-            || _viewModel?.Report is not { } reportViewModel)
-        {
-            return;
-        }
-
-        await reportViewModel.PrepareAsync(presetMonth);
-        var view = new LocalReportView { DataContext = reportViewModel };
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.Report"),
-            Content = view,
-            Width = 860,
-            Height = 760,
-            MinWidth = 560,
-            MinHeight = 520,
-            Background = ThemeBrush("SgBackground"),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        _reportWindow = window;
-        view.CloseRequested += (_, _) => window.Close();
-        async void OnEntryOpen(object? _, Guid entryId)
-        {
-            // 大事记 tap: close report (and accounting under it)
-            // and open the entry in the main editor.
-            window.Close();
-            _accountingWindow?.Close();
-            if (_viewModel is not null)
-            {
-                await _viewModel.OpenReportEntryAsync(entryId);
-            }
-        }
-
-        reportViewModel.EntryOpenRequested += OnEntryOpen;
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            reportViewModel.EntryOpenRequested -= OnEntryOpen;
-            _reportWindow = null;
-        }
-    }
-
-    private async void OnAiChatRequested(object? sender, EventArgs e)
-    {
-        var owner = TopLevel.GetTopLevel(this) as Window;
-        if (owner is null || _aiChatWindow is not null
-            || _viewModel?.AiChat is not { } aiViewModel)
-        {
-            return;
-        }
-
-        await aiViewModel.PrepareAsync();
-        var view = new AiChatView { DataContext = aiViewModel };
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.AiChat"),
-            Content = view,
-            Width = 760,
-            Height = 780,
-            MinWidth = 480,
-            MinHeight = 520,
-            Background = ThemeBrush("SgBackground"),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        _aiChatWindow = window;
-        view.CloseRequested += (_, _) => window.Close();
-        async void OnEntryOpen(object? _, Guid entryId)
-        {
-            window.Close();
-            if (_viewModel is not null)
-            {
-                await _viewModel.OpenAiChatEntryAsync(entryId);
-            }
-        }
-
-        aiViewModel.EntryOpenRequested += OnEntryOpen;
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            aiViewModel.EntryOpenRequested -= OnEntryOpen;
-            _aiChatWindow = null;
-        }
-    }
-
-    private async void OnVaultRequested(object? sender, VaultViewModel vaultViewModel)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner || _vaultWindow is not null)
-        {
-            return;
-        }
-
-        // Same prepare contract as the mobile overlay: the surface
-        // decides create vs. unlock vs. list from the shared vault
-        // session before the window shows.
-        await vaultViewModel.PrepareAsync();
-        var view = new VaultView { DataContext = vaultViewModel };
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.Vault"),
-            Content = view,
-            Width = 560,
-            Height = 680,
-            MinWidth = 420,
-            MinHeight = 480,
-            Background = ThemeBrush("SgBackground"),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        _vaultWindow = window;
-        view.CloseRequested += (_, _) => window.Close();
-        void OnVaultSyncCenter(object? _, EventArgs __)
-        {
-            window.Close();
-            _viewModel?.OpenSyncCommand.Execute(null);
-        }
-
-        vaultViewModel.SyncCenterRequested += OnVaultSyncCenter;
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            vaultViewModel.SyncCenterRequested -= OnVaultSyncCenter;
-            _vaultWindow = null;
-        }
-    }
-
-    /// <summary>
-    /// 编辑 on an ssh-host row inside the vault: close the vault
-    /// dialog and land on that host's edit form in the servers
-    /// dialog — the desktop twin of the mobile overlay swap.
-    /// </summary>
-    private async void OnVaultSshHostEditRequested(object? sender, Guid hostId)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner || _viewModel is null)
-        {
-            return;
-        }
-
-        if (_vaultWindow is { } vaultWindow)
-        {
-            // Wait for the modal vault dialog to fully close before
-            // stacking the servers dialog on the same owner.
-            var closed = new TaskCompletionSource();
-            vaultWindow.Closed += (_, _) => closed.TrySetResult();
-            vaultWindow.Close();
-            await closed.Task;
-        }
-
-        var edited = await ShowServersDialogAsync(owner, _viewModel.Servers, hostId);
-        if (!edited)
-        {
-            _viewModel.StatusMessage =
-                LocalizationService.Instance.GetString("Vault.HostMissing");
-        }
-    }
-
-    private async void OnServersRequested(object? sender, SshServersViewModel serversViewModel)
-    {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-        {
-            return;
-        }
-
-        await ShowServersDialogAsync(owner, serversViewModel);
-    }
-
-    /// <summary>
-    /// The servers dialog, shared by the Tools menu and the vault's
-    /// ssh-host edit jump. Returns whether the requested host's edit
-    /// form was reached (always true when no host was requested).
-    /// </summary>
-    private async Task<bool> ShowServersDialogAsync(
-        Window owner, SshServersViewModel serversViewModel, Guid? editHostId = null)
-    {
-        // Same prepare contract as the mobile overlay: the surface
-        // decides locked vs. list from the shared vault session.
-        await serversViewModel.PrepareAsync();
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Window.Servers"),
-            Content = new SshServersView { DataContext = serversViewModel },
-            Width = 560,
-            Height = 680,
-            MinWidth = 420,
-            MinHeight = 480,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        // The terminal window stacks over THIS dialog (its modal
-        // owner), not over the main window, so the z-order matches
-        // the navigation: list → terminal → back to list.
-        void OnTerminalRequested(object? _, SshHostItemViewModel host)
-        {
-            _ = OpenTerminalAsync(window, host);
-        }
-
-        if (_viewModel is not null)
-        {
-            _viewModel.TerminalRequested += OnTerminalRequested;
-        }
-
-        // The vault jump lands on the edit form: resolve it after
-        // Prepare (which would otherwise reset the page to the list)
-        // and before the dialog shows.
-        var edited = editHostId is null
-            || await serversViewModel.EditHostByIdAsync(editHostId.Value);
-
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            if (_viewModel is not null)
-            {
-                _viewModel.TerminalRequested -= OnTerminalRequested;
-            }
-        }
-
-        return edited;
-    }
-
-    private async Task OpenTerminalAsync(Window owner, SshHostItemViewModel host)
-    {
-        if (_viewModel is null || _terminalWindow is not null)
-        {
-            return;
-        }
-
-        var terminal = _viewModel.Terminal;
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetFormatString("Window.Terminal", host.Name),
-            Content = new SshTerminalView { DataContext = terminal },
-            Width = 900,
-            Height = 620,
-            MinWidth = 560,
-            MinHeight = 400,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        _terminalWindow = window;
-        window.Closed += (_, _) =>
-        {
-            _terminalWindow = null;
-            // Closing the window directly (title-bar X) must end the
-            // session like the in-page 断开/返回 does.
-            terminal.CloseCommand.Execute(null);
-        };
-
-        var connect = terminal.ConnectAsync(host);
-        await window.ShowDialog(owner);
-        await connect;
-    }
-
-    private void OnTerminalCloseRequested(object? sender, EventArgs e)
-    {
-        _terminalWindow?.Close();
     }
 
     private void OnExitRequested(object? sender, EventArgs e)
@@ -1091,16 +685,53 @@ public partial class MainView : UserControl
         {
             ApplyTitleBarWidth(Bounds.Width);
         }
+
+        // Module switch: the editor's NativeWebView (airspace)
+        // must hide whenever another module page shows, and come
+        // back on the diary page — hidden, never unloaded, so
+        // cursor/scroll/editing state survive (same mechanism as
+        // the settings overlay).
+        if (e.PropertyName == nameof(MainViewModel.CurrentModule)
+            && _viewModel is not null)
+        {
+            EditorView.SuppressNativeSurfaces =
+                _settingsOverlayOpen || !_viewModel.IsDiaryModule;
+            ApplySshLayout(Bounds.Width);
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.IsSshTerminalPage))
+        {
+            ApplySshLayout(Bounds.Width);
+        }
     }
 
     private void ApplySidebarVisibility(bool showSidebar)
     {
-        NavigationPane.IsVisible = showSidebar;
-        EntryListPane.IsVisible = showSidebar;
+        // The 62px module rail never hides (it is the navigation);
+        // the toggle folds only the diary list column, whose
+        // visibility is bound to IsSidebarVisible in axaml.
+        NavigationPane.IsVisible = true;
         if (WorkspaceSidebar.IsChecked != showSidebar)
         {
             WorkspaceSidebar.IsChecked = showSidebar;
         }
+    }
+
+    /// <summary>SSH page two-pane vs single-pane: below 1040px
+    /// window width the host list and terminal take turns
+    /// full-width; the session itself is never touched.</summary>
+    private void ApplySshLayout(double width)
+    {
+        if (_viewModel is null || width <= 0)
+        {
+            return;
+        }
+
+        _viewModel.IsSshNarrowLayout = width < 1040;
+        _viewModel.SshHostPaneWidth =
+            _viewModel.IsSshNarrowLayout && _viewModel.IsSshHostListPage
+                ? Math.Max(0, width - DesktopWritingLayout.RailWidth)
+                : 380;
     }
 
     private void SearchTextBox_KeyDown(object? sender, KeyEventArgs e)

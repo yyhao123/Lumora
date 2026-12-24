@@ -47,11 +47,28 @@ internal sealed class DesktopShellFixture
 
     public required RecordingClipboardService ClipboardService { get; init; }
 
+    /// <summary>The shared vault session behind Vault + Servers + Terminal.</summary>
+    public required StubVaultSession VaultSession { get; init; }
+
+    public required SshServersViewModel Servers { get; init; }
+
+    public required SshTerminalViewModel Terminal { get; init; }
+
+    public required ReaderShelfViewModel ReaderShelf { get; init; }
+
+    public required ReaderSessionViewModel ReaderSession { get; init; }
+
+    public required FakeReaderRepository ReaderRepository { get; init; }
+
     public static DesktopShellFixture Create(
         Action<StubDiaryEncryptionSession>? configureSession = null,
         Action<FakeCategoryRepository>? configureCategories = null,
         FakeSettingsService? settingsService = null,
-        SyncCoordinator? syncCoordinator = null)
+        SyncCoordinator? syncCoordinator = null,
+        AccountingViewModel? accounting = null,
+        LocalReportViewModel? report = null,
+        AiChatViewModel? aiChat = null,
+        Shiguang.Core.Ssh.ISshConnectionService? sshConnectionService = null)
     {
         var diaryRepository = new FakeDiaryRepository();
         var tagRepository = new FakeTagRepository();
@@ -98,6 +115,10 @@ internal sealed class DesktopShellFixture
 
         var vaultSession = new StubVaultSession();
         var vault = new VaultViewModel(vaultSession, new StubVaultRepository(), clipboardService);
+        var servers = new SshServersViewModel(vaultSession, new StubVaultRepository(), new FakeFilePickerService());
+        var terminal = new SshTerminalViewModel(
+            sshConnectionService ?? new StubSshConnectionService(),
+            vaultSession, new StubSoftKeyboardService());
         var shell = new MainViewModel(
             diaryList,
             diaryEditor,
@@ -114,8 +135,8 @@ internal sealed class DesktopShellFixture
             settingsService,
             new FakeFilePickerService(),
             new FakeTemplateService(),
-            new SshServersViewModel(vaultSession, new StubVaultRepository(), new FakeFilePickerService()),
-            new SshTerminalViewModel(new StubSshConnectionService(), vaultSession, new StubSoftKeyboardService()),
+            servers,
+            terminal,
             new AboutViewModel(new StubAppVersionService(), new StubExternalLinkService(), clipboardService),
             shelf,
             session,
@@ -129,6 +150,9 @@ internal sealed class DesktopShellFixture
             bookLogin: bookLogin,
             syncCoordinator: syncCoordinator,
             vault: vault,
+            accounting: accounting,
+            report: report,
+            aiChat: aiChat,
             reminders: new ReminderSettingsViewModel(
                 settingsService, new Shiguang.Infrastructure.Platform.NoopNotificationService()));
 
@@ -146,7 +170,13 @@ internal sealed class DesktopShellFixture
             LockCoordinator = lockCoordinator,
             DiaryEncryption = diaryEncryption,
             Vault = vault,
-            ClipboardService = clipboardService
+            ClipboardService = clipboardService,
+            VaultSession = vaultSession,
+            Servers = servers,
+            Terminal = terminal,
+            ReaderShelf = shelf,
+            ReaderSession = session,
+            ReaderRepository = readerRepository
         };
     }
 

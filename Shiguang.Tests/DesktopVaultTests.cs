@@ -85,19 +85,20 @@ public sealed class DesktopVaultTests
     }
 
     [Fact]
-    public void DesktopWindow_MatchesServersReaderPattern_AndClipboardIsRegistered()
+    public void DesktopVault_IsMainWindowPage_NotDialog_AndClipboardIsRegistered()
     {
         var code = ReadRepoFile("Shiguang.App", "Views", "MainView.axaml.cs");
-        Assert.Contains("OnVaultRequested", code);
-        Assert.Contains("await vaultViewModel.PrepareAsync();", code);
-        Assert.Contains("Content = view,", code);
-        Assert.Contains("LocalizationService.Instance.GetString(\"Window.Vault\")", code);
-        Assert.Contains("view.CloseRequested += (_, _) => window.Close();", code);
+        // PC 五模块入主窗： no vault dialog window any more.
+        Assert.DoesNotContain("OnVaultRequested", code);
+        Assert.DoesNotContain("_vaultWindow", code);
+        var axaml = ReadRepoFile("Shiguang.App", "Views", "MainView.axaml");
+        Assert.Contains("IsVisible=\"{Binding IsVaultModule}\"", axaml);
+        Assert.Contains("IsEmbeddedInDesktopShell=\"True\"", axaml);
         // Copy + 30s compare-and-clear needs the desktop TopLevel.
         Assert.Contains("TopLevelSecureClipboardService.TopLevel = TopLevel.GetTopLevel(this);", code);
-        // The ssh-host edit jump closes the vault, then opens servers.
-        Assert.Contains("OnVaultSshHostEditRequested", code);
-        Assert.Contains("ShowServersDialogAsync(owner, _viewModel.Servers, hostId)", code);
+        // The ssh-host edit jump switches pages carrying the unlock.
+        var shell = ReadRepoFile("Shiguang.App", "ViewModels", "MainViewModel.DesktopShell.cs");
+        Assert.Contains("EditSshHostFromVaultAsync", shell);
     }
 
     [Fact]
@@ -123,24 +124,23 @@ public sealed class DesktopVaultTests
     }
 
     [Fact]
-    public void OpenVaultCommand_RaisesVaultRequested_WithShellVault()
+    public async Task OpenVaultCommand_SwitchesToVaultModulePage()
     {
         var fixture = DesktopShellFixture.Create();
-        VaultViewModel? requested = null;
-        fixture.Shell.VaultRequested += (_, vault) => requested = vault;
 
-        fixture.Shell.OpenVaultCommand.Execute(null);
+        await fixture.Shell.OpenVaultCommand.ExecuteAsync(null);
 
-        Assert.Same(fixture.Vault, requested);
+        Assert.Equal(DesktopModule.Vault, fixture.Shell.CurrentModule);
+        Assert.True(fixture.Shell.IsVaultModule);
         Assert.Same(fixture.Vault, fixture.Shell.Vault);
     }
 
     [Fact]
-    public void VaultSshHostEdit_IsRepublishedByDesktopShell()
+    public async Task VaultSshHostEdit_SwitchesToSshPageCarryingUnlock()
     {
         var fixture = DesktopShellFixture.Create();
-        Guid? edited = null;
-        fixture.Shell.VaultSshHostEditRequested += (_, hostId) => edited = hostId;
+        await fixture.Shell.SwitchToModuleAsync(DesktopModule.Vault);
+        Assert.True(fixture.VaultSession.IsUnlocked);
 
         var hostId = Guid.NewGuid();
         var item = new SshHostItemViewModel(
@@ -148,12 +148,23 @@ public sealed class DesktopVaultTests
             new SshHostEntryPayload { Name = "家里", Host = "10.0.0.29", Username = "leon" },
             DateTimeOffset.Now);
         fixture.Vault.OpenSshHostCommand.Execute(item);
+        // The jump is async; wait for the page switch to land.
+        for (var i = 0; i < 100 && fixture.Shell.CurrentModule != DesktopModule.Ssh; i++)
+        {
+            await Task.Delay(10);
+        }
 
-        Assert.Equal(hostId, edited);
+        Assert.Equal(DesktopModule.Ssh, fixture.Shell.CurrentModule);
+        // Carried unlock: editing the host needs the session, so the
+        // vault does not lock for this one jump.
+        Assert.True(fixture.VaultSession.IsUnlocked);
+        // Leaving SSH for anywhere but the vault locks again.
+        await fixture.Shell.SwitchToModuleAsync(DesktopModule.Diary);
+        Assert.False(fixture.VaultSession.IsUnlocked);
     }
 
     [HostedFact]
-    public void ToolsMenu_VaultItemOpensDialogWindow_WithSharedVaultView()
+    public void ToolsMenu_VaultItemSwitchesToVaultPage_NoDialogWindow()
     {
         RunSync(() =>
         {
@@ -169,26 +180,26 @@ public sealed class DesktopVaultTests
                 .Single(item => item.Items.OfType<MenuItem>()
                     .Any(child => ReferenceEquals(child.Command, fixture.Shell.OpenVaultCommand)));
             var children = tools.Items.OfType<MenuItem>().ToList();
-            Assert.Equal(4, children.Count);
+            Assert.Equal(7, children.Count);
             Assert.Same(fixture.Shell.OpenSettingsCommand, children[0].Command);
             Assert.Same(fixture.Shell.OpenVaultCommand, children[1].Command);
-            Assert.Same(fixture.Shell.OpenServersCommand, children[2].Command);
-            Assert.Same(fixture.Shell.OpenReaderCommand, children[3].Command);
+            Assert.Same(fixture.Shell.OpenServersCommand, children[5].Command);
+            Assert.Same(fixture.Shell.OpenReaderCommand, children[6].Command);
             Assert.Equal(KeyGesture.Parse("Ctrl+Shift+P"), children[1].InputGesture);
 
             fixture.Shell.OpenVaultCommand.Execute(null);
-            var dialog = WaitForOwnedWindow(window);
-            Assert.NotNull(dialog);
-            Assert.Equal(560, dialog.Width);
-            Assert.Equal(680, dialog.Height);
-            var vaultView = Assert.IsType<VaultView>(dialog.Content);
-            Assert.Same(fixture.Vault, vaultView.DataContext);
-
-            // The header back button closes the dialog (CloseRequested).
-            var back = vaultView.GetVisualDescendants().OfType<Button>().First();
-            back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             PumpDispatcher(300);
+            // Whole-page switch in the main window: no owned dialog,
+            // the shared VaultView is resident and visible, and its
+            // header back button is gone in embedded hosting.
             Assert.Empty(window.OwnedWindows);
+            Assert.True(fixture.Shell.IsVaultModule);
+            var vaultView = view.GetVisualDescendants().OfType<VaultView>().Single();
+            Assert.Same(fixture.Vault, vaultView.DataContext);
+            Assert.True(vaultView.IsEffectivelyVisible);
+            var back = vaultView.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "BackButton");
+            Assert.False(back.IsVisible);
 
             window.Close();
         });

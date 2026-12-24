@@ -105,6 +105,8 @@
                                   Spacing="6">
                         <TextBlock Text="{Binding Name}"
                                    FontSize="15"
+                                   MaxWidth="118"
+                                   TextTrimming="CharacterEllipsis"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource SgTextPrimary}" />
                         <Border Background="{DynamicResource SgSurface}"
@@ -118,7 +120,8 @@
                       </StackPanel>
                       <TextBlock Text="{Binding AddressText}"
                                  Foreground="{DynamicResource SgTextMuted}"
-                                 FontSize="12" />
+                                 FontSize="12"
+                                 TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <!-- Connect (B3): opens the terminal page for this
                          host; the connection lifecycle lives there. -->

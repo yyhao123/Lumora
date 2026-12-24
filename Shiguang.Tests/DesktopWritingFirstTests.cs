@@ -430,16 +430,15 @@ public sealed class DesktopWritingFirstTests
             var cta = view.GetVisualDescendants().OfType<Button>()
                 .Single(button => button.Name == "WriteTodayCta");
             Assert.Same(fixture.Shell.WriteTodaysDiaryCommand, cta.Command);
-            Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(cta) as string));
 
-            // Navigation shows glyphs only; titles ride the tooltip.
+            // Diary navigation is labelled chips in the list header.
             var navButtons = view.GetVisualDescendants().OfType<Button>()
-                .Where(button => button.Classes.Contains("rail-item")
+                .Where(button => button.Classes.Contains("diary-chip")
                     && button.Command == fixture.Shell.OpenNavigationCommand)
                 .ToList();
             Assert.Equal(fixture.Shell.NavigationItems.Count, navButtons.Count);
             Assert.All(navButtons, button =>
-                Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string)));
+                Assert.False(string.IsNullOrWhiteSpace(button.Content as string)));
 
             // Categories open in a flyout; the editor toggles inside
             // it and takes focus; add / rename / delete run there.
@@ -487,13 +486,12 @@ public sealed class DesktopWritingFirstTests
             flyout.Hide();
             PumpDispatcher(100);
 
-            // Tags and statistics are rail flyouts too, not overlays.
+            // Tags and statistics are diary-header flyout chips too.
             foreach (var name in new[] { "TagsRailButton", "StatisticsRailButton" })
             {
                 var button = view.GetVisualDescendants().OfType<Button>()
                     .Single(candidate => candidate.Name == name);
                 Assert.IsType<Flyout>(button.Flyout);
-                Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string));
             }
 
             window.Close();

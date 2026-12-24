@@ -5458,4 +5458,37 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Accounting.Goal.ArchivedSection" xml:space="preserve">
     <value>已归档目标</value>
   </data>
+  <data name="Desktop.Module.Diary" xml:space="preserve">
+    <value>日记</value>
+  </data>
+  <data name="Desktop.Module.Accounting" xml:space="preserve">
+    <value>记账</value>
+  </data>
+  <data name="Desktop.Module.Vault" xml:space="preserve">
+    <value>密码库</value>
+  </data>
+  <data name="Desktop.Module.Ssh" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="Desktop.Module.Reader" xml:space="preserve">
+    <value>小说</value>
+  </data>
+  <data name="Desktop.Module.Report" xml:space="preserve">
+    <value>报表</value>
+  </data>
+  <data name="Desktop.Module.AiChat" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="Desktop.Module.SaveFailedStay" xml:space="preserve">
+    <value>日记还没保存成功，先留在日记页，内容没有丢。</value>
+  </data>
+  <data name="Desktop.Module.SshConnected" xml:space="preserve">
+    <value>SSH 已连接</value>
+  </data>
+  <data name="Desktop.DiaryNav.All" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="Desktop.Module.SshPickHost" xml:space="preserve">
+    <value>选择左侧主机连接，终端会显示在这里。切到别的模块不会断开。</value>
+  </data>
 </root>

@@ -124,6 +124,8 @@ public sealed partial class SshServersViewModel : LocalizedViewModelBase
         _repository = repository;
         _filePicker = filePicker;
         _session.StateChanged += OnSessionStateChanged;
+        Hosts.CollectionChanged += (_, _) =>
+            OnPropertyChanged(nameof(IsListEmpty));
     }
 
     public string ErrorMessage => _errorKey is null ? string.Empty : Localizer.GetString(_errorKey);

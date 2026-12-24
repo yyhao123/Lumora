@@ -5458,4 +5458,37 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Accounting.Goal.ArchivedSection" xml:space="preserve">
     <value>Archived goals</value>
   </data>
+  <data name="Desktop.Module.Diary" xml:space="preserve">
+    <value>Diary</value>
+  </data>
+  <data name="Desktop.Module.Accounting" xml:space="preserve">
+    <value>Accounting</value>
+  </data>
+  <data name="Desktop.Module.Vault" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="Desktop.Module.Ssh" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="Desktop.Module.Reader" xml:space="preserve">
+    <value>Novels</value>
+  </data>
+  <data name="Desktop.Module.Report" xml:space="preserve">
+    <value>Report</value>
+  </data>
+  <data name="Desktop.Module.AiChat" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="Desktop.Module.SaveFailedStay" xml:space="preserve">
+    <value>The diary entry could not be saved yet, so you stayed on the diary page. Nothing was lost.</value>
+  </data>
+  <data name="Desktop.Module.SshConnected" xml:space="preserve">
+    <value>SSH connected</value>
+  </data>
+  <data name="Desktop.DiaryNav.All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Desktop.Module.SshPickHost" xml:space="preserve">
+    <value>Pick a host on the left to connect; the terminal shows here. Switching modules does not disconnect.</value>
+  </data>
 </root>

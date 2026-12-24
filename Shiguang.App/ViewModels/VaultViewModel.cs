@@ -290,6 +290,10 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
 
     public bool IsListEmpty => Page == VaultPage.List && Entries.Count == 0;
 
+    /// <summary>立即锁定 only makes sense once unlocked; the
+    /// create/unlock pages have nothing to lock.</summary>
+    public bool ShowLockButton => Page is not (VaultPage.Create or VaultPage.Unlock);
+
     public string CreatePasswordStrengthText =>
         Localizer.GetFormatString("Vault.Strength", StrengthLabel(CreatePassword));
 
@@ -354,6 +358,7 @@ public sealed partial class VaultViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsGeneratorPage));
         OnPropertyChanged(nameof(IsChangePasswordPage));
         OnPropertyChanged(nameof(IsListEmpty));
+        OnPropertyChanged(nameof(ShowLockButton));
         if (value != VaultPage.Detail)
         {
             // Leaving the detail page always re-masks and disarms delete.
