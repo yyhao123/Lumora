@@ -31,16 +31,78 @@ public sealed class SqliteAccountingStore : IAccountingStore
         }.ToString();
     }
 
+    private const string SelectColumns = """
+        SELECT Id, Kind, VersionId, ParentVersionId, AncestorsJson,
+               LogicalClock, DeviceId, Deleted, UpdatedAt, Cipher
+        FROM AccountingRecords
+        """;
+
+    private const string UpsertSql = """
+        INSERT INTO AccountingRecords
+            (Id, Kind, VersionId, ParentVersionId, AncestorsJson,
+             LogicalClock, DeviceId, Deleted, UpdatedAt, Cipher)
+        VALUES
+            ($id, $kind, $version, $parent, $ancestors,
+             $clock, $device, $deleted, $updated, $cipher)
+        ON CONFLICT(Id) DO UPDATE SET
+            Kind = excluded.Kind,
+            VersionId = excluded.VersionId,
+            ParentVersionId = excluded.ParentVersionId,
+            AncestorsJson = excluded.AncestorsJson,
+            LogicalClock = excluded.LogicalClock,
+            DeviceId = excluded.DeviceId,
+            Deleted = excluded.Deleted,
+            UpdatedAt = excluded.UpdatedAt,
+            Cipher = excluded.Cipher;
+        """;
+
     public async Task<IReadOnlyList<AccountingEnvelopeDto>> LoadAllAsync(
         CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT Id, Kind, VersionId, ParentVersionId, AncestorsJson,
-                   LogicalClock, DeviceId, Deleted, UpdatedAt, Cipher
-            FROM AccountingRecords;
-            """;
+        command.CommandText = SelectColumns + ";";
+        return await ReadEnvelopesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Asset-save fast path: two rows by primary key, not the whole table.</summary>
+    public async Task<IReadOnlyList<AccountingEnvelopeDto>> LoadEnvelopesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        var names = ids.Select((_, i) => $"$id{i}").ToList();
+        command.CommandText = SelectColumns
+            + $" WHERE Id IN ({string.Join(", ", names)});";
+        var index = 0;
+        foreach (var id in ids)
+        {
+            command.Parameters.AddWithValue(names[index++], id.ToString());
+        }
+
+        return await ReadEnvelopesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<long> MaxLogicalClockAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COALESCE(MAX(LogicalClock), 0) FROM AccountingRecords;";
+        var value = await command.ExecuteScalarAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return value is long clock ? clock : 0;
+    }
+
+    private static async Task<List<AccountingEnvelopeDto>> ReadEnvelopesAsync(
+        SqliteCommand command, CancellationToken cancellationToken)
+    {
         var result = new List<AccountingEnvelopeDto>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -71,25 +133,46 @@ public sealed class SqliteAccountingStore : IAccountingStore
     {
         ArgumentNullException.ThrowIfNull(envelope);
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO AccountingRecords
-                (Id, Kind, VersionId, ParentVersionId, AncestorsJson,
-                 LogicalClock, DeviceId, Deleted, UpdatedAt, Cipher)
-            VALUES
-                ($id, $kind, $version, $parent, $ancestors,
-                 $clock, $device, $deleted, $updated, $cipher)
-            ON CONFLICT(Id) DO UPDATE SET
-                Kind = excluded.Kind,
-                VersionId = excluded.VersionId,
-                ParentVersionId = excluded.ParentVersionId,
-                AncestorsJson = excluded.AncestorsJson,
-                LogicalClock = excluded.LogicalClock,
-                DeviceId = excluded.DeviceId,
-                Deleted = excluded.Deleted,
-                UpdatedAt = excluded.UpdatedAt,
-                Cipher = excluded.Cipher;
-            """;
+        await using var command = BuildUpsertCommand(connection, null, envelope);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One connection + one transaction for the whole batch: the
+    /// asset save writes category + history point with a single
+    /// journal commit/fsync instead of two, and the pair is atomic
+    /// (a kill mid-save can no longer leave one without the other).
+    /// </summary>
+    public async Task UpsertManyAsync(
+        IReadOnlyList<AccountingEnvelopeDto> envelopes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(envelopes);
+        if (envelopes.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection
+            .BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var envelope in envelopes)
+        {
+            await using var command = BuildUpsertCommand(connection, transaction, envelope);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static SqliteCommand BuildUpsertCommand(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        AccountingEnvelopeDto envelope)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = UpsertSql;
         command.Parameters.AddWithValue("$id", envelope.Id.ToString());
         command.Parameters.AddWithValue("$kind", (int)envelope.Kind);
         command.Parameters.AddWithValue("$version", envelope.VersionId);
@@ -104,7 +187,7 @@ public sealed class SqliteAccountingStore : IAccountingStore
         command.Parameters.AddWithValue("$deleted", envelope.Deleted ? 1 : 0);
         command.Parameters.AddWithValue("$updated", envelope.UpdatedAt.ToString("O"));
         command.Parameters.AddWithValue("$cipher", envelope.Cipher);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return command;
     }
 
     public async Task<string?> GetKvAsync(string key, CancellationToken cancellationToken = default)

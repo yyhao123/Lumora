@@ -53,15 +53,29 @@ public sealed class AccountingGoalEntryItemViewModel
     public required bool IsPositive { get; init; }
 }
 
-/// <summary>One asset bucket row （现金/银行存款/基金/股票/其他/自定义）.</summary>
-public sealed class AccountingAssetItemViewModel
+/// <summary>
+/// One asset bucket row （现金/银行存款/基金/股票/其他/自定义）.
+/// Observable + mutable balance fields so an optimistic save can
+/// update the row in place instead of clearing/rebuilding the
+/// whole asset list (collection rebuild + drawer close landing in
+/// the same frame was the visible jank, 2026-12-24 round 2).
+/// </summary>
+public sealed partial class AccountingAssetItemViewModel : ObservableObject
 {
     public required Guid Id { get; init; }
     public required string Name { get; init; }
-    public required string BalanceText { get; init; }
-    public required string ShareText { get; init; }
-    public required double SharePercent { get; init; }
-    public string UpdatedText { get; init; } = string.Empty;
+
+    [ObservableProperty]
+    private string _balanceText = string.Empty;
+
+    [ObservableProperty]
+    private string _shareText = string.Empty;
+
+    [ObservableProperty]
+    private double _sharePercent;
+
+    [ObservableProperty]
+    private string _updatedText = string.Empty;
 
     /// <summary>Desktop mockup asset colour: 现金绿 / 银行存款琥珀 / 基金蓝 / 股票红 / 其他紫.</summary>
     public string ColorHex { get; init; } = "#9A7BFF";
@@ -74,8 +88,12 @@ public sealed class AccountingAssetItemViewModel
     public IBrush PhoneColorTintBrush =>
         new SolidColorBrush(Color.Parse("#22" + PhoneColorHex.TrimStart('#')));
     public string IconPath { get; init; } = string.Empty;
-    public long BalanceMinor { get; init; }
-    public string ShareTextPhone { get; init; } = string.Empty;
+
+    [ObservableProperty]
+    private long _balanceMinor;
+
+    [ObservableProperty]
+    private string _shareTextPhone = string.Empty;
 }
 
 /// <summary>Linked-asset picker row; Id null = 不关联.</summary>
@@ -153,20 +171,16 @@ public sealed partial class AccountingViewModel
     [ObservableProperty]
     private bool _isAssetUpdateSaving;
 
-    public bool CanConfirmAssetUpdate => IsAssetUpdateValid && !IsAssetUpdateSaving;
+    // Saving no longer disables the sheet: confirm closes the
+    // drawer optimistically and persists on a serial background
+    // queue, so reopening (same or another bucket) and saving
+    // again is safe — the queue preserves order.
+    public bool CanConfirmAssetUpdate => IsAssetUpdateValid;
 
-    public string AssetUpdateSaveText => IsAssetUpdateSaving
-        ? Localizer.GetString("Accounting.Asset.Saving")
-        : Localizer.GetString("Accounting.Save");
+    public string AssetUpdateSaveText => Localizer.GetString("Accounting.Save");
 
     partial void OnIsAssetUpdateValidChanged(bool value) =>
         OnPropertyChanged(nameof(CanConfirmAssetUpdate));
-
-    partial void OnIsAssetUpdateSavingChanged(bool value)
-    {
-        OnPropertyChanged(nameof(CanConfirmAssetUpdate));
-        OnPropertyChanged(nameof(AssetUpdateSaveText));
-    }
 
     private long _totalAssetsMinor;
     private AccountingGoalItemViewModel? _goalAdjustItem;
@@ -363,37 +377,7 @@ public sealed partial class AccountingViewModel
             "Accounting.Goal.AllCount", Goals.Count);
 
         var overview = AccountingWealth.Overview(snapshot, today);
-        _totalAssetsMinor = overview.TotalMinor;
-        TotalAssetsText = MoneyTrim(overview.TotalMinor);
-        AssetMonthChangeShortText = overview.HasMonthBaseline
-            ? Localizer.GetFormatString(
-                "Accounting.Asset.MonthChange",
-                (overview.MonthChangeMinor >= 0 ? "+" : "-")
-                + MoneyTrim(Math.Abs(overview.MonthChangeMinor)))
-            : Localizer.GetString("Accounting.Asset.MonthChangeNone");
-        AssetMonthChangeHasBaseline = overview.HasMonthBaseline;
-        AssetMonthChangeAmountText = overview.HasMonthBaseline
-            ? (overview.MonthChangeMinor >= 0 ? "+" : "-")
-              + MoneyTrim(Math.Abs(overview.MonthChangeMinor))
-            : "—";
-        AssetMonthChangeFullText = overview.HasMonthBaseline
-            ? AssetMonthChangeShortText
-              + (overview.TotalMinor - overview.MonthChangeMinor > 0
-                  ? $"（{(overview.MonthChangeMinor >= 0 ? "+" : "-")}"
-                    + $"{Math.Abs((double)overview.MonthChangeMinor / (overview.TotalMinor - overview.MonthChangeMinor)) * 100:0.0}%）"
-                  : string.Empty)
-            : Localizer.GetString("Accounting.Asset.NoBaseline");
-        AssetMonthChangePositive = overview.MonthChangeMinor >= 0;
-        AssetMonthChangeText = overview.HasMonthBaseline
-            ? Localizer.GetFormatString(
-                "Accounting.Asset.MonthChange",
-                (overview.MonthChangeMinor >= 0 ? "+" : "-")
-                + Money(Math.Abs(overview.MonthChangeMinor)))
-            : Localizer.GetString("Accounting.Asset.NoBaseline");
-        AssetUpdatedText = overview.LastUpdatedAt is { } updated
-            ? Localizer.GetFormatString(
-                "Accounting.Asset.Updated", updated.LocalDateTime.ToString("MM-dd HH:mm"))
-            : Localizer.GetString("Accounting.Asset.NotUpdated");
+        ApplyAssetOverviewTexts(overview);
 
         AssetItems.Clear();
         for (var assetIndex = 0; assetIndex < overview.Lines.Count; assetIndex++)
@@ -458,6 +442,98 @@ public sealed partial class AccountingViewModel
 
         GoalLinkedAsset = AssetChoices.FirstOrDefault(c => c.Id == selectedLinkedId)
                           ?? AssetChoices[0];
+    }
+
+/// <summary>Total / month-change / updated texts from an overview (shared by full rebuild and incremental optimistic apply).</summary>
+    private void ApplyAssetOverviewTexts(AccountingWealth.AssetOverview overview)
+    {
+        _totalAssetsMinor = overview.TotalMinor;
+        TotalAssetsText = MoneyTrim(overview.TotalMinor);
+        AssetMonthChangeShortText = overview.HasMonthBaseline
+            ? Localizer.GetFormatString(
+                "Accounting.Asset.MonthChange",
+                (overview.MonthChangeMinor >= 0 ? "+" : "-")
+                + MoneyTrim(Math.Abs(overview.MonthChangeMinor)))
+            : Localizer.GetString("Accounting.Asset.MonthChangeNone");
+        AssetMonthChangeHasBaseline = overview.HasMonthBaseline;
+        AssetMonthChangeAmountText = overview.HasMonthBaseline
+            ? (overview.MonthChangeMinor >= 0 ? "+" : "-")
+              + MoneyTrim(Math.Abs(overview.MonthChangeMinor))
+            : "—";
+        AssetMonthChangeFullText = overview.HasMonthBaseline
+            ? AssetMonthChangeShortText
+              + (overview.TotalMinor - overview.MonthChangeMinor > 0
+                  ? $"（{(overview.MonthChangeMinor >= 0 ? "+" : "-")}"
+                    + $"{Math.Abs((double)overview.MonthChangeMinor / (overview.TotalMinor - overview.MonthChangeMinor)) * 100:0.0}%）"
+                  : string.Empty)
+            : Localizer.GetString("Accounting.Asset.NoBaseline");
+        AssetMonthChangePositive = overview.MonthChangeMinor >= 0;
+        AssetMonthChangeText = overview.HasMonthBaseline
+            ? Localizer.GetFormatString(
+                "Accounting.Asset.MonthChange",
+                (overview.MonthChangeMinor >= 0 ? "+" : "-")
+                + Money(Math.Abs(overview.MonthChangeMinor)))
+            : Localizer.GetString("Accounting.Asset.NoBaseline");
+        AssetUpdatedText = overview.LastUpdatedAt is { } updated
+            ? Localizer.GetFormatString(
+                "Accounting.Asset.Updated", updated.LocalDateTime.ToString("MM-dd HH:mm"))
+            : Localizer.GetString("Accounting.Asset.NotUpdated");
+    }
+
+    /// <summary>
+    /// Incremental asset apply after an optimistic save (or its
+    /// rollback / persist confirmation): updates the existing row
+    /// view-models and trend bars IN PLACE — no collection
+    /// Clear/Add, no goal/list rebuild — so the frame that closes
+    /// the drawer stays cheap. Falls back to a full wealth rebuild
+    /// only when the row set no longer matches the overview.
+    /// </summary>
+    private void ApplyAssetOverviewInPlace(AccountingSnapshot snapshot)
+    {
+        var overview = AccountingWealth.Overview(
+            snapshot, DateOnly.FromDateTime(DateTime.Now));
+        ApplyAssetOverviewTexts(overview);
+
+        if (AssetItems.Count != overview.Lines.Count
+            || overview.Lines.Any(line =>
+                AssetItems.All(item => item.Id != line.Category.Id)))
+        {
+            RebuildWealth(snapshot);
+            return;
+        }
+
+        foreach (var line in overview.Lines)
+        {
+            var item = AssetItems.First(i => i.Id == line.Category.Id);
+            item.BalanceMinor = line.BalanceMinor;
+            item.BalanceText = MoneyTrim(line.BalanceMinor);
+            item.ShareText = $"{line.ShareFraction * 100:0}%";
+            item.ShareTextPhone = $"{line.ShareFraction * 100:0.0}%";
+            item.SharePercent = line.ShareFraction * 100;
+            item.UpdatedText = line.UpdatedAt is { } at
+                ? Localizer.GetFormatString(
+                    "Accounting.Asset.Updated", at.LocalDateTime.ToString("MM-dd"))
+                : Localizer.GetString("Accounting.Asset.NotUpdated");
+        }
+
+        if (AssetTrendBars.Count == overview.Trend.Count)
+        {
+            var maxTrend = Math.Max(1, overview.Trend.Max(t => t.TotalMinor));
+            for (var i = 0; i < overview.Trend.Count; i++)
+            {
+                AssetTrendBars[i].AmountText = MoneyTrim(overview.Trend[i].TotalMinor);
+                AssetTrendBars[i].Percent =
+                    (double)overview.Trend[i].TotalMinor / maxTrend * 100;
+                AssetTrendBars[i].ValueMinor = overview.Trend[i].TotalMinor;
+            }
+
+            AssetTrendStartText = AssetTrendBars.Count > 0
+                ? $"{AssetTrendBars[0].MonthLabel} {AssetTrendBars[0].AmountText}"
+                : string.Empty;
+            AssetTrendEndText = AssetTrendBars.Count > 0
+                ? $"{AssetTrendBars[^1].MonthLabel} {AssetTrendBars[^1].AmountText}"
+                : string.Empty;
+        }
     }
 
     private void BuildGoalHistory(AccountingSnapshot snapshot, Guid goalId)
@@ -881,10 +957,9 @@ public sealed partial class AccountingViewModel
     [RelayCommand]
     private void OpenAssetUpdate(AccountingAssetItemViewModel? item)
     {
-        if (IsAssetUpdateSaving)
-        {
-            return;
-        }
+        // Reopening while a previous save still persists is fine:
+        // the snapshot already carries the optimistic value and
+        // the persist queue serialises writes in tap order.
 
         var record = item is null
             ? null
@@ -935,53 +1010,182 @@ public sealed partial class AccountingViewModel
     }
 
     [RelayCommand]
-    private void CloseAssetUpdate()
+    private void CloseAssetUpdate() => IsAssetUpdateOpen = false;
+
+    // ---- optimistic asset save queue --------------------------------
+    // Round 2 (2026-12-24 video: still ~1s, sometimes fast
+    // sometimes slow): the old confirm awaited the whole persist
+    // before closing — and Microsoft.Data.Sqlite's async APIs run
+    // synchronously on the calling (UI) thread, each store op
+    // opening a fresh connection. Gate contention with a sync
+    // merge / full load made it variable. Now: tap -> optimistic
+    // in-place update + drawer closes in the same frame; persist
+    // starts immediately on a serial background queue (order
+    // preserved across rapid re-saves). Kill-window: if the
+    // process dies before the queued write commits, that one
+    // edit is lost — the write is not debounced or delayed, so
+    // the window is queue-wait + one transaction (see the
+    // asset-save timing log lines), typically well under the old
+    // tap-to-close time the user already waited through.
+    private readonly object _assetSaveLock = new();
+    private Task _assetSaveQueue = Task.CompletedTask;
+    private int _assetSaveSeq;
+    private int _assetSavesPending;
+    private readonly Dictionary<Guid, int> _assetLatestSaveSeq = [];
+
+    /// <summary>Completes when every queued optimistic asset save has persisted (tests / shutdown flush).</summary>
+    public Task PendingAssetSaves
     {
-        if (!IsAssetUpdateSaving)
-        {
-            IsAssetUpdateOpen = false;
-        }
+        get { lock (_assetSaveLock) { return _assetSaveQueue; } }
     }
 
     [RelayCommand]
-    private async Task ConfirmAssetUpdateAsync()
+    private Task ConfirmAssetUpdateAsync()
     {
-        // Re-entry guard (2026-12-24 device report): save takes
-        // a beat, the user taps again — the repeat must be
-        // silently ignored, never re-run against a cleared id /
-        // changed input and surface a bogus "save failed" toast
-        // over a balance that actually saved.
-        if (IsAssetUpdateSaving || !IsAssetUpdateOpen)
+        var click = System.Diagnostics.Stopwatch.StartNew();
+        // Re-entry guard: the first tap closes the drawer
+        // synchronously below, so a repeat tap lands here with
+        // the sheet already closed and is silently ignored —
+        // never a bogus "save failed" over a saved balance.
+        if (!IsAssetUpdateOpen)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         var minor = AccountingAmount.EvaluateExpression(AssetBalanceInput);
         if (minor is null || minor < 0)
         {
-            // Format problem: the sheet already shows the inline
-            // hint and Save is disabled; keep the sheet open.
+            // Format problem: inline hint + disabled Save; stay open.
             UpdateAssetUpdatePreview();
-            return;
+            return Task.CompletedTask;
         }
 
         if (_assetUpdateId is not { } id)
         {
             ToastText = Localizer.GetString("Accounting.Asset.UpdateFailed");
             ShowUndo = false;
-            return;
+            return Task.CompletedTask;
+        }
+
+        // Optimistic apply + close FIRST, in this frame. The
+        // snapshot records are swapped for optimistic clones so
+        // total/shares/trend recompute from the same source the
+        // persist confirmation will later replace with the real
+        // envelopes; rollback state is the previous record pair.
+        var rollback = ApplyOptimisticAssetBalance(id, minor.Value);
+        _assetUpdateId = null;
+        _assetUpdateItem = null;
+        IsAssetUpdateOpen = false;
+        ToastText = string.Empty;
+        ShowUndo = false;
+        CrashLog.Step(
+            $"asset-save click-close={click.ElapsedMilliseconds}ms");
+
+        int seq;
+        Task persist;
+        lock (_assetSaveLock)
+        {
+            seq = ++_assetSaveSeq;
+            _assetLatestSaveSeq[id] = seq;
+            _assetSavesPending++;
+            var previous = _assetSaveQueue;
+            persist = PersistAssetUpdateAsync(
+                previous, seq, id, minor.Value, rollback);
+            _assetSaveQueue = persist;
         }
 
         IsAssetUpdateSaving = true;
+        return persist;
+    }
+
+    private sealed record AssetSaveRollback(
+        AccountingRecord? PreviousCategory,
+        AccountingRecord? PreviousPoint,
+        Guid PointId);
+
+    /// <summary>Swaps optimistic category + today-point records into the snapshot and applies them in place. Returns rollback state.</summary>
+    private AssetSaveRollback ApplyOptimisticAssetBalance(Guid id, long minor)
+    {
+        var now = DateTimeOffset.Now;
+        var day = now.ToString("yyyy-MM-dd");
+        var pointId = AccountingDeterministicId.For($"asset-balance:{id}:{day}");
+        if (_snapshot?.Records is not List<AccountingRecord> records)
+        {
+            return new AssetSaveRollback(null, null, pointId);
+        }
+
+        var categoryIndex = records.FindIndex(r => r.Id == id);
+        var previousCategory = categoryIndex >= 0 ? records[categoryIndex] : null;
+        if (previousCategory is not null)
+        {
+            var payload = previousCategory.Payload.Clone();
+            payload.BalanceMinor = minor;
+            payload.BalanceUpdatedAt = now;
+            records[categoryIndex] =
+                new AccountingRecord(previousCategory.Envelope, payload);
+        }
+
+        var pointIndex = records.FindIndex(r => r.Id == pointId);
+        var previousPoint = pointIndex >= 0 ? records[pointIndex] : null;
+        var pointPayload = new AccountingPayloadDto
+        {
+            LedgerId = AccountingService.DefaultLedgerId,
+            AssetCategoryId = id,
+            BalanceMinor = minor,
+            BalanceUpdatedAt = now,
+            OccurredOn = day,
+        };
+        // Placeholder envelope until persist returns the real one:
+        // clone with the point's own id/kind — reusing the
+        // category envelope as-is would make the overview count
+        // the point as another asset bucket (double total).
+        var pointEnvelope = (previousPoint?.Envelope
+                             ?? previousCategory!.Envelope).Clone();
+        pointEnvelope.Id = pointId;
+        pointEnvelope.Kind = AccountingRecordKind.AssetBalance;
+        pointEnvelope.Deleted = false;
+        var pointRecord = new AccountingRecord(pointEnvelope, pointPayload);
+        if (pointIndex >= 0)
+        {
+            records[pointIndex] = pointRecord;
+        }
+        else if (previousCategory is not null)
+        {
+            records.Add(pointRecord);
+        }
+
+        ApplyAssetOverviewInPlace(_snapshot);
+        return new AssetSaveRollback(previousCategory, previousPoint, pointId);
+    }
+
+    private async Task PersistAssetUpdateAsync(
+        Task previous, int seq, Guid id, long minor, AssetSaveRollback rollback)
+    {
+        var queued = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var saved = await _service.UpdateAssetBalanceAsync(id, minor.Value);
+            // Serial queue: rapid re-saves persist in tap order,
+            // each minting its version from the previous write.
+            // No ConfigureAwait(false): continuations must land
+            // back on the UI context captured at tap time.
+            try { await previous; }
+            catch { /* previous save already reported its own failure */ }
 
-            // Local merge instead of ReloadAsync: a full reload
-            // re-decrypts every envelope and rebuilds every
-            // list, which was most of the perceived save lag.
-            // The two returned records are the only changes.
-            if (_snapshot?.Records is List<AccountingRecord> records)
+            CrashLog.Step(
+                $"asset-save queue-wait={queued.ElapsedMilliseconds}ms seq={seq}");
+            // IO + crypto off the UI thread: Sqlite async APIs are
+            // synchronous under the hood, so Task.Run is what
+            // actually moves them.
+            var saved = await Task.Run(() => _service.UpdateAssetBalanceAsync(
+                id, minor, timingLog: CrashLog.Step));
+
+            // Back on the caller's context for VM state. A
+            // superseded save (newer tap for the same bucket
+            // already optimistic) must not merge its older
+            // envelopes over the newer display; the newer queued
+            // persist merges its own when it lands.
+            if (IsLatestAssetSave(id, seq)
+                && _snapshot?.Records is List<AccountingRecord> records)
             {
                 foreach (var record in saved)
                 {
@@ -996,32 +1200,68 @@ public sealed partial class AccountingViewModel
                     }
                 }
 
-                RebuildWealth(_snapshot);
+                ApplyAssetOverviewInPlace(_snapshot);
             }
-            else
-            {
-                await ReloadAsync();
-            }
-
-            _assetUpdateId = null;
-            _assetUpdateItem = null;
-            IsAssetUpdateOpen = false;
-            ToastText = string.Empty;
-            ShowUndo = false;
         }
         catch (Exception ex)
         {
-            // A service failure is not a format problem: log it
-            // and name the reason instead of the generic toast.
-            CrashLog.Step($"asset-update failed: {ex.GetType().Name}: {ex.Message}");
-            ToastText = Localizer.GetFormatString(
-                "Accounting.Asset.UpdateFailedReason", ex.Message);
-            ShowUndo = false;
+            CrashLog.Step(
+                $"asset-save failed seq={seq}: {ex.GetType().Name}: {ex.Message}");
+            if (IsLatestAssetSave(id, seq))
+            {
+                RollbackOptimisticAssetBalance(id, rollback);
+                ToastText = Localizer.GetFormatString(
+                    "Accounting.Asset.UpdateFailedReason", ex.Message);
+                ShowUndo = false;
+            }
         }
         finally
         {
-            IsAssetUpdateSaving = false;
+            lock (_assetSaveLock)
+            {
+                if (--_assetSavesPending <= 0)
+                {
+                    _assetSavesPending = 0;
+                    IsAssetUpdateSaving = false;
+                }
+            }
         }
+    }
+
+    private bool IsLatestAssetSave(Guid id, int seq)
+    {
+        lock (_assetSaveLock)
+        {
+            return _assetLatestSaveSeq.TryGetValue(id, out var latest)
+                   && latest == seq;
+        }
+    }
+
+    private void RollbackOptimisticAssetBalance(Guid id, AssetSaveRollback rollback)
+    {
+        if (_snapshot?.Records is not List<AccountingRecord> records
+            || rollback.PreviousCategory is null)
+        {
+            return;
+        }
+
+        var categoryIndex = records.FindIndex(r => r.Id == id);
+        if (categoryIndex >= 0)
+        {
+            records[categoryIndex] = rollback.PreviousCategory;
+        }
+
+        var pointIndex = records.FindIndex(r => r.Id == rollback.PointId);
+        if (rollback.PreviousPoint is not null && pointIndex >= 0)
+        {
+            records[pointIndex] = rollback.PreviousPoint;
+        }
+        else if (rollback.PreviousPoint is null && pointIndex >= 0)
+        {
+            records.RemoveAt(pointIndex);
+        }
+
+        ApplyAssetOverviewInPlace(_snapshot);
     }
 
     [RelayCommand]

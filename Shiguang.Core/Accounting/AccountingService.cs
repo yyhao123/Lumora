@@ -10,6 +10,43 @@ public interface IAccountingStore
 {
     Task<IReadOnlyList<AccountingEnvelopeDto>> LoadAllAsync(CancellationToken cancellationToken = default);
     Task UpsertAsync(AccountingEnvelopeDto envelope, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Targeted envelope load by id (asset-save fast path: the
+    /// whole-table LoadAll scan + cipher materialisation of every
+    /// record was part of the save lag). Default falls back to a
+    /// filtered LoadAll so simple stores keep working.
+    /// </summary>
+    async Task<IReadOnlyList<AccountingEnvelopeDto>> LoadEnvelopesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var wanted = ids.ToHashSet();
+        var all = await LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        return all.Where(e => wanted.Contains(e.Id)).ToList();
+    }
+
+    /// <summary>Logical-clock ceiling without materialising every envelope.</summary>
+    async Task<long> MaxLogicalClockAsync(CancellationToken cancellationToken = default)
+    {
+        var all = await LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        return all.Count == 0 ? 0 : all.Max(e => e.LogicalClock);
+    }
+
+    /// <summary>
+    /// Batched upsert: production SQLite runs it as ONE connection
+    /// + ONE transaction (one fsync) instead of a fresh connection,
+    /// migration check and journal commit per row — a visible
+    /// slice of the save-time variance on flash storage.
+    /// </summary>
+    async Task UpsertManyAsync(
+        IReadOnlyList<AccountingEnvelopeDto> envelopes,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var envelope in envelopes)
+        {
+            await UpsertAsync(envelope, cancellationToken).ConfigureAwait(false);
+        }
+    }
     Task<string?> GetKvAsync(string key, CancellationToken cancellationToken = default);
     Task SetKvAsync(string key, string value, CancellationToken cancellationToken = default);
 }
@@ -635,7 +672,8 @@ public sealed class AccountingService
     /// </summary>
     public async Task<IReadOnlyList<AccountingRecord>> UpdateAssetBalanceAsync(
         Guid assetCategoryId, long balanceMinor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? timingLog = null)
     {
         RequireUnlocked();
         if (balanceMinor < 0)
@@ -643,44 +681,46 @@ public sealed class AccountingService
             throw new ArgumentException("Balance must not be negative.", nameof(balanceMinor));
         }
 
+        // Segment timing (2026-12-24 round 2: "sometimes fast,
+        // sometimes slow"): gate wait is the sync-contention
+        // variable — the sync merge and full loads hold the same
+        // gate — while load/decrypt/encrypt/upsert are the local
+        // floor. One log line per save splits the two.
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        var segment = System.Diagnostics.Stopwatch.StartNew();
         using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var gateMs = segment.ElapsedMilliseconds;
 
-        // Batched fast path (2026-12-24 device lag on save): the
-        // old route ran LoadCore (full decrypt) three times plus
-        // seven LoadAll scans (FindEnvelope/NextClock per
-        // SaveCore) before the view model reloaded everything a
-        // fourth time. One envelope scan here finds both rows
-        // and the clock ceiling; only the category payload is
-        // decrypted. Asset validation is just "balance >= 0"
-        // (checked above), so no full snapshot is needed.
-        var envelopes = await _store.LoadAllAsync(cancellationToken)
-            .ConfigureAwait(false);
+        // Targeted load: only the category row + today's history
+        // point, plus the clock ceiling as a scalar. No whole-table
+        // scan, no cipher materialisation of unrelated records.
+        var now = _clock();
+        var day = now.ToString("yyyy-MM-dd");
+        var pointId = AccountingDeterministicId.For($"asset-balance:{assetCategoryId}:{day}");
+        segment.Restart();
+        var envelopes = await _store.LoadEnvelopesAsync(
+            [assetCategoryId, pointId], cancellationToken).ConfigureAwait(false);
+        var clock = await _store.MaxLogicalClockAsync(cancellationToken)
+            .ConfigureAwait(false) + 1;
+        var loadMs = segment.ElapsedMilliseconds;
+
         var categoryEnvelope = envelopes.FirstOrDefault(e =>
             e.Id == assetCategoryId
             && e.Kind == AccountingRecordKind.AssetCategory
             && !e.Deleted)
             ?? throw new InvalidOperationException("Asset category not found.");
+        segment.Restart();
         if (!TryDecrypt(categoryEnvelope, out var category))
         {
             throw new InvalidOperationException("Asset category not found.");
         }
 
-        var now = _clock();
-        var day = now.ToString("yyyy-MM-dd");
-        var pointId = AccountingDeterministicId.For($"asset-balance:{assetCategoryId}:{day}");
+        var decryptMs = segment.ElapsedMilliseconds;
         var pointEnvelope = envelopes.FirstOrDefault(e => e.Id == pointId);
-        var clock = (envelopes.Count == 0
-            ? 0
-            : envelopes.Max(e => e.LogicalClock)) + 1;
 
         var payload = category.Payload.Clone();
         payload.BalanceMinor = balanceMinor;
         payload.BalanceUpdatedAt = now;
-        var savedCategory = new AccountingRecord(
-            await NextVersionAsync(
-                categoryEnvelope, payload, deleted: false, cancellationToken,
-                logicalClock: clock).ConfigureAwait(false),
-            payload.Clone());
         var pointPayload = new AccountingPayloadDto
         {
             LedgerId = DefaultLedgerId,
@@ -689,13 +729,34 @@ public sealed class AccountingService
             BalanceUpdatedAt = now,
             OccurredOn = day,
         };
-        var savedPoint = new AccountingRecord(
-            await NextVersionAsync(
-                pointEnvelope, pointPayload, deleted: false, cancellationToken,
-                pointId, AccountingRecordKind.AssetBalance,
-                logicalClock: clock + 1).ConfigureAwait(false),
-            pointPayload.Clone());
-        return [savedCategory, savedPoint];
+
+        // Build (encrypt) both envelopes first, then ONE batched
+        // upsert: one connection, one transaction, one fsync.
+        segment.Restart();
+        var savedCategoryEnvelope = await BuildNextVersionAsync(
+            categoryEnvelope, payload, deleted: false, cancellationToken,
+            logicalClock: clock).ConfigureAwait(false);
+        var savedPointEnvelope = await BuildNextVersionAsync(
+            pointEnvelope, pointPayload, deleted: false, cancellationToken,
+            pointId, AccountingRecordKind.AssetBalance,
+            logicalClock: clock + 1).ConfigureAwait(false);
+        var encryptMs = segment.ElapsedMilliseconds;
+
+        segment.Restart();
+        await _store.UpsertManyAsync(
+            [savedCategoryEnvelope, savedPointEnvelope], cancellationToken)
+            .ConfigureAwait(false);
+        var upsertMs = segment.ElapsedMilliseconds;
+
+        timingLog?.Invoke(
+            $"asset-save persist gate={gateMs}ms load={loadMs}ms "
+            + $"decrypt={decryptMs}ms encrypt={encryptMs}ms "
+            + $"upsert={upsertMs}ms total={total.ElapsedMilliseconds}ms");
+        return
+        [
+            new AccountingRecord(savedCategoryEnvelope, payload.Clone()),
+            new AccountingRecord(savedPointEnvelope, pointPayload.Clone()),
+        ];
     }
 
     /// <summary>
@@ -1022,6 +1083,27 @@ public sealed class AccountingService
         AccountingRecordKind? newKind = null,
         long? logicalClock = null)
     {
+        var envelope = await BuildNextVersionAsync(
+            existing, payload, deleted, cancellationToken,
+            newId, newKind, logicalClock).ConfigureAwait(false);
+        await _store.UpsertAsync(envelope, cancellationToken).ConfigureAwait(false);
+        return envelope;
+    }
+
+    /// <summary>
+    /// Mints the next version envelope (header + encrypted cipher)
+    /// WITHOUT persisting, so batched writers can upsert several
+    /// rows in one transaction.
+    /// </summary>
+    private async Task<AccountingEnvelopeDto> BuildNextVersionAsync(
+        AccountingEnvelopeDto? existing,
+        AccountingPayloadDto payload,
+        bool deleted,
+        CancellationToken cancellationToken,
+        Guid? newId = null,
+        AccountingRecordKind? newKind = null,
+        long? logicalClock = null)
+    {
         var id = existing?.Id ?? newId ?? Guid.NewGuid();
         var ancestors = new List<string>();
         if (existing is not null)
@@ -1043,7 +1125,6 @@ public sealed class AccountingService
             UpdatedAt = _clock(),
         };
         envelope.Cipher = EncryptPayload(envelope, payload);
-        await _store.UpsertAsync(envelope, cancellationToken).ConfigureAwait(false);
         return envelope;
     }
 
