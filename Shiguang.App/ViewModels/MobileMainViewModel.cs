@@ -1581,45 +1581,48 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private void OnEncryptionStateChanged(object? sender, EventArgs e)
     {
-        if (_encryptionSession is null)
+        PostToUiThread(() =>
         {
-            return;
-        }
+            if (_encryptionSession is null)
+            {
+                return;
+            }
 
-        if (_encryptionSession.IsUnlocked)
-        {
-            Profile.RefreshStatisticsVisibility();
-            NotifyBookGateChanged();
-            return;
-        }
+            if (_encryptionSession.IsUnlocked)
+            {
+                Profile.RefreshStatisticsVisibility();
+                NotifyBookGateChanged();
+                return;
+            }
 
-        if (!_encryptionSession.HasEncryption)
-        {
-            // Encryption was closed: pending dies, surfaces refresh
-            // through the management page's explicit signal.
+            if (!_encryptionSession.HasEncryption)
+            {
+                // Encryption was closed: pending dies, surfaces refresh
+                // through the management page's explicit signal.
+                _bookGate.Cancel();
+                BookLogin?.CancelRound();
+                Profile.RefreshStatisticsVisibility();
+                NotifyBookGateChanged();
+                return;
+            }
+
+            // The book just locked (R2.3/R4): any pending intent dies
+            // with the round, every diary-derived surface is cleared
+            // from memory, and a user standing on a book tab gets the
+            // login page. A deferred lock never reaches here — the
+            // session is still unlocked then (R6.1).
             _bookGate.Cancel();
             BookLogin?.CancelRound();
+            ClearDiaryDerivedState();
             Profile.RefreshStatisticsVisibility();
             NotifyBookGateChanged();
-            return;
-        }
-
-        // The book just locked (R2.3/R4): any pending intent dies
-        // with the round, every diary-derived surface is cleared
-        // from memory, and a user standing on a book tab gets the
-        // login page. A deferred lock never reaches here — the
-        // session is still unlocked then (R6.1).
-        _bookGate.Cancel();
-        BookLogin?.CancelRound();
-        ClearDiaryDerivedState();
-        Profile.RefreshStatisticsVisibility();
-        NotifyBookGateChanged();
-        if (_bookGate.State == BookGateState.Locked && SelectedTab != ProfileTabIndex)
-        {
-            SubmitBookIntent(new BookUnlockIntent(
-                BookUnlockIntentKind.ShowBookTab, SourceForTab(SelectedTab),
-                TargetTab: SelectedTab));
-        }
+            if (_bookGate.State == BookGateState.Locked && SelectedTab != ProfileTabIndex)
+            {
+                SubmitBookIntent(new BookUnlockIntent(
+                    BookUnlockIntentKind.ShowBookTab, SourceForTab(SelectedTab),
+                    TargetTab: SelectedTab));
+            }
+        });
     }
 
     /// <summary>

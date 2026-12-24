@@ -79,7 +79,9 @@ public partial class MainView : UserControl
         {
             _hostWindow.Activated += OnHostWindowActivationChanged;
             _hostWindow.Deactivated += OnHostWindowActivationChanged;
+            _hostWindow.Opened += OnHostWindowOpened;
             ApplyTitleBarActivation();
+            ShowPendingBookLogin();
         }
 
         ApplyTitleBarWidth(Bounds.Width);
@@ -91,9 +93,13 @@ public partial class MainView : UserControl
         {
             _hostWindow.Activated -= OnHostWindowActivationChanged;
             _hostWindow.Deactivated -= OnHostWindowActivationChanged;
+            _hostWindow.Opened -= OnHostWindowOpened;
             _hostWindow = null;
         }
     }
+
+    private void OnHostWindowOpened(object? sender, EventArgs e) =>
+        ShowPendingBookLogin();
 
     private void OnHostWindowActivationChanged(object? sender, EventArgs e) =>
         ApplyTitleBarActivation();
@@ -222,7 +228,13 @@ public partial class MainView : UserControl
             OnBookSetupWizardRequested(this, wizard);
         }
 
-        // Same late-subscription case for a startup book-login round.
+        ShowPendingBookLogin();
+    }
+
+    // A lock can arrive before attachment, while in the tray, or during
+    // shutdown. Only a visible shell can present the pending login.
+    private void ShowPendingBookLogin()
+    {
         if (_viewModel is { IsBookLoginVisible: true, BookLogin: { } login })
         {
             OnBookLoginRequested(this, login);
@@ -430,7 +442,7 @@ public partial class MainView : UserControl
     /// </summary>
     private async void OnBookLoginRequested(object? sender, BookLoginViewModel login)
     {
-        if (_bookLoginDialogOpen || TopLevel.GetTopLevel(this) is not Window owner)
+        if (_bookLoginDialogOpen || TopLevel.GetTopLevel(this) is not Window { IsVisible: true } owner)
         {
             return;
         }

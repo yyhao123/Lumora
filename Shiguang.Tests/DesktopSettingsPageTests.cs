@@ -116,13 +116,12 @@ public sealed class DesktopSettingsPageTests
     }
 
     [Fact]
-    public async Task CloseToTray_DefaultsToTray_StoredExitRespected()
+    public async Task CloseToTray_DefaultsToExit_RespectsStoredPreference()
     {
-        // No stored preference: tray on tray platforms, exit
-        // elsewhere (IsTraySupported is Windows-only).
         var fresh = CreateViewModel();
         await Task.Delay(50);
-        Assert.Equal(OperatingSystem.IsWindows(), fresh.CloseToTray);
+        Assert.False(fresh.CloseToTray);
+        Assert.True(fresh.CloseToExit);
 
         // A stored "Exit" is never overridden by the default.
         var stored = new FakeSettingsService();
@@ -131,6 +130,12 @@ public sealed class DesktopSettingsPageTests
         await Task.Delay(50);
         Assert.False(exited.CloseToTray);
         Assert.True(exited.CloseToExit);
+
+        await stored.SetAsync(SettingKeys.DesktopCloseAction, "Tray");
+        var tray = CreateViewModel(stored);
+        await Task.Delay(50);
+        Assert.Equal(OperatingSystem.IsWindows(), tray.CloseToTray);
+        Assert.Equal(!OperatingSystem.IsWindows(), tray.CloseToExit);
     }
 
     [Fact]

@@ -171,7 +171,7 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     // platforms only). A stored preference overrides this on
     // load; it is never overwritten by the default.
     [ObservableProperty]
-    private bool _closeToTray = OperatingSystem.IsWindows();
+    private bool _closeToTray;
 
     [ObservableProperty]
     private string _uiFontFamily = "Default";
@@ -406,8 +406,7 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
         {
             StartPageIsHome = await _settingsService.GetAsync(
                 SettingKeys.DesktopStartPage, "Last") == "Home";
-            CloseToTray = IsTraySupported && await _settingsService.GetAsync(
-                SettingKeys.DesktopCloseAction, "Tray") == "Tray";
+            CloseToTray = await DesktopWindowBehavior.ReadCloseToTrayAsync(_settingsService);
             DesktopWindowBehavior.CloseToTray = CloseToTray;
             UiFontFamily = await _settingsService.GetAsync(
                 SettingKeys.DesktopUiFontFamily, "Default");
@@ -742,15 +741,15 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
 }
 
 /// <summary>
-/// Close-to-tray flag shared with the main window (Windows
-/// only). Defaults to tray on Windows so closing before the
-/// settings page was ever opened still minimises; the shell
-/// loads the stored preference at startup and the settings
-/// page keeps it current after that.
+/// Closing exits by default. Windows users can opt into the tray.
 /// </summary>
 public static class DesktopWindowBehavior
 {
-    public static bool CloseToTray { get; set; } = OperatingSystem.IsWindows();
+    public static bool CloseToTray { get; set; }
+
+    internal static async Task<bool> ReadCloseToTrayAsync(ISettingsService settings) =>
+        OperatingSystem.IsWindows()
+        && await settings.GetAsync(SettingKeys.DesktopCloseAction, "Exit") == "Tray";
 }
 
 /// <summary>

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Shiguang.App.Diagnostics;
 using Shiguang.App.Theming;
 using Shiguang.App.ViewModels;
 using Shiguang.Core.Services;
@@ -195,6 +196,24 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     private readonly NativeMarkdownSurfaceAdapter _nativeSurface;
     private DiaryEditorViewModel? _currentViewModel;
     private bool _isAutoSaving;
+    private bool _isDetached;
+
+    private static void RunOnUiThread(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(action);
+        }
+    }
+
+    private bool IsStale(DiaryEditorViewModel viewModel, int generation) =>
+        _isDetached
+        || !ReferenceEquals(_currentViewModel, viewModel)
+        || viewModel.DocumentGeneration != generation;
 
     // Global theme (package F): the palette comes from the view-model
     // (which owns the theme service); the editor palette is pushed
@@ -205,17 +224,31 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     {
         InitializeComponent();
         _richSurface = new RichTextSurfaceAdapter(EditorWebView, this);
-        _richSurface.SelectionStateChanged += (_, state) => ApplyToolbarState(state);
+        _richSurface.SelectionStateChanged += (_, state) => RunOnUiThread(() => ApplyToolbarState(state));
         _richSurface.TableStateChanged += OnSurfaceTableStateChanged;
         _vditorSurface = new VditorSurfaceAdapter(VditorWebView, this, () => IsVditorMarkdownActive);
         _vditorSurface.TableStateChanged += OnSurfaceTableStateChanged;
-        _vditorSurface.DocumentApplied += (_, _) => ApplyDocumentSurfaceState();
+        _vditorSurface.DocumentApplied += (_, _) => RunOnUiThread(() =>
+        {
+            if (!_isDetached && _currentViewModel is not null)
+            {
+                ApplyDocumentSurfaceState();
+            }
+        });
         _nativeSurface = new NativeMarkdownSurfaceAdapter(
             NativeMdTextBox, NativeMdPreviewWebView, NativeMdPreviewToggle, this,
             () => UseNativeMarkdownSurface, () => IsNativeMarkdownActive);
         _nativeSurface.TableStateChanged += OnSurfaceTableStateChanged;
-        _nativeSurface.PreviewStateChanged += (_, _) => ApplyDocumentSurfaceState();
+        _nativeSurface.PreviewStateChanged += (_, _) => RunOnUiThread(() =>
+        {
+            if (!_isDetached && _currentViewModel is not null)
+            {
+                ApplyDocumentSurfaceState();
+            }
+        });
         RegisterToolbarButtons();
+        AttachedToVisualTree += (_, _) => _isDetached = false;
+        DetachedFromVisualTree += (_, _) => _isDetached = true;
         DataContextChanged += OnDataContextChanged;
         ActualThemeVariantChanged += (_, _) =>
         {
@@ -244,12 +277,15 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
     /// </summary>
     private void OnSurfaceTableStateChanged(object? sender, bool inTable)
     {
-        if (!ReferenceEquals(sender, ActiveSurface))
+        RunOnUiThread(() =>
         {
-            return;
-        }
+            if (_isDetached || !ReferenceEquals(sender, ActiveSurface))
+            {
+                return;
+            }
 
-        SetCaretInTable(inTable);
+            SetCaretInTable(inTable);
+        });
     }
 
     /// <summary>
@@ -584,69 +620,131 @@ public partial class DiaryEditorView : UserControl, IDocumentSurfaceHost
 
     private async void OnEditorDocumentReloadRequested(object? sender, EventArgs e)
     {
-        // Hide the Vditor pane BEFORE pushing the new document:
-        // until the apply lands it still shows the previous
-        // entry (stale-content incident, 2026-12-20). The
-        // adapter's DocumentApplied re-shows it.
-        ApplyDocumentSurfaceState();
-        await _nativeSurface.OnDocumentReloadedAsync();
-        await _richSurface.OnDocumentReloadedAsync();
-        await _vditorSurface.OnDocumentReloadedAsync();
-        await RefreshTableStateAsync();
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnEditorDocumentReloadRequested(sender, e));
+            return;
+        }
+
+        if (_isDetached || _currentViewModel is not { } viewModel || !ReferenceEquals(sender, viewModel))
+        {
+            return;
+        }
+
+        var generation = viewModel.DocumentGeneration;
+        try
+        {
+            // Hide the Vditor pane BEFORE pushing the new document:
+            // until the apply lands it still shows the previous
+            // entry (stale-content incident, 2026-12-20). The
+            // adapter's DocumentApplied re-shows it.
+            ApplyDocumentSurfaceState();
+            await _nativeSurface.OnDocumentReloadedAsync();
+            if (IsStale(viewModel, generation))
+            {
+                return;
+            }
+
+            await _richSurface.OnDocumentReloadedAsync();
+            if (IsStale(viewModel, generation))
+            {
+                return;
+            }
+
+            await _vditorSurface.OnDocumentReloadedAsync();
+            if (IsStale(viewModel, generation))
+            {
+                return;
+            }
+
+            await RefreshTableStateAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("DiaryEditorView.OnEditorDocumentReloadRequested", ex);
+        }
     }
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(DiaryEditorViewModel.IsHistoryOpen))
+        if (!Dispatcher.UIThread.CheckAccess())
         {
-            // Same native-occlusion rule the retired mode-switch
-            // prompt needed: hide the WebView panes while the
-            // history panel is open.
-            ApplyDocumentSurfaceState();
+            Dispatcher.UIThread.Post(() => OnViewModelPropertyChanged(sender, e));
+            return;
         }
 
-        if (e.PropertyName is nameof(DiaryEditorViewModel.IsSourceView))
+        if (_isDetached || _currentViewModel is not { } viewModel || !ReferenceEquals(sender, viewModel))
         {
-            if (_currentViewModel is { IsSourceView: true })
+            return;
+        }
+
+        try
+        {
+            if (e.PropertyName is nameof(DiaryEditorViewModel.IsHistoryOpen))
             {
-                // Wysiwyg → source: pull the page first (dirty
-                // gate inside — an unedited document is never
-                // rewritten), then show the native source surface
-                // bound to the same MarkdownSource.
-                await _vditorSurface.PullContentForSaveAsync();
+                // Same native-occlusion rule the retired mode-switch
+                // prompt needed: hide the WebView panes while the
+                // history panel is open.
                 ApplyDocumentSurfaceState();
             }
-            else
+
+            if (e.PropertyName is nameof(DiaryEditorViewModel.IsSourceView))
             {
-                // Source → wysiwyg: re-apply the (possibly edited)
-                // source into the page.
-                ApplyDocumentSurfaceState();
-                await _vditorSurface.ApplyDocumentAsync();
+                var generation = viewModel.DocumentGeneration;
+                if (viewModel.IsSourceView)
+                {
+                    // Wysiwyg → source: pull the page first (dirty
+                    // gate inside — an unedited document is never
+                    // rewritten), then show the native source surface
+                    // bound to the same MarkdownSource.
+                    await _vditorSurface.PullContentForSaveAsync();
+                    if (IsStale(viewModel, generation))
+                    {
+                        return;
+                    }
+
+                    ApplyDocumentSurfaceState();
+                }
+                else
+                {
+                    // Source → wysiwyg: re-apply the (possibly edited)
+                    // source into the page.
+                    ApplyDocumentSurfaceState();
+                    await _vditorSurface.ApplyDocumentAsync();
+                    if (IsStale(viewModel, generation))
+                    {
+                        return;
+                    }
+                }
+
+                _ = RefreshTableStateAsync();
             }
 
-            _ = RefreshTableStateAsync();
-        }
+            if (e.PropertyName is nameof(DiaryEditorViewModel.IsMarkdownMode))
+            {
+                ApplyDocumentSurfaceState();
+                _ = _vditorSurface.ApplyDocumentAsync();
+                _ = RefreshTableStateAsync();
+            }
 
-        if (e.PropertyName is nameof(DiaryEditorViewModel.IsMarkdownMode))
-        {
-            ApplyDocumentSurfaceState();
-            _ = _vditorSurface.ApplyDocumentAsync();
-            _ = RefreshTableStateAsync();
-        }
+            if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownSource))
+            {
+                _nativeSurface.NoteSourceChanged();
+            }
 
-        if (e.PropertyName is nameof(DiaryEditorViewModel.MarkdownSource))
-        {
-            _nativeSurface.NoteSourceChanged();
-        }
+            if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
+            {
+                await ApplyEditorAppearanceAsync();
+            }
 
-        if (e.PropertyName is nameof(DiaryEditorViewModel.SelectedFontFamily) or nameof(DiaryEditorViewModel.SelectedFontSize))
-        {
-            await ApplyEditorAppearanceAsync();
+            if (e.PropertyName is nameof(DiaryEditorViewModel.AutoSaveIntervalSeconds) or nameof(DiaryEditorViewModel.AutoSaveEnabled))
+            {
+                ApplyAutoSaveSettings();
+            }
         }
-
-        if (e.PropertyName is nameof(DiaryEditorViewModel.AutoSaveIntervalSeconds) or nameof(DiaryEditorViewModel.AutoSaveEnabled))
+        catch (Exception ex)
         {
-            ApplyAutoSaveSettings();
+            CrashLog.WriteCrash("DiaryEditorView.OnViewModelPropertyChanged", ex);
         }
     }
 

@@ -644,18 +644,16 @@ public partial class App : Application
         }
     }
 
-    // Shell construction split (2026-12-23 ANR round 3): the
-    // preparing surface rendered but its elapsed-seconds timer
-    // froze at 0 and Android reported "not responding" — the UI
-    // thread was seized AFTER the first frame by synchronous
-    // shell construction (service graph + ~40 view-models whose
-    // constructors kick off database-backed initialization whose
-    // SQLite awaits complete synchronously, plus lock busy-waits
-    // in single-file journal mode). Provider and view-model are
-    // therefore built on a background thread; the UI thread only
-    // creates the view and activates it, so the preparing timer
-    // keeps ticking however slow construction is. Each phase is
-    // timed into startup.log so a future hang names its phase.
+    // Shell construction split: package preparation and service
+    // provider construction run off the UI thread (in parallel
+    // during startup), while ViewModel resolution and View
+    // creation run on the UI thread. Resolving MainViewModel /
+    // MobileMainViewModel inside Task.Run left their captured
+    // SynchronizationContext null and started InitializeAsync on
+    // the thread pool, causing Avalonia cross-thread crashes in
+    // DiaryEditorView when the desktop shell auto-selected the
+    // first diary entry. Android still keeps lazy editor creation
+    // (EnsureEditorView) and deferred secondary surface loading.
     private async Task<(ServiceProvider Provider, Control View, Func<bool> IsReady)>
         BuildPackageAsync(StorageOptions storage, Task<ServiceProvider>? providerTask = null)
     {
@@ -675,32 +673,54 @@ public partial class App : Application
         try
         {
             var desktop = _desktopMainWindow is not null;
-            var (provider, model) = await Task.Run(async () =>
-            {
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                CrashLog.Step("data-package: building service provider (background)");
-                var provider = providerTask is not null
-                    ? await providerTask.ConfigureAwait(false)
-                    : AppBootstrapper.BuildServiceProvider(storage);
-                CrashLog.Step(
-                    $"data-package: provider built in {watch.ElapsedMilliseconds}ms; resolving shell view model (background)");
-                try
+            var providerWatch = System.Diagnostics.Stopwatch.StartNew();
+            var provider = providerTask is not null
+                ? await providerTask.ConfigureAwait(true)
+                : await Task.Run(() =>
                 {
-                    object model = desktop
-                        ? provider.GetRequiredService<MainViewModel>()
-                        : provider.GetRequiredService<MobileMainViewModel>();
-                    CrashLog.Step(
-                        $"data-package: shell view model resolved in {watch.ElapsedMilliseconds}ms total");
-                    return (provider, model);
-                }
-                catch
-                {
-                    provider.Dispose();
-                    throw;
-                }
-            }).ConfigureAwait(true);
+                    CrashLog.Step("data-package: building service provider (background)");
+                    return AppBootstrapper.BuildServiceProvider(storage);
+                }).ConfigureAwait(true);
+            CrashLog.Step(
+                $"data-package: provider ready in {providerWatch.ElapsedMilliseconds}ms; resolving shell view model on UI thread");
 
-            // View creation is the only UI-thread construction left.
+            object model;
+            Control view;
+            Func<bool> isReady;
+            try
+            {
+                // Ensure ViewModel construction (which captures
+                // SynchronizationContext.Current and starts
+                // InitializeAsync) and View creation always run
+                // on the UI thread.
+                (model, view, isReady) = await CreateShellOnUiThreadAsync(provider, desktop);
+            }
+            catch
+            {
+                provider.Dispose();
+                throw;
+            }
+
+            return (provider, view, isReady);
+        }
+        finally
+        {
+            Volatile.Write(ref built, 1);
+        }
+    }
+
+    private static Task<(object Model, Control View, Func<bool> IsReady)>
+        CreateShellOnUiThreadAsync(ServiceProvider provider, bool desktop)
+    {
+        (object, Control, Func<bool>) Build()
+        {
+            var vmWatch = System.Diagnostics.Stopwatch.StartNew();
+            object model = desktop
+                ? provider.GetRequiredService<MainViewModel>()
+                : provider.GetRequiredService<MobileMainViewModel>();
+            CrashLog.Step(
+                $"data-package: shell view model resolved on UI thread in {vmWatch.ElapsedMilliseconds}ms");
+
             var viewWatch = System.Diagnostics.Stopwatch.StartNew();
             Control view;
             Func<bool> isReady;
@@ -720,12 +740,12 @@ public partial class App : Application
 
             CrashLog.Step(
                 $"data-package: shell view created on UI thread in {viewWatch.ElapsedMilliseconds}ms");
-            return (provider, view, isReady);
+            return (model, view, isReady);
         }
-        finally
-        {
-            Volatile.Write(ref built, 1);
-        }
+
+        return Dispatcher.UIThread.CheckAccess()
+            ? Task.FromResult(Build())
+            : Dispatcher.UIThread.InvokeAsync(Build).GetTask();
     }
 
     private void ActivatePackage((ServiceProvider Provider, Control View, Func<bool> IsReady) shell)
@@ -902,14 +922,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Desktop app-close sync trigger (plan M12/M14, B4 wiring;
-    /// mobile already fires it on backgrounding): the first
-    /// close is cancelled while an enabled, unlocked session
-    /// flushes pending changes, capped at 20 s so closing never
-    /// hangs — checkpointed pushes keep partial progress, and
-    /// anything left stays dirty for the next open. Locked or
-    /// disabled sessions close immediately (M14: no sync
-    /// network while locked).
+    /// Drain local saves before checking for pending uploads.
+    /// Unfinished uploads stay pending for the next session.
     /// </summary>
     private void WireDesktopCloseSync(Window mainWindow)
     {
@@ -950,13 +964,12 @@ public partial class App : Application
             }
 
             closing = true;
-            _packageHost.IsEnabled = false;
+            mainWindow.Hide();
             _ = FlushThenCloseAsync(provider);
         };
 
         async Task FlushThenCloseAsync(ServiceProvider provider)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var diary = provider.GetService<SyncCoordinator>();
             try
             {
@@ -970,9 +983,9 @@ public partial class App : Application
                     await Task.Delay(50);
                 }
 
-                if (diary is { IsEnabled: true })
+                if (diary is not null)
                 {
-                    await diary.NotifyAppCloseAsync(timeout.Token);
+                    await diary.FlushPendingOnDesktopCloseAsync();
                 }
             }
             catch (Exception ex)
@@ -998,8 +1011,12 @@ public partial class App : Application
                 CrashLog.WriteCrash("desktop close background work", ex);
             }
 
-            closeDone = true;
-            mainWindow.Close();
+            // A clean shutdown can complete synchronously inside Closing.
+            Dispatcher.UIThread.Post(() =>
+            {
+                closeDone = true;
+                mainWindow.Close();
+            });
         }
     }
 

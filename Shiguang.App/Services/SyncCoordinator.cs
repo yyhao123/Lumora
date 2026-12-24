@@ -313,6 +313,25 @@ public sealed class SyncCoordinator : IDisposable
         }
     }
 
+    public async Task FlushPendingOnDesktopCloseAsync()
+    {
+        if (!IsEnabled || !_session.IsUnlocked || IsSyncing
+            || await _store.PendingCountAsync().ConfigureAwait(false) == 0)
+        {
+            return;
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
+        {
+            await NotifyAppCloseAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            // The next sync resumes from the last checkpoint.
+        }
+    }
+
     /// <summary>App-close / backgrounding trigger (best effort, unlocked only).</summary>
     public async Task NotifyAppCloseAsync(CancellationToken cancellationToken = default)
     {

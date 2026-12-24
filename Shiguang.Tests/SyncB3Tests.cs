@@ -586,6 +586,23 @@ public sealed class SyncB3Tests
     }
 
     [Fact]
+    public async Task DesktopClose_OnlySyncsPendingChanges()
+    {
+        var server = new FakeWebDavServer();
+        using var device = await CreateInitializedAsync(server);
+        Assert.Equal(0, await device.Store.PendingCountAsync());
+        var before = server.RequestCount;
+        await device.Coordinator.FlushPendingOnDesktopCloseAsync();
+        Assert.Equal(before, server.RequestCount);
+
+        await device.WriteEntryAsync("待上传", "<p>正文</p>");
+        Assert.True(await device.Store.PendingCountAsync() > 0);
+        await device.Coordinator.FlushPendingOnDesktopCloseAsync();
+        Assert.True(server.RequestCount > before);
+        Assert.Equal(0, await device.Store.PendingCountAsync());
+    }
+
+    [Fact]
     public async Task Foreground_PullsOtherDeviceEdit_Throttled_DeferredRetries()
     {
         // 2026-12-19 user report: phone edited a diary, desktop

@@ -61,13 +61,13 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
             // whole-book login page (D1) replaces the old placeholder
             // list, titles included. The shells refresh the list
             // after an explicit unlock signal.
-            _encryptionSession.StateChanged += (_, _) =>
+            _encryptionSession.StateChanged += (_, _) => PostToUiThread(() =>
             {
                 if (!_encryptionSession.IsUnlocked && _encryptionSession.HasEncryption)
                 {
                     ClearForLock();
                 }
-            };
+            });
         }
     }
 

@@ -151,13 +151,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             SettingKeys.DesktopListMode, SettingKeys.DefaultDesktopListMode);
         var startPage = await _settingsService.GetAsync(
             SettingKeys.DesktopStartPage, "Last");
-        // Close action (mockup default: minimise to tray on
-        // Windows). Loaded here, not only when the settings page
-        // opens, so a stored "Exit" is honoured from startup and
-        // the tray default applies before settings is ever shown.
-        DesktopWindowBehavior.CloseToTray = OperatingSystem.IsWindows()
-            && await _settingsService.GetAsync(
-                SettingKeys.DesktopCloseAction, "Tray") == "Tray";
+        // Apply the saved preference even if settings is never opened.
+        DesktopWindowBehavior.CloseToTray = await DesktopWindowBehavior.ReadCloseToTrayAsync(_settingsService);
         ApplyListMode(startPage == "Home"
             ? SettingKeys.DefaultDesktopListMode
             : mode);
@@ -662,37 +657,40 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private void OnEncryptionStateChanged(object? sender, EventArgs e)
     {
-        RefreshRebuildingFlag();
-        if (_encryptionSession is null)
+        PostToUiThread(() =>
         {
-            return;
-        }
+            RefreshRebuildingFlag();
+            if (_encryptionSession is null)
+            {
+                return;
+            }
 
-        if (_encryptionSession.IsUnlocked)
-        {
-            NotifyBookGateChanged();
-            return;
-        }
+            if (_encryptionSession.IsUnlocked)
+            {
+                NotifyBookGateChanged();
+                return;
+            }
 
-        if (!_encryptionSession.HasEncryption)
-        {
+            if (!_encryptionSession.HasEncryption)
+            {
+                _bookGate.Cancel();
+                BookLogin?.CancelRound();
+                NotifyBookGateChanged();
+                return;
+            }
+
+            // Locked (R4): pending dies, diary-derived surfaces clear,
+            // and the login dialog presents over the emptied shell.
             _bookGate.Cancel();
             BookLogin?.CancelRound();
+            ClearDiaryDerivedState();
             NotifyBookGateChanged();
-            return;
-        }
-
-        // Locked (R4): pending dies, diary-derived surfaces clear,
-        // and the login dialog presents over the emptied shell.
-        _bookGate.Cancel();
-        BookLogin?.CancelRound();
-        ClearDiaryDerivedState();
-        NotifyBookGateChanged();
-        if (_bookGate.State == BookGateState.Locked)
-        {
-            SubmitBookIntent(new BookUnlockIntent(
-                BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
-        }
+            if (_bookGate.State == BookGateState.Locked)
+            {
+                SubmitBookIntent(new BookUnlockIntent(
+                    BookUnlockIntentKind.ShowBookTab, BookUnlockSource.DesktopShell));
+            }
+        });
     }
 
     private void ClearDiaryDerivedState()

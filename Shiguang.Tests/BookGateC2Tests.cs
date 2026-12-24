@@ -733,6 +733,34 @@ public sealed class BookGateC2Tests
         Assert.Equal(BookUnlockIntentKind.CreateEntry, fixture.Shell.BookGate.Pending?.Kind);
     }
 
+    [HostedFact]
+    public void Desktop_LockAfterHide_DefersDialogUntilShownAgain()
+    {
+        RunSync(() =>
+        {
+            var fixture = DesktopShellFixture.Create(session =>
+            {
+                session.HasEncryption = true;
+                session.IsUnlocked = true;
+                session.Password = BookPassword;
+            });
+            var window = new Window { Content = new MainView { DataContext = fixture.Shell } };
+            window.Show();
+            PumpUntil(() => fixture.Shell.BookGateState == BookGateState.Unlocked, "init");
+            window.Hide();
+            fixture.EncryptionSession.Lock();
+            PumpUntil(() => fixture.Shell.IsBookLoginVisible, "lock after hide");
+            PumpDispatcher(100);
+            Assert.Empty(window.OwnedWindows);
+
+            window.Show();
+            PumpUntil(() => window.OwnedWindows.Count > 0, "login after restore");
+            Assert.IsType<BookLoginView>(Assert.Single(window.OwnedWindows).Content);
+            window.OwnedWindows[0].Close();
+            window.Close();
+        });
+    }
+
     [Fact]
     public async Task Desktop_LockWhileOpen_ClearsSurfacesAndPresentsLogin()
     {
