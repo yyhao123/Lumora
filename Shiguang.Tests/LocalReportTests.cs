@@ -314,6 +314,75 @@ public sealed class LocalReportTests
         Assert.True(vm.IsYear);
     }
 
+
+    // ---- beautified report口径 (2026-12-24 mockup) ----
+
+    [Fact]
+    public void MonthReport_IncomeExpenseCounts_MoodDots_WritingSeries()
+    {
+        var snapshot = Snapshot(
+            Category(Food, "餐饮"),
+            Tx(AccountingTxType.Expense, 1_000, "2026-12-18", Food),
+            Tx(AccountingTxType.Expense, 2_000, "2026-12-23", Food),
+            Tx(AccountingTxType.Income, 5_000, "2026-12-15", Salary),
+            Tx(AccountingTxType.Transfer, 9_900, "2026-12-16", Food));
+        var entries = new[]
+        {
+            Entry("2026-12-01", "a", words: 700, mood: "平静"),
+            Entry("2026-12-01", "b", words: 300),
+            Entry("2026-12-02", "c", words: 1_800, mood: "开心"),
+        };
+        var report = new LocalReportService().Build(
+            LocalReportKind.Month, 2026, 12, entries, snapshot);
+        Assert.Equal(1, report.IncomeTransactionCount);
+        Assert.Equal(2, report.ExpenseTransactionCount);
+        // One dot per entry, tagged first, untagged last.
+        Assert.Equal(["平静", "开心", null], report.MoodEntryDots);
+        Assert.Equal(31, report.DailyWriting.Count);
+        Assert.Equal(1_000, report.DailyWriting[0].WordCount);
+        Assert.Equal(2, report.DailyWriting[0].EntryCount);
+        Assert.Empty(report.MonthlyWriting);
+
+        var year = new LocalReportService().Build(
+            LocalReportKind.Year, 2026, 12, entries, snapshot);
+        Assert.Equal(365, year.DailyWriting.Count);
+        Assert.Equal(12, year.MonthlyWriting.Count);
+        Assert.Equal(2_800, year.MonthlyWriting[11].WordCount);
+        Assert.Equal(2, year.MonthlyWriting[11].ActiveDays);
+    }
+
+    [Fact]
+    public void LargestRemainderPercents_SumToExactly100()
+    {
+        Assert.Equal([44, 29, 27],
+            LocalReportViewModel.LargestRemainderPercents([3_000, 2_000, 1_800]));
+        Assert.Equal([34, 33, 33],
+            LocalReportViewModel.LargestRemainderPercents([1, 1, 1]));
+        Assert.Equal([0, 0],
+            LocalReportViewModel.LargestRemainderPercents([0, 0]));
+    }
+
+    [Fact]
+    public async Task ViewModel_EmptyPeriod_GoCurrentReturns_ArrowsBounded()
+    {
+        var (vm, _, _) = await NewViewModelAsync(unlock: true);
+        await vm.PrepareAsync("2025-11");
+        Assert.True(vm.IsEmpty);
+        Assert.False(vm.ShowContent);
+        Assert.True(vm.CanNext);
+        vm.GoCurrentCommand.Execute(null);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        Assert.Equal(today.Year, vm.Year);
+        Assert.Equal(today.Month, vm.Month);
+        Assert.False(vm.CanNext);
+        Assert.Equal(4, vm.Insights.Count);
+        Assert.Equal(3, vm.MoneyStats.Count);
+        Assert.Equal(4, vm.WritingStats.Count);
+        vm.ShowYearCommand.Execute(null);
+        Assert.Equal(6, vm.YearStats.Count);
+        Assert.Equal(12, vm.Points.Count);
+    }
+
     // ---- narrow layout guard (390 / 360) ----
 
     private static readonly HeadlessUnitTestSession Session =

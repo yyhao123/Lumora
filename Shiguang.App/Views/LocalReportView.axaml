@@ -1,236 +1,901 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:views="using:Shiguang.App.Views"
              xmlns:localize="using:FuX.Core.Aot.Localization"
+             xmlns:theming="using:Shiguang.App.Theming"
              x:Class="Shiguang.App.Views.LocalReportView"
-             x:DataType="vm:LocalReportViewModel">
-  <!-- P0 本地年报/月报, shared by both shells: mobile full-screen
-       overlay （我页磁贴 / 记账统计页按钮）, desktop independent window
-       （工具菜单 / 记账统计页按钮）. Purely local aggregation, dark +
-       amber, tabular amounts, never red/green. Single scrolling
-       column so 360px phones and the desktop window share one layout. -->
+             x:DataType="vm:LocalReportViewModel"
+             Background="{DynamicResource RepPageBg}"
+             Foreground="{DynamicResource RepText}"
+             FontFamily="Noto Sans SC, PingFang SC, Microsoft YaHei UI, sans-serif"
+             FontSize="14">
+  <!-- 本地年报/月报美化 (2026-12-24 approved mockup, item-by-item
+       contract): page #101216, report surface #1A1D22 max-920
+       centred radius 20 padding 26/34/22, card #242931 radius 16
+       padding 20/22, nested #2B313B, track #171A1F, amber #F6A609,
+       bright #FFB92E, green #45C483, salmon #F08A6B. Month: summary
+       3 cards, writing 4 cells, donut+mood dual card, daily columns,
+       4 insight cards. Year: 6 cards, 12-month dual charts, heatmap,
+       category+mood dual card, 4 insight cards. Narrow (<640):
+       controls two rows, summary stays 3 columns, writing 2x2,
+       year cards 2x3, dual card stacks, donut stacks, insights 1
+       column. Light/EyeCare derive the same roles. -->
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="RepPageBg" Color="#101216" />
+          <SolidColorBrush x:Key="RepSurface" Color="#1A1D22" />
+          <SolidColorBrush x:Key="RepCard" Color="#242931" />
+          <SolidColorBrush x:Key="RepNested" Color="#2B313B" />
+          <SolidColorBrush x:Key="RepTrack" Color="#171A1F" />
+          <SolidColorBrush x:Key="RepBorder" Color="#12FFFFFF" />
+          <SolidColorBrush x:Key="RepBorderStrong" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="RepText" Color="#F2F4F7" />
+          <SolidColorBrush x:Key="RepText2" Color="#9AA3B2" />
+          <SolidColorBrush x:Key="RepText3" Color="#6E7787" />
+          <SolidColorBrush x:Key="RepAccent" Color="#F6A609" />
+          <SolidColorBrush x:Key="RepAccentBright" Color="#FFB92E" />
+          <SolidColorBrush x:Key="RepGreen" Color="#45C483" />
+          <SolidColorBrush x:Key="RepSalmon" Color="#F08A6B" />
+          <SolidColorBrush x:Key="RepBlue" Color="#5B8DEF" />
+          <SolidColorBrush x:Key="RepAccentWash" Color="#29F6A609" />
+          <SolidColorBrush x:Key="RepAccentBorder" Color="#73F6A609" />
+          <SolidColorBrush x:Key="RepInsightBg" Color="#8C2B313B" />
+          <LinearGradientBrush x:Key="RepStatGradient" StartPoint="0%,0%" EndPoint="60%,100%">
+            <GradientStop Color="#272D37" Offset="0" />
+            <GradientStop Color="#22272F" Offset="1" />
+          </LinearGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="RepPageBg" Color="#E9E4D8" />
+          <SolidColorBrush x:Key="RepSurface" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="RepCard" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="RepNested" Color="#F0EBE0" />
+          <SolidColorBrush x:Key="RepTrack" Color="#E5DFD2" />
+          <SolidColorBrush x:Key="RepBorder" Color="#14000000" />
+          <SolidColorBrush x:Key="RepBorderStrong" Color="#24000000" />
+          <SolidColorBrush x:Key="RepText" Color="#242729" />
+          <SolidColorBrush x:Key="RepText2" Color="#5F6B73" />
+          <SolidColorBrush x:Key="RepText3" Color="#8A939B" />
+          <SolidColorBrush x:Key="RepAccent" Color="#D97706" />
+          <SolidColorBrush x:Key="RepAccentBright" Color="#B45309" />
+          <SolidColorBrush x:Key="RepGreen" Color="#2F855A" />
+          <SolidColorBrush x:Key="RepSalmon" Color="#C0563B" />
+          <SolidColorBrush x:Key="RepBlue" Color="#3B6FD4" />
+          <SolidColorBrush x:Key="RepAccentWash" Color="#29D97706" />
+          <SolidColorBrush x:Key="RepAccentBorder" Color="#73D97706" />
+          <SolidColorBrush x:Key="RepInsightBg" Color="#8CF0EBE0" />
+          <LinearGradientBrush x:Key="RepStatGradient" StartPoint="0%,0%" EndPoint="60%,100%">
+            <GradientStop Color="#FFFFFF" Offset="0" />
+            <GradientStop Color="#F7F3EA" Offset="1" />
+          </LinearGradientBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.EyeCare}">
+          <SolidColorBrush x:Key="RepPageBg" Color="#E3D5AC" />
+          <SolidColorBrush x:Key="RepSurface" Color="#EFE3C2" />
+          <SolidColorBrush x:Key="RepCard" Color="#F7F0DA" />
+          <SolidColorBrush x:Key="RepNested" Color="#EFE3C0" />
+          <SolidColorBrush x:Key="RepTrack" Color="#E7DCAE" />
+          <SolidColorBrush x:Key="RepBorder" Color="#1A6E5410" />
+          <SolidColorBrush x:Key="RepBorderStrong" Color="#2E6E5410" />
+          <SolidColorBrush x:Key="RepText" Color="#3A3324" />
+          <SolidColorBrush x:Key="RepText2" Color="#6E6248" />
+          <SolidColorBrush x:Key="RepText3" Color="#96865F" />
+          <SolidColorBrush x:Key="RepAccent" Color="#B7791F" />
+          <SolidColorBrush x:Key="RepAccentBright" Color="#9A6414" />
+          <SolidColorBrush x:Key="RepGreen" Color="#4C7A3F" />
+          <SolidColorBrush x:Key="RepSalmon" Color="#B04A3A" />
+          <SolidColorBrush x:Key="RepBlue" Color="#4A6FA5" />
+          <SolidColorBrush x:Key="RepAccentWash" Color="#29B7791F" />
+          <SolidColorBrush x:Key="RepAccentBorder" Color="#73B7791F" />
+          <SolidColorBrush x:Key="RepInsightBg" Color="#8CEFE3C0" />
+          <LinearGradientBrush x:Key="RepStatGradient" StartPoint="0%,0%" EndPoint="60%,100%">
+            <GradientStop Color="#F7F0DA" Offset="0" />
+            <GradientStop Color="#F1E6C8" Offset="1" />
+          </LinearGradientBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
   <UserControl.Styles>
-    <Style Selector="Button.report-chip">
-      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="14,7" />
-    </Style>
-    <Style Selector="Button.report-chip.selected">
-      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource RepCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RepBorder}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="22,20" />
     </Style>
-    <Style Selector="TextBlock.amount">
-      <Setter Property="FontFamily" Value="Consolas, Menlo, monospace" />
+    <Style Selector="TextBlock.card-title">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="Bold" />
     </Style>
-    <Style Selector="TextBlock.section">
-      <Setter Property="FontSize" Value="15" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Margin" Value="0,6,0,2" />
+    <Style Selector="TextBlock.card-sub">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource RepText3}" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+    </Style>
+    <Style Selector="TextBlock.note">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="Foreground" Value="{DynamicResource RepText3}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.period-title">
+      <Setter Property="FontSize" Value="29" />
+      <Setter Property="FontWeight" Value="Black" />
+    </Style>
+    <Style Selector=".narrow TextBlock.period-title">
+      <Setter Property="FontSize" Value="23" />
+    </Style>
+    <Style Selector="Border.stat-card">
+      <Setter Property="Background" Value="{DynamicResource RepStatGradient}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RepBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="20,18,20,16" />
+      <Setter Property="Margin" Value="7" />
+    </Style>
+    <Style Selector=".narrow Border.stat-card">
+      <Setter Property="Padding" Value="12,13,12,12" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Margin" Value="4.5" />
+    </Style>
+    <Style Selector="TextBlock.stat-value">
+      <Setter Property="FontSize" Value="29" />
+      <Setter Property="FontWeight" Value="Black" />
+      <Setter Property="LineHeight" Value="32" />
+    </Style>
+    <Style Selector="TextBlock.stat-value.year">
+      <Setter Property="FontSize" Value="27" />
+      <Setter Property="LineHeight" Value="30" />
+    </Style>
+    <Style Selector=".narrow TextBlock.stat-value">
+      <Setter Property="FontSize" Value="17.5" />
+      <Setter Property="LineHeight" Value="21" />
+    </Style>
+    <Style Selector=".narrow TextBlock.stat-value.year">
+      <Setter Property="FontSize" Value="21" />
+      <Setter Property="LineHeight" Value="24" />
+    </Style>
+    <Style Selector="TextBlock.stat-value.green">
+      <Setter Property="Foreground" Value="{DynamicResource RepGreen}" />
+    </Style>
+    <Style Selector="TextBlock.stat-value.salmon">
+      <Setter Property="Foreground" Value="{DynamicResource RepSalmon}" />
+    </Style>
+    <Style Selector="TextBlock.stat-value.accent">
+      <Setter Property="Foreground" Value="{DynamicResource RepAccentBright}" />
+    </Style>
+    <Style Selector="Border.icon-seat">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{DynamicResource RepNested}" />
+    </Style>
+    <Style Selector=".narrow Border.icon-seat">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.segment">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource RepText2}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="18,0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="MinWidth" Value="76" />
+    </Style>
+    <Style Selector="Button.segment.selected">
+      <Setter Property="Background" Value="{DynamicResource RepAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RepAccentBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource RepAccentBright}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.arrow">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Background" Value="{DynamicResource RepCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RepBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource RepText}" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.arrow:disabled">
+      <Setter Property="Opacity" Value="0.32" />
+    </Style>
+    <Style Selector="ComboBox.picker">
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Background" Value="{DynamicResource RepCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RepBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource RepText}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Padding" Value="14,0,8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Border.legend-row">
+      <Setter Property="Padding" Value="10,11" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RepBorder}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.legend-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource RepNested}" />
+    </Style>
+    <Style Selector="TextBlock.legend-text">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource RepText2}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,Auto,*">
-    <!-- Header -->
-    <Grid x:Name="HeaderRow" ColumnDefinitions="Auto,*,Auto" Margin="8,10,8,2">
-      <Button x:Name="BackButton" Background="Transparent"
-              Command="{Binding CloseCommand}" Padding="8,6">
-        <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
-              Width="20" Height="20" Stretch="Uniform"
-              Fill="{DynamicResource SgTextPrimary}" />
-      </Button>
-      <TextBlock Grid.Column="1" Text="{localize:Loc Report.Title}"
-                 FontSize="17" FontWeight="SemiBold"
-                 VerticalAlignment="Center" Margin="4,0,0,0" />
-      <Button x:Name="HideButton" Grid.Column="2" Content="◉"
-              Command="{Binding ToggleHideAmountsCommand}"
-              Background="Transparent" FontSize="16" Padding="8,4" />
-    </Grid>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <Border x:Name="ReportPanel"
+            MaxWidth="920"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Margin="16,18,16,28"
+            Background="{DynamicResource RepSurface}"
+            BorderBrush="{DynamicResource RepBorder}"
+            BorderThickness="1"
+            CornerRadius="20"
+            Padding="34,26,34,22">
+      <StackPanel>
+        <!-- Header: back / title / local pill + hide-amounts eye -->
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <Button x:Name="BackButton" Width="38" Height="38" Padding="0"
+                  Background="{DynamicResource RepCard}"
+                  BorderBrush="{DynamicResource RepBorder}" BorderThickness="1"
+                  CornerRadius="11"
+                  Command="{Binding CloseCommand}">
+            <Path Data="M15 5 L8 12 L15 19" Width="19" Height="19"
+                  Stretch="Uniform" StrokeThickness="2.2"
+                  Stroke="{DynamicResource RepText}"
+                  StrokeLineCap="Round" StrokeJoin="Round" />
+          </Button>
+          <TextBlock Grid.Column="1" Text="{localize:Loc Report.Title}"
+                     FontSize="17" FontWeight="Bold"
+                     VerticalAlignment="Center" Margin="12,0,0,0" />
+          <Border x:Name="LocalPill" Grid.Column="2"
+                  Background="{DynamicResource RepCard}"
+                  BorderBrush="{DynamicResource RepBorder}" BorderThickness="1"
+                  CornerRadius="999" Padding="12,6"
+                  VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Border Width="7" Height="7" CornerRadius="3.5"
+                      Background="{DynamicResource RepGreen}"
+                      VerticalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Report.LocalPill}"
+                         FontSize="12" Foreground="{DynamicResource RepText2}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+          <Button x:Name="HideButton" Grid.Column="3" Content="◉"
+                  Command="{Binding ToggleHideAmountsCommand}"
+                  Width="38" Height="38" Padding="0" Margin="10,0,0,0"
+                  Background="{DynamicResource RepCard}"
+                  BorderBrush="{DynamicResource RepBorder}" BorderThickness="1"
+                  CornerRadius="11" FontSize="15"
+                  Foreground="{DynamicResource RepText2}"
+                  HorizontalContentAlignment="Center"
+                  VerticalContentAlignment="Center" />
+        </Grid>
 
-    <!-- Period controls: 年报/月报 + year/month pickers + steppers -->
-    <Grid x:Name="PeriodRow" Grid.Row="1"
-          ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto"
-          Margin="12,4,12,8">
-      <Button x:Name="YearChip" Classes="report-chip"
-              Classes.selected="{Binding IsYear}"
-              Content="{localize:Loc Report.Year}"
-              Command="{Binding ShowYearCommand}" Margin="0,0,8,0" />
-      <Button x:Name="MonthChip" Grid.Column="1" Classes="report-chip"
-              Classes.selected="{Binding IsMonth}"
-              Content="{localize:Loc Report.Month}"
-              Command="{Binding ShowMonthCommand}" />
-      <ComboBox x:Name="YearPicker" Grid.Column="3"
-                ItemsSource="{Binding Years}"
-                SelectedItem="{Binding Year, Mode=TwoWay}"
-                MinWidth="86" Margin="8,0,0,0" VerticalAlignment="Center" />
-      <ComboBox x:Name="MonthPicker" Grid.Column="4"
-                ItemsSource="{Binding Months}"
-                SelectedItem="{Binding Month, Mode=TwoWay}"
-                IsVisible="{Binding IsMonth}"
-                MinWidth="62" Margin="8,0,0,0" VerticalAlignment="Center" />
-      <Button x:Name="PreviousButton" Grid.Column="5" Content="‹"
-              Command="{Binding PreviousPeriodCommand}"
-              Background="Transparent" FontSize="18" Padding="8,2"
-              VerticalAlignment="Center" />
-      <Button x:Name="NextButton" Grid.Column="6" Content="›"
-              Command="{Binding NextPeriodCommand}"
-              Background="Transparent" FontSize="18" Padding="8,2"
-              VerticalAlignment="Center" />
-    </Grid>
-
-    <!-- Locked: zero amounts, no diary facts -->
-    <TextBlock Grid.Row="2"
-               Text="{localize:Loc Report.Locked}"
-               IsVisible="{Binding IsLocked}"
-               HorizontalAlignment="Center" VerticalAlignment="Center"
-               Opacity="0.7" TextWrapping="Wrap" Margin="32" />
-
-    <ScrollViewer Grid.Row="2" IsVisible="{Binding !IsLocked}"
-                  HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="14" Margin="16,4,16,28" MaxWidth="760"
-                  HorizontalAlignment="Stretch">
-        <TextBlock Text="{Binding PeriodText}" FontSize="20"
-                   FontWeight="SemiBold" />
-        <TextBlock Text="{localize:Loc Report.LocalOnly}"
-                   FontSize="12" Opacity="0.65" TextWrapping="Wrap" />
-
-        <!-- Totals -->
-        <Border Background="{DynamicResource SgControlBackground}"
-                CornerRadius="14" Padding="16,12">
-          <StackPanel Spacing="10">
-            <Grid ColumnDefinitions="*,*,*">
-              <StackPanel>
-                <TextBlock Text="{localize:Loc Report.Income}" Opacity="0.7" FontSize="12" />
-                <TextBlock Text="{Binding IncomeText}" FontSize="19"
-                           FontWeight="SemiBold" Classes="amount"
-                           TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-              <StackPanel Grid.Column="1">
-                <TextBlock Text="{localize:Loc Report.Expense}" Opacity="0.7" FontSize="12" />
-                <TextBlock Text="{Binding ExpenseText}" FontSize="19"
-                           FontWeight="SemiBold" Classes="amount"
-                           TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-              <StackPanel Grid.Column="2">
-                <TextBlock Text="{localize:Loc Report.Net}" Opacity="0.7" FontSize="12" />
-                <TextBlock Text="{Binding NetText}" FontSize="19"
-                           FontWeight="SemiBold" Classes="amount"
-                           Foreground="{DynamicResource SgAccent}"
-                           TextTrimming="CharacterEllipsis" />
-              </StackPanel>
+        <!-- Controls: 年报/月报 segment + year/month pickers + arrows -->
+        <Grid x:Name="ControlsGrid" Margin="0,20,0,0"
+              ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+          <Border x:Name="SegmentBorder"
+                  Background="{DynamicResource RepTrack}"
+                  CornerRadius="12" Padding="4"
+                  HorizontalAlignment="Left">
+            <Grid ColumnDefinitions="*,*" >
+              <Button x:Name="YearChip" Classes="segment"
+                      Classes.selected="{Binding IsYear}"
+                      Content="{localize:Loc Report.Year}"
+                      Command="{Binding ShowYearCommand}" />
+              <Button x:Name="MonthChip" Grid.Column="1" Classes="segment"
+                      Classes.selected="{Binding IsMonth}"
+                      Content="{localize:Loc Report.Month}"
+                      Command="{Binding ShowMonthCommand}" Margin="2,0,0,0" />
             </Grid>
-            <TextBlock Text="{Binding DiarySummaryText}" FontSize="13"
-                       Opacity="0.85" TextWrapping="Wrap" />
+          </Border>
+          <Grid x:Name="PickerGrid" Grid.Column="2"
+                ColumnDefinitions="Auto,Auto,40,40">
+            <ComboBox x:Name="YearPicker" Classes="picker"
+                      ItemsSource="{Binding Years}"
+                      SelectedItem="{Binding Year, Mode=TwoWay}"
+                      MinWidth="104" />
+            <ComboBox x:Name="MonthPicker" Classes="picker" Grid.Column="1"
+                      ItemsSource="{Binding Months}"
+                      SelectedItem="{Binding Month, Mode=TwoWay}"
+                      IsVisible="{Binding IsMonth}"
+                      MinWidth="76" Margin="10,0,0,0" />
+            <Button x:Name="PreviousButton" Classes="arrow" Grid.Column="2"
+                    Content="‹" Margin="10,0,0,0"
+                    IsEnabled="{Binding CanPrevious}"
+                    Command="{Binding PreviousPeriodCommand}" />
+            <Button x:Name="NextButton" Classes="arrow" Grid.Column="3"
+                    Content="›" Margin="8,0,0,0"
+                    IsEnabled="{Binding CanNext}"
+                    Command="{Binding NextPeriodCommand}" />
+          </Grid>
+        </Grid>
+
+        <!-- Period title -->
+        <Border Margin="0,26,0,20" Padding="0,0,0,20"
+                BorderBrush="{DynamicResource RepBorder}"
+                BorderThickness="0,0,0,1">
+          <StackPanel>
+            <TextBlock Classes="period-title" Text="{Binding PeriodText}" />
+            <TextBlock Text="{localize:Loc Report.LocalOnly}"
+                       FontSize="13.5" Margin="0,9,0,0"
+                       Foreground="{DynamicResource RepText2}"
+                       TextWrapping="Wrap" />
           </StackPanel>
         </Border>
 
-        <TextBlock Text="{localize:Loc Report.Empty}"
-                   IsVisible="{Binding IsEmpty}"
-                   Opacity="0.65" TextWrapping="Wrap" Margin="2,10" />
+        <!-- Locked -->
+        <Border Classes="card" IsVisible="{Binding IsLocked}"
+                Padding="24,52">
+          <StackPanel HorizontalAlignment="Center" Spacing="16">
+            <Border Width="54" Height="54" CornerRadius="16"
+                    Background="{DynamicResource RepNested}"
+                    HorizontalAlignment="Center">
+              <TextBlock Text="▦" FontSize="26"
+                         Foreground="{DynamicResource RepAccentBright}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="{localize:Loc Report.Locked}"
+                       FontSize="15" TextWrapping="Wrap"
+                       TextAlignment="Center" MaxWidth="420"
+                       Foreground="{DynamicResource RepText2}" />
+          </StackPanel>
+        </Border>
 
-        <!-- Category ranking -->
-        <StackPanel Spacing="6" IsVisible="{Binding HasCategories}">
-          <TextBlock Text="{localize:Loc Accounting.CategoryRanking}" Classes="section" />
-          <ItemsControl ItemsSource="{Binding CategoryBars}">
+        <!-- Whole-period empty state: only this card, no other
+             period's numbers substituted (mockup). -->
+        <Border Classes="card" Padding="24,52">
+          <Border.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="IsEmpty" />
+              <Binding Path="!IsLocked" />
+            </MultiBinding>
+          </Border.IsVisible>
+          <StackPanel HorizontalAlignment="Center">
+            <Border Width="54" Height="54" CornerRadius="16"
+                    Background="{DynamicResource RepNested}"
+                    HorizontalAlignment="Center">
+              <TextBlock Text="▦" FontSize="26"
+                         Foreground="{DynamicResource RepAccentBright}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="{Binding EmptyTitleText}"
+                       FontSize="18" FontWeight="Bold"
+                       TextAlignment="Center" Margin="0,16,0,0" />
+            <TextBlock Text="{localize:Loc Report.EmptyNote}"
+                       FontSize="13.5" LineHeight="23"
+                       Foreground="{DynamicResource RepText2}"
+                       TextWrapping="Wrap" TextAlignment="Center"
+                       MaxWidth="420" Margin="0,10,0,0" />
+            <Button Content="{Binding GoCurrentText}"
+                    Command="{Binding GoCurrentCommand}"
+                    HorizontalAlignment="Center" Margin="0,20,0,0"
+                    MinHeight="42" Padding="22,0" CornerRadius="11"
+                    Background="{DynamicResource RepAccent}"
+                    Foreground="#1A1405" FontSize="14.5" FontWeight="Bold"
+                    HorizontalContentAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <StackPanel Spacing="16" IsVisible="{Binding ShowContent}">
+          <!-- Month summary: 总收入 / 总支出 / 结余 -->
+          <ItemsControl x:Name="MoneyStatsList" ItemsSource="{Binding MoneyStats}"
+                        IsVisible="{Binding IsMonth}" Margin="-7,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="3" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                <Grid ColumnDefinitions="110,*,Auto" Margin="0,3">
-                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
-                             TextTrimming="CharacterEllipsis" />
-                  <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                               Value="{Binding Percent}" Height="8"
-                               Foreground="{DynamicResource SgAccent}"
-                               VerticalAlignment="Center" Margin="8,0" />
-                  <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                </Grid>
+              <DataTemplate x:DataType="vm:LocalReportStatViewModel">
+                <Border Classes="stat-card">
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                      <Border Classes="icon-seat">
+                        <TextBlock Text="{Binding IconGlyph}" FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding IconBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Text="{Binding Label}" FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="{DynamicResource RepText2}"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Classes="stat-value"
+                               Classes.green="{Binding IsGreen}"
+                               Classes.salmon="{Binding IsSalmon}"
+                               Classes.accent="{Binding IsAccent}"
+                               Text="{Binding Value}" Margin="0,12,0,0"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Sub}" FontSize="12.5"
+                               Foreground="{DynamicResource RepText3}"
+                               Margin="0,7,0,0" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </StackPanel>
 
-        <!-- Trend: monthly bars in 年报, daily bars in 月报 -->
-        <StackPanel Spacing="6" IsVisible="{Binding HasTrend}">
-          <TextBlock Text="{Binding TrendTitle}" Classes="section" />
-          <TextBlock Text="{localize:Loc Report.TrendNote}" FontSize="11.5"
-                     Opacity="0.6" TextWrapping="Wrap" />
-          <ItemsControl ItemsSource="{Binding TrendBars}">
+          <!-- Year: six annual number cards 3x2 -->
+          <ItemsControl x:Name="YearStatsList" ItemsSource="{Binding YearStats}"
+                        IsVisible="{Binding IsYear}" Margin="-7">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="3" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                <Grid ColumnDefinitions="86,*,Auto" Margin="0,3">
-                  <TextBlock Text="{Binding Name}" Classes="amount" VerticalAlignment="Center" />
-                  <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                               Value="{Binding Percent}" Height="8"
-                               Foreground="{DynamicResource SgAccent}"
-                               VerticalAlignment="Center" Margin="8,0" />
-                  <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                </Grid>
+              <DataTemplate x:DataType="vm:LocalReportStatViewModel">
+                <Border Classes="stat-card">
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                      <Border Classes="icon-seat">
+                        <TextBlock Text="{Binding IconGlyph}" FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding IconBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Text="{Binding Label}" FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="{DynamicResource RepText2}"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                      <TextBlock Classes="stat-value year"
+                                 Classes.green="{Binding IsGreen}"
+                                 Classes.salmon="{Binding IsSalmon}"
+                                 Classes.accent="{Binding IsAccent}"
+                                 Text="{Binding Value}"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Unit}" FontSize="17"
+                                 Foreground="{DynamicResource RepText2}"
+                                 VerticalAlignment="Bottom" Margin="3,0,0,3" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Sub}" FontSize="12.5"
+                               Foreground="{DynamicResource RepText3}"
+                               Margin="0,7,0,0" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </StackPanel>
 
-        <!-- Mood distribution -->
-        <StackPanel Spacing="6" IsVisible="{Binding HasMoods}">
-          <TextBlock Text="{localize:Loc Report.Moods}" Classes="section" />
-          <ItemsControl ItemsSource="{Binding MoodBars}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                <Grid ColumnDefinitions="110,*,Auto" Margin="0,3">
-                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
-                             TextTrimming="CharacterEllipsis" />
-                  <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                               Value="{Binding Percent}" Height="8"
-                               Foreground="{DynamicResource SgAccent}"
-                               VerticalAlignment="Center" Margin="8,0" />
-                  <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
+          <!-- Writing overview: four cells, hairline dividers -->
+          <Border Classes="card" IsVisible="{Binding IsMonth}"
+                  ClipToBounds="True">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10"
+                          Margin="0,0,0,14">
+                <TextBlock Classes="card-title"
+                           Text="{localize:Loc Report.WritingOverview}" />
+                <TextBlock Classes="card-sub"
+                           Text="{Binding WritingSubtitleText}" />
+              </StackPanel>
+              <ItemsControl x:Name="WritingStatsList" ItemsSource="{Binding WritingStats}"
+                            Margin="-1,0,0,0">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LocalReportStatViewModel">
+                    <Border BorderBrush="{DynamicResource RepBorder}"
+                            BorderThickness="{Binding DividerThickness}"
+                            Padding="18,2">
+                      <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="{Binding Value}" FontSize="27"
+                                     FontWeight="Black" LineHeight="30" />
+                          <TextBlock Text="{Binding Unit}" FontSize="13"
+                                     FontWeight="Medium"
+                                     Foreground="{DynamicResource RepText2}"
+                                     VerticalAlignment="Bottom"
+                                     Margin="3,0,0,3" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Label}" FontSize="13"
+                                   Foreground="{DynamicResource RepText2}"
+                                   Margin="0,5,0,0" />
+                        <TextBlock Text="{Binding Sub}" FontSize="12"
+                                   Foreground="{DynamicResource RepText3}"
+                                   Margin="0,3,0,0" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
 
-        <!-- Diary highlights by month; tap opens the entry -->
-        <StackPanel Spacing="6" IsVisible="{Binding HasHighlights}">
-          <TextBlock Text="{localize:Loc Report.Highlights}" Classes="section" />
-          <ItemsControl ItemsSource="{Binding HighlightGroups}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LocalReportHighlightGroupViewModel">
-                <StackPanel Margin="0,8,0,2">
-                  <TextBlock Text="{Binding MonthText}" Opacity="0.7"
-                             FontSize="12.5" Classes="amount" Margin="4,0,4,4" />
-                  <ItemsControl ItemsSource="{Binding Items}">
+          <!-- Year: 12-month trend, money columns + words columns -->
+          <Border Classes="card" IsVisible="{Binding IsYear}">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10"
+                          Margin="0,0,0,14">
+                <TextBlock Classes="card-title"
+                           Text="{localize:Loc Report.YearTrend}" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                <TextBlock Text="{localize:Loc Report.MoneyChartTitle}"
+                           FontSize="14" FontWeight="Bold" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="10" Height="10" CornerRadius="3"
+                            Background="#F6A609" VerticalAlignment="Center" />
+                    <TextBlock Classes="legend-text"
+                               Text="{localize:Loc Report.LegendExpense}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="10" Height="10" CornerRadius="3"
+                            Background="#45C483" VerticalAlignment="Center" />
+                    <TextBlock Classes="legend-text"
+                               Text="{Binding LegendIncomeText}" />
+                  </StackPanel>
+                </StackPanel>
+              </Grid>
+              <views:ReportColumnChart x:Name="YearMoneyChart"
+                                       Points="{Binding Points}"
+                                       Height="202" />
+              <Border BorderBrush="{DynamicResource RepBorder}"
+                      BorderThickness="0,1,0,0"
+                      Margin="0,22,0,0" Padding="0,20,0,0">
+                <StackPanel>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                    <TextBlock Text="{localize:Loc Report.WordsChartTitle}"
+                               FontSize="14" FontWeight="Bold" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                      <Border Width="10" Height="10" CornerRadius="3"
+                              Background="#5B8DEF" VerticalAlignment="Center" />
+                      <TextBlock Classes="legend-text"
+                                 Text="{localize:Loc Report.LegendWords}" />
+                    </StackPanel>
+                  </Grid>
+                  <views:ReportColumnChart x:Name="YearWordsChart"
+                                           Points="{Binding Points}"
+                                           WordsMode="True"
+                                           Height="202" />
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="note" Text="{Binding TrendNoteText}"
+                         Margin="0,10,0,0" />
+            </StackPanel>
+          </Border>
+
+          <!-- Year: writing heatmap -->
+          <Border Classes="card" IsVisible="{Binding HasHeatmap}">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10"
+                          Margin="0,0,0,14">
+                <TextBlock Classes="card-title"
+                           Text="{localize:Loc Report.Heatmap}" />
+                <TextBlock Classes="card-sub"
+                           Text="{Binding HeatmapSubtitleText}" />
+              </StackPanel>
+              <views:ReportHeatmapChart Cells="{Binding HeatCells}"
+                                        Offset="{Binding HeatmapOffset}"
+                                        TooltipFormat="{Binding HeatTooltipFormat}"
+                                        TooltipNoneFormat="{Binding HeatTooltipNoneFormat}"
+                                        WeekdayLabels="{Binding HeatWeekdays}"
+                                        MonthLabelFormat="{Binding HeatMonthLabelFormat}" />
+              <Grid ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+                <TextBlock FontSize="12"
+                           Foreground="{DynamicResource RepText3}"
+                           Text="{localize:Loc Report.HeatmapSubtitle}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+                  <TextBlock FontSize="12" VerticalAlignment="Center"
+                             Foreground="{DynamicResource RepText3}"
+                             Text="{localize:Loc Report.HeatmapLess}" />
+                  <Border Width="12" Height="12" CornerRadius="3" Background="#171A1F" />
+                  <Border Width="12" Height="12" CornerRadius="3" Background="#3D2E12" />
+                  <Border Width="12" Height="12" CornerRadius="3" Background="#6E500D" />
+                  <Border Width="12" Height="12" CornerRadius="3" Background="#B97E08" />
+                  <Border Width="12" Height="12" CornerRadius="3" Background="#FFB92E" />
+                  <TextBlock FontSize="12" VerticalAlignment="Center"
+                             Foreground="{DynamicResource RepText3}"
+                             Text="{localize:Loc Report.HeatmapMore}" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Classes="note"
+                         Text="{localize:Loc Report.HeatmapNote}"
+                         Margin="0,10,0,0" />
+            </StackPanel>
+          </Border>
+
+          <!-- Dual card: category donut | mood -->
+          <Grid x:Name="DualGrid" ColumnDefinitions="1.45*,16,1*">
+            <Border Classes="card">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10"
+                            Margin="0,0,0,14">
+                  <TextBlock Classes="card-title"
+                             Text="{Binding CategoryTitle}" />
+                  <TextBlock Classes="card-sub"
+                             Text="{Binding CategorySubtitle}" />
+                </StackPanel>
+                <TextBlock Classes="note"
+                           Text="{localize:Loc Report.NoExpenseCategory}"
+                           IsVisible="{Binding !HasCategories}" />
+                <Grid x:Name="DonutGrid" ColumnDefinitions="Auto,*"
+                      IsVisible="{Binding HasCategories}">
+                  <Grid Width="176" Height="176" VerticalAlignment="Center">
+                    <views:AcctDonutChart x:Name="CategoryDonut"
+                                          Segments="{Binding CategoryBars}"
+                                          Thickness="25"
+                                          Track="{DynamicResource RepTrack}" />
+                    <StackPanel HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                      <TextBlock Text="{Binding DonutCenterText}"
+                                 FontSize="23" FontWeight="Black"
+                                 HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding DonutCenterSubText}"
+                                 FontSize="12" Margin="0,3,0,0"
+                                 Foreground="{DynamicResource RepText2}"
+                                 HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Grid>
+                  <ItemsControl x:Name="LegendList" Grid.Column="1"
+                                ItemsSource="{Binding CategoryBars}"
+                                Margin="26,0,0,0"
+                                VerticalAlignment="Center">
                     <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:LocalReportHighlightItemViewModel">
-                        <Button Background="Transparent"
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Stretch"
-                                Padding="8,7"
-                                Command="{Binding $parent[UserControl].DataContext.OpenEntryCommand}"
-                                CommandParameter="{Binding}">
-                          <Grid ColumnDefinitions="86,*,Auto">
-                            <TextBlock Text="{Binding DateText}" Classes="amount"
-                                       FontSize="12.5" Opacity="0.75"
+                      <DataTemplate x:DataType="vm:AccountingBarViewModel">
+                        <Border Classes="legend-row">
+                          <Grid ColumnDefinitions="Auto,*,Auto,44">
+                            <Border Width="11" Height="11" CornerRadius="3.5"
+                                    Background="{Binding ColorBrush}"
+                                    VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        Spacing="7" Margin="10,0,0,0"
+                                        VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Name}" FontSize="14.5"
+                                         FontWeight="Bold"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding SubText}" FontSize="12.5"
+                                         Foreground="{DynamicResource RepText3}"
+                                         VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="{Binding AmountText}"
+                                       FontSize="15" FontWeight="Bold"
                                        VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding Title}"
-                                       FontSize="14.5" Margin="8,0"
-                                       TextTrimming="CharacterEllipsis"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" Text="{Binding MoodText}"
-                                       FontSize="12" Opacity="0.7"
+                            <TextBlock Grid.Column="3" Text="{Binding ShareText}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource RepText2}"
+                                       HorizontalAlignment="Right"
                                        VerticalAlignment="Center" />
                           </Grid>
-                        </Button>
+                        </Border>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="MoodCard" Classes="card" Grid.Column="2">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10"
+                            Margin="0,0,0,14">
+                  <TextBlock Classes="card-title"
+                             Text="{localize:Loc Report.Moods}" />
+                  <TextBlock Classes="card-sub"
+                             Text="{localize:Loc Report.MoodCardSub}"
+                             IsVisible="{Binding IsMonth}" />
                 </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+
+                <!-- Month: one dot per entry, untagged grey -->
+                <StackPanel IsVisible="{Binding IsMonth}">
+                  <ItemsControl ItemsSource="{Binding MoodDots}"
+                                Margin="0,4,0,14">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LocalReportMoodDotViewModel">
+                        <Border Width="13" Height="13" CornerRadius="6.5"
+                                Background="{Binding ColorBrush}"
+                                BorderBrush="{DynamicResource RepNested}"
+                                BorderThickness="1"
+                                Margin="0,0,7,7" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding MoodSummaryText}"
+                             FontSize="14" LineHeight="23"
+                             TextWrapping="Wrap" />
+                  <TextBlock Classes="note" Margin="0,8,0,0"
+                             Text="{localize:Loc Report.MoodMonthNote}" />
+                </StackPanel>
+
+                <!-- Year: mood bars, share of tagged entries -->
+                <StackPanel IsVisible="{Binding IsYear}">
+                  <TextBlock Classes="card-sub"
+                             Text="{Binding MoodSummaryText}"
+                             Margin="0,0,0,14" TextWrapping="Wrap" />
+                  <ItemsControl ItemsSource="{Binding MoodItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:LocalReportMoodItemViewModel">
+                        <Grid ColumnDefinitions="44,*,84" Margin="0,0,0,13">
+                          <TextBlock Text="{Binding Name}" FontSize="13.5"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                          <views:AcctBar Grid.Column="1"
+                                         Percent="{Binding Percent}"
+                                         FillHex="{Binding ColorHex}"
+                                         BarHeight="10"
+                                         Track="{DynamicResource RepTrack}"
+                                         VerticalAlignment="Center"
+                                         Margin="12,0" />
+                          <TextBlock Grid.Column="2" Text="{Binding CountText}"
+                                     FontSize="13"
+                                     Foreground="{DynamicResource RepText2}"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Center" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Classes="note"
+                             Text="{localize:Loc Report.MoodYearNote}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- Month: daily columns -->
+          <Border Classes="card" IsVisible="{Binding IsMonth}">
+            <StackPanel>
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,14">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Classes="card-title"
+                             Text="{localize:Loc Report.DailyTrend}" />
+                  <TextBlock x:Name="DailySubtitle" Classes="card-sub"
+                             Text="{localize:Loc Report.TrendSubtitleMonth}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="10" Height="10" CornerRadius="3"
+                            Background="#F6A609" VerticalAlignment="Center" />
+                    <TextBlock Classes="legend-text"
+                               Text="{localize:Loc Report.LegendExpense}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="10" Height="10" CornerRadius="3"
+                            Background="#45C483" VerticalAlignment="Center" />
+                    <TextBlock Classes="legend-text"
+                               Text="{Binding LegendIncomeText}" />
+                  </StackPanel>
+                </StackPanel>
+              </Grid>
+              <views:ReportColumnChart x:Name="DailyChart"
+                                       Points="{Binding Points}"
+                                       DailyStyle="True"
+                                       Height="212" />
+              <TextBlock Classes="note" Text="{Binding TrendNoteText}"
+                         Margin="0,10,0,0" />
+            </StackPanel>
+          </Border>
+
+          <!-- Insights: four derived cards -->
+          <Border Classes="card">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10"
+                          Margin="0,0,0,14">
+                <TextBlock Classes="card-title"
+                           Text="{Binding InsightsTitle}" />
+                <TextBlock Classes="card-sub"
+                           Text="{localize:Loc Report.InsightsSubtitle}" />
+              </StackPanel>
+              <ItemsControl x:Name="InsightsList" ItemsSource="{Binding Insights}" Margin="-6,0">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LocalReportInsightViewModel">
+                    <Border Background="{DynamicResource RepInsightBg}"
+                            BorderBrush="{DynamicResource RepBorder}"
+                            BorderThickness="1" CornerRadius="13"
+                            Padding="16,15" Margin="6,0">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="12.5"
+                                   Foreground="{DynamicResource RepText2}" />
+                        <TextBlock Text="{Binding Value}" FontSize="19"
+                                   FontWeight="Black" LineHeight="24"
+                                   Margin="0,7,0,0" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Note}" FontSize="12.5"
+                                   LineHeight="19"
+                                   Foreground="{DynamicResource RepText3}"
+                                   Margin="0,5,0,0" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- Diary highlights by month; tap opens the entry.
+               Existing function kept below the mockup sections. -->
+          <Border Classes="card" IsVisible="{Binding HasHighlights}">
+            <StackPanel>
+              <TextBlock Classes="card-title"
+                         Text="{localize:Loc Report.Highlights}"
+                         Margin="0,0,0,8" />
+              <ItemsControl ItemsSource="{Binding HighlightGroups}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LocalReportHighlightGroupViewModel">
+                    <StackPanel Margin="0,8,0,2">
+                      <TextBlock Text="{Binding MonthText}" FontSize="12.5"
+                                 Foreground="{DynamicResource RepText3}"
+                                 Margin="4,0,4,4" />
+                      <ItemsControl ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:LocalReportHighlightItemViewModel">
+                            <Button Background="Transparent" BorderThickness="0"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Padding="8,7" CornerRadius="10"
+                                    Command="{Binding $parent[UserControl].DataContext.OpenEntryCommand}"
+                                    CommandParameter="{Binding}">
+                              <Grid ColumnDefinitions="86,*,Auto">
+                                <TextBlock Text="{Binding DateText}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource RepText3}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Title}"
+                                           FontSize="14.5" Margin="8,0"
+                                           Foreground="{DynamicResource RepText}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding MoodText}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource RepText2}"
+                                           VerticalAlignment="Center" />
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </StackPanel>
-    </ScrollViewer>
-  </Grid>
+    </Border>
+  </ScrollViewer>
 </UserControl>

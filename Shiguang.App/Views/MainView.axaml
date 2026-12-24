@@ -1978,8 +1978,9 @@
         <views:DeferredPage.PageTemplate>
           <DataTemplate x:DataType="vm:MainViewModel">
             <Grid>
+              <!-- Report panel centres itself at max-920 on the
+                   #101216 page (approved report mockup). -->
               <views:LocalReportView DataContext="{Binding Report}"
-                                     MaxWidth="880"
                                      HorizontalAlignment="Stretch" />
             </Grid>
           </DataTemplate>
@@ -2027,10 +2028,13 @@
                      FontSize="12"
                      Foreground="{DynamicResource SgTextMuted}" />
         </StackPanel>
+        <!-- Document counters belong to the diary page only;
+             other module pages (report included) show none. -->
         <StackPanel DockPanel.Dock="Right"
                     Orientation="Horizontal"
                     Spacing="16"
-                    VerticalAlignment="Center">
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding IsDiaryModule}">
           <TextBlock Text="{Binding EditorStatus.WordCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />
           <TextBlock Text="{Binding EditorStatus.LineCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />
           <TextBlock Text="{Binding EditorStatus.AttachmentCountText}" FontSize="12" Foreground="{DynamicResource SgTextMuted}" />

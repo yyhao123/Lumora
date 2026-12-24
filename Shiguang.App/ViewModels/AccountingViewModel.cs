@@ -80,6 +80,9 @@ public sealed class AccountingBarViewModel
 
     public string ShareText { get; init; } = string.Empty;
 
+    /// <summary>Secondary legend text (e.g. report category 笔数）.</summary>
+    public string SubText { get; init; } = string.Empty;
+
     /// <summary>Raw minor units (trend line / column heights).</summary>
     public long ValueMinor { get; init; }
 
