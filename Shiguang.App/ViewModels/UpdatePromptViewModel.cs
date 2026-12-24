@@ -14,7 +14,7 @@ namespace Shiguang.App.ViewModels;
 public sealed partial class UpdatePromptViewModel : LocalizedViewModelBase
 {
     public const string OfficialDownloadUrl =
-        "https://shiguang.20250128.top/download";
+        "https://furuochun.cn/download";
 
     private readonly Func<Task> _openDownload;
     private readonly Action _close;

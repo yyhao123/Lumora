@@ -23,7 +23,7 @@
          (alias "shiguang"), which lives OUTSIDE the repo and is
          never committed; see docs/release-signing.md. -->
   <PropertyGroup>
-    <Version>1.0.0.20</Version>
-    <AndroidVersionCode>21</AndroidVersionCode>
+    <Version>1.0.0.21</Version>
+    <AndroidVersionCode>22</AndroidVersionCode>
   </PropertyGroup>
 </Project>

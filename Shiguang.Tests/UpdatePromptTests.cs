@@ -35,7 +35,7 @@ public sealed class UpdatePromptTests
         Assert.Equal(["修复同步", "新增弹窗"], viewModel.NoteLines);
         Assert.True(viewModel.HasNotes);
         Assert.Equal(
-            "https://shiguang.20250128.top/download",
+            "https://furuochun.cn/download",
             UpdatePromptViewModel.OfficialDownloadUrl);
 
         await viewModel.DownloadCommand.ExecuteAsync(null);
@@ -68,7 +68,7 @@ public sealed class UpdatePromptTests
             var viewModel = new UpdatePromptViewModel(
                 new UpdateInfo(
                     "1.1.0",
-                    "https://shiguang.20250128.top/download",
+                    "https://furuochun.cn/download",
                     "修复同步状态显示\n新增新版本弹窗\n编辑体验优化\n其他问题修复"),
                 "1.0.89",
                 () => Task.CompletedTask,

@@ -101,7 +101,7 @@ public sealed class AboutViewModelTests
         await viewModel.OpenWebsiteCommand.ExecuteAsync(null);
 
         Assert.False(viewModel.IsMessageOpen);
-        Assert.Equal(["https://shiguang.20250128.top"], links.OpenedUrls);
+        Assert.Equal(["https://furuochun.cn"], links.OpenedUrls);
     }
 
     [Fact]
@@ -359,7 +359,7 @@ public sealed class AboutContentTests
         Assert.Equal("2582182034@qq.com", AboutLinks.SupportEmail);
         Assert.Equal("时光 Shiguang 问题反馈", AboutLinks.FeedbackEmailSubject);
         Assert.Equal("© 2026 Shiguang", AboutLinks.CopyrightLine);
-        Assert.Equal("https://shiguang.20250128.top", AboutLinks.OfficialWebsiteUrl);
+        Assert.Equal("https://furuochun.cn", AboutLinks.OfficialWebsiteUrl);
         Assert.Equal("https://weibo.com/u/7341924127", AboutLinks.OfficialWeiboUrl);
     }
 
