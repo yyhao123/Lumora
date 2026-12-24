@@ -143,6 +143,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
     internal static string MoodColor(string mood, int rank) =>
         MoodColors.GetValueOrDefault(mood, Palette[(rank + 2) % Palette.Length]);
 
+    private readonly Func<DateOnly> _today;
     private readonly IDiaryRepository _diaryRepository;
     private readonly AccountingService _accounting;
     private readonly ILocalReportService _reports;
@@ -155,14 +156,20 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
         AccountingService accounting,
         IFuXLocalizer? localizer = null,
         ILocalReportService? reports = null,
-        IAccountingAnalyticsService? analytics = null)
+        IAccountingAnalyticsService? analytics = null,
+        Func<DateOnly>? todayProvider = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository
             ?? throw new ArgumentNullException(nameof(diaryRepository));
         _accounting = accounting ?? throw new ArgumentNullException(nameof(accounting));
         _reports = reports ?? new LocalReportService(analytics);
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        // Injectable so the year range/default prove they roll
+        // over (2027 appears and becomes default) instead of
+        // being pinned to the year this was written.
+        _today = todayProvider
+            ?? (() => DateOnly.FromDateTime(DateTime.Now));
+        var today = _today();
         _year = today.Year;
         _month = today.Month;
     }
@@ -284,7 +291,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
     {
         get
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = _today();
             return IsYear
                 ? Localizer.GetFormatString("Report.ViewYearReport", today.Year)
                 : Localizer.GetFormatString(
@@ -305,7 +312,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
     {
         get
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = _today();
             return IsYear
                 ? Year < today.Year
                 : Year < today.Year || (Year == today.Year && Month < today.Month);
@@ -338,13 +345,8 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
         // ComboBox showing an empty selection — the old 空下拉框 bug.
         if (!Years.Contains(value))
         {
-            Years.Add(value);
-            var sorted = Years.OrderByDescending(y => y).ToList();
-            Years.Clear();
-            foreach (var year in sorted)
-            {
-                Years.Add(year);
-            }
+            SyncYears(Years.Append(value)
+                .OrderByDescending(y => y).ToList());
         }
 
         OnPropertyChanged(nameof(PeriodText));
@@ -402,19 +404,18 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
         _entries = await _diaryRepository.ListAsync();
         _snapshot = await _accounting.LoadAsync();
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        Years.Clear();
+        var today = _today();
         // Data years plus a few empty years either side, so the
         // picker can land on a no-data period (mockup empty state)
         // instead of only ever offering years that have content.
+        // last is at least today.Year, so next year rolls into
+        // the picker (and becomes the default) on its own.
         var dataYears = LocalReportService.AvailableYears(
             _entries, _snapshot, today.Year);
         var first = Math.Min(dataYears.Min(), today.Year - 4);
         var last = Math.Max(dataYears.Max(), today.Year);
-        for (var year = last; year >= first; year--)
-        {
-            Years.Add(year);
-        }
+        SyncYears(Enumerable.Range(first, last - first + 1)
+            .OrderByDescending(y => y).ToList());
 
         if (!string.IsNullOrWhiteSpace(presetMonth)
             && presetMonth.Length >= 7
@@ -430,13 +431,43 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
             _suppressRebuild = false;
         }
 
-        if (!Years.Contains(Year))
-        {
-            Years.Add(Year);
-        }
+        // Final sync also re-notifies Year: the view is usually
+        // created (and the ComboBox bound, with Years still
+        // empty, so its selection falls to null) before
+        // PrepareAsync runs, and Year itself never changes
+        // during load — without the re-notification the picker
+        // stays blank even though Years now contains Year.
+        SyncYears(Years.Append(Year).Distinct()
+            .OrderByDescending(y => y).ToList(), forceNotify: true);
 
         OnPropertyChanged(nameof(PeriodText));
         Rebuild();
+    }
+
+    /// <summary>
+    /// Replaces the picker years only when the set actually
+    /// changes (Clear+refill drops the ComboBox selection),
+    /// then re-notifies <see cref="Year"/> so a picker bound
+    /// while the list was empty re-reads the selected year
+    /// instead of showing blank.
+    /// </summary>
+    private void SyncYears(IReadOnlyList<int> desired, bool forceNotify = false)
+    {
+        if (!Years.SequenceEqual(desired))
+        {
+            Years.Clear();
+            foreach (var year in desired)
+            {
+                Years.Add(year);
+            }
+
+            forceNotify = true;
+        }
+
+        if (forceNotify)
+        {
+            OnPropertyChanged(nameof(Year));
+        }
     }
 
     /// <summary>
@@ -682,8 +713,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
                     ExpenseMinor = summary?.ExpenseMinor ?? 0,
                     IncomeMinor = summary?.IncomeMinor ?? 0,
                     Words = writing?.WordCount ?? 0,
-                    IsCurrent = Year == DateOnly.FromDateTime(DateTime.Now).Year
-                        && m == DateOnly.FromDateTime(DateTime.Now).Month,
+                    IsCurrent = Year == _today().Year && m == _today().Month,
                     TooltipText = Localizer.GetFormatString(
                         "Report.PointTooltipYear",
                         Localizer.GetFormatString("Report.MonthShort", m),
@@ -1026,7 +1056,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
     {
         if (IsYear)
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = _today();
             return Year == today.Year
                 ? Localizer.GetFormatString(
                     "Report.YearTrendNoteCurrent",
@@ -1138,7 +1168,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void GoCurrent()
     {
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = _today();
         _suppressRebuild = true;
         Year = today.Year;
         Month = today.Month;

@@ -101,6 +101,22 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
+    <!-- Phone 2x2 writing cells: tighter padding/value so
+         five-digit word counts never crowd the neighbour. -->
+    <Style Selector="Border.writing-cell">
+      <Setter Property="Padding" Value="18,2" />
+    </Style>
+    <Style Selector="TextBlock.writing-value">
+      <Setter Property="FontSize" Value="27" />
+      <Setter Property="LineHeight" Value="30" />
+    </Style>
+    <Style Selector=".narrow Border.writing-cell">
+      <Setter Property="Padding" Value="12,2" />
+    </Style>
+    <Style Selector=".narrow TextBlock.writing-value">
+      <Setter Property="FontSize" Value="24" />
+      <Setter Property="LineHeight" Value="27" />
+    </Style>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource RepCard}" />
       <Setter Property="BorderBrush" Value="{DynamicResource RepBorder}" />
@@ -509,13 +525,14 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:LocalReportStatViewModel">
-                    <Border BorderBrush="{DynamicResource RepBorder}"
-                            BorderThickness="{Binding DividerThickness}"
-                            Padding="18,2">
+                    <Border Classes="writing-cell"
+                            BorderBrush="{DynamicResource RepBorder}"
+                            BorderThickness="{Binding DividerThickness}">
                       <StackPanel>
                         <StackPanel Orientation="Horizontal">
-                          <TextBlock Text="{Binding Value}" FontSize="27"
-                                     FontWeight="Black" LineHeight="30" />
+                          <TextBlock Classes="writing-value"
+                                     Text="{Binding Value}"
+                                     FontWeight="Black" />
                           <TextBlock Text="{Binding Unit}" FontSize="13"
                                      FontWeight="Medium"
                                      Foreground="{DynamicResource RepText2}"

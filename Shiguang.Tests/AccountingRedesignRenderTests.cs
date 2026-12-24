@@ -158,12 +158,25 @@ public sealed class AccountingRedesignRenderTests
             // Swipe-open state: refund/delete revealed behind the row.
             var firstTx = viewModel.Groups[0].Items[0];
             firstTx.ShowActions = true;
+            // Mid-drag half-open frame (finger still down): only the
+            // delete block is uncovered; on release the snap logic
+            // (AccountingSwipeGestureTests) takes it fully open or
+            // fully closed, never resting here.
+            firstTx.SwipeOffset = -64;
+            Shot(phone, "accounting-phone-swipe-half.png");
             firstTx.SwipeOffset = -128;
             Shot(phone, "accounting-phone-swipe.png");
             firstTx.ShowActions = false;
             firstTx.SwipeOffset = 0;
             viewModel.OpenQuickCommand.Execute(null);
             Shot(phone, "accounting-phone-quick.png");
+            // Small-phone one-screen check: whole sheet, save key
+            // included, inside 360x740 with no scrolling.
+            phone.Width = 360;
+            phone.Height = 740;
+            Shot(phone, "accounting-phone-quick-360x740.png");
+            phone.Width = 390;
+            phone.Height = 844;
             viewModel.CloseQuickCommand.Execute(null);
             viewModel.ToggleStatsCommand.Execute(null);
             Shot(phone, "accounting-phone-stats.png");
@@ -188,6 +201,9 @@ public sealed class AccountingRedesignRenderTests
             };
             desktop.Show();
             Shot(desktop, "accounting-desktop.png");
+            viewModel.OpenQuickCommand.Execute(null);
+            Shot(desktop, "accounting-desktop-quick.png");
+            viewModel.CloseQuickCommand.Execute(null);
             // Taller frame: right-column goals incl. completed
             // 取出+归档 and the archived section below the fold.
             desktop.Height = 1900;

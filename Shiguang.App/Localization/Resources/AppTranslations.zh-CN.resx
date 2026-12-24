@@ -4087,7 +4087,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>退款</value>
   </data>
   <data name="Accounting.RefundHint" xml:space="preserve">
-    <value>退款记入原分类与账户，金额不能超过原支出未退部分。</value>
+    <value>退款：钱退回来了，新增一笔冲抵这笔支出，原记录保留。金额不能超过未退部分。</value>
   </data>
   <data name="Accounting.RefundInvalid" xml:space="preserve">
     <value>退款金额超过原支出未退部分，或原支出已不存在。</value>
@@ -5761,7 +5761,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>如公积金、借出款</value>
   </data>
   <data name="Accounting.Tx.Hint" xml:space="preserve">
-    <value>流水左滑或长按出现退款 / 删除</value>
+    <value>流水左滑或长按：退款是钱退回来了，删除是记错了移到回收站</value>
   </data>
   <data name="Accounting.Goal.HistoryTitle" xml:space="preserve">
     <value>存取记录</value>

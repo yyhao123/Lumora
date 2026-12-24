@@ -449,6 +449,9 @@
     </Style>
     <Style Selector=".phone Button.tx-delete">
       <Setter Property="Background" Value="#C04545" />
+      <!-- Match the row card's 15px right corners so the revealed
+           block does not poke square corners past the card. -->
+      <Setter Property="CornerRadius" Value="0,15,15,0" />
     </Style>
     <Style Selector="Button.tx-delete TextBlock">
       <Setter Property="Foreground" Value="White" />
@@ -483,7 +486,7 @@
     <Style Selector=".phone Button.cat-tile">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="2,6" />
+      <Setter Property="Padding" Value="2,4" />
       <Setter Property="Margin" Value="2" />
     </Style>
     <Style Selector=".phone Button.cat-tile.selected">
@@ -498,8 +501,8 @@
       <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector=".phone Border.cat-icon">
-      <Setter Property="Width" Value="44" />
-      <Setter Property="Height" Value="44" />
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
       <Setter Property="CornerRadius" Value="14" />
       <Setter Property="Background" Value="{DynamicResource AcctNested}" />
     </Style>
@@ -516,6 +519,22 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="14" />
       <Setter Property="Padding" Value="9,15" />
+    </Style>
+    <!-- Quick entry must fit one phone screen (2026-12-24 device
+         report: save key cut off, sheet scrolled). Compact field
+         rows only inside the quick sheet; other sheets keep the
+         roomier field-row. -->
+    <Style Selector=".phone Border.quick-field">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector=".phone Border.quick-field TextBox.field-input">
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="14.5" />
+    </Style>
+    <Style Selector=".phone Border.quick-field ComboBox.field-input">
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="14.5" />
     </Style>
     <Style Selector="TextBox.field-input">
       <Setter Property="Background" Value="Transparent" />
@@ -862,7 +881,7 @@
       <!-- Center -->
       <Grid x:Name="CenterGrid" Grid.Column="1" Margin="16,0">
         <!-- Home -->
-        <ScrollViewer IsVisible="{Binding ShowHomeList}">
+        <ScrollViewer x:Name="HomeScrollViewer" IsVisible="{Binding ShowHomeList}">
           <StackPanel x:Name="HomeStack" Spacing="14" Margin="0,0,0,96">
             <!-- Phone-only head (Android mockup): month capsule / bare
                  centred balance / sync line / search / asset card /
@@ -2527,83 +2546,91 @@
       </Border>
     </Grid>
 
-    <!-- Quick entry (Android mockup): segmented / centred amount /
-         4-column category grid / field rows / keypad with tall save -->
+    <!-- Quick entry: segmented / centred amount / 4-column category
+         grid / compact field rows / keypad with tall save.
+         One-screen contract (2026-12-24): NO ScrollViewer — the
+         whole sheet fits the phone height; ApplyQuickSheetLayout
+         in code-behind scales amount/category/keypad metrics to
+         the available height (keypad keys never below 44dp). -->
     <Grid Grid.Row="0" Grid.RowSpan="3" Background="{DynamicResource AcctScrim}"
           IsVisible="{Binding IsQuickOpen}">
       <Border x:Name="QuickSheet" Classes="sheet" VerticalAlignment="Bottom"
               HorizontalAlignment="Stretch" MaxWidth="520">
-        <ScrollViewer>
-          <StackPanel Spacing="12">
-            <Border Classes="handle" Margin="0,0,0,0" />
-            <Border Background="{DynamicResource AcctCard}"
-                    BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
-                    CornerRadius="13" Padding="4">
-              <Grid ColumnDefinitions="*,*,*">
-                <Button Content="{localize:Loc Accounting.Expense}" Classes="seg"
-                        Classes.selected="{Binding IsQuickExpense}"
-                        Command="{Binding SetQuickTypeCommand}" CommandParameter="0" />
-                <Button Grid.Column="1" Content="{localize:Loc Accounting.Income}" Classes="seg"
-                        Classes.selected="{Binding IsQuickIncome}"
-                        Command="{Binding SetQuickTypeCommand}" CommandParameter="1" />
-                <Button Grid.Column="2" Content="{localize:Loc Accounting.Transfer}" Classes="seg"
-                        Classes.selected="{Binding IsQuickTransfer}"
-                        Command="{Binding SetQuickTypeCommand}" CommandParameter="2" />
-              </Grid>
-            </Border>
+        <StackPanel x:Name="QuickStack" Spacing="10">
+          <Border x:Name="QuickHandle" Classes="handle" Margin="0" />
+          <Border Background="{DynamicResource AcctCard}"
+                  BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+                  CornerRadius="13" Padding="4">
+            <Grid ColumnDefinitions="*,*,*">
+              <Button Content="{localize:Loc Accounting.Expense}" Classes="seg"
+                      Classes.selected="{Binding IsQuickExpense}"
+                      Command="{Binding SetQuickTypeCommand}" CommandParameter="0" />
+              <Button Grid.Column="1" Content="{localize:Loc Accounting.Income}" Classes="seg"
+                      Classes.selected="{Binding IsQuickIncome}"
+                      Command="{Binding SetQuickTypeCommand}" CommandParameter="1" />
+              <Button Grid.Column="2" Content="{localize:Loc Accounting.Transfer}" Classes="seg"
+                      Classes.selected="{Binding IsQuickTransfer}"
+                      Command="{Binding SetQuickTypeCommand}" CommandParameter="2" />
+            </Grid>
+          </Border>
 
-            <TextBlock Text="{localize:Loc Accounting.RefundHint}"
-                       IsVisible="{Binding IsRefundMode}"
-                       FontSize="12.5" TextWrapping="Wrap"
-                       Foreground="{DynamicResource AcctAccentBright}" />
-            <StackPanel Spacing="0">
-              <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                <TextBlock Text="¥" FontSize="28" FontWeight="ExtraBold"
-                           Foreground="{DynamicResource AcctAccent}"
-                           VerticalAlignment="Bottom" Margin="0,0,0,6" />
-                <TextBlock Text="{Binding AmountDisplay}" FontSize="44"
-                           FontWeight="ExtraBold" LineHeight="52" />
-              </StackPanel>
-              <TextBlock Text="{Binding AmountExpression}" FontSize="12"
-                         Foreground="{DynamicResource AcctText3}"
-                         HorizontalAlignment="Center" />
+          <TextBlock x:Name="QuickRefundHint"
+                     Text="{localize:Loc Accounting.RefundHint}"
+                     IsVisible="{Binding IsRefundMode}"
+                     FontSize="12.5" TextWrapping="Wrap"
+                     Foreground="{DynamicResource AcctAccentBright}" />
+          <StackPanel Spacing="0">
+            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+              <TextBlock x:Name="QuickAmountCurrency" Text="¥" FontSize="28" FontWeight="ExtraBold"
+                         Foreground="{DynamicResource AcctAccent}"
+                         VerticalAlignment="Bottom" Margin="0,0,0,6" />
+              <TextBlock x:Name="QuickAmountText" Text="{Binding AmountDisplay}" FontSize="44"
+                         FontWeight="ExtraBold" LineHeight="52" />
             </StackPanel>
+            <TextBlock x:Name="QuickAmountExpression" Text="{Binding AmountExpression}" FontSize="12"
+                       Foreground="{DynamicResource AcctText3}"
+                       HorizontalAlignment="Center" />
+          </StackPanel>
 
-            <ItemsControl ItemsSource="{Binding QuickCategories}"
-                          IsEnabled="{Binding !IsRefundMode}"
-                          IsVisible="{Binding !IsQuickTransfer}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <UniformGrid Columns="4" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingChipViewModel">
-                  <Button Classes="cat-tile" Classes.selected="{Binding IsSelected}"
-                          Command="{Binding $parent[UserControl].DataContext.SelectCategoryCommand}"
-                          CommandParameter="{Binding}">
-                    <StackPanel Spacing="6">
-                      <Border Classes="cat-icon" HorizontalAlignment="Center">
-                        <Path Data="{Binding IconPath}" Width="22" Height="22" Stretch="Uniform"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Stroke="{DynamicResource AcctAccentBright}" StrokeThickness="1.8"
-                              StrokeLineCap="Round" StrokeJoin="Round" />
-                      </Border>
-                      <TextBlock Text="{Binding Name}" FontSize="13"
-                                 HorizontalAlignment="Center"
-                                 TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+          <ItemsControl x:Name="QuickCategories" ItemsSource="{Binding QuickCategories}"
+                        IsEnabled="{Binding !IsRefundMode}"
+                        IsVisible="{Binding !IsQuickTransfer}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AccountingChipViewModel">
+                <Button Classes="cat-tile" Classes.selected="{Binding IsSelected}"
+                        Command="{Binding $parent[UserControl].DataContext.SelectCategoryCommand}"
+                        CommandParameter="{Binding}">
+                  <StackPanel Spacing="4">
+                    <Border Classes="cat-icon" HorizontalAlignment="Center">
+                      <Path Data="{Binding IconPath}" Width="20" Height="20" Stretch="Uniform"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Stroke="{DynamicResource AcctAccentBright}" StrokeThickness="1.8"
+                            StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Border>
+                    <TextBlock Text="{Binding Name}" FontSize="12.5"
+                               HorizontalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
 
-            <StackPanel Spacing="10">
-              <Border Classes="field-row">
-                <Grid ColumnDefinitions="44,*">
-                  <TextBlock Text="{localize:Loc Accounting.Account}" FontSize="14"
+          <!-- Fields: account+date share one row (transfer:
+               account+to-account, then date+note) so the sheet
+               fits one screen without scrolling. -->
+          <StackPanel x:Name="QuickFields" Spacing="8">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Border Classes="field-row quick-field">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="{localize:Loc Accounting.Account}" FontSize="13.5"
                              Foreground="{DynamicResource AcctText2}"
-                             VerticalAlignment="Center" />
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
                   <ComboBox Grid.Column="1" Classes="field-input"
                             ItemsSource="{Binding Accounts}"
                             IsEnabled="{Binding !IsRefundMode}"
@@ -2617,11 +2644,23 @@
                   </ComboBox>
                 </Grid>
               </Border>
-              <Border Classes="field-row" IsVisible="{Binding IsQuickTransfer}">
-                <Grid ColumnDefinitions="44,*">
-                  <TextBlock Text="{localize:Loc Accounting.ToAccount}" FontSize="14"
+              <Border Grid.Column="1" Classes="field-row quick-field"
+                      IsVisible="{Binding !IsQuickTransfer}">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="{localize:Loc Accounting.Date}" FontSize="13.5"
                              Foreground="{DynamicResource AcctText2}"
-                             VerticalAlignment="Center" />
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <TextBox Grid.Column="1" Classes="field-input"
+                           Text="{Binding QuickDate, Mode=TwoWay}"
+                           PlaceholderText="yyyy-MM-dd" />
+                </Grid>
+              </Border>
+              <Border Grid.Column="1" Classes="field-row quick-field"
+                      IsVisible="{Binding IsQuickTransfer}">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="{localize:Loc Accounting.ToAccount}" FontSize="13.5"
+                             Foreground="{DynamicResource AcctText2}"
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
                   <ComboBox Grid.Column="1" Classes="field-input"
                             ItemsSource="{Binding Accounts}"
                             SelectedItem="{Binding QuickToAccount, Mode=TwoWay}"
@@ -2634,67 +2673,81 @@
                   </ComboBox>
                 </Grid>
               </Border>
-              <Border Classes="field-row">
-                <Grid ColumnDefinitions="44,*">
-                  <TextBlock Text="{localize:Loc Accounting.Date}" FontSize="14"
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8"
+                  IsVisible="{Binding IsQuickTransfer}">
+              <Border Classes="field-row quick-field">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="{localize:Loc Accounting.Date}" FontSize="13.5"
                              Foreground="{DynamicResource AcctText2}"
-                             VerticalAlignment="Center" />
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
                   <TextBox Grid.Column="1" Classes="field-input"
                            Text="{Binding QuickDate, Mode=TwoWay}"
                            PlaceholderText="yyyy-MM-dd" />
                 </Grid>
               </Border>
-              <Border Classes="field-row">
-                <Grid ColumnDefinitions="44,*,*">
-                  <TextBlock Text="{localize:Loc Accounting.Note}" FontSize="14"
+              <Border Grid.Column="1" Classes="field-row quick-field">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="{localize:Loc Accounting.Note}" FontSize="13.5"
                              Foreground="{DynamicResource AcctText2}"
-                             VerticalAlignment="Center" />
-                  <TextBox Grid.Column="1" Classes="field-input" Margin="0,0,10,0"
-                           Text="{Binding QuickMerchant, Mode=TwoWay}"
-                           PlaceholderText="{localize:Loc Accounting.Merchant}" />
-                  <TextBox Grid.Column="2" Classes="field-input"
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <TextBox Grid.Column="1" Classes="field-input"
                            Text="{Binding QuickNote, Mode=TwoWay}"
                            PlaceholderText="{localize:Loc Accounting.Note}" />
                 </Grid>
               </Border>
-            </StackPanel>
-
-            <Grid ColumnDefinitions="*,*,*,*"
-                  RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-              <Button Content="1" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="1" />
-              <Button Grid.Column="1" Content="2" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="2" />
-              <Button Grid.Column="2" Content="3" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="3" />
-              <Button Grid.Column="3" Content="⌫" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="back" />
-              <Button Grid.Row="1" Content="4" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="4" />
-              <Button Grid.Row="1" Grid.Column="1" Content="5" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="5" />
-              <Button Grid.Row="1" Grid.Column="2" Content="6" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="6" />
-              <Button Grid.Row="1" Grid.Column="3" Content="+" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="+" />
-              <Button Grid.Row="2" Content="7" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="7" />
-              <Button Grid.Row="2" Grid.Column="1" Content="8" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="8" />
-              <Button Grid.Row="2" Grid.Column="2" Content="9" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="9" />
-              <Button Grid.Row="2" Grid.Column="3" Content="-" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="-" />
-              <Button Grid.Row="3" Content="00" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="00" />
-              <Button Grid.Row="3" Grid.Column="1" Content="0" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="0" />
-              <Button Grid.Row="3" Grid.Column="2" Content="." Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="." />
-              <Button Grid.Row="3" Grid.Column="3" Grid.RowSpan="2"
-                      Content="{localize:Loc Accounting.Save}" Classes="primary"
-                      CornerRadius="14" FontSize="16" Margin="3" Height="102"
-                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                      Command="{Binding SaveQuickCommand}" />
-              <Button Grid.Row="4" Content="{localize:Loc Accounting.Cancel}"
-                      Classes="cancel-text" Height="48" Margin="3"
-                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                      VerticalContentAlignment="Center"
-                      Command="{Binding CloseQuickCommand}" />
-              <Button Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2"
-                      Content="{localize:Loc Accounting.SaveAndNew}"
-                      Classes="secondary" Height="48" CornerRadius="14" Margin="3"
-                      HorizontalAlignment="Stretch"
-                      IsVisible="{Binding !IsRefundMode}"
-                      Command="{Binding SaveQuickAndNewCommand}" />
             </Grid>
+            <Border Classes="field-row quick-field"
+                    IsVisible="{Binding !IsQuickTransfer}">
+              <Grid ColumnDefinitions="Auto,*,*">
+                <TextBlock Text="{localize:Loc Accounting.Note}" FontSize="13.5"
+                           Foreground="{DynamicResource AcctText2}"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox Grid.Column="1" Classes="field-input" Margin="0,0,10,0"
+                         Text="{Binding QuickMerchant, Mode=TwoWay}"
+                         PlaceholderText="{localize:Loc Accounting.Merchant}" />
+                <TextBox Grid.Column="2" Classes="field-input"
+                         Text="{Binding QuickNote, Mode=TwoWay}"
+                         PlaceholderText="{localize:Loc Accounting.Note}" />
+              </Grid>
+            </Border>
           </StackPanel>
-        </ScrollViewer>
+
+          <Grid x:Name="QuickKeypad" ColumnDefinitions="*,*,*,*"
+                RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+            <Button Content="1" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="1" />
+            <Button Grid.Column="1" Content="2" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="2" />
+            <Button Grid.Column="2" Content="3" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="3" />
+            <Button Grid.Column="3" Content="⌫" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="back" />
+            <Button Grid.Row="1" Content="4" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="4" />
+            <Button Grid.Row="1" Grid.Column="1" Content="5" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="5" />
+            <Button Grid.Row="1" Grid.Column="2" Content="6" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="6" />
+            <Button Grid.Row="1" Grid.Column="3" Content="+" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="+" />
+            <Button Grid.Row="2" Content="7" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="7" />
+            <Button Grid.Row="2" Grid.Column="1" Content="8" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="8" />
+            <Button Grid.Row="2" Grid.Column="2" Content="9" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="9" />
+            <Button Grid.Row="2" Grid.Column="3" Content="-" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="-" />
+            <Button Grid.Row="3" Content="00" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="00" />
+            <Button Grid.Row="3" Grid.Column="1" Content="0" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="0" />
+            <Button Grid.Row="3" Grid.Column="2" Content="." Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="." />
+            <Button x:Name="QuickSaveButton" Grid.Row="3" Grid.Column="3" Grid.RowSpan="2"
+                    Content="{localize:Loc Accounting.Save}" Classes="primary"
+                    CornerRadius="14" FontSize="16" Margin="3" Height="102"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    Command="{Binding SaveQuickCommand}" />
+            <Button x:Name="QuickCancelButton" Grid.Row="4" Content="{localize:Loc Accounting.Cancel}"
+                    Classes="cancel-text" Height="48" Margin="3"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Command="{Binding CloseQuickCommand}" />
+            <Button x:Name="QuickSaveNewButton" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2"
+                    Content="{localize:Loc Accounting.SaveAndNew}"
+                    Classes="secondary" Height="48" CornerRadius="14" Margin="3"
+                    HorizontalAlignment="Stretch"
+                    IsVisible="{Binding !IsRefundMode}"
+                    Command="{Binding SaveQuickAndNewCommand}" />
+          </Grid>
+        </StackPanel>
       </Border>
     </Grid>
   </Grid>

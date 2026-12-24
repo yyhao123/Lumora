@@ -66,11 +66,11 @@ public sealed class AccountingLayoutTests
 
         Session.Dispatch(() =>
         {
-            foreach (var width in new[] { 390.0, 360.0 })
+            foreach (var (width, height) in new[] { (390.0, 844.0), (360.0, 740.0) })
             {
                 viewModel.SyncStatusText = "记账同步已开启";
                 var view = new AccountingView { DataContext = viewModel };
-                var window = new Window { Width = width, Height = 844, Content = view };
+                var window = new Window { Width = width, Height = height, Content = view };
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
 
@@ -109,6 +109,62 @@ public sealed class AccountingLayoutTests
                 Assert.True(sheetOrigin.X >= -0.5 &&
                             sheetOrigin.X + sheet.Bounds.Width <= width + 0.5,
                     $"sheet clipped at {width}px: x={sheetOrigin.X} w={sheet.Bounds.Width}");
+
+                // One-screen contract (2026-12-24 device report):
+                // no scrolling inside the sheet, and segmented /
+                // amount / categories / fields / keypad / save /
+                // cancel / save-and-new all inside the screen
+                // height, keypad keys at least 44dp tall.
+                // (ComboBox/TextBox templates carry their own
+                // ScrollViewer; the sheet itself must not scroll.)
+                Assert.DoesNotContain(sheet.GetVisualDescendants(),
+                    v => v is ScrollViewer
+                         && v.GetVisualAncestors()
+                             .Any(a => a is ComboBox or TextBox) == false);
+                void AssertFits(string name)
+                {
+                    var control = view.GetVisualDescendants().OfType<Control>()
+                        .Single(b => b.Name == name);
+                    Assert.True(control.IsVisible, $"{name} hidden at {width}x{height}");
+                    var origin = control.TranslatePoint(new Point(0, 0), view)!.Value;
+                    Assert.True(origin.Y >= -0.5
+                                && origin.Y + control.Bounds.Height <= height + 0.5,
+                        $"{name} clipped at {width}x{height}: " +
+                        $"y={origin.Y} h={control.Bounds.Height}");
+                }
+
+                foreach (var name in new[]
+                         {
+                             "QuickAmountText", "QuickCategories", "QuickFields",
+                             "QuickKeypad", "QuickSaveButton", "QuickCancelButton",
+                             "QuickSaveNewButton",
+                         })
+                {
+                    AssertFits(name);
+                }
+
+                var keypad = view.GetVisualDescendants().OfType<Grid>()
+                    .Single(b => b.Name == "QuickKeypad");
+                foreach (var key in keypad.Children.OfType<Button>())
+                {
+                    Assert.True(key.Bounds.Height >= 44 - 0.5,
+                        $"keypad key {key.Content} only {key.Bounds.Height}dp " +
+                        $"at {width}x{height}");
+                }
+
+                Assert.True(sheetOrigin.Y >= -0.5
+                            && sheetOrigin.Y + sheet.Bounds.Height <= height + 0.5,
+                    $"sheet taller than screen at {width}x{height}: " +
+                    $"y={sheetOrigin.Y} h={sheet.Bounds.Height}");
+
+                // Transfer mode swaps categories for the to-account
+                // row; it must fit one screen too.
+                viewModel.SetQuickTypeCommand.Execute("2");
+                Dispatcher.UIThread.RunJobs();
+                AssertFits("QuickSaveButton");
+                AssertFits("QuickFields");
+                viewModel.SetQuickTypeCommand.Execute("0");
+                Dispatcher.UIThread.RunJobs();
                 viewModel.CloseQuickCommand.Execute(null);
                 window.Close();
             }

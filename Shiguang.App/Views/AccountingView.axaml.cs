@@ -56,7 +56,10 @@ public partial class AccountingView : UserControl
     private Point _pressPoint;
     private double _pressStartOffset;
     private bool _dragging;
+    private bool _gestureRejected;
+    private bool _justDragged;
     private bool _longPressed;
+    private readonly List<(double X, double TimeMs)> _samples = [];
     private DispatcherTimer? _longPressTimer;
     private AccountingTxItemViewModel? _hoverItem;
     private readonly Dictionary<AccountingTxItemViewModel, int> _animationTokens = [];
@@ -80,7 +83,21 @@ public partial class AccountingView : UserControl
             RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(TappedEvent, OnTapped,
             RoutingStrategies.Tunnel, handledEventsToo: true);
+        // If the ScrollViewer (or the OS) steals the pointer
+        // mid-swipe, PointerReleased may never arrive and the row
+        // used to stay half-open (2026-12-24 device report).
+        // Capture-lost is a release: snap by displacement.
+        AddHandler(PointerCaptureLostEvent, OnPointerCaptureLost,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         PointerExited += (_, _) => SetHoverItem(null);
+        // Scrolling the list closes any open row.
+        HomeScrollViewer.ScrollChanged += (_, _) =>
+        {
+            if (!_dragging)
+            {
+                CloseAllActions();
+            }
+        };
     }
 
     public event EventHandler? CloseRequested;
@@ -106,8 +123,103 @@ public partial class AccountingView : UserControl
     private void OnViewModelCloseRequested(object? sender, EventArgs e) =>
         CloseRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnSizeChanged(object? sender, SizeChangedEventArgs e) =>
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
         ApplyLayout(e.NewSize.Width);
+        ApplyQuickSheetLayout(e.NewSize.Height);
+    }
+
+    /// <summary>Quick-entry one-screen contract (2026-12-24 device
+    /// report: save key cut off at the bottom, sheet needed
+    /// scrolling). The sheet has no ScrollViewer; on phone widths
+    /// its metrics scale to the available height — amount font,
+    /// category icon, stack spacing and keypad key height (never
+    /// below the 44dp touch floor) — so segmented control, amount,
+    /// categories, account/date, merchant/note, keypad and
+    /// save/cancel/save-and-new are all visible at once, down to
+    /// 360x740. Desktop keeps the original roomier metrics.</summary>
+    private void ApplyQuickSheetLayout(double height)
+    {
+        if (height <= 0 || QuickSheet is null)
+        {
+            return;
+        }
+
+        var phone = LayoutTier == "Phone";
+        if (!phone)
+        {
+            QuickSheet.Padding = new Thickness(20, 10, 20, 20);
+            QuickStack.Spacing = 12;
+            QuickAmountText.FontSize = 44;
+            QuickAmountText.LineHeight = 52;
+            QuickAmountCurrency.FontSize = 28;
+            SetQuickKeypadMetrics(keyHeight: 52, saveHeight: 102, actionHeight: 48);
+            SetQuickCategoryIconSize(44);
+            return;
+        }
+
+        QuickSheet.Padding = new Thickness(16, 8, 16, 12);
+        QuickStack.Spacing = height >= 800 ? 10 : 8;
+
+        var amountFont = height >= 820 ? 40 : height >= 760 ? 36 : 32;
+        QuickAmountText.FontSize = amountFont;
+        QuickAmountText.LineHeight = amountFont + 6;
+        QuickAmountCurrency.FontSize = Math.Round(amountFont * 0.62);
+        QuickAmountCurrency.Margin = new Thickness(0, 0, 0, 4);
+
+        // Fixed (non-keypad) height budget: sheet padding 20 +
+        // handle 4 + segmented ~50 + amount line + expression ~14
+        // + category rows + two field rows ~92 + stack gaps.
+        // Whatever remains is split over the 5 keypad rows.
+        var categoryRows = _viewModel is { IsQuickTransfer: true }
+            ? 0
+            : Math.Max(1, (int)Math.Ceiling(
+                (_viewModel?.QuickCategories.Count ?? 8) / 4.0));
+        var iconSize = categoryRows > 2 || height < 700 ? 32 : 38;
+        SetQuickCategoryIconSize(iconSize);
+        var categoryHeight = categoryRows * (iconSize + 32);
+        var refundHint = _viewModel is { IsRefundMode: true } ? 26 : 0;
+        var fixedHeight = 20 + 4 + 50 + (amountFont + 6) + 14
+            + categoryHeight + 92 + refundHint
+            + QuickStack.Spacing * 6;
+        var keyHeight = Math.Clamp((height - fixedHeight) / 5 - 6, 44, 52);
+        SetQuickKeypadMetrics(
+            keyHeight,
+            saveHeight: keyHeight * 2 + 6,
+            actionHeight: keyHeight);
+    }
+
+    private void SetQuickKeypadMetrics(
+        double keyHeight, double saveHeight, double actionHeight)
+    {
+        foreach (var button in QuickKeypad.Children.OfType<Button>())
+        {
+            if (button == QuickSaveButton)
+            {
+                button.Height = saveHeight;
+            }
+            else if (button == QuickCancelButton || button == QuickSaveNewButton)
+            {
+                button.Height = actionHeight;
+            }
+            else
+            {
+                button.Height = keyHeight;
+                button.FontSize = keyHeight >= 50 ? 20 : 18;
+            }
+        }
+    }
+
+    private void SetQuickCategoryIconSize(double size)
+    {
+        foreach (var border in QuickCategories.GetVisualDescendants()
+                     .OfType<Border>()
+                     .Where(b => b.Classes.Contains("cat-icon")))
+        {
+            border.Width = size;
+            border.Height = size;
+        }
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -193,6 +305,11 @@ public partial class AccountingView : UserControl
         {
             SetHoverItem(null);
         }
+
+        if (Bounds.Height > 0)
+        {
+            ApplyQuickSheetLayout(Bounds.Height);
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -206,6 +323,15 @@ public partial class AccountingView : UserControl
             && Bounds.Width > 0)
         {
             ApplyLayout(Bounds.Width);
+        }
+
+        if (e.PropertyName is nameof(AccountingViewModel.IsQuickOpen)
+                or nameof(AccountingViewModel.IsQuickTransfer)
+                or nameof(AccountingViewModel.IsRefundMode)
+            && Bounds.Height > 0)
+        {
+            // Post so category tiles exist before icon sizing runs.
+            Dispatcher.UIThread.Post(() => ApplyQuickSheetLayout(Bounds.Height));
         }
     }
 
@@ -287,20 +413,49 @@ public partial class AccountingView : UserControl
         var item = FindTxItem(e.Source as Visual, rowOnly: true);
         _pressItem = item;
         _dragging = false;
+        _gestureRejected = false;
+        _justDragged = false;
         _longPressed = false;
+        _samples.Clear();
         StopLongPressTimer();
-        if (item is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             return;
         }
 
+        if (item is null)
+        {
+            // Tap anywhere else closes the open row. Presses on the
+            // revealed action blocks land here too (they are not
+            // .tx-row) — but those must not close before the button
+            // click fires, so only close when the press is outside
+            // every transaction wrap.
+            if (FindTxItem(e.Source as Visual, rowOnly: false) is null)
+            {
+                CloseAllActions();
+            }
+
+            return;
+        }
+
+        // Touching another row closes the previously open one;
+        // grabbing this row cancels its snap animation so the
+        // finger, not the timer, owns the offset.
+        CloseOtherActions(item);
+        _animationTokens[item] = _animationTokens.GetValueOrDefault(item) + 1;
+        if (item.SwipeOffset != 0)
+        {
+            item.ShowActions = true;
+        }
+
         _pressPoint = e.GetPosition(this);
         _pressStartOffset = item.SwipeOffset;
+        _samples.Add((_pressPoint.X, e.Timestamp));
         _longPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _longPressTimer.Tick += (_, _) =>
         {
             StopLongPressTimer();
-            if (_pressItem == item && !_dragging)
+            if (_pressItem == item && !_dragging && !_gestureRejected)
             {
                 _longPressed = true;
                 OpenActions(item);
@@ -317,17 +472,37 @@ public partial class AccountingView : UserControl
             var pos = e.GetPosition(this);
             var dx = pos.X - _pressPoint.X;
             var dy = pos.Y - _pressPoint.Y;
-            if (!_dragging && Math.Abs(dx) > 10 && Math.Abs(dx) > Math.Abs(dy) * 1.4)
+            _samples.Add((pos.X, e.Timestamp));
+            if (_samples.Count > 24)
             {
-                _dragging = true;
-                StopLongPressTimer();
-                CloseOtherActions(item);
+                _samples.RemoveAt(0);
+            }
+
+            if (!_dragging && !_gestureRejected)
+            {
+                if (AccountingSwipeGesture.IsVerticalScroll(dx, dy))
+                {
+                    // Committed to list scrolling: never claim this
+                    // press as a swipe, however it moves later.
+                    _gestureRejected = true;
+                    StopLongPressTimer();
+                }
+                else if (AccountingSwipeGesture.IsHorizontalSwipe(dx, dy))
+                {
+                    _dragging = true;
+                    StopLongPressTimer();
+                    // Own the pointer so release reaches us even if
+                    // the finger slides off the row / the
+                    // ScrollViewer tries to take over.
+                    e.Pointer.Capture(this);
+                }
             }
 
             if (_dragging)
             {
-                item.SwipeOffset = Math.Clamp(_pressStartOffset + dx, -ActionsWidthFor(item), 0);
-                item.ShowActions = item.SwipeOffset < -4;
+                item.SwipeOffset = AccountingSwipeGesture.DragOffset(
+                    _pressStartOffset, dx, ActionsWidthFor(item));
+                item.ShowActions = item.SwipeOffset < -2;
                 e.Handled = true;
             }
 
@@ -346,20 +521,45 @@ public partial class AccountingView : UserControl
         StopLongPressTimer();
         if (_pressItem is { } item && _dragging)
         {
-            if (item.SwipeOffset < -ActionsWidthFor(item) / 2.4)
-            {
-                OpenActions(item);
-            }
-            else
-            {
-                CloseActions(item);
-            }
-
+            _samples.Add((e.GetPosition(this).X, e.Timestamp));
+            var velocity = AccountingSwipeGesture.Velocity(_samples, e.Timestamp);
+            SnapActions(item, velocity);
+            _justDragged = true;
             e.Handled = true;
         }
 
         _pressItem = null;
         _dragging = false;
+        _gestureRejected = false;
+    }
+
+    private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        // Pointer stolen mid-swipe (scroll takeover / system
+        // gesture): treat as a release with no fling so the row
+        // still snaps fully open or fully closed, never half.
+        if (_pressItem is { } item && _dragging)
+        {
+            SnapActions(item, velocityPxPerSecond: 0);
+        }
+
+        _pressItem = null;
+        _dragging = false;
+        _gestureRejected = false;
+        StopLongPressTimer();
+    }
+
+    private void SnapActions(AccountingTxItemViewModel item, double velocityPxPerSecond)
+    {
+        if (AccountingSwipeGesture.ShouldOpen(
+                item.SwipeOffset, velocityPxPerSecond, ActionsWidthFor(item)))
+        {
+            OpenActions(item);
+        }
+        else
+        {
+            CloseActions(item);
+        }
     }
 
     private void OnTapped(object? sender, TappedEventArgs e)
@@ -374,6 +574,20 @@ public partial class AccountingView : UserControl
         {
             _longPressed = false;
             e.Handled = true;
+            return;
+        }
+
+        if (_justDragged)
+        {
+            // The tap synthesized after a swipe release is not a
+            // tap on the row: do not close/edit.
+            _justDragged = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (_dragging || _gestureRejected)
+        {
             return;
         }
 
@@ -440,6 +654,26 @@ public partial class AccountingView : UserControl
         }
     }
 
+    private void CloseAllActions()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        foreach (var group in _viewModel.Groups)
+        {
+            foreach (var other in group.Items)
+            {
+                if (other != _hoverItem
+                    && (other.ShowActions || other.SwipeOffset != 0))
+                {
+                    CloseActions(other);
+                }
+            }
+        }
+    }
+
     private void AnimateOffset(AccountingTxItemViewModel item, double target, Action? done = null)
     {
         var token = _animationTokens.GetValueOrDefault(item) + 1;
@@ -453,6 +687,7 @@ public partial class AccountingView : UserControl
         }
 
         var started = DateTime.UtcNow;
+        var durationMs = Math.Clamp(Math.Abs(target - start) * 1.6, 120, 240);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         timer.Tick += (_, _) =>
         {
@@ -462,7 +697,7 @@ public partial class AccountingView : UserControl
                 return;
             }
 
-            var t = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / 180);
+            var t = Math.Min(1, (DateTime.UtcNow - started).TotalMilliseconds / durationMs);
             var eased = 1 - Math.Pow(1 - t, 3);
             item.SwipeOffset = start + (target - start) * eased;
             if (t >= 1)

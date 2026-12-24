@@ -4087,7 +4087,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Refund</value>
   </data>
   <data name="Accounting.RefundHint" xml:space="preserve">
-    <value>The refund lands in the original category and account, capped at the un-refunded remainder.</value>
+    <value>Refund: the money came back — a new entry offsets this expense and the original stays. Capped at the un-refunded remainder.</value>
   </data>
   <data name="Accounting.RefundInvalid" xml:space="preserve">
     <value>Refund exceeds the un-refunded remainder, or the original no longer exists.</value>
@@ -5761,7 +5761,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>e.g. provident fund, loans</value>
   </data>
   <data name="Accounting.Tx.Hint" xml:space="preserve">
-    <value>Swipe or long-press a row for refund / delete</value>
+    <value>Swipe or long-press: refund = money came back; delete = recorded by mistake, moves to recycle bin</value>
   </data>
   <data name="Accounting.Goal.HistoryTitle" xml:space="preserve">
     <value>History</value>
