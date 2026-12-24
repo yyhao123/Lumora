@@ -1866,9 +1866,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 break;
             case BookUnlockIntentKind.CreateEntry when intent.Date is { } date:
                 SelectedTab = intent.TargetTab ?? DiaryTabIndex;
-                if (intent.NeedsTemplateChoice)
+                if (intent.TemplateContent is null)
                 {
-                    await Editor.OpenTemplateSheetForDateAsync(date);
+                    // Direct create (default template or blank) —
+                    // no template picker page before the editor.
+                    await Editor.CreateDirectEntryForDateAsync(date);
                 }
                 else
                 {
@@ -2392,7 +2394,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
         else
         {
-            await Editor.CreateEntryForDateAsync(date);
+            await Editor.CreateDirectEntryForDateAsync(date);
         }
     }
 

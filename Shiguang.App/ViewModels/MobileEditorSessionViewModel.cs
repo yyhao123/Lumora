@@ -32,7 +32,17 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     private readonly TemplateLibraryViewModel? _templateLibrary;
     private readonly ISettingsService? _settingsService;
     private readonly IDiaryEncryptionSession? _encryptionSession;
-    private DateOnly _templateTargetDate;
+
+    // Direct-create tracking (2026-12-24 写日记直达编辑页）: the
+    // entry this session just created, the date it was created
+    // for, and the body it was seeded with (default template, or
+    // a template picked in-page; empty = blank). While the body
+    // still equals the seed the editor shows the 「选择模板」
+    // capsule; leaving with title/body/meta untouched discards
+    // the draft instead of leaving an empty entry behind.
+    private Guid? _createdEntryId;
+    private DateOnly _createdDate;
+    private string _seededBody = string.Empty;
 
     [ObservableProperty]
     private bool _isEditorOpen;
@@ -75,6 +85,66 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     {
         _createdAsBackfill = false;
         BackfillBadgeText = string.Empty;
+    }
+
+    /// <summary>
+    /// The in-editor 「选择模板」 capsule: only on a just-created
+    /// entry whose body is still exactly the seed (blank or the
+    /// applied template). The first real keystroke hides it, so a
+    /// template can never overwrite typed content.
+    /// </summary>
+    public bool ShowTemplateEntry =>
+        IsEditorOpen
+        && _templateLibrary is not null
+        && _createdEntryId is { } createdId
+        && createdId == DiaryEditor.CurrentEntryId
+        && BodyMatchesSeed();
+
+    private bool BodyMatchesSeed() =>
+        NormalizeBody(DiaryEditor.MarkdownSource) == NormalizeBody(_seededBody);
+
+    private static string NormalizeBody(string? body) =>
+        string.Join("\n", (body ?? string.Empty)
+            .Replace("\r\n", "\n")
+            .Split('\n')
+            .Select(line => line.TrimEnd()))
+            .Trim();
+
+    /// <summary>
+    /// True while the just-created entry is exactly as created:
+    /// no title, body still the seed, no meta/tag/attachment
+    /// touches, date unmoved. Leaving in this state discards the
+    /// draft (no empty entry, no recycle-bin row, no pending
+    /// sync). A template seed alone does not count as content —
+    /// the user typed nothing.
+    /// </summary>
+    private bool IsPristineCreatedEntry()
+    {
+        var entry = DiaryEditor.CurrentEntry;
+        if (_createdEntryId is not { } createdId
+            || entry is null
+            || entry.Id != createdId
+            || entry.DiaryDate != _createdDate
+            || !string.IsNullOrWhiteSpace(DiaryEditor.Title)
+            || !BodyMatchesSeed()
+            || entry.CategoryId is not null
+            || entry.Mood is not null
+            || entry.Weather is not null
+            || entry.IsPinned
+            || entry.IsFavorite)
+        {
+            return false;
+        }
+
+        var status = DiaryEditor.GetStatus();
+        return status.AttachmentCount == 0 && status.TagCount == 0;
+    }
+
+    private void ClearCreatedTracking()
+    {
+        _createdEntryId = null;
+        _seededBody = string.Empty;
+        OnPropertyChanged(nameof(ShowTemplateEntry));
     }
 
     // Markdown-unique model: new entries are always Markdown +
@@ -216,8 +286,17 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             case nameof(DiaryEditorViewModel.IsMarkdownMode):
                 OnPropertyChanged(nameof(ModeChipText));
                 break;
+            case nameof(DiaryEditorViewModel.MarkdownSource):
+            case nameof(DiaryEditorViewModel.Content):
+            case nameof(DiaryEditorViewModel.Title):
+                // First keystroke hides the 「选择模板」 capsule.
+                OnPropertyChanged(nameof(ShowTemplateEntry));
+                break;
         }
     }
+
+    partial void OnIsEditorOpenChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowTemplateEntry));
 
     // ---- Opening entries ----
 
@@ -272,6 +351,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             }
 
             ClearBackfillBadge();
+            ClearCreatedTracking();
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
             _encryptionSession?.Touch();
@@ -284,59 +364,129 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     }
 
     [RelayCommand]
-    private void Back()
+    private async Task BackAsync()
     {
+        // Blank exit leaves nothing behind: a just-created entry
+        // the user never touched is discarded BEFORE the page
+        // closes, so the exit-sync the shell fires on close never
+        // sees it (no empty entry, no pending-sync count).
+        if (IsPristineCreatedEntry() && _createdEntryId is { } draftId)
+        {
+            await DiscardDraftAsync(draftId);
+        }
+
         ClearBackfillBadge();
+        ClearCreatedTracking();
         IsEditorOpen = false;
         Closed?.Invoke(this, EventArgs.Empty);
     }
 
-    // ---- Creating entries ----
+    /// <summary>
+    /// Erases an untouched draft. Unload the editor first so a
+    /// late autosave cannot resurrect the row, then discard;
+    /// when the draft already synced meanwhile the repository
+    /// refuses the traceless erase and the deletion goes through
+    /// soft-delete + permanent-delete so it propagates.
+    /// </summary>
+    private async Task DiscardDraftAsync(Guid draftId)
+    {
+        try
+        {
+            await DiaryEditor.WaitForPendingSavesAsync();
+            DiaryEditor.LoadEntry(null);
+            if (!await _diaryRepository.DiscardEntryAsync(draftId))
+            {
+                await _diaryRepository.DeleteAsync(draftId);
+                await _diaryRepository.DeletePermanentlyAsync(draftId);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Worst case the empty draft stays, exactly like the
+            // old flow — never block leaving the editor on it.
+            CrashLog.WriteCrash("MobileEditorSessionViewModel.DiscardDraftAsync", ex);
+        }
+    }
 
-    /// <summary>写日记 quick action: pick a template (or blank) for a new entry for today.</summary>
+    // ---- Creating entries ----
+    // 写日记 / 「＋ 再记」 go STRAIGHT to the editor (2026-12-24
+    // user: the template sheet first was a needless step). No
+    // default template = blank page; a marked default seeds the
+    // page directly. Templates are picked afterwards from the
+    // in-editor 「选择模板」 capsule, which only shows while the
+    // body is still untouched.
+
+    /// <summary>写日记 quick action: straight into today's editor page.</summary>
     [RelayCommand]
     private async Task NewEntryAsync()
     {
-        await OpenTemplateSheetAsync(DateOnly.FromDateTime(DateTime.Now));
+        await CreateDirectEntryForDateAsync(DateOnly.FromDateTime(DateTime.Now));
     }
 
-    /// <summary>Day-group 「＋ 再记」 capsule: pick a template (or blank) for another entry for that date （补记）.</summary>
+    /// <summary>Day-group 「＋ 再记」 capsule: straight into the editor for that date （补记）.</summary>
     [RelayCommand]
     private async Task AddEntryForDateAsync(MobileTimelineDayViewModel? day)
     {
         if (day is not null)
         {
-            await OpenTemplateSheetAsync(day.Date);
+            await CreateDirectEntryForDateAsync(day.Date);
         }
     }
 
-    // ---- Template sheet (Phase 2 package B): the new-entry flow picks
-    // a template or blank first; the picked content seeds the entry and
-    // reaches the editor through the bridge's document channel. ----
-
-    /// <summary>Replay entry for a create intent that still needs its template choice (R2.4).</summary>
-    public Task OpenTemplateSheetForDateAsync(DateOnly date) => OpenTemplateSheetAsync(date);
-
-    private async Task OpenTemplateSheetAsync(DateOnly date)
+    /// <summary>
+    /// Direct create: seed the marked default template when one
+    /// exists, blank otherwise — never a picker page. The
+    /// default lookup is time-boxed: a slow/locked template
+    /// store must not make the tap feel dead (2026-12-24 device:
+    /// 写日记 did nothing), so on timeout/failure the page opens
+    /// blank and the capsule can still apply a template by hand.
+    /// Also the unlock-intent replay entry for create intents.
+    /// </summary>
+    public async Task CreateDirectEntryForDateAsync(DateOnly date)
     {
         if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
             BookUnlockRequested?.Invoke(new BookUnlockIntent(
                 BookUnlockIntentKind.CreateEntry, BookUnlockSource.DiaryTab,
-                Date: date, NeedsTemplateChoice: true));
+                Date: date));
             return;
         }
 
-        _templateTargetDate = date;
+        string? templateContent = null;
+        if (_templateLibrary is not null)
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                templateContent = (await _templateLibrary.GetDefaultAsync(timeout.Token))?.Content;
+            }
+            catch (Exception ex)
+            {
+                CrashLog.WriteCrash(
+                    "MobileEditorSessionViewModel.CreateDirectEntryForDateAsync", ex);
+            }
+        }
 
-        // Show the sheet FIRST (2026-12-24 device: tapping
-        // 写日记 did nothing). The template load touches SQLite
-        // (migration gate + seed writes) and can wait on a write
-        // lock held by sync, or throw; awaiting it before opening
-        // meant the tap produced no visible reaction at all and
-        // AsyncRelayCommand silently swallowed the failure. The
-        // blank row needs no templates, so the sheet is usable
-        // immediately and the list fills in when the load lands.
+        await CreateEntryForDateAsync(date, templateContent);
+    }
+
+    // ---- In-editor template sheet: opened from the 「选择模板」
+    // capsule on a just-created, still-untouched entry. Picking
+    // replaces the seed body in place; blank clears it. ----
+
+    [RelayCommand]
+    private async Task OpenTemplateSheetAsync()
+    {
+        if (!ShowTemplateEntry)
+        {
+            return;
+        }
+
+        // Show the sheet FIRST, load after (same lesson as the
+        // old flow): the template load touches SQLite and can
+        // wait on a write lock held by sync; the blank row needs
+        // no templates, so the sheet is usable immediately and
+        // the list fills in when the load lands.
         IsTemplateSheetOpen = true;
         if (_templateLibrary is null)
         {
@@ -357,20 +507,25 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     }
 
     [RelayCommand]
-    private async Task PickTemplateAsync(TemplateItemViewModel? item)
+    private void PickTemplate(TemplateItemViewModel? item)
     {
         IsTemplateSheetOpen = false;
-        if (item is not null)
+        if (item is not null && ShowTemplateEntry)
         {
-            await CreateEntryForDateAsync(_templateTargetDate, item.Template.Content);
+            _seededBody = DiaryEditor.ApplyTemplateContent(item.Template.Content);
+            OnPropertyChanged(nameof(ShowTemplateEntry));
         }
     }
 
     [RelayCommand]
-    private async Task PickBlankTemplateAsync()
+    private void PickBlankTemplate()
     {
         IsTemplateSheetOpen = false;
-        await CreateEntryForDateAsync(_templateTargetDate, null, EntryEditorMode.Markdown);
+        if (ShowTemplateEntry)
+        {
+            _seededBody = DiaryEditor.ApplyTemplateContent(null);
+            OnPropertyChanged(nameof(ShowTemplateEntry));
+        }
     }
 
     [RelayCommand]
@@ -466,9 +621,13 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
             _createdAsBackfill =
                 date != DateOnly.FromDateTime(DateTime.Now);
+            _createdEntryId = entry.Id;
+            _createdDate = date;
+            _seededBody = entry.Content;
             DiaryEditor.LoadEntry(entry);
             RefreshBackfillBadge();
             IsEditorOpen = true;
+            OnPropertyChanged(nameof(ShowTemplateEntry));
             _encryptionSession?.Touch();
             EntryCreated?.Invoke(this, EventArgs.Empty);
         }
@@ -487,7 +646,18 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// </summary>
     public void ClearForLock()
     {
+        // An untouched draft open at lock time is discarded too —
+        // locking must not strand an empty entry in the list the
+        // user returns to after unlock. Fire-and-forget: the lock
+        // path is synchronous and the discard only touches the
+        // local store.
+        if (IsPristineCreatedEntry() && _createdEntryId is { } draftId)
+        {
+            _ = DiscardDraftAsync(draftId);
+        }
+
         ClearBackfillBadge();
+        ClearCreatedTracking();
         IsEditorOpen = false;
         IsTemplateSheetOpen = false;
         IsMetaSheetOpen = false;

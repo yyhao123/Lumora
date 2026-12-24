@@ -105,7 +105,7 @@ public sealed class MarkdownFallbackTests
     }
 
     [Fact]
-    public async Task Session_TemplateSheet_OpensWithoutFormatChoice()
+    public async Task Session_NewEntry_DirectToEditorWithoutFormatChoice()
     {
         var repository = new FakeDiaryRepository();
         var editor = CreateEditor(repository);
@@ -121,6 +121,10 @@ public sealed class MarkdownFallbackTests
 
         await session.NewEntryCommand.ExecuteAsync(null);
 
-        Assert.True(session.IsTemplateSheetOpen);
+        // 写日记直达编辑页 (2026-12-24): no template sheet and
+        // no format choice before the blank Markdown page.
+        Assert.False(session.IsTemplateSheetOpen);
+        Assert.True(session.IsEditorOpen);
+        Assert.True(editor.IsMarkdownMode);
     }
 }

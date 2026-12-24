@@ -96,6 +96,10 @@ public sealed partial class TemplateLibraryViewModel : LocalizedViewModelBase
         }
     }
 
+    /// <summary>The marked default template, if any — the direct new-entry flow seeds it without opening the picker.</summary>
+    public Task<DiaryTemplate?> GetDefaultAsync(CancellationToken cancellationToken = default) =>
+        _templateService.GetDefaultAsync(cancellationToken);
+
     public void Choose(TemplateItemViewModel? item)
     {
         if (item is not null)

@@ -2608,6 +2608,42 @@
         <ContentControl x:Name="EditorHost"
                         Grid.Row="1" />
 
+        <!-- In-editor template entry (2026-12-24 写日记直达）:
+             写日记 opens a blank page; this capsule at the body's
+             lower-left offers templates in-page instead of a
+             picker page first. It lives in its own grid row, so
+             with the keyboard up it rides above the insert bar
+             and never covers text; it hides on the first real
+             keystroke (ShowTemplateEntry) so a template can never
+             overwrite typed content. Focusable=False keeps the
+             keyboard/selection where they are. -->
+        <Button x:Name="TemplateEntryButton"
+                Grid.Row="2"
+                Classes="template-entry"
+                Focusable="False"
+                HorizontalAlignment="Left"
+                Margin="16,6,0,8"
+                MinHeight="40"
+                Padding="14,0"
+                CornerRadius="20"
+                Background="{DynamicResource SgControlBackground}"
+                BorderBrush="{DynamicResource SgBorder}"
+                BorderThickness="1"
+                IsVisible="{Binding Editor.ShowTemplateEntry}"
+                Command="{Binding Editor.OpenTemplateSheetCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <Path Width="17" Height="17" Stretch="None"
+                  Data="M3.5,4.5 L13.5,4.5 L13.5,12.5 L3.5,12.5 Z M3.5,8.5 L13.5,8.5 M8.5,8.5 L8.5,12.5"
+                  Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.5"
+                  StrokeLineCap="Round" StrokeJoin="Round"
+                  VerticalAlignment="Center" />
+            <TextBlock Text="{localize:Loc Mobile.Templates.Title}"
+                       FontSize="14"
+                       Foreground="{DynamicResource SgTextPrimary}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
         <!-- Insert actions: in Vditor they ride above the soft keyboard
              automatically (keyboard up = row visible, no "+" tap needed);
              with the keyboard down they are on demand via "+".
@@ -3102,11 +3138,13 @@
         </Border>
       </Grid>
 
-      <!-- Template bottom sheet (Phase 2 package B): the new-entry flow
-           (quick actions and the day-group 「＋ 再记」 capsule) picks a template or blank here first.
-           Rows also carry the management actions — set/clear default and
-           delete (user templates) — so the sheet doubles as the mobile
-           template manager. Tapping the dim area dismisses it. -->
+      <!-- Template bottom sheet: opened from the in-editor
+           「选择模板」 capsule on a just-created untouched entry
+           (写日记 itself goes straight to the editor). Row tap
+           applies in place; the star sets/clears the default and
+           user templates carry a small delete, so the sheet still
+           doubles as the mobile template manager. Tapping the
+           dim area dismisses it. -->
       <Grid Background="{DynamicResource SgScrim}"
             IsVisible="{Binding Editor.IsTemplateSheetOpen}"
             PointerPressed="OnTemplateSheetOverlayPointerPressed">
@@ -3129,6 +3167,9 @@
               <TextBlock Text="{localize:Loc Templates.Blank}"
                          FontSize="15" />
             </Button>
+            <ScrollViewer MaxHeight="520"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding Editor.TemplateLibrary.Templates}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:TemplateItemViewModel">
@@ -3150,21 +3191,54 @@
                         </StackPanel>
                       </StackPanel>
                     </Button>
+                    <!-- Set/clear default is a star, not a big
+                         resident button: filled amber = current
+                         default (tap clears), outline = tap to
+                         make default. Picking stays on the row. -->
                     <Button Grid.Column="1"
-                            Content="{localize:Loc Templates.SetDefault}"
+                            Focusable="False"
+                            Background="Transparent" BorderThickness="0"
+                            MinWidth="44" MinHeight="48" Padding="0"
+                            IsVisible="{Binding IsDefault}"
                             Command="{Binding $parent[UserControl].DataContext.Editor.SetTemplateDefaultCommand}"
                             CommandParameter="{Binding}"
-                            Margin="6,0,0,0" />
+                            AutomationProperties.Name="{localize:Loc Templates.ClearDefault}">
+                      <Path Width="20" Height="20" Stretch="None"
+                            Data="M10,1.8 L12.4,7.1 L18.2,7.7 L13.9,11.6 L15.2,17.2 L10,14.2 L4.8,17.2 L6.1,11.6 L1.8,7.7 L7.6,7.1 Z"
+                            Fill="{DynamicResource SgAccent}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                    <Button Grid.Column="1"
+                            Focusable="False"
+                            Background="Transparent" BorderThickness="0"
+                            MinWidth="44" MinHeight="48" Padding="0"
+                            IsVisible="{Binding !IsDefault}"
+                            Command="{Binding $parent[UserControl].DataContext.Editor.SetTemplateDefaultCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{localize:Loc Templates.SetDefault}">
+                      <Path Width="20" Height="20" Stretch="None"
+                            Data="M10,1.8 L12.4,7.1 L18.2,7.7 L13.9,11.6 L15.2,17.2 L10,14.2 L4.8,17.2 L6.1,11.6 L1.8,7.7 L7.6,7.1 Z"
+                            Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.4"
+                            StrokeJoin="Round"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
                     <Button Grid.Column="2"
-                            Content="{localize:Loc Templates.Delete}"
+                            Focusable="False"
+                            Background="Transparent" BorderThickness="0"
+                            MinHeight="48" Padding="8,0"
                             IsVisible="{Binding !IsBuiltIn}"
                             Command="{Binding $parent[UserControl].DataContext.Editor.DeleteTemplateCommand}"
-                            CommandParameter="{Binding}"
-                            Margin="6,0,0,0" />
+                            CommandParameter="{Binding}">
+                      <TextBlock Text="{localize:Loc Templates.Delete}"
+                                 FontSize="13"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 VerticalAlignment="Center" />
+                    </Button>
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </ScrollViewer>
           </StackPanel>
         </Border>
       </Grid>

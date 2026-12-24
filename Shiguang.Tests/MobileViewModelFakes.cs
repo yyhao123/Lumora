@@ -150,6 +150,22 @@ internal sealed class FakeDiaryRepository : IDiaryRepository
         return Task.CompletedTask;
     }
 
+    /// <summary>Ids erased via the blank-draft discard path (no recycle-bin row left).</summary>
+    public List<Guid> DiscardedIds { get; } = [];
+
+    public Task<bool> DiscardEntryAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var entry = Entries.FirstOrDefault(existing => existing.Id == id);
+        if (entry is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        Entries.Remove(entry);
+        DiscardedIds.Add(id);
+        return Task.FromResult(true);
+    }
+
     private List<DiaryEntry> Live()
     {
         return Entries
@@ -483,6 +499,9 @@ internal sealed class FakeTemplateService : ITemplateService
     /// <summary>When set, ListAsync waits on it (write-lock wait) honoring cancellation.</summary>
     public TaskCompletionSource? ListGate { get; set; }
 
+    /// <summary>When set, GetDefaultAsync throws it (locked/corrupt template store).</summary>
+    public Exception? DefaultFailure { get; set; }
+
     public async Task<IReadOnlyList<DiaryTemplate>> ListAsync(CancellationToken cancellationToken = default)
     {
         if (ListFailure is not null)
@@ -502,7 +521,9 @@ internal sealed class FakeTemplateService : ITemplateService
         => Task.FromResult(Templates.FirstOrDefault(template => template.Id == id));
 
     public Task<DiaryTemplate?> GetDefaultAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(Templates.FirstOrDefault(template => template.IsDefault));
+        => DefaultFailure is not null
+            ? Task.FromException<DiaryTemplate?>(DefaultFailure)
+            : Task.FromResult(Templates.FirstOrDefault(template => template.IsDefault));
 
     public Task<DiaryTemplate> CreateAsync(string name, string content, CancellationToken cancellationToken = default)
     {
