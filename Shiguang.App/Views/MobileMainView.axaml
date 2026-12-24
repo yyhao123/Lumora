@@ -179,7 +179,8 @@
     <Style Selector="Button.profile-row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0,10" />
+      <Setter Property="Padding" Value="0,9" />
+      <Setter Property="MinHeight" Value="44" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
@@ -1200,35 +1201,63 @@
             <Grid>
 
               <!-- Home -->
-              <ScrollViewer IsVisible="{Binding Profile.IsHomePage}"
-                            VerticalScrollBarVisibility="Auto"
-                            HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="12,12,12,24"
-                            Spacing="13">
+              <!-- One-screen contract (2026-12-24 device report):
+                   no scrolling on the profile home — a scrollable
+                   page that ends one line past the fold reads as
+                   "more below". Sections are fixed-height rows
+                   (44dp tap targets); the star spacer rows between
+                   them absorb the height difference between phones,
+                   so short screens tighten and tall screens spread
+                   evenly instead of leaving a blank tail. -->
+              <Grid IsVisible="{Binding Profile.IsHomePage}"
+                    Name="ProfileHomeGrid">
+                <Grid Margin="12,8,12,8"
+                      Name="ProfileHomeLayout">
+                  <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" MinHeight="4" MaxHeight="24" />
+                      <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
                   <!-- Header: feather-and-crescent avatar, nickname, companion line -->
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Border Width="54"
-                            Height="54"
-                            CornerRadius="27"
+                  <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+                    <Border Width="48"
+                            Height="48"
+                            CornerRadius="24"
                             Background="{DynamicResource SgControlBackground}"
                             BorderBrush="{DynamicResource SgAccent}"
                             BorderThickness="1.5">
-                      <Canvas Width="54"
-                              Height="54">
-                        <Path Canvas.Left="10"
-                              Canvas.Top="15"
-                              Width="25"
-                              Height="25"
+                      <Canvas Width="48"
+                              Height="48">
+                        <Path Canvas.Left="9"
+                              Canvas.Top="13"
+                              Width="22"
+                              Height="22"
                               Stretch="Uniform"
                               Stroke="{DynamicResource SgAccent}"
                               StrokeThickness="1.7"
                               StrokeLineCap="Round"
                               StrokeJoin="Round"
                               Data="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z M16 8L2 22 M17.5 15H9" />
-                        <Path Canvas.Left="29"
-                              Canvas.Top="8"
-                              Width="15"
-                              Height="15"
+                        <Path Canvas.Left="26"
+                              Canvas.Top="7"
+                              Width="13"
+                              Height="13"
                               Stretch="Uniform"
                               Stroke="{DynamicResource SgAccent}"
                               StrokeThickness="1.7"
@@ -1255,13 +1284,15 @@
                             Background="Transparent"
                             Foreground="{DynamicResource SgTextMuted}"
                             FontSize="12"
+                            Padding="10,6"
+                            MinHeight="36"
                             VerticalAlignment="Center"
                             Command="{Binding Profile.OpenEditNicknameCommand}" />
                   </Grid>
 
                   <!-- Statistics row (real counts from the repository;
                        diary-derived, hidden while the book is locked — C2 R5.3) -->
-                  <Grid ColumnDefinitions="Auto,Auto,Auto,*"
+                  <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*"
                         IsVisible="{Binding Profile.ShowDiaryStatistics}">
                     <StackPanel Orientation="Horizontal"
                                 Spacing="3">
@@ -1306,6 +1337,8 @@
                             Background="Transparent"
                             Foreground="{DynamicResource SgTextMuted}"
                             FontSize="12"
+                            Padding="10,6"
+                            MinHeight="36"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center"
                             Command="{Binding OpenStatisticsReviewCommand}" />
@@ -1313,8 +1346,8 @@
 
                   <!-- Sync status card (B3): live coordinator state,
                        never a fake connected state or timestamp. -->
-                  <Border CornerRadius="12"
-                          Padding="13,12"
+                  <Border Grid.Row="4" CornerRadius="12"
+                          Padding="13,9"
                           BorderBrush="{DynamicResource SgChipBorder}"
                           BorderThickness="1">
                     <Border.Background>
@@ -1349,9 +1382,9 @@
                   </Border>
 
                   <!-- Shortcut tiles: vault / servers / recycle bin / settings / reader -->
-                  <Border Background="{DynamicResource SgControlBackground}"
+                  <Border Grid.Row="6" Background="{DynamicResource SgControlBackground}"
                           CornerRadius="12"
-                          Padding="6,12,6,10">
+                          Padding="6,8,6,7">
                     <Grid ColumnDefinitions="*,*,*,*,*">
                       <Button Classes="tile"
                               Command="{Binding OpenVaultCommand}">
@@ -1442,8 +1475,8 @@
                   </Border>
 
                   <!-- 记账磁贴: subtitle is this month's spend (zero amounts while locked) -->
-                  <Border Background="{DynamicResource SgControlBackground}"
-                          CornerRadius="12" Padding="13,2" Margin="0,10,0,0">
+                  <Border Grid.Row="8" Background="{DynamicResource SgControlBackground}"
+                          CornerRadius="12" Padding="13,0">
                     <Button Classes="profile-row"
                             Command="{Binding OpenAccountingCommand}">
                       <Grid ColumnDefinitions="Auto,*,Auto">
@@ -1461,8 +1494,8 @@
                   </Border>
 
                   <!-- 本地年报/月报磁贴: pure on-device review, locked routes via book gate -->
-                  <Border Background="{DynamicResource SgControlBackground}"
-                          CornerRadius="12" Padding="13,2" Margin="0,10,0,0">
+                  <Border Grid.Row="10" Background="{DynamicResource SgControlBackground}"
+                          CornerRadius="12" Padding="13,0">
                     <Button Classes="profile-row"
                             Command="{Binding OpenReportCommand}">
                       <Grid ColumnDefinitions="Auto,*,Auto">
@@ -1480,8 +1513,8 @@
                   </Border>
 
                   <!-- AI 问答+整理磁贴: BYOK, off by default, locked routes via book gate -->
-                  <Border Background="{DynamicResource SgControlBackground}"
-                          CornerRadius="12" Padding="13,2" Margin="0,10,0,0">
+                  <Border Grid.Row="12" Background="{DynamicResource SgControlBackground}"
+                          CornerRadius="12" Padding="13,0">
                     <Button Classes="profile-row"
                             Command="{Binding OpenAiChatCommand}">
                       <Grid ColumnDefinitions="Auto,*,Auto">
@@ -1499,9 +1532,9 @@
                   </Border>
 
                   <!-- List group 1: book / backup / app lock -->
-                  <Border Background="{DynamicResource SgControlBackground}"
+                  <Border Grid.Row="14" Background="{DynamicResource SgControlBackground}"
                           CornerRadius="12"
-                          Padding="13,2">
+                          Padding="13,0">
                     <StackPanel>
                       <Button Classes="profile-row"
                               Command="{Binding Profile.OpenBookCommand}">
@@ -1558,9 +1591,9 @@
                   </Border>
 
                   <!-- List group 2: appearance / about -->
-                  <Border Background="{DynamicResource SgControlBackground}"
+                  <Border Grid.Row="16" Background="{DynamicResource SgControlBackground}"
                           CornerRadius="12"
-                          Padding="13,2">
+                          Padding="13,0">
                     <StackPanel>
                       <Button Classes="profile-row"
                               Command="{Binding Profile.OpenAppearanceCommand}">
@@ -1600,12 +1633,12 @@
                     </StackPanel>
                   </Border>
 
-                  <TextBlock Text="{localize:Loc Mobile.Profile.Footer}"
+                  <TextBlock Grid.Row="18" Text="{localize:Loc Mobile.Profile.Footer}"
                              FontSize="10.5"
                              Foreground="{DynamicResource SgTextFaint}"
                              HorizontalAlignment="Center" />
-                </StackPanel>
-              </ScrollViewer>
+                </Grid>
+              </Grid>
 
               <!-- Sub-page: 设置 (approved mockup v2, 2026-12-21: one
                    screen, four groups 编辑/外观/每日提醒/数据, instant
