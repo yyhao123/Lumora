@@ -158,6 +158,12 @@ public sealed class AccountingRedesignRenderTests
             // Swipe-open state: refund/delete revealed behind the row.
             var firstTx = viewModel.Groups[0].Items[0];
             firstTx.ShowActions = true;
+            // Mid-drag half-open frame (finger still down): only the
+            // delete block is uncovered; on release the snap logic
+            // (AccountingSwipeGestureTests) takes it fully open or
+            // fully closed, never resting here.
+            firstTx.SwipeOffset = -64;
+            Shot(phone, "accounting-phone-swipe-half.png");
             firstTx.SwipeOffset = -128;
             Shot(phone, "accounting-phone-swipe.png");
             firstTx.ShowActions = false;

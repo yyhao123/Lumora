@@ -449,6 +449,9 @@
     </Style>
     <Style Selector=".phone Button.tx-delete">
       <Setter Property="Background" Value="#C04545" />
+      <!-- Match the row card's 15px right corners so the revealed
+           block does not poke square corners past the card. -->
+      <Setter Property="CornerRadius" Value="0,15,15,0" />
     </Style>
     <Style Selector="Button.tx-delete TextBlock">
       <Setter Property="Foreground" Value="White" />
@@ -862,7 +865,7 @@
       <!-- Center -->
       <Grid x:Name="CenterGrid" Grid.Column="1" Margin="16,0">
         <!-- Home -->
-        <ScrollViewer IsVisible="{Binding ShowHomeList}">
+        <ScrollViewer x:Name="HomeScrollViewer" IsVisible="{Binding ShowHomeList}">
           <StackPanel x:Name="HomeStack" Spacing="14" Margin="0,0,0,96">
             <!-- Phone-only head (Android mockup): month capsule / bare
                  centred balance / sync line / search / asset card /
