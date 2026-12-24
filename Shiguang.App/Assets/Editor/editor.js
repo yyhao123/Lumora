@@ -27,6 +27,7 @@
     AttachmentOpen: 'attachment-open'
   };
   const EditorCommand = {
+    Focus: 'focus',
     Undo: 'undo',
     Redo: 'redo',
     Heading: 'heading',
@@ -295,6 +296,7 @@
   // the same way for unknown message types) — a drift between the
   // tables shows up as a dead button, never as a crash.
   const ExecHandlers = {
+    [EditorCommand.Focus]: () => editor.focus(),
     [EditorCommand.Undo]: () => document.execCommand('undo'),
     [EditorCommand.Redo]: () => document.execCommand('redo'),
     [EditorCommand.Heading]: () => document.execCommand('formatBlock', false, 'h2'),

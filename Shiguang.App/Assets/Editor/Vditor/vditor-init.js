@@ -837,6 +837,24 @@
         button.click();
       }
     },
+    focusEditor() {
+      // Just-created entry: caret in the body + soft keyboard
+      // without an extra tap. Vditor's own focus() places the
+      // caret; fall back to the contenteditable surface when
+      // the instance is not ready yet (the host queues this
+      // script behind page-ready, so this is a second net).
+      try {
+        if (editor && typeof editor.focus === 'function') {
+          editor.focus();
+          return;
+        }
+      } catch (e) { /* fall through to the surface */ }
+      const surface = document.querySelector(
+        '.vditor-wysiwyg .vditor-reset, .vditor-ir .vditor-reset, .vditor-sv .vditor-reset');
+      if (surface) {
+        surface.focus();
+      }
+    },
     insertValue(value) {
       if (editor) {
         editor.insertValue(value);

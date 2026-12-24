@@ -165,6 +165,9 @@ public sealed class VditorSurfaceAdapter : IDocumentSurface
         // does not take from the host are ignored.
         switch (command)
         {
+            case EditorCommands.Focus:
+                await ExecuteScriptAsync(VditorScript.FocusEditor);
+                break;
             case EditorCommands.Divider:
                 await ExecuteScriptAsync(VditorScript.InsertValue("\n\n---\n\n"));
                 break;

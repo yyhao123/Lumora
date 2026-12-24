@@ -141,6 +141,9 @@ public sealed class NativeMarkdownSurfaceAdapter : IDocumentSurface
         // Ctrl+Z alone is not the only route to them there).
         switch (command)
         {
+            case EditorCommands.Focus:
+                Dispatcher.UIThread.Post(() => _textBox.Focus());
+                break;
             case EditorCommands.Divider:
                 Insert("\n\n---\n\n");
                 break;

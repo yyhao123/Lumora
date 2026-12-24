@@ -231,7 +231,8 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// </summary>
     public async Task<DiaryEntry?> CreateNewEntryAsync(
         string? templateContent = null,
-        Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.Markdown)
+        Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.Markdown,
+        bool reloadList = true)
     {
         CreateRequiresUnlock = false;
         if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
@@ -262,7 +263,14 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         };
 
         await _diaryRepository.SaveAsync(entry);
-        await LoadByDateAsync(CurrentDate, entry.Id);
+        // Mobile direct-create passes reloadList:false — the
+        // editor must open on the tap, not after a list reload
+        // (decrypt + rebuild) the user cannot see yet; the shell
+        // refreshes the stream underneath on EntryCreated.
+        if (reloadList)
+        {
+            await LoadByDateAsync(CurrentDate, entry.Id);
+        }
         EntryCreated?.Invoke(this, EventArgs.Empty);
         return entry;
     }

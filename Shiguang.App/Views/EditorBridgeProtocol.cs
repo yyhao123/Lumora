@@ -70,6 +70,8 @@ public static class EditorBridgeMessages
 /// </summary>
 public static class EditorCommands
 {
+    /// <summary>Focus the body surface (caret + soft keyboard) — sent when a just-created entry opens.</summary>
+    public const string Focus = "focus";
     public const string Undo = "undo";
     public const string Redo = "redo";
     public const string Heading = "heading";

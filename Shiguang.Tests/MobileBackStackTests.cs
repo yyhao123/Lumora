@@ -32,6 +32,7 @@ public sealed class MobileBackStackTests
             Assert.Equal(MobileProfilePage.Home, shell.Profile.CurrentPage);
         }
 
+        shell.AgeLastHandledBackForTests(1000); // past the anti-double-exit window
         Assert.False(shell.HandleBackRequested());
     }
 
@@ -85,6 +86,28 @@ public sealed class MobileBackStackTests
         Assert.True(shell.HandleBackRequested());
         Assert.False(shell.Editor.IsEditorOpen);
 
+        shell.AgeLastHandledBackForTests(1000); // past the anti-double-exit window
+        Assert.False(shell.HandleBackRequested());
+    }
+
+    // 2026-12-24 device: swipes queued behind the editor close,
+    // then one more landed on the top-level tab and exited the
+    // app. A repeat back inside the consume window is swallowed
+    // once; a deliberate later back still exits.
+    [Fact]
+    public void Editor_RepeatBackRightAfterClose_DoesNotExitApp()
+    {
+        var fixture = MobileShellFixture.Create();
+        var shell = fixture.Shell;
+        shell.Editor.IsEditorOpen = true;
+
+        Assert.True(shell.HandleBackRequested());
+        Assert.False(shell.Editor.IsEditorOpen);
+
+        // The queued extra swipe: consumed, not an exit.
+        Assert.True(shell.HandleBackRequested());
+
+        shell.AgeLastHandledBackForTests(1000);
         Assert.False(shell.HandleBackRequested());
     }
 
@@ -150,6 +173,7 @@ public sealed class MobileBackStackTests
         Assert.True(shell.HandleBackRequested());
         Assert.False(shell.IsCalendarOpen);
 
+        shell.AgeLastHandledBackForTests(1000); // past the anti-double-exit window
         Assert.False(shell.HandleBackRequested());
     }
 

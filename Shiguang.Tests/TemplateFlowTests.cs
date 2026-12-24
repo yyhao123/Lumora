@@ -132,6 +132,100 @@ public sealed class TemplateFlowTests
         Assert.True(session.ShowTemplateEntry);
     }
 
+    // 2026-12-24 device: 写日记 took ~2 s to open — the tap
+    // awaited the default-template lookup (SQLite read queued
+    // behind a sync write lock, up to its timeout). Now the
+    // editor opens immediately on a cold cache and the default
+    // applies in place when the lookup lands, untouched only.
+    [Fact]
+    public async Task MobileSession_SlowDefaultLookup_EditorOpensFirst_AppliesWhenLands()
+    {
+        var repository = new FakeDiaryRepository();
+        var gate = new TaskCompletionSource();
+        var templateService = new FakeTemplateService { DefaultGate = gate };
+        var template = await templateService.CreateAsync("晨间计划", TemplateContent);
+        await templateService.SetDefaultAsync(template.Id);
+        var session = CreateSession(repository, templateService);
+        var commands = new List<string>();
+        session.DiaryEditor.EditorCommandRequested += (_, command) => commands.Add(command);
+
+        // Completes while the lookup is still parked on the gate:
+        // navigation never waits for it.
+        await session.NewEntryCommand.ExecuteAsync(null);
+        Assert.True(session.IsEditorOpen);
+        Assert.Equal(string.Empty, session.DiaryEditor.MarkdownSource);
+        // Just-created entry focuses the body (caret + keyboard).
+        Assert.Contains("focus", commands);
+
+        gate.SetResult();
+        await WaitUntilAsync(
+            () => session.DiaryEditor.MarkdownSource == SeededMarkdown,
+            "default template to apply in place");
+        Assert.True(session.ShowTemplateEntry);
+    }
+
+    [Fact]
+    public async Task MobileSession_SlowDefaultLookup_TypingFirst_NotOverwritten()
+    {
+        var repository = new FakeDiaryRepository();
+        var gate = new TaskCompletionSource();
+        var templateService = new FakeTemplateService { DefaultGate = gate };
+        var template = await templateService.CreateAsync("晨间计划", TemplateContent);
+        await templateService.SetDefaultAsync(template.Id);
+        var session = CreateSession(repository, templateService);
+
+        await session.NewEntryCommand.ExecuteAsync(null);
+        session.DiaryEditor.MarkdownSource = "先写了自己的。";
+        gate.SetResult();
+
+        // Give the landing lookup its chance, then prove the
+        // typed body survived.
+        await Task.Delay(200);
+        Assert.Equal("先写了自己的。", session.DiaryEditor.MarkdownSource);
+    }
+
+    // 2026-12-24 device: side-swipe in the editor appeared dead
+    // for ~8 s — Back awaited the blank-draft discard (pending
+    // autosave + SQLite delete behind a write lock) with the
+    // page still up. The page now closes first; the discard
+    // lands behind the list and Closed fires after it.
+    [Fact]
+    public async Task MobileSession_Back_ClosesPageBeforeDiscardLands()
+    {
+        var repository = new FakeDiaryRepository();
+        var session = CreateSession(repository, new FakeTemplateService());
+        await session.NewEntryCommand.ExecuteAsync(null);
+        Assert.True(session.IsEditorOpen);
+
+        var gate = new TaskCompletionSource();
+        repository.DiscardGate = gate;
+        var closed = false;
+        session.Closed += (_, _) => closed = true;
+
+        var back = session.BackCommand.ExecuteAsync(null);
+        // Page is gone while the discard is still parked.
+        Assert.False(session.IsEditorOpen);
+        Assert.True(session.IsClosing);
+        Assert.False(closed);
+
+        gate.SetResult();
+        await back;
+        Assert.False(session.IsClosing);
+        Assert.True(closed);
+        Assert.Empty(repository.Entries);
+        Assert.Single(repository.DiscardedIds);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition(), $"timed out waiting for {what}");
+    }
+
     // Blank exit leaves nothing: no entry row, no recycle-bin
     // row — the draft is discarded tracelessly.
     [Fact]

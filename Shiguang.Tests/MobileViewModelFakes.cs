@@ -153,17 +153,25 @@ internal sealed class FakeDiaryRepository : IDiaryRepository
     /// <summary>Ids erased via the blank-draft discard path (no recycle-bin row left).</summary>
     public List<Guid> DiscardedIds { get; } = [];
 
-    public Task<bool> DiscardEntryAsync(Guid id, CancellationToken cancellationToken = default)
+    /// <summary>When set, DiscardEntryAsync waits on it (write-lock wait behind sync).</summary>
+    public TaskCompletionSource? DiscardGate { get; set; }
+
+    public async Task<bool> DiscardEntryAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        if (DiscardGate is not null)
+        {
+            await DiscardGate.Task.WaitAsync(cancellationToken);
+        }
+
         var entry = Entries.FirstOrDefault(existing => existing.Id == id);
         if (entry is null)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
         Entries.Remove(entry);
         DiscardedIds.Add(id);
-        return Task.FromResult(true);
+        return true;
     }
 
     private List<DiaryEntry> Live()
@@ -502,6 +510,9 @@ internal sealed class FakeTemplateService : ITemplateService
     /// <summary>When set, GetDefaultAsync throws it (locked/corrupt template store).</summary>
     public Exception? DefaultFailure { get; set; }
 
+    /// <summary>When set, GetDefaultAsync waits on it (write-lock wait) honoring cancellation.</summary>
+    public TaskCompletionSource? DefaultGate { get; set; }
+
     public async Task<IReadOnlyList<DiaryTemplate>> ListAsync(CancellationToken cancellationToken = default)
     {
         if (ListFailure is not null)
@@ -520,10 +531,20 @@ internal sealed class FakeTemplateService : ITemplateService
     public Task<DiaryTemplate?> GetAsync(Guid id, CancellationToken cancellationToken = default)
         => Task.FromResult(Templates.FirstOrDefault(template => template.Id == id));
 
-    public Task<DiaryTemplate?> GetDefaultAsync(CancellationToken cancellationToken = default)
-        => DefaultFailure is not null
-            ? Task.FromException<DiaryTemplate?>(DefaultFailure)
-            : Task.FromResult(Templates.FirstOrDefault(template => template.IsDefault));
+    public async Task<DiaryTemplate?> GetDefaultAsync(CancellationToken cancellationToken = default)
+    {
+        if (DefaultFailure is not null)
+        {
+            throw DefaultFailure;
+        }
+
+        if (DefaultGate is not null)
+        {
+            await DefaultGate.Task.WaitAsync(cancellationToken);
+        }
+
+        return Templates.FirstOrDefault(template => template.IsDefault);
+    }
 
     public Task<DiaryTemplate> CreateAsync(string name, string content, CancellationToken cancellationToken = default)
     {

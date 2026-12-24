@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
@@ -7,6 +8,7 @@ using Shiguang.App.Diagnostics;
 using Shiguang.App.Localization;
 using Shiguang.App.Views;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Entries;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
@@ -363,22 +365,55 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         }
     }
 
+    // True from the moment Back starts closing the page until
+    // the draft discard (if any) has landed and Closed fired.
+    // The shell's back dispatch consumes presses while this is
+    // set: the page is already gone visually, so a repeat
+    // side-swipe in this window must not fall through to the
+    // top-level decline that exits the app (2026-12-24 device:
+    // swipes queued behind the discard, then one more swipe
+    // left the app).
+    public bool IsClosing { get; private set; }
+
     [RelayCommand]
     private async Task BackAsync()
     {
-        // Blank exit leaves nothing behind: a just-created entry
-        // the user never touched is discarded BEFORE the page
-        // closes, so the exit-sync the shell fires on close never
-        // sees it (no empty entry, no pending-sync count).
-        if (IsPristineCreatedEntry() && _createdEntryId is { } draftId)
+        if (IsClosing || !IsEditorOpen)
         {
-            await DiscardDraftAsync(draftId);
+            return;
         }
 
-        ClearBackfillBadge();
-        ClearCreatedTracking();
-        IsEditorOpen = false;
-        Closed?.Invoke(this, EventArgs.Empty);
+        IsClosing = true;
+        try
+        {
+            var draftId = IsPristineCreatedEntry() ? _createdEntryId : null;
+
+            // Close the page FIRST (2026-12-24 device: side-swipe
+            // appeared dead for ~8 s). The old order awaited the
+            // blank-draft discard — pending autosave + SQLite
+            // delete, both able to queue behind a sync write
+            // lock — with the editor still on screen, so every
+            // swipe looked swallowed. The discard now runs after
+            // the page is gone; Closed still fires only once it
+            // lands, so the shell's list refresh / exit-sync
+            // never sees the blank draft (no empty card flash,
+            // no pending-sync count).
+            IsTemplateSheetOpen = false;
+            IsMetaSheetOpen = false;
+            ClearBackfillBadge();
+            ClearCreatedTracking();
+            IsEditorOpen = false;
+
+            if (draftId is { } id)
+            {
+                await DiscardDraftAsync(id);
+            }
+        }
+        finally
+        {
+            IsClosing = false;
+            Closed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -393,7 +428,14 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         try
         {
             await DiaryEditor.WaitForPendingSavesAsync();
-            DiaryEditor.LoadEntry(null);
+            // The page closed before this ran: the user may
+            // already have opened/created another entry. Only
+            // unload when the editor still holds THIS draft —
+            // never yank a fresh page out from under them.
+            if (DiaryEditor.CurrentEntryId == draftId)
+            {
+                DiaryEditor.LoadEntry(null);
+            }
             if (!await _diaryRepository.DiscardEntryAsync(draftId))
             {
                 await _diaryRepository.DeleteAsync(draftId);
@@ -435,15 +477,20 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
 
     /// <summary>
     /// Direct create: seed the marked default template when one
-    /// exists, blank otherwise — never a picker page. The
-    /// default lookup is time-boxed: a slow/locked template
-    /// store must not make the tap feel dead (2026-12-24 device:
-    /// 写日记 did nothing), so on timeout/failure the page opens
-    /// blank and the capsule can still apply a template by hand.
+    /// exists, blank otherwise — never a picker page, and never
+    /// a wait. The tap opens the editor immediately
+    /// (2026-12-24 device: ~2 s to the editor — the old flow
+    /// awaited the default-template lookup, a SQLite read that
+    /// queues behind sync write locks, up to its 2 s timeout).
+    /// The default now comes from the library cache (preloaded,
+    /// refreshed after mutations); on a cache miss the page
+    /// opens blank and the lookup applies the default in place
+    /// when it lands, only while the entry is still untouched.
     /// Also the unlock-intent replay entry for create intents.
     /// </summary>
     public async Task CreateDirectEntryForDateAsync(DateOnly date)
     {
+        var stopwatch = Stopwatch.StartNew();
         if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
         {
             BookUnlockRequested?.Invoke(new BookUnlockIntent(
@@ -452,22 +499,72 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             return;
         }
 
-        string? templateContent = null;
-        if (_templateLibrary is not null)
+        if (_templateLibrary is { } library
+            && library.CachedDefault is { Loaded: true } cached)
         {
-            try
-            {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                templateContent = (await _templateLibrary.GetDefaultAsync(timeout.Token))?.Content;
-            }
-            catch (Exception ex)
-            {
-                CrashLog.WriteCrash(
-                    "MobileEditorSessionViewModel.CreateDirectEntryForDateAsync", ex);
-            }
+            // Warm cache: seed synchronously, refresh behind the
+            // editor for the next tap (another device may have
+            // moved the default meanwhile).
+            await CreateEntryForDateAsync(date, cached.Default?.Content);
+            CrashLog.Step(
+                $"write-diary click->editor-visible={stopwatch.ElapsedMilliseconds}ms default-query=cache");
+            _ = library.RefreshDefaultCacheAsync();
+            return;
         }
 
-        await CreateEntryForDateAsync(date, templateContent);
+        // Cold cache: start the lookup, open blank NOW, apply
+        // when it lands if the user has not typed yet.
+        var lookup = _templateLibrary?.GetDefaultAsync();
+        await CreateEntryForDateAsync(date, templateContent: null);
+        CrashLog.Step(
+            $"write-diary click->editor-visible={stopwatch.ElapsedMilliseconds}ms default-query=async");
+        if (lookup is not null && _createdEntryId is { } createdId)
+        {
+            _ = ApplyDefaultWhenReadyAsync(lookup, createdId, stopwatch);
+        }
+    }
+
+    /// <summary>
+    /// Cold-cache default lookup landing after the editor is
+    /// already open: applies the default seed in place only
+    /// while this exact entry is still pristine (no title, body
+    /// still the blank seed, no meta touches, template sheet
+    /// closed). Typing first wins — the default never overwrites
+    /// user content. Time-boxed at 5 s: a lookup still queued
+    /// behind a write lock after that is abandoned (the capsule
+    /// can still apply a template by hand).
+    /// </summary>
+    private async Task ApplyDefaultWhenReadyAsync(
+        Task<DiaryTemplate?> lookup, Guid createdId, Stopwatch stopwatch)
+    {
+        try
+        {
+            var template = await lookup.WaitAsync(TimeSpan.FromSeconds(5));
+            var applied = template is not null
+                && IsEditorOpen
+                && !IsTemplateSheetOpen
+                && _createdEntryId == createdId
+                && DiaryEditor.CurrentEntryId == createdId
+                && IsPristineCreatedEntry();
+            if (applied)
+            {
+                _seededBody = DiaryEditor.ApplyTemplateContent(template!.Content);
+                OnPropertyChanged(nameof(ShowTemplateEntry));
+            }
+
+            CrashLog.Step(
+                $"write-diary default-query={stopwatch.ElapsedMilliseconds}ms applied={applied}");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Step(
+                $"write-diary default-query={stopwatch.ElapsedMilliseconds}ms applied=false ({ex.GetType().Name})");
+            if (ex is not TimeoutException)
+            {
+                CrashLog.WriteCrash(
+                    "MobileEditorSessionViewModel.ApplyDefaultWhenReadyAsync", ex);
+            }
+        }
     }
 
     // ---- In-editor template sheet: opened from the 「选择模板」
@@ -613,7 +710,8 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         try
         {
             _diaryList.CurrentDate = date;
-            var entry = await _diaryList.CreateNewEntryAsync(templateContent, editorMode);
+            var entry = await _diaryList.CreateNewEntryAsync(
+                templateContent, editorMode, reloadList: false);
             if (entry is null)
             {
                 return;
@@ -628,6 +726,12 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
             RefreshBackfillBadge();
             IsEditorOpen = true;
             OnPropertyChanged(nameof(ShowTemplateEntry));
+            // A just-created entry is for writing: focus the body
+            // so the caret shows and the keyboard rises without
+            // an extra tap (2026-12-24 device recording: blank
+            // page, no caret, no keyboard). Opening an existing
+            // entry does not focus — that is a reading landing.
+            DiaryEditor.RequestEditorCommand(EditorCommands.Focus);
             _encryptionSession?.Touch();
             EntryCreated?.Invoke(this, EventArgs.Empty);
         }
