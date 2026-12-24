@@ -123,8 +123,103 @@ public partial class AccountingView : UserControl
     private void OnViewModelCloseRequested(object? sender, EventArgs e) =>
         CloseRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnSizeChanged(object? sender, SizeChangedEventArgs e) =>
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
         ApplyLayout(e.NewSize.Width);
+        ApplyQuickSheetLayout(e.NewSize.Height);
+    }
+
+    /// <summary>Quick-entry one-screen contract (2026-12-24 device
+    /// report: save key cut off at the bottom, sheet needed
+    /// scrolling). The sheet has no ScrollViewer; on phone widths
+    /// its metrics scale to the available height — amount font,
+    /// category icon, stack spacing and keypad key height (never
+    /// below the 44dp touch floor) — so segmented control, amount,
+    /// categories, account/date, merchant/note, keypad and
+    /// save/cancel/save-and-new are all visible at once, down to
+    /// 360x740. Desktop keeps the original roomier metrics.</summary>
+    private void ApplyQuickSheetLayout(double height)
+    {
+        if (height <= 0 || QuickSheet is null)
+        {
+            return;
+        }
+
+        var phone = LayoutTier == "Phone";
+        if (!phone)
+        {
+            QuickSheet.Padding = new Thickness(20, 10, 20, 20);
+            QuickStack.Spacing = 12;
+            QuickAmountText.FontSize = 44;
+            QuickAmountText.LineHeight = 52;
+            QuickAmountCurrency.FontSize = 28;
+            SetQuickKeypadMetrics(keyHeight: 52, saveHeight: 102, actionHeight: 48);
+            SetQuickCategoryIconSize(44);
+            return;
+        }
+
+        QuickSheet.Padding = new Thickness(16, 8, 16, 12);
+        QuickStack.Spacing = height >= 800 ? 10 : 8;
+
+        var amountFont = height >= 820 ? 40 : height >= 760 ? 36 : 32;
+        QuickAmountText.FontSize = amountFont;
+        QuickAmountText.LineHeight = amountFont + 6;
+        QuickAmountCurrency.FontSize = Math.Round(amountFont * 0.62);
+        QuickAmountCurrency.Margin = new Thickness(0, 0, 0, 4);
+
+        // Fixed (non-keypad) height budget: sheet padding 20 +
+        // handle 4 + segmented ~50 + amount line + expression ~14
+        // + category rows + two field rows ~92 + stack gaps.
+        // Whatever remains is split over the 5 keypad rows.
+        var categoryRows = _viewModel is { IsQuickTransfer: true }
+            ? 0
+            : Math.Max(1, (int)Math.Ceiling(
+                (_viewModel?.QuickCategories.Count ?? 8) / 4.0));
+        var iconSize = categoryRows > 2 || height < 700 ? 32 : 38;
+        SetQuickCategoryIconSize(iconSize);
+        var categoryHeight = categoryRows * (iconSize + 32);
+        var refundHint = _viewModel is { IsRefundMode: true } ? 26 : 0;
+        var fixedHeight = 20 + 4 + 50 + (amountFont + 6) + 14
+            + categoryHeight + 92 + refundHint
+            + QuickStack.Spacing * 6;
+        var keyHeight = Math.Clamp((height - fixedHeight) / 5 - 6, 44, 52);
+        SetQuickKeypadMetrics(
+            keyHeight,
+            saveHeight: keyHeight * 2 + 6,
+            actionHeight: keyHeight);
+    }
+
+    private void SetQuickKeypadMetrics(
+        double keyHeight, double saveHeight, double actionHeight)
+    {
+        foreach (var button in QuickKeypad.Children.OfType<Button>())
+        {
+            if (button == QuickSaveButton)
+            {
+                button.Height = saveHeight;
+            }
+            else if (button == QuickCancelButton || button == QuickSaveNewButton)
+            {
+                button.Height = actionHeight;
+            }
+            else
+            {
+                button.Height = keyHeight;
+                button.FontSize = keyHeight >= 50 ? 20 : 18;
+            }
+        }
+    }
+
+    private void SetQuickCategoryIconSize(double size)
+    {
+        foreach (var border in QuickCategories.GetVisualDescendants()
+                     .OfType<Border>()
+                     .Where(b => b.Classes.Contains("cat-icon")))
+        {
+            border.Width = size;
+            border.Height = size;
+        }
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -210,6 +305,11 @@ public partial class AccountingView : UserControl
         {
             SetHoverItem(null);
         }
+
+        if (Bounds.Height > 0)
+        {
+            ApplyQuickSheetLayout(Bounds.Height);
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -223,6 +323,15 @@ public partial class AccountingView : UserControl
             && Bounds.Width > 0)
         {
             ApplyLayout(Bounds.Width);
+        }
+
+        if (e.PropertyName is nameof(AccountingViewModel.IsQuickOpen)
+                or nameof(AccountingViewModel.IsQuickTransfer)
+                or nameof(AccountingViewModel.IsRefundMode)
+            && Bounds.Height > 0)
+        {
+            // Post so category tiles exist before icon sizing runs.
+            Dispatcher.UIThread.Post(() => ApplyQuickSheetLayout(Bounds.Height));
         }
     }
 

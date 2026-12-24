@@ -170,6 +170,13 @@ public sealed class AccountingRedesignRenderTests
             firstTx.SwipeOffset = 0;
             viewModel.OpenQuickCommand.Execute(null);
             Shot(phone, "accounting-phone-quick.png");
+            // Small-phone one-screen check: whole sheet, save key
+            // included, inside 360x740 with no scrolling.
+            phone.Width = 360;
+            phone.Height = 740;
+            Shot(phone, "accounting-phone-quick-360x740.png");
+            phone.Width = 390;
+            phone.Height = 844;
             viewModel.CloseQuickCommand.Execute(null);
             viewModel.ToggleStatsCommand.Execute(null);
             Shot(phone, "accounting-phone-stats.png");
@@ -194,6 +201,9 @@ public sealed class AccountingRedesignRenderTests
             };
             desktop.Show();
             Shot(desktop, "accounting-desktop.png");
+            viewModel.OpenQuickCommand.Execute(null);
+            Shot(desktop, "accounting-desktop-quick.png");
+            viewModel.CloseQuickCommand.Execute(null);
             // Taller frame: right-column goals incl. completed
             // 取出+归档 and the archived section below the fold.
             desktop.Height = 1900;
