@@ -68,14 +68,15 @@ public sealed class AccountingLayoutTests
         {
             foreach (var width in new[] { 390.0, 360.0 })
             {
+                viewModel.SyncStatusText = "记账同步已开启";
                 var view = new AccountingView { DataContext = viewModel };
                 var window = new Window { Width = width, Height = 844, Content = view };
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
 
-                foreach (var name in new[] { "StatsButton", "ExportButton", "HideButton" })
+                foreach (var name in new[] { "MoreButton", "HideButton", "TitleText" })
                 {
-                    var button = view.GetVisualDescendants().OfType<Button>()
+                    var button = view.GetVisualDescendants().OfType<Control>()
                         .Single(b => b.Name == name);
                     var bounds = button.Bounds;
                     var origin = button.TranslatePoint(new Point(0, 0), view)!.Value;
@@ -83,10 +84,10 @@ public sealed class AccountingLayoutTests
                         $"{name} overflows at {width}px: x={origin.X} w={bounds.Width}");
                 }
 
-                // Unified sync status + jump to the single sync
-                // center must stay reachable at phone widths (the
-                // left column with the old per-line switch is gone).
-                foreach (var name in new[] { "SyncStatusRow", "SyncCenterButton" })
+                // Sync is one small status line (tap = sync center)
+                // and the asset/goal cards replace the desktop right
+                // rail at phone widths; both must fit the screen.
+                foreach (var name in new[] { "SyncStatusRow", "WealthCardsRow" })
                 {
                     var control = view.GetVisualDescendants().OfType<Control>()
                         .Single(b => b.Name == name);

@@ -24,6 +24,34 @@ public enum AccountingRecordKind
 
     /// <summary>Conflict-inbox copy. Never counted in statistics or balances.</summary>
     Conflict = 5,
+
+    /// <summary>
+    /// Savings goal (存钱目标, 2026-12-24): an independent jar that
+    /// only tracks progress — depositing never deducts an account
+    /// and never counts into total assets (user ruling), so the
+    /// money it earmarks is not double-counted.
+    /// </summary>
+    SavingsGoal = 6,
+
+    /// <summary>Asset bucket for the wealth overview （现金/银行存款/基金/股票/其他/自定义）.</summary>
+    AssetCategory = 7,
+
+    /// <summary>
+    /// One dated balance point for an asset bucket (manual update
+    /// history; drives 本月变化 and the 6-month trend). Deterministic
+    /// id per bucket+day so same-day updates converge across devices.
+    /// </summary>
+    AssetBalance = 8,
+
+    /// <summary>
+    /// One savings-goal deposit/withdraw/adjustment entry
+    /// (存取记录, 2026-12-24). Payload carries GoalId, signed actual
+    /// delta and OccurredOn; SemanticCode is deposit / withdraw /
+    /// opening / adjustment / reconcile. Separate records merge
+    /// per-entry on sync; an old client preserves the unknown
+    /// numeric kind + cipher untouched.
+    /// </summary>
+    SavingsGoalEntry = 9,
 }
 
 public enum AccountingTxType
@@ -107,6 +135,32 @@ public sealed class AccountingPayloadDto
     public string BudgetMonth { get; set; } = string.Empty;
     public long BudgetAmountMinor { get; set; }
 
+    // Savings goal (independent jar; never deducts an account)
+    public long TargetAmountMinor { get; set; }
+    public long SavedAmountMinor { get; set; }
+    public long MonthlyAmountMinor { get; set; }
+
+    /// <summary>Optional reference link to an asset bucket; display only, never double-counted.</summary>
+    public Guid? LinkedAssetCategoryId { get; set; }
+
+    /// <summary>Archive stamp: archived goals leave the active list/home card; restore clears it.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+
+    // Savings-goal entry (存取记录; AmountMinor is NOT reused so a
+    // goal entry can never be mistaken for a transaction amount)
+    public Guid GoalId { get; set; }
+
+    /// <summary>Signed actual change applied to the jar (withdrawals clamp at zero first).</summary>
+    public long GoalEntryDeltaMinor { get; set; }
+
+    /// <summary>Jar saved total right after this entry, as recorded on the writing device.</summary>
+    public long GoalBalanceAfterMinor { get; set; }
+
+    // Asset bucket + balance history
+    public long BalanceMinor { get; set; }
+    public DateTimeOffset? BalanceUpdatedAt { get; set; }
+    public Guid AssetCategoryId { get; set; }
+
     // Conflict inbox
     public Guid ConflictEntryId { get; set; }
     public string ConflictWinnerVersionId { get; set; } = string.Empty;
@@ -137,6 +191,17 @@ public sealed class AccountingPayloadDto
         RecycledAt = RecycledAt,
         BudgetMonth = BudgetMonth,
         BudgetAmountMinor = BudgetAmountMinor,
+        TargetAmountMinor = TargetAmountMinor,
+        SavedAmountMinor = SavedAmountMinor,
+        MonthlyAmountMinor = MonthlyAmountMinor,
+        LinkedAssetCategoryId = LinkedAssetCategoryId,
+        ArchivedAt = ArchivedAt,
+        GoalId = GoalId,
+        GoalEntryDeltaMinor = GoalEntryDeltaMinor,
+        GoalBalanceAfterMinor = GoalBalanceAfterMinor,
+        BalanceMinor = BalanceMinor,
+        BalanceUpdatedAt = BalanceUpdatedAt,
+        AssetCategoryId = AssetCategoryId,
         ConflictEntryId = ConflictEntryId,
         ConflictWinnerVersionId = ConflictWinnerVersionId,
         ConflictLoser = ConflictLoser?.Clone(),
@@ -236,6 +301,34 @@ public sealed class AccountingSnapshot
             .ToList();
 
     public IReadOnlyList<AccountingRecord> Budgets => Live(AccountingRecordKind.Budget);
+
+    public IReadOnlyList<AccountingRecord> SavingsGoals =>
+        Live(AccountingRecordKind.SavingsGoal)
+            .OrderBy(g => g.Payload.SortOrder)
+            .ThenBy(g => g.Envelope.LogicalClock)
+            .ToList();
+
+    /// <summary>Goal deposit/withdraw history, newest first (date, then logical clock).</summary>
+    public IReadOnlyList<AccountingRecord> SavingsGoalEntries =>
+        Live(AccountingRecordKind.SavingsGoalEntry)
+            .OrderByDescending(e => e.Payload.OccurredOn, StringComparer.Ordinal)
+            .ThenByDescending(e => e.Envelope.LogicalClock)
+            .ToList();
+
+    public IReadOnlyList<AccountingRecord> SavingsGoalEntriesFor(Guid goalId) =>
+        SavingsGoalEntries.Where(e => e.Payload.GoalId == goalId).ToList();
+
+    public IReadOnlyList<AccountingRecord> AssetCategories =>
+        Live(AccountingRecordKind.AssetCategory)
+            .OrderBy(c => c.Payload.SortOrder)
+            .ThenBy(c => c.Envelope.LogicalClock)
+            .ToList();
+
+    public IReadOnlyList<AccountingRecord> AssetBalances =>
+        Live(AccountingRecordKind.AssetBalance)
+            .OrderBy(b => b.Payload.OccurredOn, StringComparer.Ordinal)
+            .ThenBy(b => b.Envelope.LogicalClock)
+            .ToList();
 
     public IReadOnlyList<AccountingRecord> Conflicts =>
         Records.Where(r => r.Kind == AccountingRecordKind.Conflict && !r.Envelope.Deleted)

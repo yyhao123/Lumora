@@ -1,88 +1,706 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:views="using:Shiguang.App.Views"
              xmlns:localize="using:FuX.Core.Aot.Localization"
+             xmlns:theming="using:Shiguang.App.Theming"
              x:Class="Shiguang.App.Views.AccountingView"
-             x:DataType="vm:AccountingViewModel">
-  <!-- 记账 surface, shared by both shells: mobile full-screen overlay
-       (diary-page expanding主按钮 / 我页磁贴), desktop independent
-       window (左月份账户 / 中流水 / 右统计, Ctrl+N keyboard entry).
-       Narrow widths collapse the side columns; statistics move into
-       the center column behind the 统计 toggle. Dark + amber,
-       thin-line category icons (selected = amber), tabular amounts,
-       never red/green. -->
+             x:DataType="vm:AccountingViewModel"
+             Background="{DynamicResource AcctBg}"
+             Foreground="{DynamicResource AcctText}"
+             FontFamily="Noto Sans SC, Microsoft YaHei UI, PingFang SC, sans-serif"
+             FontSize="14">
+  <!-- 记账 UI 保真返工 (2026-12-24): approved mockups are the contract.
+       Tokens below are the mockup values verbatim (dark): window
+       #17191D, card #1E2128, nested/hover #24272F, track #2A2E37,
+       border #2D313B/#383D49, amber #F6A91C. Light/EyeCare derive
+       the same roles. Desktop: 292/elastic/364 columns, gap 16,
+       card padding 18 radius 16, 记一笔 in the top bar, tx actions
+       on hover. Phone: summary + asset/goal horizontal cards,
+       tx actions on swipe-left / long-press. -->
   <UserControl.KeyBindings>
     <KeyBinding Gesture="Ctrl+N" Command="{Binding OpenQuickCommand}" />
   </UserControl.KeyBindings>
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AcctBg" Color="#17191D" />
+          <SolidColorBrush x:Key="AcctCard" Color="#1E2128" />
+          <SolidColorBrush x:Key="AcctNested" Color="#24272F" />
+          <SolidColorBrush x:Key="AcctTrack" Color="#2A2E37" />
+          <SolidColorBrush x:Key="AcctBorder" Color="#2D313B" />
+          <SolidColorBrush x:Key="AcctBorderStrong" Color="#383D49" />
+          <SolidColorBrush x:Key="AcctText" Color="#EEF0F3" />
+          <SolidColorBrush x:Key="AcctText2" Color="#9AA2AE" />
+          <SolidColorBrush x:Key="AcctText3" Color="#6F7784" />
+          <SolidColorBrush x:Key="AcctAccent" Color="#F6A91C" />
+          <SolidColorBrush x:Key="AcctAccentBright" Color="#FFC14D" />
+          <SolidColorBrush x:Key="AcctAccentWash" Color="#24F6A91C" />
+          <SolidColorBrush x:Key="AcctAccentBorder" Color="#59F6A91C" />
+          <SolidColorBrush x:Key="AcctOnAccent" Color="#1A1206" />
+          <SolidColorBrush x:Key="AcctGreen" Color="#58B08C" />
+          <SolidColorBrush x:Key="AcctRed" Color="#E0655A" />
+          <SolidColorBrush x:Key="AcctRelationText" Color="#E8D9BD" />
+          <SolidColorBrush x:Key="AcctRelationBg" Color="#24F6A91C" />
+          <SolidColorBrush x:Key="AcctRelationBorder" Color="#59F6A91C" />
+          <SolidColorBrush x:Key="AcctSheet" Color="#24272F" />
+          <SolidColorBrush x:Key="AcctToast" Color="#2C303A" />
+          <SolidColorBrush x:Key="AcctRingTrack" Color="#2A2E37" />
+          <SolidColorBrush x:Key="AcctInputInner" Color="#1E2128" />
+          <SolidColorBrush x:Key="AcctMenu" Color="#24272F" />
+          <SolidColorBrush x:Key="AcctHandle" Color="#454D59" />
+          <SolidColorBrush x:Key="AcctGreenWash" Color="#2658B08C" />
+          <SolidColorBrush x:Key="AcctScrim" Color="#A8050608" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AcctBg" Color="#F4F1EA" />
+          <SolidColorBrush x:Key="AcctCard" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="AcctNested" Color="#F0EBE0" />
+          <SolidColorBrush x:Key="AcctTrack" Color="#E5DFD2" />
+          <SolidColorBrush x:Key="AcctBorder" Color="#E0D9C9" />
+          <SolidColorBrush x:Key="AcctBorderStrong" Color="#CFC5AE" />
+          <SolidColorBrush x:Key="AcctText" Color="#242729" />
+          <SolidColorBrush x:Key="AcctText2" Color="#5F6B73" />
+          <SolidColorBrush x:Key="AcctText3" Color="#8A939B" />
+          <SolidColorBrush x:Key="AcctAccent" Color="#D97706" />
+          <SolidColorBrush x:Key="AcctAccentBright" Color="#F59E0B" />
+          <SolidColorBrush x:Key="AcctAccentWash" Color="#24D97706" />
+          <SolidColorBrush x:Key="AcctAccentBorder" Color="#59D97706" />
+          <SolidColorBrush x:Key="AcctOnAccent" Color="#FFF7ED" />
+          <SolidColorBrush x:Key="AcctGreen" Color="#2F855A" />
+          <SolidColorBrush x:Key="AcctRed" Color="#C53030" />
+          <SolidColorBrush x:Key="AcctRelationText" Color="#7A5A12" />
+          <SolidColorBrush x:Key="AcctRelationBg" Color="#24D97706" />
+          <SolidColorBrush x:Key="AcctRelationBorder" Color="#59D97706" />
+          <SolidColorBrush x:Key="AcctSheet" Color="#F0EBE0" />
+          <SolidColorBrush x:Key="AcctToast" Color="#F0EBE0" />
+          <SolidColorBrush x:Key="AcctRingTrack" Color="#E5DFD2" />
+          <SolidColorBrush x:Key="AcctInputInner" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="AcctMenu" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="AcctHandle" Color="#CFC5AE" />
+          <SolidColorBrush x:Key="AcctGreenWash" Color="#262F855A" />
+          <SolidColorBrush x:Key="AcctScrim" Color="#66000000" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.EyeCare}">
+          <SolidColorBrush x:Key="AcctBg" Color="#EFE3C2" />
+          <SolidColorBrush x:Key="AcctCard" Color="#F7F0DA" />
+          <SolidColorBrush x:Key="AcctNested" Color="#EFE3C0" />
+          <SolidColorBrush x:Key="AcctTrack" Color="#E7DCAE" />
+          <SolidColorBrush x:Key="AcctBorder" Color="#DCCB9C" />
+          <SolidColorBrush x:Key="AcctBorderStrong" Color="#C4AF7E" />
+          <SolidColorBrush x:Key="AcctText" Color="#3A3324" />
+          <SolidColorBrush x:Key="AcctText2" Color="#6E6248" />
+          <SolidColorBrush x:Key="AcctText3" Color="#96865F" />
+          <SolidColorBrush x:Key="AcctAccent" Color="#B7791F" />
+          <SolidColorBrush x:Key="AcctAccentBright" Color="#D99A2B" />
+          <SolidColorBrush x:Key="AcctAccentWash" Color="#24B7791F" />
+          <SolidColorBrush x:Key="AcctAccentBorder" Color="#59B7791F" />
+          <SolidColorBrush x:Key="AcctOnAccent" Color="#FFF8E6" />
+          <SolidColorBrush x:Key="AcctGreen" Color="#4C7A3F" />
+          <SolidColorBrush x:Key="AcctRed" Color="#B04A3A" />
+          <SolidColorBrush x:Key="AcctRelationText" Color="#6E5410" />
+          <SolidColorBrush x:Key="AcctRelationBg" Color="#24B7791F" />
+          <SolidColorBrush x:Key="AcctRelationBorder" Color="#59B7791F" />
+          <SolidColorBrush x:Key="AcctSheet" Color="#EFE3C0" />
+          <SolidColorBrush x:Key="AcctToast" Color="#EFE3C0" />
+          <SolidColorBrush x:Key="AcctRingTrack" Color="#E7DCAE" />
+          <SolidColorBrush x:Key="AcctInputInner" Color="#F7F0DA" />
+          <SolidColorBrush x:Key="AcctMenu" Color="#F7F0DA" />
+          <SolidColorBrush x:Key="AcctHandle" Color="#C4AF7E" />
+          <SolidColorBrush x:Key="AcctGreenWash" Color="#264C7A3F" />
+          <SolidColorBrush x:Key="AcctScrim" Color="#66000000" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
   <UserControl.Styles>
-    <Style Selector="Button.acct-chip">
-      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+    <Style Selector="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText}" />
+      <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="10,7" />
-      <Setter Property="Margin" Value="0,0,8,8" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              TextElement.Foreground="{TemplateBinding Foreground}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
     </Style>
-    <Style Selector="Button.acct-chip.selected">
-      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource AcctAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctOnAccent}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Padding" Value="16,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.primary:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorderStrong}" />
       <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Padding" Value="16,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.keypad">
-      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="FontSize" Value="19" />
-      <Setter Property="Padding" Value="0,11" />
+    <Style Selector="Button.secondary:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="Button.small">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.outline">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.outline:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="Button.ghost">
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccent}" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.icon-btn">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.icon-btn:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+    </Style>
+    <Style Selector="Button.filter">
+      <Setter Property="Height" Value="32" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText2}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.filter.selected">
+      <Setter Property="Background" Value="{DynamicResource AcctAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctAccent}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.seg">
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText2}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="Margin" Value="3" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.acct-primary">
-      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
-      <Setter Property="Foreground" Value="{DynamicResource SgBackground}" />
+    <Style Selector="Button.seg.selected">
+      <Setter Property="Background" Value="{DynamicResource AcctAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctOnAccent}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.keypad">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="16,10" />
+      <Setter Property="FontSize" Value="19" />
+      <Setter Property="Height" Value="52" />
+      <Setter Property="Margin" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.keypad:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AcctTrack}" />
+    </Style>
+    <Style Selector="Button.cat-tile">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="4,9" />
+      <Setter Property="Margin" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.cat-tile.selected">
+      <Setter Property="Background" Value="{DynamicResource AcctAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctAccent}" />
+    </Style>
+    <Style Selector="Button.menu-row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector="Button.menu-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+    </Style>
+    <!-- String content is presented as a TextBlock; pin its colour
+         explicitly (Button.Foreground alone did not reach it in
+         headless renders for ghost/seg/filter states). -->
+    <Style Selector="Button.ghost TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccent}" />
+    </Style>
+    <Style Selector="Button.seg.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctOnAccent}" />
+    </Style>
+    <Style Selector="Button.filter.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="Button.primary TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctOnAccent}" />
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="18" />
+    </Style>
+    <Style Selector="Border.subcard">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14" />
+    </Style>
+    <Style Selector="Border.tx-row">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="12,11" />
+    </Style>
+    <Style Selector="Border.tx-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+    </Style>
+    <Style Selector="TextBlock.card-title">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText2}" />
+    </Style>
+    <Style Selector="TextBlock.faint">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText3}" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText}" />
+    </Style>
+    <Style Selector="TextBox:focus">
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctAccent}" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource AcctText}" />
+    </Style>
+    <Style Selector="ScrollBar">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Width" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+
+    <!-- Android mockup geometry (root gets .phone / .wide from code-behind;
+         phone colours are token-swapped there for the dark theme). -->
+    <Style Selector=".phone Border.card">
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector=".phone Border.subcard">
+      <Setter Property="CornerRadius" Value="15" />
+    </Style>
+    <Style Selector=".phone Border.tx-card">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector=".phone Border.tx-row">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Padding" Value="13,15" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Grid.day-head">
+      <Setter Property="Margin" Value="12,16,12,8" />
+    </Style>
+    <Style Selector=".phone Grid.day-head">
+      <Setter Property="Margin" Value="2,20,2,8" />
+    </Style>
+    <Style Selector="Border.tx-icon">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="11" />
+    </Style>
+    <Style Selector=".phone Border.tx-icon">
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="42" />
+      <Setter Property="CornerRadius" Value="13" />
+    </Style>
+    <Style Selector="Path.tx-icon-path">
+      <Setter Property="Width" Value="19" />
+      <Setter Property="Height" Value="19" />
+    </Style>
+    <Style Selector=".phone Path.tx-icon-path">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Stroke" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="TextBlock.tx-title">
+      <Setter Property="FontSize" Value="14.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <Style Selector="TextBlock.amount">
-      <Setter Property="FontFamily" Value="Consolas, Menlo, monospace" />
+    <Style Selector=".phone TextBlock.tx-title">
+      <Setter Property="FontSize" Value="15.5" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="TextBlock.tx-amount">
+      <Setter Property="FontSize" Value="15.5" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector=".phone TextBlock.tx-amount">
+      <Setter Property="FontSize" Value="16" />
+    </Style>
+    <Style Selector="StackPanel.tx-actions">
+      <Setter Property="Spacing" Value="6" />
+      <Setter Property="Margin" Value="0,0,2,0" />
+    </Style>
+    <Style Selector=".phone StackPanel.tx-actions">
+      <Setter Property="Spacing" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Button.tx-act">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector=".wide Button.tx-act">
+      <Setter Property="Width" Value="62" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector=".phone Button.tx-act">
+      <Setter Property="Width" Value="64" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.tx-refund">
+      <Setter Property="Background" Value="{DynamicResource AcctTrack}" />
+    </Style>
+    <Style Selector=".phone Button.tx-refund">
+      <Setter Property="Background" Value="#8A6A1F" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector=".phone Button.tx-refund TextBlock">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.tx-delete">
+      <Setter Property="Background" Value="{DynamicResource AcctRed}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector=".phone Button.tx-delete">
+      <Setter Property="Background" Value="#C04545" />
+    </Style>
+    <Style Selector="Button.tx-delete TextBlock">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector=".phone Button.icon-btn">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector="TextBox.search-box">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Padding" Value="12,14" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="MinHeight" Value="48" />
+    </Style>
+    <Style Selector=".phone Button.seg">
+      <Setter Property="Height" Value="40" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector=".phone Button.keypad">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Height" Value="48" />
+      <Setter Property="Margin" Value="3" />
+    </Style>
+    <Style Selector=".phone Button.cat-tile">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="2,6" />
+      <Setter Property="Margin" Value="2" />
+    </Style>
+    <Style Selector=".phone Button.cat-tile.selected">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.cat-icon">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector=".phone Border.cat-icon">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="{DynamicResource AcctNested}" />
+    </Style>
+    <Style Selector=".phone Button.cat-tile.selected Border.cat-icon">
+      <Setter Property="Background" Value="{DynamicResource AcctAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctAccent}" />
+    </Style>
+    <Style Selector=".phone Button.cat-tile.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="Border.field-row">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="9,15" />
+    </Style>
+    <Style Selector="TextBox.field-input">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="ComboBox.field-input">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Border.sheet">
+      <Setter Property="Background" Value="{DynamicResource AcctSheet}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1,1,1,0" />
+      <Setter Property="CornerRadius" Value="24,24,0,0" />
+      <Setter Property="Padding" Value="20,10,20,20" />
+    </Style>
+    <Style Selector="Border.handle">
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="4" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Background" Value="{DynamicResource AcctHandle}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,0,14" />
+    </Style>
+    <Style Selector="Border.kv">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Padding" Value="13,15" />
+    </Style>
+    <Style Selector="Border.asset-row">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="12,15" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="Border.goal-card">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="Border.completed-badge">
+      <Setter Property="Background" Value="{DynamicResource AcctGreenWash}" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="3,10" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.update-text">
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Padding" Value="10,4,2,4" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="Button.update-text TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctAccentBright}" />
+    </Style>
+    <Style Selector="Button.link-row">
+      <Setter Property="Background" Value="{DynamicResource AcctCard}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Padding" Value="15" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TextBlock.sect">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Border.relation-box">
+      <Setter Property="Background" Value="{DynamicResource AcctRelationBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AcctRelationBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14,12" />
+    </Style>
+    <Style Selector=".wide Border.relation-box">
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector="Button.cancel-text">
+      <Setter Property="Foreground" Value="{DynamicResource AcctText2}" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Button.cancel-text TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AcctText2}" />
     </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*,Auto">
-    <!-- Header -->
-    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto"
-          Margin="8,10,8,4">
-      <Button Background="Transparent"
-              Command="{Binding CloseCommand}"
-              Padding="8,6">
-        <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
-              Width="20" Height="20" Stretch="Uniform"
-              Fill="{DynamicResource SgTextPrimary}" />
+    <!-- Phone header (Android mockup): back / title / search / more only.
+         Hide-amounts lives in the more sheet. -->
+    <Grid x:Name="PhoneHeader" ColumnDefinitions="Auto,*,Auto,Auto" Margin="18,8,18,4">
+      <Button Classes="icon-btn" Command="{Binding CloseCommand}">
+        <Path Data="M15,5 L8,12 L15,19" Width="22" Height="22" Stretch="Uniform"
+              Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+              StrokeLineCap="Round" StrokeJoin="Round" />
       </Button>
       <TextBlock x:Name="TitleText" Grid.Column="1"
                  Text="{localize:Loc Accounting.Title}"
-                 FontSize="17" FontWeight="SemiBold"
-                 VerticalAlignment="Center" Margin="4,0,12,0" />
-      <StackPanel Grid.Column="2" Orientation="Horizontal"
-                  HorizontalAlignment="Center" Spacing="6">
-        <Button Content="‹" Command="{Binding PreviousMonthCommand}"
-                Background="Transparent" FontSize="18" Padding="8,2" />
-        <TextBlock Text="{Binding MonthText}" FontSize="15" FontWeight="SemiBold"
-                   VerticalAlignment="Center" Classes="amount" />
-        <Button Content="›" Command="{Binding NextMonthCommand}"
-                Background="Transparent" FontSize="18" Padding="8,2" />
-      </StackPanel>
-      <Button x:Name="HideButton" Grid.Column="3" Content="◉"
-              Command="{Binding ToggleHideAmountsCommand}"
-              Background="Transparent" FontSize="16" Padding="8,4" />
-      <Button x:Name="StatsButton" Grid.Column="4" Content="{localize:Loc Accounting.Statistics}"
-              Command="{Binding ToggleStatsCommand}"
-              Background="Transparent" Padding="8,4" />
-      <Button x:Name="ExportButton" Grid.Column="5" Content="{localize:Loc Accounting.ExportCsv}"
-              Command="{Binding ExportCsvCommand}"
-              Background="Transparent" Padding="8,4" />
-      <Button Grid.Column="6" Content="{localize:Loc Accounting.QuickAdd}"
-              Command="{Binding OpenQuickCommand}"
-              Classes="acct-primary" Padding="12,7" />
+                 FontSize="19" FontWeight="Bold"
+                 VerticalAlignment="Center" Margin="4,0,0,0" />
+      <Button x:Name="SearchButton" Grid.Column="2" Classes="icon-btn"
+              Command="{Binding ToggleSearchCommand}">
+        <Path Data="M10.5,4 A6.5,6.5 0 1 0 10.5,17 A6.5,6.5 0 1 0 10.5,4 M15.5,15.5 L20.5,20.5"
+              Width="22" Height="22" Stretch="Uniform"
+              Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+              StrokeLineCap="Round" StrokeJoin="Round" />
+      </Button>
+      <Button x:Name="MoreButton" Grid.Column="3" Classes="icon-btn"
+              Command="{Binding ToggleMoreCommand}">
+        <Path Data="M12,5.5 L12.01,5.5 M12,12 L12.01,12 M12,18.5 L12.01,18.5"
+              Width="22" Height="22" Stretch="Uniform"
+              Stroke="{DynamicResource AcctText}" StrokeThickness="2.6"
+              StrokeLineCap="Round" />
+      </Button>
+    </Grid>
+
+    <!-- Desktop header: title / month capsule / sync line / search / stats / export / 记一笔 -->
+    <Grid x:Name="DesktopHeader" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto"
+          Margin="20,16,20,0" IsVisible="False">
+      <Button Classes="icon-btn" Command="{Binding CloseCommand}" VerticalAlignment="Center">
+        <Path Data="M15,5 L8,12 L15,19" Width="20" Height="20" Stretch="Uniform"
+              Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+              StrokeLineCap="Round" StrokeJoin="Round" />
+      </Button>
+      <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Title}"
+                 FontSize="22" FontWeight="ExtraBold" VerticalAlignment="Center"
+                 Margin="2,0,14,0" />
+      <Border Grid.Column="2" Background="{DynamicResource AcctCard}"
+              BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+              CornerRadius="999" Padding="2" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal">
+          <Button Content="‹" Command="{Binding PreviousMonthCommand}"
+                  Width="34" Height="32" Padding="0" FontSize="16"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+          <TextBlock Text="{Binding MonthText}" FontSize="14" FontWeight="Bold"
+                     MinWidth="92" TextAlignment="Center"
+                     VerticalAlignment="Center" Margin="2,0" />
+          <Button Content="›" Command="{Binding NextMonthCommand}"
+                  Width="34" Height="32" Padding="0" FontSize="16"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+        </StackPanel>
+      </Border>
+      <Button Grid.Column="3" Background="Transparent" Padding="10,4"
+              VerticalAlignment="Center"
+              IsVisible="{Binding SyncStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+              Command="{Binding OpenSyncCenterCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Ellipse Width="7" Height="7" Fill="{DynamicResource AcctGreen}"
+                   VerticalAlignment="Center" />
+          <TextBlock Text="{Binding SyncStatusText}" FontSize="12.5"
+                     Foreground="{DynamicResource AcctText3}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <TextBox Grid.Column="5" Width="190" Height="38" Margin="0,0,8,0"
+               Text="{Binding SearchText, Mode=TwoWay}"
+               PlaceholderText="{localize:Loc Accounting.SearchShort}"
+               VerticalAlignment="Center" />
+      <Button Grid.Column="6" Content="{localize:Loc Accounting.Statistics}"
+              Classes="secondary" Margin="0,0,8,0" VerticalAlignment="Center"
+              Command="{Binding ToggleStatsCommand}" />
+      <Button Grid.Column="7" Content="{localize:Loc Accounting.ExportCsv}"
+              Classes="secondary" Margin="0,0,8,0" VerticalAlignment="Center"
+              Command="{Binding ExportCsvCommand}" />
+      <Button Grid.Column="8" Classes="primary" VerticalAlignment="Center"
+              Command="{Binding OpenQuickCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <TextBlock Text="+" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+          <TextBlock Text="{localize:Loc Accounting.QuickAdd}" FontWeight="Bold"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
     </Grid>
 
     <!-- Locked: zero amounts -->
@@ -90,532 +708,1961 @@
                Text="{localize:Loc Accounting.Locked}"
                IsVisible="{Binding IsLocked}"
                HorizontalAlignment="Center" VerticalAlignment="Center"
-               Opacity="0.7" TextWrapping="Wrap" Margin="32" />
+               Foreground="{DynamicResource AcctText2}"
+               TextWrapping="Wrap" Margin="32" />
 
-    <!-- Body: left months/accounts, center流水, right统计 -->
-    <Grid x:Name="BodyGrid" Grid.Row="1" ColumnDefinitions="220,*,300"
+    <!-- Body: desktop 292 / elastic / 364, gap 16 -->
+    <Grid x:Name="BodyGrid" Grid.Row="1" ColumnDefinitions="292,*,364"
           IsVisible="{Binding !IsLocked}">
-      <ScrollViewer x:Name="LeftPanel" Grid.Column="0" Margin="10,6,4,10">
-        <StackPanel Spacing="14">
-          <StackPanel Spacing="4">
-            <TextBlock Text="{localize:Loc Accounting.Months}" FontWeight="SemiBold" Opacity="0.75" />
-            <ItemsControl ItemsSource="{Binding Months}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <Button Content="{Binding}" Background="Transparent"
-                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Command="{Binding $parent[UserControl].DataContext.SelectMonthCommand}"
-                          CommandParameter="{Binding}" Padding="8,5" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
 
-          <StackPanel Spacing="4">
-            <TextBlock Text="{localize:Loc Accounting.Accounts}" FontWeight="SemiBold" Opacity="0.75" />
-            <ItemsControl ItemsSource="{Binding Accounts}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingAccountItemViewModel">
-                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3">
-                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding BalanceText}"
-                               Classes="amount" VerticalAlignment="Center" />
-                    <Button Grid.Column="2" Content="✕" Background="Transparent"
-                            Padding="6,2" Opacity="0.6"
-                            Command="{Binding $parent[UserControl].DataContext.DeleteAccountCommand}"
-                            CommandParameter="{Binding}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBox Text="{Binding NewAccountName, Mode=TwoWay}"
-                     PlaceholderText="{localize:Loc Accounting.AddAccount}" />
-            <TextBox Text="{Binding NewAccountInitial, Mode=TwoWay}"
-                     PlaceholderText="{localize:Loc Accounting.InitialBalance}" />
-            <Button Content="{localize:Loc Accounting.AddAccount}"
-                    Command="{Binding AddAccountCommand}" />
-          </StackPanel>
+      <!-- Left (desktop): overview / category / entry / management -->
+      <ScrollViewer x:Name="LeftPanel" Grid.Column="0" IsVisible="False">
+        <StackPanel Spacing="16">
+          <!-- Overview -->
+          <Border Classes="card">
+            <StackPanel Spacing="0">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{localize:Loc Accounting.MonthNetLabel}" Classes="card-title" />
+                <TextBlock Grid.Column="1" Text="{Binding MonthTxCountText}"
+                           FontSize="12" Foreground="{DynamicResource AcctText3}"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding MonthNetText}" FontSize="38" FontWeight="ExtraBold"
+                         Foreground="{DynamicResource AcctAccent}" Margin="0,10,0,4" />
+              <Border Height="1" Background="{DynamicResource AcctBorder}" Margin="0,8,0,0" />
+              <Grid ColumnDefinitions="*,*" Margin="0,13,0,13">
+                <StackPanel Spacing="5">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="8" Height="8" CornerRadius="2"
+                            Background="{DynamicResource AcctAccent}" VerticalAlignment="Center" />
+                    <TextBlock Text="{localize:Loc Accounting.MonthExpense}" Classes="label" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding MonthExpenseText}" FontSize="19" FontWeight="Bold" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="5">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="8" Height="8" CornerRadius="2"
+                            Background="{DynamicResource AcctGreen}" VerticalAlignment="Center" />
+                    <TextBlock Text="{localize:Loc Accounting.MonthIncome}" Classes="label" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding MonthIncomeText}" FontSize="19" FontWeight="Bold" />
+                </StackPanel>
+              </Grid>
+              <Border Height="1" Background="{DynamicResource AcctBorder}" />
+              <Grid ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+                <TextBlock Text="{Binding BudgetText}" FontSize="13"
+                           Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Button Grid.Column="1" Content="{localize:Loc Accounting.BudgetSet}"
+                        Classes="secondary small" Command="{Binding ToggleBudgetEditCommand}" />
+              </Grid>
+              <views:AcctBar Percent="{Binding BudgetPercent}" BarHeight="8"
+                             Fill="{DynamicResource AcctAccent}"
+                             Track="{DynamicResource AcctTrack}"
+                             Margin="0,10,0,0" IsVisible="{Binding HasBudget}" />
+              <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"
+                    IsVisible="{Binding IsBudgetEditOpen}">
+                <TextBox Text="{Binding BudgetInput, Mode=TwoWay}" Margin="0,0,8,0"
+                         PlaceholderText="{localize:Loc Accounting.BudgetSet}" />
+                <Button Grid.Column="1" Content="{localize:Loc Accounting.Save}"
+                        Classes="primary small" Command="{Binding SetBudgetCommand}" />
+              </Grid>
+            </StackPanel>
+          </Border>
 
-          <StackPanel Spacing="6">
-            <TextBlock Text="{localize:Loc Accounting.Category}" FontWeight="SemiBold" Opacity="0.75" />
-            <ItemsControl ItemsSource="{Binding QuickCategories}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingChipViewModel">
-                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
-                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="✕" Background="Transparent"
-                            Padding="6,2" Opacity="0.6"
-                            Command="{Binding $parent[UserControl].DataContext.DeleteCategoryCommand}"
-                            CommandParameter="{Binding}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBox Text="{Binding NewCategoryName, Mode=TwoWay}"
-                     PlaceholderText="{localize:Loc Accounting.AddCategory}" />
-            <Button Content="{localize:Loc Accounting.AddCategory}"
-                    Command="{Binding AddCategoryCommand}" />
-          </StackPanel>
+          <!-- Category ranking -->
+          <Border Classes="card">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{localize:Loc Accounting.CategoryRanking}"
+                         Classes="card-title" Margin="0,0,0,10" />
+              <ItemsControl ItemsSource="{Binding CategoryBars}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingBarViewModel">
+                    <StackPanel Margin="0,0,0,2">
+                      <Grid ColumnDefinitions="Auto,*,Auto,38" Margin="0,7,0,6">
+                        <Border Width="9" Height="9" CornerRadius="3" Margin="0,0,9,0"
+                                Background="{Binding ColorBrush}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{Binding AmountText}" FontSize="14"
+                                   FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="{Binding ShareText}" FontSize="12.5"
+                                   Foreground="{DynamicResource AcctText3}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
+                      </Grid>
+                      <views:AcctBar Percent="{Binding Percent}" BarHeight="5"
+                                     FillHex="{Binding ColorHex}"
+                                     Track="{DynamicResource AcctTrack}" Margin="18,0,0,7" />
+                      <Border Height="1" Background="{DynamicResource AcctBorder}" Margin="18,0,0,0" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
 
-          <StackPanel Spacing="6">
-            <TextBlock Text="{localize:Loc Accounting.Budget}" FontWeight="SemiBold" Opacity="0.75" />
-            <TextBox Text="{Binding BudgetInput, Mode=TwoWay}"
-                     PlaceholderText="{localize:Loc Accounting.BudgetSet}" />
-            <Button Content="{localize:Loc Accounting.BudgetSet}"
-                    Command="{Binding SetBudgetCommand}" />
-          </StackPanel>
+          <!-- Entry rows: report / sync center -->
+          <Border Classes="card" Padding="10,6">
+            <StackPanel>
+              <Button Classes="menu-row" Command="{Binding OpenReportCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Data="M5,20 L5,10 M12,20 L12,4 M19,20 L19,13"
+                        Width="18" Height="18" Stretch="Uniform" Margin="4,0,12,0"
+                        Stroke="{DynamicResource AcctAccent}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="{localize:Loc Accounting.Entry.ReportTitle}" FontSize="14" />
+                    <TextBlock Text="{localize:Loc Accounting.Entry.ReportSub}"
+                               FontSize="12" Foreground="{DynamicResource AcctText3}" />
+                  </StackPanel>
+                  <Path Grid.Column="2" Data="M9,5 L16,12 L9,19" Width="16" Height="16" Stretch="Uniform"
+                        Stroke="{DynamicResource AcctText3}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+              <Border Height="1" Background="{DynamicResource AcctBorder}" Margin="44,0,8,0" />
+              <Button Classes="menu-row" Command="{Binding OpenSyncCenterCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Data="M20,12 A8,8 0 1 1 17.5,6.2 M20,3.5 L20,8 L15.5,8"
+                        Width="18" Height="18" Stretch="Uniform" Margin="4,0,12,0"
+                        Stroke="{DynamicResource AcctAccent}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="{localize:Loc Accounting.Entry.SyncTitle}" FontSize="14" />
+                    <TextBlock Text="{localize:Loc Accounting.Entry.SyncSub}"
+                               FontSize="12" Foreground="{DynamicResource AcctText3}" />
+                  </StackPanel>
+                  <Path Grid.Column="2" Data="M9,5 L16,12 L9,19" Width="16" Height="16" Stretch="Uniform"
+                        Stroke="{DynamicResource AcctText3}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+              <Border Height="1" Background="{DynamicResource AcctBorder}" Margin="44,0,8,0" />
+              <Button Classes="menu-row" Command="{Binding OpenManageCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Data="M5,6.5 L19,6.5 M5,12 L19,12 M5,17.5 L19,17.5 M9,4.5 L9,8.5 M15,10 L15,14 M11,15.5 L11,19.5"
+                        Width="18" Height="18" Stretch="Uniform" Margin="4,0,12,0"
+                        Stroke="{DynamicResource AcctAccent}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="{localize:Loc Accounting.ManageTitle}" FontSize="14" />
+                    <TextBlock Text="{localize:Loc Accounting.Accounts}"
+                               FontSize="12" Foreground="{DynamicResource AcctText3}" />
+                  </StackPanel>
+                  <Path Grid.Column="2" Data="M9,5 L16,12 L9,19" Width="16" Height="16" Stretch="Uniform"
+                        Stroke="{DynamicResource AcctText3}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </StackPanel>
+          </Border>
 
         </StackPanel>
       </ScrollViewer>
 
       <!-- Center -->
-      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*" Margin="8,6,8,10">
-        <Border Background="{DynamicResource SgControlBackground}"
-                CornerRadius="14" Padding="16,12">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,*,*">
-              <StackPanel>
-                <TextBlock Text="{localize:Loc Accounting.MonthExpense}" Opacity="0.7" FontSize="12" />
-                <TextBlock Text="{Binding MonthExpenseText}" FontSize="20"
-                           FontWeight="SemiBold" Classes="amount" />
-              </StackPanel>
-              <StackPanel Grid.Column="1">
-                <TextBlock Text="{localize:Loc Accounting.MonthIncome}" Opacity="0.7" FontSize="12" />
-                <TextBlock Text="{Binding MonthIncomeText}" FontSize="20"
-                           FontWeight="SemiBold" Classes="amount" />
-              </StackPanel>
-              <StackPanel Grid.Column="2">
-                <TextBlock Text="{localize:Loc Accounting.MonthNet}" Opacity="0.7" FontSize="12" />
-                <TextBlock Text="{Binding MonthNetText}" FontSize="20"
-                           FontWeight="SemiBold" Classes="amount"
-                           Foreground="{DynamicResource SgAccent}" />
-              </StackPanel>
-            </Grid>
-            <ProgressBar Minimum="0" Maximum="100" Value="{Binding BudgetPercent}"
-                         Height="6" Foreground="{DynamicResource SgAccent}"
-                         IsVisible="{Binding HasBudget}" />
-            <TextBlock Text="{Binding BudgetText}" FontSize="12.5" Opacity="0.8"
-                       TextWrapping="Wrap" />
-            <!-- Unified sync status + jump to the single sync center.
-                 Inside the summary card so it stays reachable at
-                 phone widths (the left column collapses there);
-                 accounting has no switch of its own. -->
-            <Grid x:Name="SyncStatusRow" ColumnDefinitions="*,Auto,Auto">
-              <TextBlock Text="{Binding SyncStatusText}" TextWrapping="Wrap"
-                         FontSize="12" Opacity="0.8" VerticalAlignment="Center" />
-              <Button x:Name="SyncNowButton" Grid.Column="1"
-                      Content="{localize:Loc Accounting.SyncNow}"
-                      Command="{Binding SyncNowCommand}"
-                      IsVisible="{Binding IsSyncEnabled}"
-                      Background="Transparent" Padding="8,4" FontSize="12" />
-              <Button x:Name="SyncCenterButton" Grid.Column="2"
-                      Content="{localize:Loc Sync.Unified.OpenCenter}"
-                      Command="{Binding OpenSyncCenterCommand}"
-                      Background="Transparent" Padding="8,4" FontSize="12" />
-            </Grid>
-            <!-- P0 local report entry: opens this month's 月报
-                 (switchable to 年报 inside). In the summary card so
-                 it stays reachable at phone widths. -->
-            <Button x:Name="ReportButton"
-                    Content="{localize:Loc Report.OpenFromAccounting}"
-                    Command="{Binding OpenReportCommand}"
-                    Background="Transparent" Padding="4,4" FontSize="13"
-                    Foreground="{DynamicResource SgAccent}"
-                    HorizontalAlignment="Left" />
-          </StackPanel>
-        </Border>
+      <Grid x:Name="CenterGrid" Grid.Column="1" Margin="16,0">
+        <!-- Home -->
+        <ScrollViewer IsVisible="{Binding ShowHomeList}">
+          <StackPanel x:Name="HomeStack" Spacing="14" Margin="0,0,0,96">
+            <!-- Phone-only head (Android mockup): month capsule / bare
+                 centred balance / sync line / search / asset card /
+                 goal card. No summary card, no budget row here. -->
+            <StackPanel x:Name="PhoneHomeHead" Spacing="0">
+              <Border HorizontalAlignment="Center" Margin="0,8,0,2"
+                      Background="{DynamicResource AcctCard}"
+                      BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+                      CornerRadius="999" Padding="3">
+                <StackPanel Orientation="Horizontal">
+                  <Button Command="{Binding PreviousMonthCommand}"
+                          Width="34" Height="32" Padding="0" CornerRadius="999"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                    <Path Data="M14.5,6 L8.5,12 L14.5,18" Width="17" Height="17" Stretch="Uniform"
+                          Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                          StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Button>
+                  <TextBlock Text="{Binding MonthText}" FontSize="15" FontWeight="Bold"
+                             MinWidth="104" TextAlignment="Center"
+                             VerticalAlignment="Center" />
+                  <Button Command="{Binding NextMonthCommand}"
+                          Width="34" Height="32" Padding="0" CornerRadius="999"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                    <Path Data="M9.5,6 L15.5,12 L9.5,18" Width="17" Height="17" Stretch="Uniform"
+                          Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                          StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Button>
+                </StackPanel>
+              </Border>
 
-        <TextBox Grid.Row="1" Margin="0,10,0,8"
-                 Text="{Binding SearchText, Mode=TwoWay}"
-                 PlaceholderText="{localize:Loc Accounting.Search}" />
-
-        <TextBlock Grid.Row="2" Text="{Binding UndecryptableText}"
-                   IsVisible="{Binding UndecryptableText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                   FontSize="12" Opacity="0.8" TextWrapping="Wrap" Margin="4,0,4,8"
-                   Foreground="{DynamicResource SgAccent}" />
-
-        <ScrollViewer Grid.Row="3" IsVisible="{Binding !ShowStats}">
-          <StackPanel Spacing="4">
-            <TextBlock Text="{localize:Loc Accounting.EmptyMonth}"
-                       IsVisible="{Binding IsEmptyMonth}"
-                       Opacity="0.65" Margin="4,18" TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding Groups}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingDayGroupViewModel">
-                  <StackPanel Margin="0,8,0,2">
-                    <Grid ColumnDefinitions="*,Auto" Margin="4,0,4,4">
-                      <TextBlock Text="{Binding DateText}" Opacity="0.7"
-                                 FontSize="12.5" Classes="amount" />
-                      <TextBlock Grid.Column="1" Text="{Binding TotalText}"
-                                 Opacity="0.7" FontSize="12.5" Classes="amount" />
-                    </Grid>
-                    <ItemsControl ItemsSource="{Binding Items}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:AccountingTxItemViewModel">
-                          <Grid ColumnDefinitions="*,Auto,Auto">
-                            <Button Background="Transparent"
-                                    HorizontalAlignment="Stretch"
-                                    HorizontalContentAlignment="Stretch"
-                                    Padding="8,7"
-                                    Command="{Binding $parent[UserControl].DataContext.EditTransactionCommand}"
-                                    CommandParameter="{Binding}">
-                              <Grid ColumnDefinitions="Auto,*,Auto">
-                                <Path Data="{Binding IconPath}" Width="20" Height="20"
-                                      Stretch="Uniform" Margin="0,0,10,0"
-                                      Stroke="{DynamicResource SgAccent}"
-                                      StrokeThickness="1.6" StrokeLineCap="Round"
-                                      StrokeJoin="Round" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1">
-                                  <TextBlock Text="{Binding Title}" FontSize="14.5" />
-                                  <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
-                                             Opacity="0.65" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="2" Text="{Binding AmountText}"
-                                           Classes="amount" FontSize="15"
-                                           VerticalAlignment="Center" />
-                              </Grid>
-                            </Button>
-                            <Button Grid.Column="1" Content="{localize:Loc Accounting.Refund}"
-                                    Background="Transparent"
-                                    Padding="7,4" Opacity="0.75" VerticalAlignment="Center"
-                                    IsVisible="{Binding CanRefund}"
-                                    Command="{Binding $parent[UserControl].DataContext.OpenRefundCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Grid.Column="2" Content="✕" Background="Transparent"
-                                    Padding="7,4" Opacity="0.55" VerticalAlignment="Center"
-                                    Command="{Binding $parent[UserControl].DataContext.DeleteTransactionCommand}"
-                                    CommandParameter="{Binding}" />
-                          </Grid>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+              <StackPanel Spacing="0" Margin="0,18,0,6">
+                <TextBlock Text="{localize:Loc Accounting.MonthNetLabel}" FontSize="13"
+                           Foreground="{DynamicResource AcctText2}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding MonthNetText}" FontSize="46" FontWeight="ExtraBold"
+                           LineHeight="53" HorizontalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0">
+                  <TextBlock FontSize="13" Foreground="{DynamicResource AcctText2}">
+                    <Run Text="{localize:Loc Accounting.Expense}" />
+                    <Run Text=" " />
+                    <Run Text="{Binding MonthExpenseText}" FontWeight="Bold"
+                         Foreground="{DynamicResource AcctText}" />
+                  </TextBlock>
+                  <Border Width="1" Height="13" Margin="16,0" VerticalAlignment="Center"
+                          Background="{DynamicResource AcctBorderStrong}" />
+                  <TextBlock FontSize="13" Foreground="{DynamicResource AcctText2}">
+                    <Run Text="{localize:Loc Accounting.Income}" />
+                    <Run Text=" " />
+                    <Run Text="{Binding MonthIncomeText}" FontWeight="Bold"
+                         Foreground="{DynamicResource AcctGreen}" />
+                  </TextBlock>
+                </StackPanel>
+                <Button x:Name="SyncStatusRow" Background="Transparent" Padding="8,10,8,2"
+                        HorizontalAlignment="Center"
+                        IsVisible="{Binding SyncStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        Command="{Binding OpenSyncCenterCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AcctGreen}"
+                             VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding SyncStatusText}" FontSize="12"
+                               Foreground="{DynamicResource AcctText3}" />
                   </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                </Button>
+              </StackPanel>
+
+              <TextBox Classes="search-box" Margin="0,14,0,0"
+                       Text="{Binding SearchText, Mode=TwoWay}"
+                       PlaceholderText="{localize:Loc Accounting.Search}"
+                       IsVisible="{Binding IsSearchOpen}" />
+
+              <!-- Wealth cards (phone): asset overview + primary goal -->
+              <Grid x:Name="WealthCardsHost" Margin="0,14,0,0">
+                <StackPanel x:Name="WealthCardsRow" Spacing="14">
+                  <Grid>
+                    <Border Classes="card">
+                      <StackPanel Spacing="0">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Path Data="M4,8 L19,8 A2,2 0 0 1 21,10 L21,17 A2,2 0 0 1 19,19 L5,19 A2,2 0 0 1 3,17 L3,7 A2,2 0 0 1 5,5 L18,5 M16.5,13.5 L16.51,13.5"
+                                Width="17" Height="17" Stretch="Uniform" Margin="0,0,7,0"
+                                Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                                StrokeLineCap="Round" StrokeJoin="Round"
+                                VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{localize:Loc Accounting.Asset.Overview}"
+                                     FontSize="13" Foreground="{DynamicResource AcctText2}"
+                                     VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3">
+                            <Grid VerticalAlignment="Center">
+                              <TextBlock FontSize="13"
+                                         Foreground="{DynamicResource AcctText2}"
+                                         IsVisible="{Binding AssetMonthChangeHasBaseline}">
+                                <Run Text="{localize:Loc Accounting.Asset.ThisMonth}" />
+                                <Run Text=" " />
+                                <Run Text="{Binding AssetMonthChangeAmountText}" FontWeight="Bold"
+                                     Foreground="{DynamicResource AcctGreen}" />
+                              </TextBlock>
+                              <TextBlock FontSize="13"
+                                         Foreground="{DynamicResource AcctText3}"
+                                         IsVisible="{Binding !AssetMonthChangeHasBaseline}">
+                                <Run Text="{localize:Loc Accounting.Asset.ThisMonth}" />
+                                <Run Text=" —" />
+                              </TextBlock>
+                            </Grid>
+                            <Path Data="M9.5,6 L15.5,12 L9.5,18" Width="17" Height="17"
+                                  Stretch="Uniform" VerticalAlignment="Center"
+                                  Stroke="{DynamicResource AcctText3}" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" />
+                          </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{Binding TotalAssetsText}" FontSize="31"
+                                   FontWeight="ExtraBold" Margin="0,6,0,12" />
+                        <views:AcctStackedBar Items="{Binding AssetItems}" BarHeight="9"
+                                              UsePhoneColors="True"
+                                              Track="{DynamicResource AcctTrack}" />
+                        <ItemsControl ItemsSource="{Binding AssetItems}" Margin="0,8,0,0">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AccountingAssetItemViewModel">
+                              <StackPanel Orientation="Horizontal" Spacing="6"
+                                          Margin="0,3,14,3">
+                                <Border Width="8" Height="8" CornerRadius="3"
+                                        Background="{Binding PhoneColorBrush}"
+                                        VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" FontSize="12"
+                                           Foreground="{DynamicResource AcctText2}" />
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                    <Button Background="Transparent" HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch" Command="{Binding OpenAssetsCommand}" />
+                  </Grid>
+
+                  <Grid>
+                    <Border Classes="card">
+                      <StackPanel Spacing="0">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Path Data="M12,21 A9,9 0 1 0 12,3 A9,9 0 1 0 12,21 M12,16.5 A4.5,4.5 0 1 0 12,7.5 A4.5,4.5 0 1 0 12,16.5 M12,12 L12.01,12"
+                                Width="17" Height="17" Stretch="Uniform" Margin="0,0,7,0"
+                                Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                                StrokeLineCap="Round" StrokeJoin="Round"
+                                VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis">
+                            <Run Text="{localize:Loc Accounting.Goals}" FontSize="13"
+                                 Foreground="{DynamicResource AcctText2}" />
+                            <Run Text=" · " FontSize="13"
+                                 Foreground="{DynamicResource AcctText2}" />
+                            <Run Text="{Binding PrimaryGoal.Name}" FontSize="15"
+                                 FontWeight="Bold" Foreground="{DynamicResource AcctText}" />
+                          </TextBlock>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3">
+                            <TextBlock Text="{Binding GoalsCountText}" FontSize="13"
+                                       Foreground="{DynamicResource AcctText2}"
+                                       VerticalAlignment="Center" />
+                            <Path Data="M9.5,6 L15.5,12 L9.5,18" Width="17" Height="17"
+                                  Stretch="Uniform" VerticalAlignment="Center"
+                                  Stroke="{DynamicResource AcctText3}" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" />
+                          </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{localize:Loc Accounting.Goal.Empty}"
+                                   IsVisible="{Binding !HasGoals}" FontSize="13"
+                                   Foreground="{DynamicResource AcctText2}"
+                                   Margin="0,10,0,2" TextWrapping="Wrap" />
+                        <Grid Margin="0,11,0,9" IsVisible="{Binding HasGoals}">
+                          <views:AcctBar Percent="{Binding PrimaryGoal.Percent}" BarHeight="9"
+                                         FillHex="{Binding PrimaryGoal.ColorHex}" Gradient="True"
+                                         Track="{DynamicResource AcctTrack}"
+                                         IsVisible="{Binding !PrimaryGoal.IsCompleted}" />
+                          <views:AcctBar Percent="{Binding PrimaryGoal.Percent}" BarHeight="9"
+                                         Fill="{DynamicResource AcctGreen}"
+                                         Track="{DynamicResource AcctTrack}"
+                                         IsVisible="{Binding PrimaryGoal.IsCompleted}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasGoals}">
+                          <TextBlock FontSize="12.5" Foreground="{DynamicResource AcctText2}">
+                            <Run Text="{localize:Loc Accounting.Goal.SavedLabel}" />
+                            <Run Text=" " />
+                            <Run Text="{Binding PrimaryGoal.SavedText}" FontWeight="Bold"
+                                 Foreground="{DynamicResource AcctAccentBright}" />
+                            <Run Text=" / " />
+                            <Run Text="{Binding PrimaryGoal.TargetText}" />
+                          </TextBlock>
+                          <TextBlock Grid.Column="1" FontSize="12"
+                                     Foreground="{DynamicResource AcctText2}">
+                            <Run Text="{Binding PrimaryGoal.PercentText}" FontWeight="Bold"
+                                 Foreground="{DynamicResource AcctAccentBright}" />
+                            <Run Text=" · " />
+                            <Run Text="{localize:Loc Accounting.Goal.RemainingLabel}" />
+                            <Run Text=" " />
+                            <Run Text="{Binding PrimaryGoal.RemainingAmountText}" />
+                          </TextBlock>
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                    <Button Background="Transparent" HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch" Command="{Binding OpenGoalsCommand}" />
+                  </Grid>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+
+            <!-- Transactions: desktop one card + filter; phone bare
+                 date groups with one card per row (Android mockup). -->
+            <Border x:Name="TxCard" Classes="card tx-card" Padding="18,14,18,10">
+              <StackPanel>
+                <Grid x:Name="TxHeader" ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{localize:Loc Accounting.Transactions}"
+                             Classes="card-title" VerticalAlignment="Center" />
+                  <Border Grid.Column="1" Background="{DynamicResource AcctNested}"
+                          BorderBrush="{DynamicResource AcctBorderStrong}" BorderThickness="1"
+                          CornerRadius="999" Padding="2">
+                    <StackPanel Orientation="Horizontal">
+                      <Button Content="{localize:Loc Accounting.Filter.All}" Classes="filter"
+                              Classes.selected="{Binding IsFilterAll}"
+                              Command="{Binding SetTxFilterCommand}" CommandParameter="0" />
+                      <Button Content="{localize:Loc Accounting.Expense}" Classes="filter"
+                              Classes.selected="{Binding IsFilterExpense}"
+                              Command="{Binding SetTxFilterCommand}" CommandParameter="1" />
+                      <Button Content="{localize:Loc Accounting.Income}" Classes="filter"
+                              Classes.selected="{Binding IsFilterIncome}"
+                              Command="{Binding SetTxFilterCommand}" CommandParameter="2" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+                <TextBlock Text="{Binding UndecryptableText}"
+                           IsVisible="{Binding UndecryptableText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"
+                           Foreground="{DynamicResource AcctAccent}" />
+                <TextBlock Text="{localize:Loc Accounting.EmptyMonth}"
+                           IsVisible="{Binding IsEmptyMonth}"
+                           Foreground="{DynamicResource AcctText3}"
+                           Margin="0,20,0,14" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Groups}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccountingDayGroupViewModel">
+                      <StackPanel>
+                        <Grid Classes="day-head" ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding DateText}" FontSize="12.5"
+                                     Foreground="{DynamicResource AcctText3}" />
+                          <TextBlock Grid.Column="1" Text="{Binding TotalText}" FontSize="12.5"
+                                     Foreground="{DynamicResource AcctText3}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Items}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AccountingTxItemViewModel">
+                              <Grid Classes="tx-wrap" ClipToBounds="True">
+                                <!-- Revealed actions: swipe / long-press / hover only -->
+                                <StackPanel Classes="tx-actions" Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Stretch"
+                                            IsVisible="{Binding ShowActions}">
+                                  <Button Content="{localize:Loc Accounting.Refund}"
+                                          Classes="tx-act tx-refund"
+                                          IsVisible="{Binding CanRefund}"
+                                          Command="{Binding $parent[UserControl].DataContext.OpenRefundCommand}"
+                                          CommandParameter="{Binding}" />
+                                  <Button Content="{localize:Loc Accounting.Goal.Delete}"
+                                          Classes="tx-act tx-delete"
+                                          Command="{Binding $parent[UserControl].DataContext.DeleteTransactionCommand}"
+                                          CommandParameter="{Binding}" />
+                                </StackPanel>
+                                <Border Classes="tx-row">
+                                  <Border.RenderTransform>
+                                    <TranslateTransform X="{Binding SwipeOffset}" />
+                                  </Border.RenderTransform>
+                                  <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <Border Classes="tx-icon"
+                                            Background="{DynamicResource AcctAccentWash}"
+                                            Margin="0,0,13,0" VerticalAlignment="Center">
+                                      <Path Classes="tx-icon-path" Data="{Binding IconPath}"
+                                            Stretch="Uniform"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Stroke="{DynamicResource AcctAccent}"
+                                            StrokeThickness="1.8" StrokeLineCap="Round"
+                                            StrokeJoin="Round" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                      <TextBlock Classes="tx-title" Text="{Binding Title}"
+                                                 TextTrimming="CharacterEllipsis" />
+                                      <TextBlock Text="{Binding Subtitle}" FontSize="12.5"
+                                                 Foreground="{DynamicResource AcctText3}"
+                                                 TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center"
+                                                HorizontalAlignment="Right" Spacing="3">
+                                      <TextBlock Classes="tx-amount" Text="{Binding AmountText}"
+                                                 HorizontalAlignment="Right"
+                                                 IsVisible="{Binding !IsIncome}" />
+                                      <TextBlock Classes="tx-amount" Text="{Binding AmountText}"
+                                                 HorizontalAlignment="Right"
+                                                 Foreground="{DynamicResource AcctGreen}"
+                                                 IsVisible="{Binding IsIncome}" />
+                                      <Border BorderBrush="{DynamicResource AcctGreen}"
+                                              BorderThickness="1" CornerRadius="4"
+                                              Padding="4,0" HorizontalAlignment="Right"
+                                              IsVisible="{Binding IsRefund}">
+                                        <TextBlock Text="{localize:Loc Accounting.Refunded}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource AcctGreen}" />
+                                      </Border>
+                                    </StackPanel>
+                                  </Grid>
+                                </Border>
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="TxHint" Text="{localize:Loc Accounting.Tx.Hint}"
+                           FontSize="12" Foreground="{DynamicResource AcctText3}"
+                           HorizontalAlignment="Center" Margin="0,14,0,6" />
+              </StackPanel>
+            </Border>
+
+            <!-- Month summary (desktop center, below transactions) -->
+            <Border x:Name="SummaryCard" Classes="card">
+              <StackPanel Spacing="12">
+                <TextBlock Text="{localize:Loc Accounting.Summary.Title}" Classes="card-title" />
+                <Grid ColumnDefinitions="*,*,*">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{localize:Loc Accounting.Summary.DailyAverage}" Classes="label" />
+                    <TextBlock Text="{Binding DailyAverageText}" FontSize="18" FontWeight="Bold" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Text="{localize:Loc Accounting.Summary.Largest}" Classes="label" />
+                    <TextBlock Text="{Binding LargestText}" FontSize="18" FontWeight="Bold" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Text="{localize:Loc Accounting.Summary.ActiveDays}" Classes="label" />
+                    <TextBlock Text="{Binding ActiveDaysText}" FontSize="18" FontWeight="Bold" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Statistics in the center column (narrow shells) -->
-        <ScrollViewer Grid.Row="3" IsVisible="{Binding ShowStats}">
-          <StackPanel Spacing="16" Margin="2,4">
-            <StackPanel Spacing="6">
-              <TextBlock Text="{localize:Loc Accounting.CategoryRanking}" FontWeight="SemiBold" />
-              <ItemsControl ItemsSource="{Binding CategoryBars}">
+        <!-- Statistics (Android mockup): month capsule, two cells,
+             expense bars, donut + right legend, budget card. -->
+        <ScrollViewer IsVisible="{Binding ShowStats}">
+          <StackPanel Spacing="14" Margin="0,0,0,96">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+              <Button Classes="icon-btn" Command="{Binding BackToListCommand}">
+                <Path Data="M15,5 L8,12 L15,19" Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+                      StrokeLineCap="Round" StrokeJoin="Round" />
+              </Button>
+              <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Statistics}"
+                         FontSize="19" FontWeight="Bold" VerticalAlignment="Center"
+                         Margin="4,0,0,0" />
+              <Button Grid.Column="2" Content="{localize:Loc Accounting.Entry.ReportTitle}"
+                      Classes="ghost" Command="{Binding OpenReportCommand}" />
+              <Button Grid.Column="3" Content="{localize:Loc Accounting.ExportCsv}"
+                      Classes="ghost" Command="{Binding ExportCsvCommand}" />
+            </Grid>
+
+            <Border HorizontalAlignment="Center"
+                    Background="{DynamicResource AcctCard}"
+                    BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+                    CornerRadius="999" Padding="3">
+              <StackPanel Orientation="Horizontal">
+                <Button Command="{Binding PreviousMonthCommand}"
+                        Width="34" Height="32" Padding="0" CornerRadius="999"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <Path Data="M14.5,6 L8.5,12 L14.5,18" Width="17" Height="17" Stretch="Uniform"
+                        Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" />
+                </Button>
+                <TextBlock Text="{Binding MonthText}" FontSize="15" FontWeight="Bold"
+                           MinWidth="104" TextAlignment="Center" VerticalAlignment="Center" />
+                <Button Command="{Binding NextMonthCommand}"
+                        Width="34" Height="32" Padding="0" CornerRadius="999"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <Path Data="M9.5,6 L15.5,12 L9.5,18" Width="17" Height="17" Stretch="Uniform"
+                        Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" />
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <Grid ColumnDefinitions="*,*" >
+              <Border Classes="kv" Margin="0,0,5,0">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{localize:Loc Accounting.MonthExpense}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText3}" />
+                  <TextBlock Text="{Binding MonthExpenseText}" FontSize="23"
+                             FontWeight="ExtraBold" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="1" Classes="kv" Margin="5,0,0,0">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{localize:Loc Accounting.MonthIncome}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText3}" />
+                  <TextBlock Text="{Binding MonthIncomeText}" FontSize="23"
+                             FontWeight="ExtraBold"
+                             Foreground="{DynamicResource AcctGreen}" />
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <Border Classes="card">
+              <StackPanel Spacing="14">
+                <TextBlock Text="{localize:Loc Accounting.Stats.ExpenseTrend}"
+                           Classes="card-title" />
+                <ItemsControl ItemsSource="{Binding TrendBars}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccountingBarViewModel">
+                      <StackPanel Spacing="7">
+                        <Grid Height="104">
+                          <Grid VerticalAlignment="Bottom" HorizontalAlignment="Center">
+                            <Border Width="34" MaxWidth="34" Height="{Binding ExpenseHeight}"
+                                    CornerRadius="8,8,3,3" Background="#3A414D"
+                                    VerticalAlignment="Bottom"
+                                    IsVisible="{Binding !IsCurrent}" />
+                            <Border Width="34" MaxWidth="34" Height="{Binding ExpenseHeight}"
+                                    CornerRadius="8,8,3,3"
+                                    Background="{DynamicResource AcctAccent}"
+                                    VerticalAlignment="Bottom"
+                                    IsVisible="{Binding IsCurrent}" />
+                          </Grid>
+                        </Grid>
+                        <TextBlock Text="{Binding MonthLabel}" FontSize="11.5"
+                                   Foreground="{DynamicResource AcctText3}"
+                                   HorizontalAlignment="Center" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+              <StackPanel Spacing="14">
+                <TextBlock Text="{localize:Loc Accounting.Stats.CategoryShare}"
+                           Classes="card-title" />
+                <Grid ColumnDefinitions="Auto,*">
+                  <Grid Width="128" Height="128" VerticalAlignment="Center">
+                    <views:AcctDonutChart Segments="{Binding CategoryBars}" Thickness="15"
+                                          Track="{DynamicResource AcctRingTrack}" />
+                  </Grid>
+                  <ItemsControl Grid.Column="1" ItemsSource="{Binding CategoryBars}"
+                                Margin="18,0,0,0" VerticalAlignment="Center">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:AccountingBarViewModel">
+                        <Border BorderBrush="{DynamicResource AcctBorder}"
+                                BorderThickness="0,0,0,1" Padding="0,8">
+                          <Grid ColumnDefinitions="Auto,*,38,64">
+                            <Border Width="10" Height="10" CornerRadius="3" Margin="0,0,9,0"
+                                    Background="{Binding ColorBrush}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13.5"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{Binding ShareText}" FontSize="12.5"
+                                       Foreground="{DynamicResource AcctText3}"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="{Binding AmountText}" FontSize="13.5"
+                                       FontWeight="Bold" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{localize:Loc Accounting.Budget}" Classes="card-title"
+                             VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Content="{localize:Loc Accounting.BudgetSet}"
+                          Classes="secondary small" Command="{Binding ToggleBudgetEditCommand}" />
+                </Grid>
+                <TextBlock Text="{Binding BudgetText}" FontSize="13"
+                           Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap" />
+                <views:AcctBar Percent="{Binding BudgetPercent}" BarHeight="8"
+                               Fill="{DynamicResource AcctAccent}"
+                               Track="{DynamicResource AcctTrack}"
+                               IsVisible="{Binding HasBudget}" />
+                <TextBlock Text="{Binding BudgetHintText}" Classes="faint" TextWrapping="Wrap"
+                           IsVisible="{Binding BudgetHintText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsBudgetEditOpen}">
+                  <TextBox Text="{Binding BudgetInput, Mode=TwoWay}" Margin="0,0,8,0"
+                           PlaceholderText="{localize:Loc Accounting.BudgetSet}" />
+                  <Button Grid.Column="1" Content="{localize:Loc Accounting.Save}"
+                          Classes="primary small" Command="{Binding SetBudgetCommand}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Goals list (Android mockup): whole card taps to detail,
+             no resident deposit/withdraw/edit/delete buttons. -->
+        <ScrollViewer IsVisible="{Binding ShowGoals}">
+          <StackPanel Spacing="0" Margin="0,0,0,96">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Classes="icon-btn" Command="{Binding BackToListCommand}">
+                <Path Data="M15,5 L8,12 L15,19" Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+                      StrokeLineCap="Round" StrokeJoin="Round" />
+              </Button>
+              <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Goals}"
+                         FontSize="19" FontWeight="Bold" VerticalAlignment="Center"
+                         Margin="4,0,0,0" />
+              <Button Grid.Column="2" Classes="icon-btn"
+                      Command="{Binding OpenGoalNewCommand}">
+                <Path Data="M12,5 L12,19 M5,12 L19,12" Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+                      StrokeLineCap="Round" />
+              </Button>
+            </Grid>
+            <TextBlock Text="{localize:Loc Accounting.Goal.Subtitle}" FontSize="12.5"
+                       LineHeight="21" TextWrapping="Wrap"
+                       Foreground="{DynamicResource AcctText3}" Margin="2,8,2,4" />
+            <TextBlock Text="{localize:Loc Accounting.Goal.Empty}"
+                       IsVisible="{Binding !HasGoals}"
+                       Foreground="{DynamicResource AcctText3}"
+                       Margin="2,18" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Goals}" Margin="0,9,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AccountingGoalItemViewModel">
+                  <Button Background="Transparent" Padding="0" Margin="0,0,0,13"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          Command="{Binding $parent[UserControl].DataContext.OpenGoalDetailCommand}"
+                          CommandParameter="{Binding}">
+                    <Border Classes="goal-card">
+                      <StackPanel Spacing="0">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="46" Height="46" CornerRadius="14"
+                                  Background="{Binding ColorTintBrush}"
+                                  Margin="0,0,12,0" VerticalAlignment="Center">
+                            <Path Data="{Binding IconPath}" Width="22" Height="22"
+                                  Stretch="Uniform"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Stroke="{Binding ColorBrush}" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" />
+                          </Border>
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                      VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Bold"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                            <Border Classes="completed-badge" IsVisible="{Binding IsCompleted}">
+                              <TextBlock Text="{localize:Loc Accounting.Goal.Completed}"
+                                         FontSize="12" FontWeight="Bold"
+                                         Foreground="{DynamicResource AcctGreen}" />
+                            </Border>
+                          </StackPanel>
+                          <Grid Grid.Column="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding PercentText}" FontSize="21"
+                                       FontWeight="ExtraBold"
+                                       Foreground="{DynamicResource AcctAccentBright}"
+                                       IsVisible="{Binding !IsCompleted}" />
+                            <TextBlock Text="{Binding PercentText}" FontSize="21"
+                                       FontWeight="ExtraBold"
+                                       Foreground="{DynamicResource AcctGreen}"
+                                       IsVisible="{Binding IsCompleted}" />
+                          </Grid>
+                        </Grid>
+                        <Grid Margin="0,13,0,10">
+                          <views:AcctBar Percent="{Binding Percent}" BarHeight="9"
+                                         FillHex="{Binding ColorHex}" Gradient="True"
+                                         Track="{DynamicResource AcctTrack}"
+                                         IsVisible="{Binding !IsCompleted}" />
+                          <views:AcctBar Percent="{Binding Percent}" BarHeight="9"
+                                         Fill="{DynamicResource AcctGreen}"
+                                         Track="{DynamicResource AcctTrack}"
+                                         IsVisible="{Binding IsCompleted}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock FontSize="12"
+                                     Foreground="{DynamicResource AcctText2}">
+                            <Run Text="{localize:Loc Accounting.Goal.SavedLabel}" />
+                            <Run Text=" " />
+                            <Run Text="{Binding SavedText}" FontWeight="Bold"
+                                 Foreground="{DynamicResource AcctText}" />
+                            <Run Text=" / " />
+                            <Run Text="{Binding TargetText}" />
+                          </TextBlock>
+                          <Grid Grid.Column="1">
+                            <TextBlock FontSize="12"
+                                       Foreground="{DynamicResource AcctText2}"
+                                       IsVisible="{Binding !IsCompleted}">
+                              <Run Text="{localize:Loc Accounting.Goal.RemainingLabel}" />
+                              <Run Text=" " />
+                              <Run Text="{Binding RemainingAmountText}" FontWeight="Bold"
+                                   Foreground="{DynamicResource AcctAccentBright}" />
+                              <Run Text=" · " />
+                              <Run Text="{Binding EtaText}" />
+                            </TextBlock>
+                            <TextBlock Text="{localize:Loc Accounting.Goal.Reached}"
+                                       FontSize="12.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource AcctGreen}"
+                                       IsVisible="{Binding IsCompleted}" />
+                          </Grid>
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel IsVisible="{Binding HasArchivedGoals}" Margin="0,4,0,13">
+              <TextBlock Text="{localize:Loc Accounting.Goal.ArchivedSection}"
+                         Classes="sect" Margin="2,10,2,10" />
+              <ItemsControl ItemsSource="{Binding ArchivedGoals}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                    <Grid ColumnDefinitions="72,*,Auto" Margin="0,3">
-                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                                   Value="{Binding Percent}" Height="8"
-                                   Foreground="{DynamicResource SgAccent}"
-                                   VerticalAlignment="Center" Margin="8,0" />
-                      <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
+                  <DataTemplate x:DataType="vm:AccountingGoalItemViewModel">
+                    <Button Background="Transparent" Padding="0" Margin="0,0,0,13"
+                            Opacity="0.72"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Command="{Binding $parent[UserControl].DataContext.OpenGoalDetailCommand}"
+                            CommandParameter="{Binding}">
+                      <Border Classes="goal-card">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <StackPanel Spacing="5" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBlock Text="{Binding Name}" FontSize="16"
+                                         FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                              <Border Classes="completed-badge">
+                                <TextBlock Text="{localize:Loc Accounting.Goal.Archived}"
+                                           FontSize="12" FontWeight="Bold"
+                                           Foreground="{DynamicResource AcctText2}" />
+                              </Border>
+                            </StackPanel>
+                            <TextBlock Text="{Binding SavedOfText}" FontSize="12.5"
+                                       Foreground="{DynamicResource AcctText2}" />
+                          </StackPanel>
+                          <TextBlock Grid.Column="1" Text="{Binding PercentText}"
+                                     FontSize="21" FontWeight="ExtraBold"
+                                     Foreground="{DynamicResource AcctText2}"
+                                     VerticalAlignment="Center" />
+                        </Grid>
+                      </Border>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <Border Classes="relation-box">
+              <TextBlock Text="{localize:Loc Accounting.Goal.JarNote}" FontSize="12.5"
+                         LineHeight="21" TextWrapping="Wrap"
+                         Foreground="{DynamicResource AcctRelationText}" />
+            </Border>
+            <Button x:Name="GoalsFab" Classes="primary" CornerRadius="999" Height="52"
+                    Padding="40,14" FontSize="16" HorizontalAlignment="Center"
+                    Margin="0,22,0,0" Command="{Binding OpenGoalNewCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <TextBlock Text="+" FontSize="18" FontWeight="ExtraBold"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{localize:Loc Accounting.Goal.New}" FontWeight="ExtraBold"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Goal detail (Android mockup): ring, 2x2 kv grid, linked
+             row, left withdraw ghost / right deposit primary, history.
+             Edit/delete live in the header more menu. -->
+        <ScrollViewer IsVisible="{Binding ShowGoalDetail}">
+          <StackPanel Spacing="0" Margin="0,0,0,96">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Classes="icon-btn" Command="{Binding BackToGoalsCommand}">
+                <Path Data="M15,5 L8,12 L15,19" Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+                      StrokeLineCap="Round" StrokeJoin="Round" />
+              </Button>
+              <TextBlock Grid.Column="1" Text="{Binding SelectedGoal.Name}"
+                         FontSize="19" FontWeight="Bold" VerticalAlignment="Center"
+                         Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
+              <Button Grid.Column="2" Classes="icon-btn"
+                      Command="{Binding ToggleGoalMenuCommand}">
+                <Path Data="M12,5.5 L12.01,5.5 M12,12 L12.01,12 M12,18.5 L12.01,18.5"
+                      Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="2.6"
+                      StrokeLineCap="Round" />
+              </Button>
+            </Grid>
+            <Border Background="{DynamicResource AcctMenu}"
+                    BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+                    CornerRadius="14" Padding="6" HorizontalAlignment="Right"
+                    MinWidth="168" Margin="0,4,0,0"
+                    IsVisible="{Binding IsGoalMenuOpen}">
+              <StackPanel>
+                <Button Content="{localize:Loc Accounting.Edit}" Classes="menu-row"
+                        FontSize="14" Padding="12,10"
+                        Command="{Binding OpenGoalEditCommand}"
+                        CommandParameter="{Binding SelectedGoal}" />
+                <Button Content="{localize:Loc Accounting.Goal.Archive}" Classes="menu-row"
+                        FontSize="14" Padding="12,10"
+                        IsVisible="{Binding !SelectedGoal.IsArchived}"
+                        Command="{Binding ArchiveGoalCommand}"
+                        CommandParameter="{Binding SelectedGoal}" />
+                <Button Content="{localize:Loc Accounting.Goal.Restore}" Classes="menu-row"
+                        FontSize="14" Padding="12,10"
+                        IsVisible="{Binding SelectedGoal.IsArchived}"
+                        Command="{Binding RestoreGoalCommand}"
+                        CommandParameter="{Binding SelectedGoal}" />
+                <Button Content="{localize:Loc Accounting.Goal.Delete}" Classes="menu-row"
+                        FontSize="14" Padding="12,10"
+                        Foreground="{DynamicResource AcctRed}"
+                        Command="{Binding DeleteGoalCommand}"
+                        CommandParameter="{Binding SelectedGoal}" />
+              </StackPanel>
+            </Border>
+
+            <Grid Width="178" Height="178" HorizontalAlignment="Center" Margin="0,22,0,4">
+              <views:AcctRingChart Percent="{Binding SelectedGoal.Percent}" Thickness="13"
+                                   Fill="{DynamicResource AcctAccent}"
+                                   Track="{DynamicResource AcctRingTrack}"
+                                   IsVisible="{Binding !SelectedGoal.IsCompleted}" />
+              <views:AcctRingChart Percent="{Binding SelectedGoal.Percent}" Thickness="13"
+                                   Fill="{DynamicResource AcctGreen}"
+                                   Track="{DynamicResource AcctRingTrack}"
+                                   IsVisible="{Binding SelectedGoal.IsCompleted}" />
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
+                <TextBlock Text="{Binding SelectedGoal.PercentText}" FontSize="40"
+                           FontWeight="ExtraBold" HorizontalAlignment="Center" />
+                <TextBlock FontSize="12.5" Foreground="{DynamicResource AcctText2}"
+                           HorizontalAlignment="Center">
+                  <Run Text="{localize:Loc Accounting.Goal.SavedLabel}" />
+                  <Run Text=" " />
+                  <Run Text="{Binding SelectedGoal.SavedText}" />
+                </TextBlock>
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" Margin="0,16,0,0">
+              <Border Classes="kv" Margin="0,0,5,10">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{localize:Loc Accounting.Goal.TargetTotal}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText3}" />
+                  <TextBlock Text="{Binding SelectedGoal.TargetText}" FontSize="19"
+                             FontWeight="ExtraBold" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="1" Classes="kv" Margin="5,0,0,10">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{localize:Loc Accounting.Goal.RemainingLabel}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText3}" />
+                  <TextBlock Text="{Binding SelectedGoal.RemainingAmountText}" FontSize="19"
+                             FontWeight="ExtraBold"
+                             Foreground="{DynamicResource AcctAccentBright}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Row="1" Classes="kv" Margin="0,0,5,0">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{localize:Loc Accounting.Goal.MonthlyPlan}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText3}" />
+                  <TextBlock Text="{Binding SelectedGoal.MonthlyAmountText}" FontSize="19"
+                             FontWeight="ExtraBold" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Row="1" Grid.Column="1" Classes="kv" Margin="5,0,0,0">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{localize:Loc Accounting.Goal.EtaLabel}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText3}" />
+                  <TextBlock Text="{Binding SelectedGoal.EtaDateText}" FontSize="19"
+                             FontWeight="ExtraBold" />
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Spacing="7" Margin="2,16,2,0"
+                        IsVisible="{Binding SelectedGoal.LinkedAssetName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <Path Data="M10,14 A4,4 0 0 0 15.7,14 L18.3,11.4 A4,4 0 1 0 12.6,5.7 L11.2,7.1 M14,10 A4,4 0 0 0 8.3,10 L5.7,12.6 A4,4 0 1 0 11.4,18.3 L12.8,16.9"
+                    Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center"
+                    Stroke="#5B8DEF" StrokeThickness="1.8"
+                    StrokeLineCap="Round" StrokeJoin="Round" />
+              <TextBlock FontSize="13" Foreground="{DynamicResource AcctText2}"
+                         TextWrapping="Wrap" VerticalAlignment="Center">
+                <Run Text="{localize:Loc Accounting.Goal.LinkedPrefix}" />
+                <Run Text="{Binding SelectedGoal.LinkedAssetName}" />
+                <Run Text="{localize:Loc Accounting.Goal.LinkedSuffix}" />
+              </TextBlock>
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*" Margin="0,18,0,0"
+                  IsVisible="{Binding !SelectedGoal.IsArchived}">
+              <Button Content="{localize:Loc Accounting.Goal.Withdraw}"
+                      Classes="secondary" Height="52" CornerRadius="15" FontSize="16"
+                      FontWeight="ExtraBold" Margin="0,0,6,0"
+                      HorizontalAlignment="Stretch"
+                      Command="{Binding OpenGoalWithdrawCommand}"
+                      CommandParameter="{Binding SelectedGoal}" />
+              <Button Grid.Column="1" Content="{localize:Loc Accounting.Goal.DepositOneShort}"
+                      Classes="primary" Height="52" CornerRadius="15" FontSize="16"
+                      Margin="6,0,0,0" HorizontalAlignment="Stretch"
+                      Command="{Binding OpenGoalDepositCommand}"
+                      CommandParameter="{Binding SelectedGoal}" />
+            </Grid>
+
+            <Button Content="{localize:Loc Accounting.Goal.Restore}"
+                    Classes="primary" Height="52" CornerRadius="15" FontSize="16"
+                    Margin="0,18,0,0" HorizontalAlignment="Stretch"
+                    IsVisible="{Binding SelectedGoal.IsArchived}"
+                    Command="{Binding RestoreGoalCommand}"
+                    CommandParameter="{Binding SelectedGoal}" />
+
+            <TextBlock Text="{localize:Loc Accounting.Goal.HistoryTitle}"
+                       Classes="sect" Margin="2,22,2,4" />
+            <Border Classes="card" Margin="0,8,0,0" IsVisible="{Binding !HasGoalHistory}">
+              <TextBlock Text="{localize:Loc Accounting.Goal.HistoryEmpty}" FontSize="13"
+                         Foreground="{DynamicResource AcctText3}" TextWrapping="Wrap" />
+            </Border>
+            <Border Classes="card" Margin="0,8,0,0" Padding="18,6"
+                    IsVisible="{Binding HasGoalHistory}">
+              <ItemsControl ItemsSource="{Binding GoalHistory}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingGoalEntryItemViewModel">
+                    <Border BorderBrush="{DynamicResource AcctBorder}"
+                            BorderThickness="0,0,0,1" Padding="0,11">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding LabelText}" FontSize="14.5"
+                                     FontWeight="Bold" />
+                          <TextBlock Text="{Binding DateText}" FontSize="12"
+                                     Foreground="{DynamicResource AcctText3}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="3"
+                                    HorizontalAlignment="Right">
+                          <Grid HorizontalAlignment="Right">
+                            <TextBlock Text="{Binding AmountText}" FontSize="15"
+                                       FontWeight="ExtraBold"
+                                       Foreground="{DynamicResource AcctGreen}"
+                                       IsVisible="{Binding IsPositive}" />
+                            <TextBlock Text="{Binding AmountText}" FontSize="15"
+                                       FontWeight="ExtraBold"
+                                       Foreground="{DynamicResource AcctAccentBright}"
+                                       IsVisible="{Binding !IsPositive}" />
+                          </Grid>
+                          <TextBlock Text="{Binding BalanceAfterText}" FontSize="12"
+                                     Foreground="{DynamicResource AcctText3}"
+                                     HorizontalAlignment="Right" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Assets (Android mockup): bare centred header, stacked
+             card, one compact row card per category. -->
+        <ScrollViewer IsVisible="{Binding ShowAssets}">
+          <StackPanel Spacing="0" Margin="0,0,0,96">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Classes="icon-btn" Command="{Binding BackToListCommand}">
+                <Path Data="M15,5 L8,12 L15,19" Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
+                      StrokeLineCap="Round" StrokeJoin="Round" />
+              </Button>
+              <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Asset.Overview}"
+                         FontSize="19" FontWeight="Bold" VerticalAlignment="Center"
+                         Margin="4,0,0,0" />
+              <Button Grid.Column="2" Classes="icon-btn"
+                      Command="{Binding ToggleAssetMenuCommand}">
+                <Path Data="M12,5.5 L12.01,5.5 M12,12 L12.01,12 M12,18.5 L12.01,18.5"
+                      Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{DynamicResource AcctText}" StrokeThickness="2.6"
+                      StrokeLineCap="Round" />
+              </Button>
+            </Grid>
+            <Border Background="{DynamicResource AcctMenu}"
+                    BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+                    CornerRadius="14" Padding="6" HorizontalAlignment="Right"
+                    MinWidth="168" Margin="0,4,0,0"
+                    IsVisible="{Binding IsAssetMenuOpen}">
+              <StackPanel>
+                <Button Content="{localize:Loc Accounting.Asset.AddCategory}"
+                        Classes="menu-row" FontSize="14" Padding="12,10"
+                        Command="{Binding ToggleAssetAddCommand}" />
+                <Button Content="{localize:Loc Accounting.ManageTitle}"
+                        Classes="menu-row" FontSize="14" Padding="12,10"
+                        Command="{Binding OpenManageCommand}" />
+              </StackPanel>
+            </Border>
+
+            <StackPanel Spacing="0" Margin="0,16,0,4">
+              <TextBlock Text="{localize:Loc Accounting.Asset.Total}" FontSize="13"
+                         Foreground="{DynamicResource AcctText2}"
+                         HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding TotalAssetsText}" FontSize="44"
+                         FontWeight="ExtraBold" LineHeight="52"
+                         HorizontalAlignment="Center" />
+              <Grid HorizontalAlignment="Center">
+                <TextBlock Text="{Binding AssetMonthChangeFullText}" FontSize="13.5"
+                           FontWeight="Bold" Foreground="{DynamicResource AcctGreen}"
+                           IsVisible="{Binding AssetMonthChangeHasBaseline}" />
+                <TextBlock Text="{Binding AssetMonthChangeFullText}" FontSize="13.5"
+                           Foreground="{DynamicResource AcctText3}"
+                           IsVisible="{Binding !AssetMonthChangeHasBaseline}" />
+              </Grid>
+              <TextBlock Text="{Binding AssetUpdatedText}" FontSize="12"
+                         Foreground="{DynamicResource AcctText3}"
+                         HorizontalAlignment="Center" Margin="0,5,0,0" />
+            </StackPanel>
+
+            <Border Classes="card" Margin="0,16,0,4">
+              <StackPanel Spacing="0">
+                <views:AcctStackedBar Items="{Binding AssetItems}" BarHeight="13"
+                                      UsePhoneColors="True"
+                                      Track="{DynamicResource AcctTrack}" />
+                <ItemsControl ItemsSource="{Binding AssetItems}" Margin="0,8,0,0">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccountingAssetItemViewModel">
+                      <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,3,14,3">
+                        <Border Width="8" Height="8" CornerRadius="3"
+                                Background="{Binding PhoneColorBrush}"
+                                VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" FontSize="12"
+                                   Foreground="{DynamicResource AcctText2}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding AssetItems}" Margin="0,6,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AccountingAssetItemViewModel">
+                  <Border Classes="asset-row">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="44" Height="44" CornerRadius="13"
+                              Background="{Binding PhoneColorTintBrush}"
+                              Margin="0,0,13,0" VerticalAlignment="Center">
+                        <Path Data="{Binding IconPath}" Width="22" Height="22"
+                              Stretch="Uniform"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Stroke="{Binding PhoneColorBrush}" StrokeThickness="1.8"
+                              StrokeLineCap="Round" StrokeJoin="Round" />
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="{Binding Name}" FontSize="15.5" FontWeight="Bold"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding ShareTextPhone}" FontSize="12.5"
+                                     Foreground="{DynamicResource AcctText3}"
+                                     VerticalAlignment="Center" />
+                        </StackPanel>
+                        <views:AcctBar Percent="{Binding SharePercent}" BarHeight="6"
+                                       FillHex="{Binding PhoneColorHex}"
+                                       Track="{DynamicResource AcctTrack}"
+                                       Margin="0,7,14,0" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="0">
+                        <TextBlock Text="{Binding BalanceText}" FontSize="16.5"
+                                   FontWeight="ExtraBold" HorizontalAlignment="Right" />
+                        <Button Content="{localize:Loc Accounting.Asset.Update}"
+                                Classes="update-text"
+                                Command="{Binding $parent[UserControl].DataContext.OpenAssetUpdateCommand}"
+                                CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Button Classes="link-row" Margin="0,0,0,0"
+                    Command="{Binding ToggleAssetAddCommand}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <Path Data="M12,5 L12,19 M5,12 L19,12" Width="17" Height="17"
+                      Stretch="Uniform" Margin="0,0,10,0" VerticalAlignment="Center"
+                      Stroke="{DynamicResource AcctText2}" StrokeThickness="1.8"
+                      StrokeLineCap="Round" />
+                <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Asset.AddCategory}"
+                           FontSize="14" Foreground="{DynamicResource AcctText2}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{localize:Loc Accounting.Asset.AddExample}"
+                           FontSize="12.5" Foreground="{DynamicResource AcctText3}"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"
+                  IsVisible="{Binding IsAssetAddOpen}">
+              <TextBox Text="{Binding NewAssetCategoryName, Mode=TwoWay}" Margin="0,0,8,0"
+                       PlaceholderText="{localize:Loc Accounting.Asset.NewCategoryName}" />
+              <Button Grid.Column="1" Content="{localize:Loc Accounting.Asset.AddCategory}"
+                      Classes="primary small" Command="{Binding AddAssetCategoryCommand}" />
+            </Grid>
+
+            <TextBlock Text="{localize:Loc Accounting.Asset.Trend}"
+                       Classes="sect" Margin="2,22,2,4" />
+            <Border Classes="card" Margin="0,8,0,0">
+              <StackPanel Spacing="8">
+                <views:AcctTrendChart Points="{Binding AssetTrendBars}" Height="118"
+                                      Dots="True"
+                                      Stroke="{DynamicResource AcctAccent}" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding AssetTrendStartText}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText2}" />
+                  <TextBlock Grid.Column="1" Text="{Binding AssetTrendEndText}" FontSize="12.5"
+                             Foreground="{DynamicResource AcctText2}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="{localize:Loc Accounting.Asset.ManualNote}" FontSize="12.5"
+                       LineHeight="21" TextWrapping="Wrap"
+                       Foreground="{DynamicResource AcctText3}" Margin="2,14,2,0" />
+            <Border Classes="relation-box" Margin="0,14,0,0">
+              <TextBlock Text="{localize:Loc Accounting.Asset.RelationNote}" FontSize="12.5"
+                         LineHeight="21" TextWrapping="Wrap"
+                         Foreground="{DynamicResource AcctRelationText}" />
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Management: accounts / categories / conflicts / recycle -->
+        <ScrollViewer IsVisible="{Binding ShowManage}">
+          <StackPanel Spacing="16" Margin="0,0,0,88">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="‹" Classes="icon-btn" FontSize="18"
+                      Command="{Binding BackToListCommand}" />
+              <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.ManageTitle}"
+                         FontSize="17" FontWeight="Bold" VerticalAlignment="Center"
+                         Margin="2,0,0,0" />
+            </Grid>
+          <!-- Management: accounts / categories / conflicts / recycle
+               (below the mockup fold; functions kept, not resident) -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Text="{localize:Loc Accounting.Accounts}" Classes="card-title" />
+              <ItemsControl ItemsSource="{Binding Accounts}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingAccountItemViewModel">
+                    <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4">
+                      <TextBlock Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding BalanceText}" FontSize="14"
+                                 FontWeight="Bold" VerticalAlignment="Center" Margin="8,0" />
+                      <Button Grid.Column="2" Content="✕" Padding="6,2" FontSize="12"
+                              Foreground="{DynamicResource AcctText3}"
+                              Command="{Binding $parent[UserControl].DataContext.DeleteAccountCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,*">
+                <TextBox Text="{Binding NewAccountName, Mode=TwoWay}" Margin="0,0,4,0"
+                         PlaceholderText="{localize:Loc Accounting.AddAccount}" />
+                <TextBox Grid.Column="1" Text="{Binding NewAccountInitial, Mode=TwoWay}"
+                         Margin="4,0,0,0"
+                         PlaceholderText="{localize:Loc Accounting.InitialBalance}" />
+              </Grid>
+              <Button Content="{localize:Loc Accounting.AddAccount}" Classes="secondary small"
+                      HorizontalAlignment="Left" Command="{Binding AddAccountCommand}" />
+              <Border Height="1" Background="{DynamicResource AcctBorder}" />
+              <TextBlock Text="{localize:Loc Accounting.Category}" Classes="card-title" />
+              <ItemsControl ItemsSource="{Binding QuickCategories}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingChipViewModel">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                      <TextBlock Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
+                      <Button Grid.Column="1" Content="✕" Padding="6,2" FontSize="12"
+                              Foreground="{DynamicResource AcctText3}"
+                              Command="{Binding $parent[UserControl].DataContext.DeleteCategoryCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox Text="{Binding NewCategoryName, Mode=TwoWay}" Margin="0,0,8,0"
+                         PlaceholderText="{localize:Loc Accounting.AddCategory}" />
+                <Button Grid.Column="1" Content="{localize:Loc Accounting.AddCategory}"
+                        Classes="secondary small" Command="{Binding AddCategoryCommand}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card" IsVisible="{Binding HasConflicts}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{localize:Loc Accounting.Conflicts}" Classes="card-title"
+                         Foreground="{DynamicResource AcctAccent}" />
+              <TextBlock Text="{localize:Loc Accounting.ConflictNote}" Classes="faint"
+                         TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding Conflicts}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingConflictItemViewModel">
+                    <StackPanel Spacing="8" Margin="0,4">
+                      <Grid ColumnDefinitions="*,*">
+                        <Border Classes="subcard" Padding="9,7" Margin="0,0,4,0">
+                          <StackPanel Spacing="3">
+                            <TextBlock Text="{localize:Loc Accounting.ConflictCurrent}"
+                                       FontSize="11" Foreground="{DynamicResource AcctText3}" />
+                            <TextBlock Text="{Binding WinnerText}" TextWrapping="Wrap" FontSize="13" />
+                          </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Classes="subcard" Padding="9,7" Margin="4,0,0,0">
+                          <StackPanel Spacing="3">
+                            <TextBlock Text="{localize:Loc Accounting.ConflictOther}"
+                                       FontSize="11" Foreground="{DynamicResource AcctText3}" />
+                            <TextBlock Text="{Binding LoserText}" TextWrapping="Wrap" FontSize="13" />
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="{localize:Loc Accounting.ConflictKeepMine}"
+                                Classes="secondary small"
+                                Command="{Binding $parent[UserControl].DataContext.ResolveConflictKeepWinnerCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Content="{localize:Loc Accounting.ConflictKeepOther}"
+                                Classes="secondary small"
+                                Command="{Binding $parent[UserControl].DataContext.ResolveConflictKeepLoserCommand}"
+                                CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{localize:Loc Accounting.RecycleBin}" Classes="card-title" />
+              <TextBlock Text="{localize:Loc Accounting.RecycleEmpty}"
+                         IsVisible="{Binding !HasRecycled}" Classes="faint" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding Recycled}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingTxItemViewModel">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,3">
+                      <TextBlock Text="{Binding Title}" FontSize="14" VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Text="{Binding AmountText}" FontSize="14"
+                                 VerticalAlignment="Center" Margin="8,0" />
+                      <Button Grid.Column="2" Content="{localize:Loc Accounting.Restore}"
+                              Classes="ghost" Padding="6,3"
+                              Command="{Binding $parent[UserControl].DataContext.RestoreRecycledCommand}"
+                              CommandParameter="{Binding}" />
+                      <Button Grid.Column="3" Content="✕" Padding="6,3" FontSize="12"
+                              Foreground="{DynamicResource AcctText3}"
+                              Command="{Binding $parent[UserControl].DataContext.PurgeRecycledCommand}"
+                              CommandParameter="{Binding}" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
-            <StackPanel Spacing="6">
-              <TextBlock Text="{localize:Loc Accounting.Trend}" FontWeight="SemiBold" />
-              <ItemsControl ItemsSource="{Binding TrendBars}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                    <Grid ColumnDefinitions="72,*,Auto" Margin="0,3">
-                      <TextBlock Text="{Binding Name}" Classes="amount" VerticalAlignment="Center" />
-                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                                   Value="{Binding Percent}" Height="8"
-                                   Foreground="{DynamicResource SgAccent}"
-                                   VerticalAlignment="Center" Margin="8,0" />
-                      <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-            <StackPanel Spacing="6">
-              <ItemsControl ItemsSource="{Binding YearRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                    <Grid ColumnDefinitions="72,*,Auto" Margin="0,3">
-                      <TextBlock Text="{Binding Name}" Classes="amount" VerticalAlignment="Center" />
-                      <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                                   Value="{Binding Percent}" Height="8"
-                                   Foreground="{DynamicResource SgAccent}"
-                                   VerticalAlignment="Center" Margin="8,0" />
-                      <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
+          </Border>
           </StackPanel>
         </ScrollViewer>
       </Grid>
 
-      <!-- Right: statistics / conflicts / recycle -->
-      <ScrollViewer x:Name="RightPanel" Grid.Column="2" Margin="4,6,10,10">
+      <!-- Right (desktop): assets card + goals card -->
+      <ScrollViewer x:Name="RightPanel" Grid.Column="2" IsVisible="False">
         <StackPanel Spacing="16">
-          <StackPanel Spacing="6">
-            <TextBlock Text="{localize:Loc Accounting.CategoryRanking}" FontWeight="SemiBold" />
-            <ItemsControl ItemsSource="{Binding CategoryBars}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                  <Grid ColumnDefinitions="64,*,Auto" Margin="0,3">
-                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                    <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                                 Value="{Binding Percent}" Height="8"
-                                 Foreground="{DynamicResource SgAccent}"
-                                 VerticalAlignment="Center" Margin="8,0" />
-                    <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-
-          <StackPanel Spacing="6">
-            <TextBlock Text="{localize:Loc Accounting.Trend}" FontWeight="SemiBold" />
-            <ItemsControl ItemsSource="{Binding TrendBars}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                  <Grid ColumnDefinitions="64,*,Auto" Margin="0,3">
-                    <TextBlock Text="{Binding Name}" Classes="amount" VerticalAlignment="Center" />
-                    <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                                 Value="{Binding Percent}" Height="8"
-                                 Foreground="{DynamicResource SgAccent}"
-                                 VerticalAlignment="Center" Margin="8,0" />
-                    <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                  </Grid>
-                </DataTemplate>
+          <Border Classes="card">
+            <StackPanel Spacing="0">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{localize:Loc Accounting.Asset.Total}" Classes="card-title" />
+                <TextBlock Grid.Column="1" Text="{localize:Loc Accounting.Asset.OneLineNote}"
+                           FontSize="12" Foreground="{DynamicResource AcctText3}"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+                <TextBlock Text="{localize:Loc Accounting.Asset.Total}" Classes="label" />
+                <TextBlock Grid.Column="1" Text="{Binding AssetUpdatedText}" FontSize="12"
+                           Foreground="{DynamicResource AcctText3}" />
+              </Grid>
+              <TextBlock Text="{Binding TotalAssetsText}" FontSize="40" FontWeight="ExtraBold"
+                         Margin="0,2,0,0" />
+              <Grid Margin="0,4,0,0">
+                <TextBlock Text="{Binding AssetMonthChangeText}" FontSize="13"
+                           Foreground="{DynamicResource AcctGreen}"
+                           IsVisible="{Binding AssetMonthChangePositive}" />
+                <TextBlock Text="{Binding AssetMonthChangeText}" FontSize="13"
+                           Foreground="{DynamicResource AcctRed}"
+                           IsVisible="{Binding !AssetMonthChangePositive}" />
+              </Grid>
+              <views:AcctStackedBar Items="{Binding AssetItems}"
+                                    Track="{DynamicResource AcctTrack}" Margin="0,16,0,6" />
+                <ItemsControl ItemsSource="{Binding AssetItems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccountingAssetItemViewModel">
+                      <StackPanel>
+                        <Grid ColumnDefinitions="Auto,*,Auto,44,Auto" Margin="0,10,0,6">
+                          <Border Width="10" Height="10" CornerRadius="3" Margin="0,0,10,0"
+                                  Background="{Binding ColorBrush}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="2" Text="{Binding BalanceText}" FontSize="14"
+                                     FontWeight="Bold" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding ShareText}" FontSize="12.5"
+                                     Foreground="{DynamicResource AcctText3}"
+                                     HorizontalAlignment="Right" VerticalAlignment="Center" />
+                          <Button Grid.Column="4" Content="{localize:Loc Accounting.Asset.Update}"
+                                  Classes="outline" Margin="10,0,0,0"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenAssetUpdateCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
+                        <views:AcctBar Percent="{Binding SharePercent}" BarHeight="4"
+                                       FillHex="{Binding ColorHex}"
+                                       Track="{DynamicResource AcctTrack}" Margin="20,0,0,10" />
+                        <Border Height="1" Background="{DynamicResource AcctBorder}" Margin="20,0,0,0" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              <Button Classes="outline" Height="42" CornerRadius="11"
+                      HorizontalAlignment="Stretch" Margin="0,14,0,0"
+                      Command="{Binding ToggleAssetAddCommand}">
+                <TextBlock Text="{localize:Loc Accounting.Asset.AddCategory}"
+                           Foreground="{DynamicResource AcctText2}" FontSize="13.5" />
+              </Button>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"
+                    IsVisible="{Binding IsAssetAddOpen}">
+                <TextBox Text="{Binding NewAssetCategoryName, Mode=TwoWay}" Margin="0,0,8,0"
+                         PlaceholderText="{localize:Loc Accounting.Asset.NewCategoryName}" />
+                <Button Grid.Column="1" Content="{localize:Loc Accounting.Asset.AddCategory}"
+                        Classes="primary small" Command="{Binding AddAssetCategoryCommand}" />
+              </Grid>
+              <Border Height="1" Background="{DynamicResource AcctBorder}" Margin="0,16,0,14" />
+              <TextBlock Text="{localize:Loc Accounting.Asset.Trend}" Classes="card-title" />
+              <views:AcctTrendChart Points="{Binding AssetTrendBars}" Height="86"
+                                    Stroke="{DynamicResource AcctAccent}" Margin="0,10,0,4" />
+              <ItemsControl ItemsSource="{Binding AssetTrendBars}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingBarViewModel">
+                    <TextBlock Text="{Binding MonthLabel}" FontSize="11"
+                               Foreground="{DynamicResource AcctText3}"
+                               HorizontalAlignment="Center" />
+                  </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              <TextBlock Text="{localize:Loc Accounting.Asset.ManualNote}" FontSize="12.5"
+                         LineHeight="20" TextWrapping="Wrap"
+                         Foreground="{DynamicResource AcctText3}" Margin="0,12,0,0" />
             </StackPanel>
+          </Border>
 
-          <StackPanel Spacing="6">
-            <ItemsControl ItemsSource="{Binding YearRows}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingBarViewModel">
-                  <Grid ColumnDefinitions="64,*,Auto" Margin="0,3">
-                    <TextBlock Text="{Binding Name}" Classes="amount" VerticalAlignment="Center" />
-                    <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
-                                 Value="{Binding Percent}" Height="8"
-                                 Foreground="{DynamicResource SgAccent}"
-                                 VerticalAlignment="Center" Margin="8,0" />
-                    <TextBlock Grid.Column="2" Text="{Binding AmountText}" Classes="amount" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-
-          <StackPanel Spacing="6" IsVisible="{Binding HasConflicts}">
-            <TextBlock Text="{localize:Loc Accounting.Conflicts}" FontWeight="SemiBold"
-                       Foreground="{DynamicResource SgAccent}" />
-            <TextBlock Text="{localize:Loc Accounting.ConflictNote}"
-                       FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding Conflicts}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingConflictItemViewModel">
-                  <StackPanel Spacing="5" Margin="0,4">
-                    <Grid ColumnDefinitions="*,*" >
-                      <Border Background="{DynamicResource SgControlBackground}"
-                              CornerRadius="10" Padding="9,7" Margin="0,0,4,0">
-                        <StackPanel Spacing="3">
-                          <TextBlock Text="{localize:Loc Accounting.ConflictCurrent}"
-                                     FontSize="11" Opacity="0.65" />
-                          <TextBlock Text="{Binding WinnerText}" TextWrapping="Wrap" FontSize="13" />
+          <Border Classes="card">
+            <StackPanel Spacing="0">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{localize:Loc Accounting.Goals}" Classes="card-title"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="{localize:Loc Accounting.Goal.New}"
+                        Classes="secondary small" Command="{Binding OpenGoalNewCommand}" />
+              </Grid>
+              <TextBlock Text="{localize:Loc Accounting.Goal.Empty}"
+                         IsVisible="{Binding !HasGoals}" Classes="faint"
+                         TextWrapping="Wrap" Margin="0,12,0,0" />
+              <ItemsControl ItemsSource="{Binding Goals}" Margin="0,14,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccountingGoalItemViewModel">
+                    <Border Classes="subcard" Margin="0,0,0,12">
+                      <StackPanel Spacing="0">
+                        <Button Background="Transparent" Padding="0"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Command="{Binding $parent[UserControl].DataContext.OpenGoalDetailCommand}"
+                                CommandParameter="{Binding}">
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border Width="40" Height="40" CornerRadius="12"
+                                    Background="{DynamicResource AcctAccentWash}"
+                                    Margin="0,0,12,0" VerticalAlignment="Center">
+                              <Path Data="{Binding IconPath}" Width="20" Height="20"
+                                    Stretch="Uniform"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Stroke="{DynamicResource AcctAccent}" StrokeThickness="1.8"
+                                    StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                              <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Bold"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding LinkedAssetText}" FontSize="11.5"
+                                         Foreground="{DynamicResource AcctText3}"
+                                         IsVisible="{Binding LinkedAssetText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding PercentText}" FontSize="20"
+                                         FontWeight="ExtraBold"
+                                         Foreground="{DynamicResource AcctAccent}"
+                                         IsVisible="{Binding !IsCompleted}" />
+                              <TextBlock Text="{Binding PercentText}" FontSize="20"
+                                         FontWeight="ExtraBold"
+                                         Foreground="{DynamicResource AcctGreen}"
+                                         IsVisible="{Binding IsCompleted}" />
+                            </Grid>
+                          </Grid>
+                        </Button>
+                        <Grid Margin="0,12,0,9">
+                          <views:AcctBar Percent="{Binding Percent}" BarHeight="8"
+                                         Fill="{DynamicResource AcctAccent}"
+                                         Track="{DynamicResource AcctTrack}"
+                                         IsVisible="{Binding !IsCompleted}" />
+                          <views:AcctBar Percent="{Binding Percent}" BarHeight="8"
+                                         Fill="{DynamicResource AcctGreen}"
+                                         Track="{DynamicResource AcctTrack}"
+                                         IsVisible="{Binding IsCompleted}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding SavedOfText}" FontSize="13"
+                                     Foreground="{DynamicResource AcctText2}" />
+                          <TextBlock Grid.Column="1" Text="{Binding RemainingText}" FontSize="13"
+                                     Foreground="{DynamicResource AcctAccent}" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,5,0,0">
+                          <TextBlock Text="{Binding MonthlyText}" FontSize="12.5"
+                                     Foreground="{DynamicResource AcctText3}"
+                                     IsVisible="{Binding MonthlyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                          <TextBlock Text="{Binding EtaText}" FontSize="12.5"
+                                     Foreground="{DynamicResource AcctAccent}"
+                                     IsVisible="{Binding EtaText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
+                        <Grid ColumnDefinitions="*,*" Margin="0,12,0,0"
+                              IsVisible="{Binding IsCompleted}">
+                          <Button Content="{localize:Loc Accounting.Goal.Withdraw}"
+                                  Classes="secondary small" Margin="0,0,8,0"
+                                  HorizontalAlignment="Stretch"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenGoalWithdrawCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="1" Content="{localize:Loc Accounting.Goal.Archive}"
+                                  Classes="primary small"
+                                  HorizontalAlignment="Stretch"
+                                  Command="{Binding $parent[UserControl].DataContext.ArchiveGoalCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0"
+                              IsVisible="{Binding !IsCompleted}">
+                          <Button Content="{localize:Loc Accounting.Goal.DepositOne}"
+                                  Classes="primary small" Margin="0,0,8,0"
+                                  HorizontalAlignment="Stretch"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenGoalDepositCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="1" Content="{localize:Loc Accounting.Goal.Withdraw}"
+                                  Classes="secondary small"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenGoalWithdrawCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="2" Content="{localize:Loc Accounting.Edit}"
+                                  Classes="ghost" Foreground="{DynamicResource AcctAccent}" Padding="8,4"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenGoalEditCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel IsVisible="{Binding HasArchivedGoals}" Margin="0,2,0,12">
+                <TextBlock Text="{localize:Loc Accounting.Goal.ArchivedSection}"
+                           Classes="card-title" Margin="0,0,0,10" />
+                <ItemsControl ItemsSource="{Binding ArchivedGoals}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccountingGoalItemViewModel">
+                      <Border Classes="subcard" Margin="0,0,0,12" Opacity="0.72">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <Button Background="Transparent" Padding="0"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenGoalDetailCommand}"
+                                  CommandParameter="{Binding}">
+                            <StackPanel Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Name}" FontSize="15"
+                                           FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{localize:Loc Accounting.Goal.Archived}"
+                                           FontSize="12" FontWeight="Bold"
+                                           Foreground="{DynamicResource AcctText3}"
+                                           VerticalAlignment="Center" />
+                              </StackPanel>
+                              <TextBlock Text="{Binding SavedOfText}" FontSize="13"
+                                         Foreground="{DynamicResource AcctText2}" />
+                            </StackPanel>
+                          </Button>
+                          <Button Grid.Column="1" Content="{localize:Loc Accounting.Goal.Restore}"
+                                  Classes="secondary small" VerticalAlignment="Center"
+                                  Margin="10,0,0,0"
+                                  Command="{Binding $parent[UserControl].DataContext.RestoreGoalCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
                       </Border>
-                      <Border Grid.Column="1" Background="{DynamicResource SgControlBackground}"
-                              CornerRadius="10" Padding="9,7" Margin="4,0,0,0">
-                        <StackPanel Spacing="3">
-                          <TextBlock Text="{localize:Loc Accounting.ConflictOther}"
-                                     FontSize="11" Opacity="0.65" />
-                          <TextBlock Text="{Binding LoserText}" TextWrapping="Wrap" FontSize="13" />
-                        </StackPanel>
-                      </Border>
-                    </Grid>
-                    <TextBlock Text="{Binding NoteText}" TextWrapping="Wrap" FontSize="12" Opacity="0.75"
-                               IsVisible="{Binding NoteText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Content="{localize:Loc Accounting.ConflictKeepMine}"
-                              Command="{Binding $parent[UserControl].DataContext.ResolveConflictKeepWinnerCommand}"
-                              CommandParameter="{Binding}" />
-                      <Button Content="{localize:Loc Accounting.ConflictKeepOther}"
-                              Command="{Binding $parent[UserControl].DataContext.ResolveConflictKeepLoserCommand}"
-                              CommandParameter="{Binding}" />
-                    </StackPanel>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-
-          <StackPanel Spacing="6">
-            <TextBlock Text="{localize:Loc Accounting.RecycleBin}" FontWeight="SemiBold" />
-            <TextBlock Text="{localize:Loc Accounting.RecycleEmpty}"
-                       IsVisible="{Binding !HasRecycled}"
-                       FontSize="12" Opacity="0.65" TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding Recycled}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingTxItemViewModel">
-                  <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,3">
-                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="1" Text="{Binding AmountText}"
-                               Classes="amount" VerticalAlignment="Center" Margin="8,0" />
-                    <Button Grid.Column="2" Content="{localize:Loc Accounting.Restore}"
-                            Background="Transparent" Padding="6,3"
-                            Command="{Binding $parent[UserControl].DataContext.RestoreRecycledCommand}"
-                            CommandParameter="{Binding}" />
-                    <Button Grid.Column="3" Content="✕" Background="Transparent"
-                            Padding="6,3" Opacity="0.6"
-                            Command="{Binding $parent[UserControl].DataContext.PurgeRecycledCommand}"
-                            CommandParameter="{Binding}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              <Border Classes="relation-box">
+                <TextBlock Text="{localize:Loc Accounting.Goal.JarNote}" FontSize="12.5"
+                           LineHeight="21" TextWrapping="Wrap"
+                           Foreground="{DynamicResource AcctRelationText}" />
+              </Border>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </ScrollViewer>
+
+      <!-- Floating quick-add (phone only, bottom-centre capsule per
+           Android mockup; desktop has it in the top bar) -->
+      <Grid x:Name="FabHost" Grid.Column="1">
+        <Button Classes="primary" CornerRadius="999" Height="52" Padding="40,14"
+                FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="0,0,0,16"
+                IsVisible="{Binding ShowHomeList}"
+                Command="{Binding OpenQuickCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Path Data="M14.5,4.5 L19.5,9.5 L9,20 L4,20 L4,15 Z M12.5,6.5 L17.5,11.5"
+                  Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center"
+                  Stroke="{DynamicResource AcctOnAccent}" StrokeThickness="1.8"
+                  StrokeLineCap="Round" StrokeJoin="Round" />
+            <TextBlock Text="{localize:Loc Accounting.QuickAdd}" FontWeight="ExtraBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
     </Grid>
 
     <!-- Toast + undo -->
-    <Border Grid.Row="2" Background="{DynamicResource SgControlBackground}"
-            CornerRadius="12" Margin="16,4,16,12" Padding="14,9"
+    <Border Grid.Row="2" Background="{DynamicResource AcctToast}"
+            CornerRadius="999" Margin="16,4,16,14" Padding="20,11"
+            HorizontalAlignment="Center"
             IsVisible="{Binding ToastText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="{Binding ToastText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding ToastText}" FontSize="14"
+                   VerticalAlignment="Center" TextWrapping="Wrap" />
         <Button Grid.Column="1" Content="{localize:Loc Accounting.Undo}"
                 Command="{Binding UndoLastCommand}"
-                IsVisible="{Binding ShowUndo}"
+                IsVisible="{Binding ShowUndo}" Margin="12,0,0,0"
                 Background="Transparent"
-                Foreground="{DynamicResource SgAccent}" FontWeight="SemiBold" />
+                Foreground="{DynamicResource AcctAccentBright}" FontWeight="Bold" />
       </Grid>
     </Border>
 
-    <!-- 3-second quick-entry bottom sheet -->
-    <Grid Grid.Row="0" Grid.RowSpan="3"
-          Background="{DynamicResource SgScrim}"
-          IsVisible="{Binding IsQuickOpen}">
-      <Border x:Name="QuickSheet" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
-              MaxWidth="520"
-              Background="{DynamicResource SgEditorBackground}"
-              CornerRadius="18,18,0,0" Padding="18,14,18,18">
-        <StackPanel Spacing="10">
-          <Grid ColumnDefinitions="*,*,*">
-            <Button Content="{localize:Loc Accounting.Expense}"
-                    Command="{Binding SetQuickTypeCommand}" CommandParameter="0"
-                    Classes="acct-chip" Classes.selected="{Binding IsQuickExpense}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-            <Button Grid.Column="1" Content="{localize:Loc Accounting.Income}"
-                    Command="{Binding SetQuickTypeCommand}" CommandParameter="1"
-                    Classes="acct-chip" Classes.selected="{Binding IsQuickIncome}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-            <Button Grid.Column="2" Content="{localize:Loc Accounting.Transfer}"
-                    Command="{Binding SetQuickTypeCommand}" CommandParameter="2"
-                    Classes="acct-chip" Classes.selected="{Binding IsQuickTransfer}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-          </Grid>
-
-          <TextBlock Text="{localize:Loc Accounting.RefundHint}"
-                     IsVisible="{Binding IsRefundMode}"
-                     FontSize="12.5" Opacity="0.8" TextWrapping="Wrap"
-                     Foreground="{DynamicResource SgAccent}" />
-          <TextBlock Text="{Binding AmountDisplay}" FontSize="34" FontWeight="SemiBold"
-                     Classes="amount" HorizontalAlignment="Right" />
-          <TextBlock Text="{Binding AmountExpression}" FontSize="12" Opacity="0.6"
-                     Classes="amount" HorizontalAlignment="Right" />
-
-          <ItemsControl ItemsSource="{Binding QuickCategories}"
-                        IsEnabled="{Binding !IsRefundMode}"
-                        IsVisible="{Binding !IsQuickTransfer}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:AccountingChipViewModel">
-                <Button Classes="acct-chip" Classes.selected="{Binding IsSelected}"
-                        Command="{Binding $parent[UserControl].DataContext.SelectCategoryCommand}"
-                        CommandParameter="{Binding}">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Path Data="{Binding IconPath}" Width="17" Height="17" Stretch="Uniform"
-                          Stroke="{DynamicResource SgAccent}" StrokeThickness="1.6"
-                          StrokeLineCap="Round" StrokeJoin="Round" />
-                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-
-          <Grid ColumnDefinitions="*,*" >
-            <ComboBox ItemsSource="{Binding Accounts}"
-                      IsEnabled="{Binding !IsRefundMode}"
-                      SelectedItem="{Binding QuickAccount, Mode=TwoWay}"
-                      HorizontalAlignment="Stretch" Margin="0,0,6,0">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingAccountItemViewModel">
-                  <TextBlock Text="{Binding Name}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <ComboBox Grid.Column="1" ItemsSource="{Binding Accounts}"
-                      SelectedItem="{Binding QuickToAccount, Mode=TwoWay}"
-                      IsVisible="{Binding IsQuickTransfer}"
-                      HorizontalAlignment="Stretch" Margin="6,0,0,0">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:AccountingAccountItemViewModel">
-                  <TextBlock Text="{Binding Name}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBox Grid.Column="1" Text="{Binding QuickDate, Mode=TwoWay}"
-                     PlaceholderText="yyyy-MM-dd" Margin="6,0,0,0"
-                     IsVisible="{Binding !IsQuickTransfer}" />
-          </Grid>
-          <Grid ColumnDefinitions="*,*">
-            <TextBox Text="{Binding QuickMerchant, Mode=TwoWay}"
-                     PlaceholderText="{localize:Loc Accounting.Merchant}" Margin="0,0,6,0" />
-            <TextBox Grid.Column="1" Text="{Binding QuickNote, Mode=TwoWay}"
-                     PlaceholderText="{localize:Loc Accounting.Note}" Margin="6,0,0,0" />
-          </Grid>
-
-          <!-- Self-built amount keyboard: +/-, 00, backspace -->
-          <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto">
-            <Button Content="1" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="1" />
-            <Button Grid.Column="1" Content="2" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="2" />
-            <Button Grid.Column="2" Content="3" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="3" />
-            <Button Grid.Column="3" Content="⌫" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="back" />
-            <Button Grid.Row="1" Content="4" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="4" />
-            <Button Grid.Row="1" Grid.Column="1" Content="5" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="5" />
-            <Button Grid.Row="1" Grid.Column="2" Content="6" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="6" />
-            <Button Grid.Row="1" Grid.Column="3" Content="+" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="+" />
-            <Button Grid.Row="2" Content="7" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="7" />
-            <Button Grid.Row="2" Grid.Column="1" Content="8" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="8" />
-            <Button Grid.Row="2" Grid.Column="2" Content="9" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="9" />
-            <Button Grid.Row="2" Grid.Column="3" Content="-" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="-" />
-            <Button Grid.Row="3" Content="00" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="00" />
-            <Button Grid.Row="3" Grid.Column="1" Content="0" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="0" />
-            <Button Grid.Row="3" Grid.Column="2" Content="." Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="." />
-            <Button Grid.Row="3" Grid.Column="3" Content="C" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="clear" />
-          </Grid>
-
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <Button Content="{localize:Loc Accounting.Cancel}"
-                    Command="{Binding CloseQuickCommand}" Background="Transparent" />
-            <Button Grid.Column="1" Content="{localize:Loc Accounting.SaveAndNew}"
-                    IsVisible="{Binding !IsRefundMode}"
-                    Command="{Binding SaveQuickAndNewCommand}" Background="Transparent"
-                    HorizontalAlignment="Center" />
-            <Button Grid.Column="2" Content="{localize:Loc Accounting.Save}"
-                    Command="{Binding SaveQuickCommand}" Classes="acct-primary" />
-          </Grid>
+    <!-- More menu drawer -->
+    <Grid Grid.Row="0" Grid.RowSpan="3" Background="{DynamicResource AcctScrim}"
+          IsVisible="{Binding IsMoreOpen}">
+      <Border Classes="sheet" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
+              MaxWidth="520">
+        <StackPanel>
+          <Border Classes="handle" />
+          <Button Content="{localize:Loc Accounting.Statistics}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuStatsCommand}" />
+          <Button Content="{localize:Loc Accounting.Goals}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuGoalsCommand}" />
+          <Button Content="{localize:Loc Accounting.Asset.Overview}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuAssetsCommand}" />
+          <Button Content="{localize:Loc Accounting.Entry.ReportTitle}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuReportCommand}" />
+          <Button Content="{localize:Loc Accounting.ExportCsv}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuExportCommand}" />
+          <Button Content="{localize:Loc Accounting.SyncNow}" Classes="menu-row"
+                  Padding="12,12" IsVisible="{Binding IsSyncEnabled}"
+                  Command="{Binding MenuSyncNowCommand}" />
+          <Button Content="{localize:Loc Accounting.Entry.SyncTitle}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuSyncCenterCommand}" />
+          <Button Content="{localize:Loc Accounting.ManageTitle}" Classes="menu-row"
+                  Padding="12,12" Command="{Binding MenuManageCommand}" />
+          <Button x:Name="HideButton" Content="{localize:Loc Accounting.HideAmounts}"
+                  Classes="menu-row" Padding="12,12"
+                  Command="{Binding MenuHideAmountsCommand}" />
+          <Button Content="{localize:Loc Accounting.Cancel}" Classes="menu-row cancel-text"
+                  Padding="12,12" Command="{Binding ToggleMoreCommand}" />
         </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Goal deposit / withdraw drawer -->
+    <Grid Grid.Row="0" Grid.RowSpan="3" Background="{DynamicResource AcctScrim}"
+          IsVisible="{Binding IsGoalAdjustOpen}">
+      <Border Classes="sheet" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
+              MaxWidth="520">
+        <StackPanel Spacing="14">
+          <Border Classes="handle" Margin="0,0,0,0" />
+          <TextBlock Text="{Binding GoalAdjustTitle}" FontSize="18" FontWeight="Bold" />
+          <Grid ColumnDefinitions="*,*,*">
+            <Button Content="100" Classes="secondary" Height="48" CornerRadius="13"
+                    FontSize="16" FontWeight="ExtraBold" Margin="0,0,5,0"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding SetGoalAdjustQuickCommand}" CommandParameter="100" />
+            <Button Grid.Column="1" Content="500" Classes="secondary" Height="48"
+                    CornerRadius="13" FontSize="16" FontWeight="ExtraBold" Margin="5,0"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding SetGoalAdjustQuickCommand}" CommandParameter="500" />
+            <Button Grid.Column="2" Content="1000" Classes="secondary" Height="48"
+                    CornerRadius="13" FontSize="16" FontWeight="ExtraBold" Margin="5,0,0,0"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding SetGoalAdjustQuickCommand}" CommandParameter="1000" />
+          </Grid>
+          <Border Background="{DynamicResource AcctInputInner}" CornerRadius="15"
+                  Padding="16,6">
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Text="¥" FontSize="24" FontWeight="ExtraBold"
+                         Foreground="{DynamicResource AcctAccentBright}"
+                         VerticalAlignment="Center" Margin="0,0,8,0" />
+              <TextBox Grid.Column="1" Classes="field-input" FontSize="30"
+                       FontWeight="ExtraBold" MinHeight="52"
+                       Text="{Binding GoalAdjustAmount, Mode=TwoWay}"
+                       PlaceholderText="{localize:Loc Accounting.Goal.Amount}" />
+            </Grid>
+          </Border>
+          <TextBlock Text="{Binding GoalAdjustPreviewText}" FontSize="13.5"
+                     Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap" />
+          <Button Content="{localize:Loc Accounting.Save}" Classes="primary"
+                  Height="52" CornerRadius="15" FontSize="16"
+                  HorizontalAlignment="Stretch"
+                  Command="{Binding ConfirmGoalAdjustCommand}" />
+          <Button Content="{localize:Loc Accounting.Cancel}" Classes="cancel-text"
+                  Height="44" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Command="{Binding CloseGoalAdjustCommand}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Goal edit drawer -->
+    <Grid Grid.Row="0" Grid.RowSpan="3" Background="{DynamicResource AcctScrim}"
+          IsVisible="{Binding IsGoalEditOpen}">
+      <Border Classes="sheet" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
+              MaxWidth="520">
+        <StackPanel Spacing="12">
+          <Border Classes="handle" Margin="0,0,0,2" />
+          <TextBlock Text="{localize:Loc Accounting.Goal.New}" FontSize="18" FontWeight="Bold" />
+          <TextBox Text="{Binding GoalNameInput, Mode=TwoWay}" MinHeight="52"
+                   Background="{DynamicResource AcctInputInner}" CornerRadius="13"
+                   Padding="14,12" FontSize="15"
+                   PlaceholderText="{localize:Loc Accounting.Goal.Name}" />
+          <Grid ColumnDefinitions="*,*">
+            <TextBox Text="{Binding GoalTargetInput, Mode=TwoWay}" Margin="0,0,5,0"
+                     MinHeight="52" Background="{DynamicResource AcctInputInner}"
+                     CornerRadius="13" Padding="14,12" FontSize="15"
+                     PlaceholderText="{localize:Loc Accounting.Goal.Target}" />
+            <TextBox Grid.Column="1" Text="{Binding GoalSavedInput, Mode=TwoWay}"
+                     Margin="5,0,0,0" MinHeight="52"
+                     Background="{DynamicResource AcctInputInner}"
+                     CornerRadius="13" Padding="14,12" FontSize="15"
+                     PlaceholderText="{localize:Loc Accounting.Goal.SavedInput}" />
+          </Grid>
+          <TextBox Text="{Binding GoalMonthlyInput, Mode=TwoWay}" MinHeight="52"
+                   Background="{DynamicResource AcctInputInner}" CornerRadius="13"
+                   Padding="14,12" FontSize="15"
+                   PlaceholderText="{localize:Loc Accounting.Goal.MonthlyInput}" />
+          <TextBlock Text="{localize:Loc Accounting.Goal.LinkedAsset}" Classes="label" />
+          <ComboBox ItemsSource="{Binding AssetChoices}"
+                    SelectedItem="{Binding GoalLinkedAsset, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch" MinHeight="52"
+                    Background="{DynamicResource AcctInputInner}" CornerRadius="13"
+                    Padding="14,12" FontSize="15">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:AccountingAssetChoiceViewModel">
+                <TextBlock Text="{Binding Name}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Text="{localize:Loc Accounting.Goal.JarNote}" Classes="faint"
+                     TextWrapping="Wrap" />
+          <Button Content="{localize:Loc Accounting.Save}" Classes="primary"
+                  Height="52" CornerRadius="15" FontSize="16"
+                  HorizontalAlignment="Stretch"
+                  Command="{Binding SaveGoalCommand}" />
+          <Button Content="{localize:Loc Accounting.Cancel}" Classes="cancel-text"
+                  Height="44" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Command="{Binding CloseGoalEditCommand}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Asset balance update drawer -->
+    <Grid Grid.Row="0" Grid.RowSpan="3" Background="{DynamicResource AcctScrim}"
+          IsVisible="{Binding IsAssetUpdateOpen}">
+      <Border Classes="sheet" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
+              MaxWidth="520">
+        <StackPanel Spacing="14">
+          <Border Classes="handle" Margin="0,0,0,0" />
+          <TextBlock Text="{Binding AssetUpdateTitle}" FontSize="18" FontWeight="Bold" />
+          <Border Background="{DynamicResource AcctInputInner}" CornerRadius="15"
+                  Padding="16,6">
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Text="¥" FontSize="24" FontWeight="ExtraBold"
+                         Foreground="{DynamicResource AcctAccentBright}"
+                         VerticalAlignment="Center" Margin="0,0,8,0" />
+              <TextBox Grid.Column="1" Classes="field-input" FontSize="30"
+                       FontWeight="ExtraBold" MinHeight="52"
+                       Text="{Binding AssetBalanceInput, Mode=TwoWay}"
+                       PlaceholderText="{localize:Loc Accounting.Asset.BalanceInput}" />
+            </Grid>
+          </Border>
+          <TextBlock Text="{Binding AssetUpdatePreviewText}" FontSize="13.5"
+                     Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap" />
+          <TextBlock Text="{localize:Loc Accounting.Asset.ManualNote}" Classes="faint"
+                     TextWrapping="Wrap" />
+          <Button Content="{localize:Loc Accounting.Save}" Classes="primary"
+                  Height="52" CornerRadius="15" FontSize="16"
+                  HorizontalAlignment="Stretch"
+                  Command="{Binding ConfirmAssetUpdateCommand}" />
+          <Button Content="{localize:Loc Accounting.Cancel}" Classes="cancel-text"
+                  Height="44" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Command="{Binding CloseAssetUpdateCommand}" />
+          <Button Content="{localize:Loc Accounting.Goal.Delete}" Classes="cancel-text"
+                  Foreground="{DynamicResource AcctRed}" Height="40"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Command="{Binding DeleteAssetCategoryFromSheetCommand}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Quick entry (Android mockup): segmented / centred amount /
+         4-column category grid / field rows / keypad with tall save -->
+    <Grid Grid.Row="0" Grid.RowSpan="3" Background="{DynamicResource AcctScrim}"
+          IsVisible="{Binding IsQuickOpen}">
+      <Border x:Name="QuickSheet" Classes="sheet" VerticalAlignment="Bottom"
+              HorizontalAlignment="Stretch" MaxWidth="520">
+        <ScrollViewer>
+          <StackPanel Spacing="12">
+            <Border Classes="handle" Margin="0,0,0,0" />
+            <Border Background="{DynamicResource AcctCard}"
+                    BorderBrush="{DynamicResource AcctBorder}" BorderThickness="1"
+                    CornerRadius="13" Padding="4">
+              <Grid ColumnDefinitions="*,*,*">
+                <Button Content="{localize:Loc Accounting.Expense}" Classes="seg"
+                        Classes.selected="{Binding IsQuickExpense}"
+                        Command="{Binding SetQuickTypeCommand}" CommandParameter="0" />
+                <Button Grid.Column="1" Content="{localize:Loc Accounting.Income}" Classes="seg"
+                        Classes.selected="{Binding IsQuickIncome}"
+                        Command="{Binding SetQuickTypeCommand}" CommandParameter="1" />
+                <Button Grid.Column="2" Content="{localize:Loc Accounting.Transfer}" Classes="seg"
+                        Classes.selected="{Binding IsQuickTransfer}"
+                        Command="{Binding SetQuickTypeCommand}" CommandParameter="2" />
+              </Grid>
+            </Border>
+
+            <TextBlock Text="{localize:Loc Accounting.RefundHint}"
+                       IsVisible="{Binding IsRefundMode}"
+                       FontSize="12.5" TextWrapping="Wrap"
+                       Foreground="{DynamicResource AcctAccentBright}" />
+            <StackPanel Spacing="0">
+              <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                <TextBlock Text="¥" FontSize="28" FontWeight="ExtraBold"
+                           Foreground="{DynamicResource AcctAccent}"
+                           VerticalAlignment="Bottom" Margin="0,0,0,6" />
+                <TextBlock Text="{Binding AmountDisplay}" FontSize="44"
+                           FontWeight="ExtraBold" LineHeight="52" />
+              </StackPanel>
+              <TextBlock Text="{Binding AmountExpression}" FontSize="12"
+                         Foreground="{DynamicResource AcctText3}"
+                         HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <ItemsControl ItemsSource="{Binding QuickCategories}"
+                          IsEnabled="{Binding !IsRefundMode}"
+                          IsVisible="{Binding !IsQuickTransfer}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AccountingChipViewModel">
+                  <Button Classes="cat-tile" Classes.selected="{Binding IsSelected}"
+                          Command="{Binding $parent[UserControl].DataContext.SelectCategoryCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Spacing="6">
+                      <Border Classes="cat-icon" HorizontalAlignment="Center">
+                        <Path Data="{Binding IconPath}" Width="22" Height="22" Stretch="Uniform"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Stroke="{DynamicResource AcctAccentBright}" StrokeThickness="1.8"
+                              StrokeLineCap="Round" StrokeJoin="Round" />
+                      </Border>
+                      <TextBlock Text="{Binding Name}" FontSize="13"
+                                 HorizontalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Spacing="10">
+              <Border Classes="field-row">
+                <Grid ColumnDefinitions="44,*">
+                  <TextBlock Text="{localize:Loc Accounting.Account}" FontSize="14"
+                             Foreground="{DynamicResource AcctText2}"
+                             VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" Classes="field-input"
+                            ItemsSource="{Binding Accounts}"
+                            IsEnabled="{Binding !IsRefundMode}"
+                            SelectedItem="{Binding QuickAccount, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:AccountingAccountItemViewModel">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </Grid>
+              </Border>
+              <Border Classes="field-row" IsVisible="{Binding IsQuickTransfer}">
+                <Grid ColumnDefinitions="44,*">
+                  <TextBlock Text="{localize:Loc Accounting.ToAccount}" FontSize="14"
+                             Foreground="{DynamicResource AcctText2}"
+                             VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" Classes="field-input"
+                            ItemsSource="{Binding Accounts}"
+                            SelectedItem="{Binding QuickToAccount, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:AccountingAccountItemViewModel">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </Grid>
+              </Border>
+              <Border Classes="field-row">
+                <Grid ColumnDefinitions="44,*">
+                  <TextBlock Text="{localize:Loc Accounting.Date}" FontSize="14"
+                             Foreground="{DynamicResource AcctText2}"
+                             VerticalAlignment="Center" />
+                  <TextBox Grid.Column="1" Classes="field-input"
+                           Text="{Binding QuickDate, Mode=TwoWay}"
+                           PlaceholderText="yyyy-MM-dd" />
+                </Grid>
+              </Border>
+              <Border Classes="field-row">
+                <Grid ColumnDefinitions="44,*,*">
+                  <TextBlock Text="{localize:Loc Accounting.Note}" FontSize="14"
+                             Foreground="{DynamicResource AcctText2}"
+                             VerticalAlignment="Center" />
+                  <TextBox Grid.Column="1" Classes="field-input" Margin="0,0,10,0"
+                           Text="{Binding QuickMerchant, Mode=TwoWay}"
+                           PlaceholderText="{localize:Loc Accounting.Merchant}" />
+                  <TextBox Grid.Column="2" Classes="field-input"
+                           Text="{Binding QuickNote, Mode=TwoWay}"
+                           PlaceholderText="{localize:Loc Accounting.Note}" />
+                </Grid>
+              </Border>
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*,*,*"
+                  RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+              <Button Content="1" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="1" />
+              <Button Grid.Column="1" Content="2" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="2" />
+              <Button Grid.Column="2" Content="3" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="3" />
+              <Button Grid.Column="3" Content="⌫" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="back" />
+              <Button Grid.Row="1" Content="4" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="4" />
+              <Button Grid.Row="1" Grid.Column="1" Content="5" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="5" />
+              <Button Grid.Row="1" Grid.Column="2" Content="6" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="6" />
+              <Button Grid.Row="1" Grid.Column="3" Content="+" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="+" />
+              <Button Grid.Row="2" Content="7" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="7" />
+              <Button Grid.Row="2" Grid.Column="1" Content="8" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="8" />
+              <Button Grid.Row="2" Grid.Column="2" Content="9" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="9" />
+              <Button Grid.Row="2" Grid.Column="3" Content="-" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="-" />
+              <Button Grid.Row="3" Content="00" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="00" />
+              <Button Grid.Row="3" Grid.Column="1" Content="0" Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="0" />
+              <Button Grid.Row="3" Grid.Column="2" Content="." Classes="keypad" Command="{Binding KeypadCommand}" CommandParameter="." />
+              <Button Grid.Row="3" Grid.Column="3" Grid.RowSpan="2"
+                      Content="{localize:Loc Accounting.Save}" Classes="primary"
+                      CornerRadius="14" FontSize="16" Margin="3" Height="102"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      Command="{Binding SaveQuickCommand}" />
+              <Button Grid.Row="4" Content="{localize:Loc Accounting.Cancel}"
+                      Classes="cancel-text" Height="48" Margin="3"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Command="{Binding CloseQuickCommand}" />
+              <Button Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2"
+                      Content="{localize:Loc Accounting.SaveAndNew}"
+                      Classes="secondary" Height="48" CornerRadius="14" Margin="3"
+                      HorizontalAlignment="Stretch"
+                      IsVisible="{Binding !IsRefundMode}"
+                      Command="{Binding SaveQuickAndNewCommand}" />
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
       </Border>
     </Grid>
   </Grid>

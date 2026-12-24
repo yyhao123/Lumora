@@ -5149,4 +5149,313 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="DataPackage.CopySaved" xml:space="preserve">
     <value>Copy saved: {0}. It contains the changes committed when the snapshot was made.</value>
   </data>
+  <data name="Accounting.Goals" xml:space="preserve">
+    <value>Savings goals</value>
+  </data>
+  <data name="Accounting.Goal.New" xml:space="preserve">
+    <value>New goal</value>
+  </data>
+  <data name="Accounting.Goal.Empty" xml:space="preserve">
+    <value>No goals yet. Set a target and watch it fill up.</value>
+  </data>
+  <data name="Accounting.Goal.SavedOf" xml:space="preserve">
+    <value>Saved {0} of {1}</value>
+  </data>
+  <data name="Accounting.Goal.Remaining" xml:space="preserve">
+    <value>{0} to go</value>
+  </data>
+  <data name="Accounting.Goal.Monthly" xml:space="preserve">
+    <value>{0} / month</value>
+  </data>
+  <data name="Accounting.Goal.Eta" xml:space="preserve">
+    <value>On track for {0}</value>
+  </data>
+  <data name="Accounting.Goal.Completed" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Accounting.Goal.Deposit" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="Accounting.Goal.Withdraw" xml:space="preserve">
+    <value>Take out</value>
+  </data>
+  <data name="Accounting.Goal.Name" xml:space="preserve">
+    <value>Goal name (e.g. new phone)</value>
+  </data>
+  <data name="Accounting.Goal.Target" xml:space="preserve">
+    <value>Target amount</value>
+  </data>
+  <data name="Accounting.Goal.SavedInput" xml:space="preserve">
+    <value>Already saved (optional)</value>
+  </data>
+  <data name="Accounting.Goal.MonthlyInput" xml:space="preserve">
+    <value>Planned monthly amount (optional)</value>
+  </data>
+  <data name="Accounting.Goal.LinkedAsset" xml:space="preserve">
+    <value>Linked asset bucket (reference only)</value>
+  </data>
+  <data name="Accounting.Goal.None" xml:space="preserve">
+    <value>No link</value>
+  </data>
+  <data name="Accounting.Goal.LinkedAssetRef" xml:space="preserve">
+    <value>Ref: {0}</value>
+  </data>
+  <data name="Accounting.Goal.Edit" xml:space="preserve">
+    <value>Edit goal</value>
+  </data>
+  <data name="Accounting.Goal.Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Accounting.Goal.DepositTitle" xml:space="preserve">
+    <value>Add to “{0}”</value>
+  </data>
+  <data name="Accounting.Goal.WithdrawTitle" xml:space="preserve">
+    <value>Take out of “{0}”</value>
+  </data>
+  <data name="Accounting.Goal.Amount" xml:space="preserve">
+    <value>Amount</value>
+  </data>
+  <data name="Accounting.Goal.Invalid" xml:space="preserve">
+    <value>Enter a goal name and a target above zero.</value>
+  </data>
+  <data name="Accounting.Goal.JarNote" xml:space="preserve">
+    <value>A goal is just a progress marker: adding money never deducts an account and never double-counts into total assets.</value>
+  </data>
+  <data name="Accounting.Assets" xml:space="preserve">
+    <value>Assets</value>
+  </data>
+  <data name="Accounting.Asset.Total" xml:space="preserve">
+    <value>Total assets</value>
+  </data>
+  <data name="Accounting.Asset.MonthChange" xml:space="preserve">
+    <value>This month {0}</value>
+  </data>
+  <data name="Accounting.Asset.NoBaseline" xml:space="preserve">
+    <value>Monthly change starts after your first balance update</value>
+  </data>
+  <data name="Accounting.Asset.Updated" xml:space="preserve">
+    <value>Updated {0}</value>
+  </data>
+  <data name="Accounting.Asset.NotUpdated" xml:space="preserve">
+    <value>Balance not updated yet</value>
+  </data>
+  <data name="Accounting.Asset.Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Accounting.Asset.UpdateTitle" xml:space="preserve">
+    <value>Update “{0}” balance</value>
+  </data>
+  <data name="Accounting.Asset.BalanceInput" xml:space="preserve">
+    <value>Current balance / market value</value>
+  </data>
+  <data name="Accounting.Asset.ManualNote" xml:space="preserve">
+    <value>Recorded by hand; no live bank or broker feed. For stocks and funds, enter the current market value.</value>
+  </data>
+  <data name="Accounting.Asset.AddCategory" xml:space="preserve">
+    <value>Add bucket</value>
+  </data>
+  <data name="Accounting.Asset.NewCategoryName" xml:space="preserve">
+    <value>Bucket name (e.g. pension fund)</value>
+  </data>
+  <data name="Accounting.Asset.Trend" xml:space="preserve">
+    <value>Total assets, last 6 months</value>
+  </data>
+  <data name="Accounting.Asset.Cash" xml:space="preserve">
+    <value>Cash</value>
+  </data>
+  <data name="Accounting.Asset.Bank" xml:space="preserve">
+    <value>Bank deposits</value>
+  </data>
+  <data name="Accounting.Asset.Fund" xml:space="preserve">
+    <value>Funds</value>
+  </data>
+  <data name="Accounting.Asset.Stock" xml:space="preserve">
+    <value>Stocks</value>
+  </data>
+  <data name="Accounting.Asset.Other" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="Accounting.BackToList" xml:space="preserve">
+    <value>Back to entries</value>
+  </data>
+  <data name="Accounting.MonthNetLabel" xml:space="preserve">
+    <value>Net this month</value>
+  </data>
+  <data name="Accounting.Actions" xml:space="preserve">
+    <value>More actions</value>
+  </data>
+  <data name="Accounting.Filter.All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Accounting.MonthTxCount" xml:space="preserve">
+    <value>{0} entries</value>
+  </data>
+  <data name="Accounting.Summary.Title" xml:space="preserve">
+    <value>This month</value>
+  </data>
+  <data name="Accounting.Summary.DailyAverage" xml:space="preserve">
+    <value>Daily average</value>
+  </data>
+  <data name="Accounting.Summary.Largest" xml:space="preserve">
+    <value>Largest expense</value>
+  </data>
+  <data name="Accounting.Summary.ActiveDays" xml:space="preserve">
+    <value>Active days</value>
+  </data>
+  <data name="Accounting.Summary.ActiveDaysValue" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Accounting.MonthLabel" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Accounting.Goal.DepositOne" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Accounting.Goal.SavedLabel" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="Accounting.Goal.TargetLabel" xml:space="preserve">
+    <value>Target</value>
+  </data>
+  <data name="Accounting.Goal.RemainingLabel" xml:space="preserve">
+    <value>Remaining</value>
+  </data>
+  <data name="Accounting.Goal.MonthlyLabel" xml:space="preserve">
+    <value>Monthly</value>
+  </data>
+  <data name="Accounting.Goal.EtaLabel" xml:space="preserve">
+    <value>ETA</value>
+  </data>
+  <data name="Accounting.Entry.ReportSub" xml:space="preserve">
+    <value>Annual and monthly reports</value>
+  </data>
+  <data name="Accounting.Entry.SyncSub" xml:space="preserve">
+    <value>Sync status and settings</value>
+  </data>
+  <data name="Accounting.Stats.CategoryShare" xml:space="preserve">
+    <value>Category share</value>
+  </data>
+  <data name="Accounting.Stats.TrendTitle" xml:space="preserve">
+    <value>Last 6 months</value>
+  </data>
+  <data name="Accounting.Refunded" xml:space="preserve">
+    <value>Refunded</value>
+  </data>
+  <data name="Accounting.Goal.DetailTitle" xml:space="preserve">
+    <value>Goal detail</value>
+  </data>
+  <data name="Accounting.Asset.OneLineNote" xml:space="preserve">
+    <value>Everything you have saved</value>
+  </data>
+  <data name="Accounting.Entry.ReportTitle" xml:space="preserve">
+    <value>Reports</value>
+  </data>
+  <data name="Accounting.Entry.SyncTitle" xml:space="preserve">
+    <value>Sync center</value>
+  </data>
+  <data name="Accounting.ManageTitle" xml:space="preserve">
+    <value>Manage accounts &amp; categories</value>
+  </data>
+  <data name="Accounting.BudgetLine" xml:space="preserve">
+    <value>Budget {0} · {1} left</value>
+  </data>
+  <data name="Accounting.MonthTitle" xml:space="preserve">
+    <value>{0}-{1}</value>
+  </data>
+  <data name="Accounting.DayTitle" xml:space="preserve">
+    <value>{0}/{1}</value>
+  </data>
+  <data name="Accounting.Asset.MonthChangeNone" xml:space="preserve">
+    <value>This month —</value>
+  </data>
+  <data name="Accounting.Goal.AllCount" xml:space="preserve">
+    <value>All {0}</value>
+  </data>
+  <data name="Accounting.Asset.Overview" xml:space="preserve">
+    <value>Assets</value>
+  </data>
+  <data name="Accounting.Goal.Subtitle" xml:space="preserve">
+    <value>Save separately for things you want; deposits only move progress, never debit an account.</value>
+  </data>
+  <data name="Accounting.Asset.AddExample" xml:space="preserve">
+    <value>e.g. provident fund, loans</value>
+  </data>
+  <data name="Accounting.Tx.Hint" xml:space="preserve">
+    <value>Swipe or long-press a row for refund / delete</value>
+  </data>
+  <data name="Accounting.Goal.HistoryTitle" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="Accounting.Goal.HistoryEmpty" xml:space="preserve">
+    <value>No deposits yet. They will appear here.</value>
+  </data>
+  <data name="Accounting.Goal.AdjustPreview" xml:space="preserve">
+    <value>After: saved {0} · {1} · {2} to go</value>
+  </data>
+  <data name="Accounting.Asset.UpdatePreview" xml:space="preserve">
+    <value>Total assets after update: {0}</value>
+  </data>
+  <data name="Accounting.Goal.TargetTotal" xml:space="preserve">
+    <value>Target total</value>
+  </data>
+  <data name="Accounting.Goal.MonthlyPlan" xml:space="preserve">
+    <value>Monthly plan</value>
+  </data>
+  <data name="Accounting.Goal.LinkedRow" xml:space="preserve">
+    <value>Linked asset: {0} (reference only, not double-counted)</value>
+  </data>
+  <data name="Accounting.Goal.Reached" xml:space="preserve">
+    <value>Goal reached</value>
+  </data>
+  <data name="Accounting.Goal.SavedLine" xml:space="preserve">
+    <value>Saved {0}</value>
+  </data>
+  <data name="Accounting.Goal.EtaShort" xml:space="preserve">
+    <value>ETA {0}</value>
+  </data>
+  <data name="Accounting.Stats.ExpenseTrend" xml:space="preserve">
+    <value>Spending, last 6 months</value>
+  </data>
+  <data name="Accounting.Asset.RelationNote" xml:space="preserve">
+    <value>Goals are separate jars and are not counted in total assets; a linked asset is only a reference.</value>
+  </data>
+  <data name="Accounting.Goal.DepositOneShort" xml:space="preserve">
+    <value>Deposit</value>
+  </data>
+  <data name="Accounting.Asset.ThisMonth" xml:space="preserve">
+    <value>This month</value>
+  </data>
+  <data name="Accounting.Goal.LinkedPrefix" xml:space="preserve">
+    <value>Linked asset: </value>
+  </data>
+  <data name="Accounting.Goal.LinkedSuffix" xml:space="preserve">
+    <value> (reference only, not double-counted)</value>
+  </data>
+  <data name="Accounting.SearchShort" xml:space="preserve">
+    <value>Search notes/merchant</value>
+  </data>
+  <data name="Accounting.Goal.HistoryOpening" xml:space="preserve">
+    <value>Opening balance</value>
+  </data>
+  <data name="Accounting.Goal.HistoryAdjustment" xml:space="preserve">
+    <value>Manual adjustment</value>
+  </data>
+  <data name="Accounting.Goal.HistoryReconcile" xml:space="preserve">
+    <value>Balance calibration</value>
+  </data>
+  <data name="Accounting.Goal.HistoryBalanceAfter" xml:space="preserve">
+    <value>Saved {0}</value>
+  </data>
+  <data name="Accounting.Goal.Archive" xml:space="preserve">
+    <value>Archive</value>
+  </data>
+  <data name="Accounting.Goal.Archived" xml:space="preserve">
+    <value>Archived</value>
+  </data>
+  <data name="Accounting.Goal.Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="Accounting.Goal.ArchivedSection" xml:space="preserve">
+    <value>Archived goals</value>
+  </data>
 </root>
