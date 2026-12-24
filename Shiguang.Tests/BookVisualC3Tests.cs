@@ -133,7 +133,7 @@ public sealed class BookVisualC3Tests
     // ---- Book-creation visual landing -------------------------------
 
     [HostedFact]
-    public void WizardView_PreviewFollowsName_MandatoryPasswordExtrasResidentAndGate()
+    public void WizardView_SlimCreate_NoNameNoCover_StrengthLineAndGate()
     {
         RunSync(() =>
         {
@@ -144,39 +144,52 @@ public sealed class BookVisualC3Tests
             PumpUntil(() => fixture.Shell.IsBookSetupWizardOpen, "the wizard overlay to open");
             var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
-            // Choice first (2026-12-19), then the create form.
+            // Choice first (approved onboarding mockup): slogan +
+            // two big choices, no back button on the first screen.
             Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
-            Assert.Contains("新建日记本", VisibleTexts(wizardView));
+            var chooseTexts = VisibleTexts(wizardView);
+            Assert.Contains("你的日子和工具，锁在自己手里。", chooseTexts);
+            Assert.Contains("第一次用时光", chooseTexts);
+            // The join card shows only when a sync center is wired
+            // (production DI always wires one; this bare fixture
+            // does not) — its copy is pinned by OnboardingRenderTests.
+            Assert.Equal(wizard.ShowJoinOption,
+                chooseTexts.Contains("已在手机或其他电脑用过"));
             wizard.ChooseCreateCommand.Execute(null);
             PumpDispatcher(200);
 
-            // Preview follows the name; mandatory password (2026-12-13
-            // ruling): meter / disclosure / tick resident from the
-            // start, create gated until everything holds.
-            wizard.BookName = "旅行日记";
-            PumpDispatcher(200);
-            Assert.Equal("旅", wizard.CoverMark);
-            Assert.Contains("旅行日记", VisibleTexts(wizardView));
-            Assert.Contains("口令保护", VisibleTexts(wizardView));
-            var meter = wizardView.GetVisualDescendants()
-                .OfType<PasswordStrengthMeterView>().Single();
-            Assert.True(meter.IsEffectivelyVisible);
+            // Slim create: no book-name input, no cover preview, no
+            // strength meter — password + confirm, one-line
+            // strength, forget line + scope small print + tick
+            // resident, create gated until everything holds. The
+            // book keeps the default name.
+            Assert.DoesNotContain(
+                wizardView.GetVisualDescendants().OfType<BookCoverView>(),
+                cover => cover.IsEffectivelyVisible);
+            Assert.DoesNotContain(
+                wizardView.GetVisualDescendants().OfType<PasswordStrengthMeterView>(),
+                meter => meter.IsEffectivelyVisible);
+            Assert.Equal("我的日记", wizard.BookName);
             var create = FindButtonByCommand(wizardView, wizard.CreateBookCommand);
             Assert.False(create.IsEnabled);
             var texts = VisibleTexts(wizardView);
-            Assert.Contains("设置口令前请确认", texts);
+            Assert.Contains("设一个日记口令", texts);
             Assert.Contains(DiaryEncryptionCopy.ForgetIsUnrecoverable, texts);
             Assert.Contains(DiaryEncryptionCopy.TitleAndAttachmentNamesNotEncrypted, texts);
 
-            // Typed password: meter segments light; create still
-            // gated on the manual tick.
+            // Typed password: the one-line strength readout shows;
+            // a mismatched confirmation shows the inline red line;
+            // create still gated on the manual tick.
             wizard.Password = "Abcdefgh12345!";
+            wizard.PasswordConfirm = "different password";
+            PumpDispatcher(200);
+            Assert.Contains(wizard.StrengthLineText, VisibleTexts(wizardView));
+            Assert.Contains("两次输入的口令不一致。", VisibleTexts(wizardView));
+            Assert.False(create.IsEnabled);
+
             wizard.PasswordConfirm = "Abcdefgh12345!";
             PumpDispatcher(200);
-            Assert.True(meter.IsEffectivelyVisible);
-            Assert.Equal(3, meter.Score);
-            Assert.Equal(3, meter.GetVisualDescendants().OfType<Border>()
-                .Count(border => border.Classes.Contains("filled")));
+            Assert.DoesNotContain("两次输入的口令不一致。", VisibleTexts(wizardView));
             Assert.False(create.IsEnabled);
 
             var checkbox = wizardView.GetVisualDescendants().OfType<CheckBox>()
@@ -185,11 +198,11 @@ public sealed class BookVisualC3Tests
             PumpDispatcher(200);
             Assert.True(create.IsEnabled);
 
-            // Clearing the password closes the gate again; the extras
-            // stay resident (no plaintext path to fall back to).
+            // Clearing the password closes the gate again; the
+            // forget line and tick stay resident (no plaintext
+            // path to fall back to).
             wizard.Password = string.Empty;
             PumpDispatcher(200);
-            Assert.True(meter.IsEffectivelyVisible);
             Assert.True(checkbox.IsEffectivelyVisible);
             Assert.False(create.IsEnabled);
             window.Close();

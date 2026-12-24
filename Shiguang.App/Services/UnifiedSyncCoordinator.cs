@@ -633,6 +633,7 @@ public sealed class UnifiedSyncCoordinator
     private async Task<bool> RunAccountingRoundAsync(
         CancellationToken cancellationToken = default, Task? diary = null)
     {
+        CrashLog.Step("join-diag accounting-line-start");
         try
         {
             // The coordinator holds no per-line switch state:
@@ -655,6 +656,8 @@ public sealed class UnifiedSyncCoordinator
                     + $"scanBackoffUntil={result.ScanBackoffUntil?.ToString("HH:mm") ?? "-"}");
             }
 
+            CrashLog.Step(
+                $"join-diag accounting-line-end ran={result is not null}");
             return result is not null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

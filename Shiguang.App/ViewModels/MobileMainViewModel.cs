@@ -1291,16 +1291,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (IsBookSetupWizardOpen)
         {
             // Step back inside the wizard first (join sub-pages,
-            // then create/join back to the choice); only the choice
-            // step dismisses, same as its own back button.
-            if (BookSetupWizard is not null && BookSetupWizard.TryHandleBack())
-            {
-                return true;
-            }
-
-            BookSetupWizard?.DismissCommand.Execute(null);
-            IsBookSetupWizardOpen = false;
-            return true;
+            // then create/join back to the choice). On the choice
+            // step there is no skip and no guest mode: decline the
+            // press so the system leaves the app, with the wizard
+            // still open for the next launch.
+            return BookSetupWizard is not null && BookSetupWizard.TryHandleBack();
         }
 
         if (IsTerminalOpen)

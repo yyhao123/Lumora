@@ -84,12 +84,12 @@ public sealed partial class SyncSettingsViewModel
         if (_unified is not null)
         {
             _unified.StateChanged += (_, _) =>
-                PostToUiThread(() => OnPropertyChanged(string.Empty));
+                PostToUiThread(RefreshStatusFromEvent);
         }
         _coordinator.StateChanged += (_, _) =>
-            PostToUiThread(() => _ = RefreshStatusAsync());
+            PostToUiThread(RefreshStatusFromEvent);
         _session.StateChanged += (_, _) =>
-            PostToUiThread(() => OnPropertyChanged(string.Empty));
+            PostToUiThread(RefreshStatusFromEvent);
     }
 
     public bool IsJoinVaultPage => Page == SyncPage.JoinVault;
@@ -104,6 +104,17 @@ public sealed partial class SyncSettingsViewModel
 
     partial void OnPageChanged(SyncPage value)
     {
+        if (value == SyncPage.Disclosure)
+        {
+            CrashLog.Step("join-diag enter-disclosure");
+            StartUiHeartbeat();
+        }
+        else
+        {
+            StopUiHeartbeatIfIdle();
+            RunDeferredStatusRefresh();
+        }
+
         ErrorMessage = string.Empty;
         foreach (var name in new[]
                  {

@@ -178,7 +178,11 @@ public partial class MainView : UserControl
             _viewModel.DesktopSettingsRequested -= OnDesktopSettingsRequested;
             _viewModel.EntryReadingRequested -= OnEntryReadingRequested;
             _viewModel.BookLoginRequested -= OnBookLoginRequested;
-            _viewModel.BookSetupWizardRequested -= OnBookSetupWizardRequested;
+            if (_viewModel.BookSetupWizard is { } oldWizard)
+            {
+                oldWizard.PropertyChanged -= OnBookSetupWizardPropertyChanged;
+            }
+
             _viewModel.ExitRequested -= OnExitRequested;
             _viewModel.DiaryEditor.PropertyChanged -= OnEditorPropertyChanged;
             _viewModel.PropertyChanged -= OnShellPropertyChanged;
@@ -197,7 +201,11 @@ public partial class MainView : UserControl
         _viewModel.DesktopSettingsRequested += OnDesktopSettingsRequested;
         _viewModel.EntryReadingRequested += OnEntryReadingRequested;
         _viewModel.BookLoginRequested += OnBookLoginRequested;
-        _viewModel.BookSetupWizardRequested += OnBookSetupWizardRequested;
+        if (_viewModel.BookSetupWizard is { } wizard)
+        {
+            wizard.PropertyChanged += OnBookSetupWizardPropertyChanged;
+        }
+
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
         _viewModel.PropertyChanged += OnShellPropertyChanged;
@@ -205,11 +213,10 @@ public partial class MainView : UserControl
         ApplySidebarVisibility(_viewModel.IsSidebarVisible);
         BuildFormatMenus();
         // The wizard check runs during shell initialization; if it
-        // opened before this view subscribed, present it now.
-        if (_viewModel.BookSetupWizard is { IsOpen: true } wizard)
-        {
-            OnBookSetupWizardRequested(this, wizard);
-        }
+        // opened before this view subscribed, the overlay binding
+        // already shows it — just suppress the editor's native
+        // surfaces underneath (airspace) to match.
+        ApplyNativeSurfaceSuppression();
 
         ShowPendingBookLogin();
     }
@@ -402,8 +409,7 @@ public partial class MainView : UserControl
                 // diary page.
                 DesktopSettingsOverlay.IsVisible = false;
                 _settingsOverlayOpen = false;
-                EditorView.SuppressNativeSurfaces =
-                    _viewModel is { IsDiaryModule: false };
+                ApplyNativeSurfaceSuppression();
             };
         }
 
@@ -414,8 +420,8 @@ public partial class MainView : UserControl
         // native surfaces before the overlay shows; the panes
         // hide without unloading the WebViews, so editing state
         // survives and closing restores the active pane as-is.
-        EditorView.SuppressNativeSurfaces = true;
         _settingsOverlayOpen = true;
+        ApplyNativeSurfaceSuppression();
         DesktopSettingsOverlay.IsVisible = true;
     }
 
@@ -481,50 +487,33 @@ public partial class MainView : UserControl
     }
 
     /// <summary>
-    /// C1 first-use wizard dialog: closes when the wizard completes or
-    /// is dismissed for the session (its IsOpen flag drops either way);
-    /// closing the window itself dismisses the same way.
+    /// First-run onboarding is a whole-window overlay declared in
+    /// axaml (bound to IsBookSetupWizardOpen) — no dialog and no
+    /// dismiss path; closing the main window quits. The only
+    /// code-behind duty is the editor's native-surface airspace:
+    /// suppress while the overlay is up, restore on completion
+    /// (same mechanism as the settings overlay).
     /// </summary>
-    private async void OnBookSetupWizardRequested(object? sender, BookSetupWizardViewModel wizard)
+    private void OnBookSetupWizardPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
+        if (e.PropertyName == nameof(BookSetupWizardViewModel.IsOpen))
         {
-            wizard.DismissCommand.Execute(null);
-            return;
+            ApplyNativeSurfaceSuppression();
         }
+    }
 
-        var window = new Window
-        {
-            Title = LocalizationService.Instance.GetString("Book.Wizard.FirstSetup"),
-            Content = new BookSetupWizardView { DataContext = wizard },
-            Width = 500,
-            Height = 820,
-            CanResize = false,
-            Background = ThemeBrush("SgBackground"),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        void OnWizardPropertyChanged(object? _, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(BookSetupWizardViewModel.IsOpen) && !wizard.IsOpen)
-            {
-                window.Close();
-            }
-        }
-
-        wizard.PropertyChanged += OnWizardPropertyChanged;
-        try
-        {
-            await window.ShowDialog(owner);
-        }
-        finally
-        {
-            wizard.PropertyChanged -= OnWizardPropertyChanged;
-            if (wizard.IsOpen)
-            {
-                wizard.DismissCommand.Execute(null);
-            }
-        }
+    /// <summary>
+    /// Single source for EditorView.SuppressNativeSurfaces: the
+    /// native WebView panes hide while the settings page or the
+    /// onboarding overlay covers the shell, or while a non-diary
+    /// module page shows; hidden, never unloaded.
+    /// </summary>
+    private void ApplyNativeSurfaceSuppression()
+    {
+        EditorView.SuppressNativeSurfaces =
+            _settingsOverlayOpen
+            || _viewModel is { IsBookSetupWizardOpen: true }
+            || _viewModel is { IsDiaryModule: false };
     }
 
     private async Task ShowBookManagementDialogAsync(Window owner)
@@ -694,8 +683,7 @@ public partial class MainView : UserControl
         if (e.PropertyName == nameof(MainViewModel.CurrentModule)
             && _viewModel is not null)
         {
-            EditorView.SuppressNativeSurfaces =
-                _settingsOverlayOpen || !_viewModel.IsDiaryModule;
+            ApplyNativeSurfaceSuppression();
             ApplySshLayout(Bounds.Width);
         }
 

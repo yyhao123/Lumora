@@ -482,13 +482,15 @@ public sealed class SyncB3Tests
         wizard.ChooseCreateCommand.Execute(null);
         Assert.Equal(BookSetupWizardStep.Create, wizard.Step);
 
-        // Header back steps back inside the wizard; only the
-        // choice step dismisses (session-only, flag unset).
+        // Header back steps back inside the wizard; on the choice
+        // step it is a no-op — no skip into a guest main UI, the
+        // wizard stays open and the flag stays unset.
         wizard.WizardBackCommand.Execute(null);
         Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
         Assert.True(wizard.IsOpen);
         wizard.WizardBackCommand.Execute(null);
-        Assert.False(wizard.IsOpen);
+        Assert.True(wizard.IsOpen);
+        Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
         Assert.False(await b.Settings.GetAsync(
             SettingKeys.BookSetupWizardCompleted, false));
     }

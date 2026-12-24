@@ -5,16 +5,18 @@
              xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.BookSetupWizardView"
              x:DataType="vm:BookSetupWizardViewModel">
-  <!-- First-use wizard. Step one is the plain choice (2026-12-19
-       ruling): create a new book here, or join the sync library
-       another device already created — a new phone must not set a
-       fresh password before it may sync. The create arm keeps the
-       C3 visual (name first, password mandatory 2026-12-13:
-       strength meter, confirmation, disclosure card and
-       acknowledgement tick gate the create button; no plaintext
-       book). The join arm hosts the shared sync-center view, so
-       configure / disclosure / password join stay single-sourced
-       on both shells. -->
+  <!-- First-run onboarding (approved PC mockup 2026-12-24,
+       shi-guang-pcshou-ci-qi-dong-yin-dao-xiao-guo-tu): whole-window
+       takeover on desktop, full-screen overlay on mobile. No skip,
+       no guest mode — the choice step carries no back button.
+       Screen 1: one slogan line + two big choices + the
+       no-account footer. Create is one slim screen (password +
+       confirm with eye toggles, one-line strength, forget line +
+       scope small print + tick, remember-unlock default on with
+       its disclosure); no book-name input or cover preview — the
+       book is created under the default name. Join hosts the
+       shared sync center (WebDAV info → disclosure → diary
+       password → vault, skippable) under a step-progress line. -->
   <UserControl.Styles>
     <Style Selector="TextBox.book-password:focus /template/ Border#PART_BorderElement">
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
@@ -31,7 +33,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Padding" Value="18,16" />
+      <Setter Property="Padding" Value="20,18" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
@@ -40,23 +42,21 @@
     </Style>
   </UserControl.Styles>
   <ScrollViewer>
-    <StackPanel Spacing="16" Margin="0,14,0,24" MaxWidth="520"
+    <StackPanel Spacing="14" Margin="0,18,0,28" MaxWidth="560"
                 HorizontalAlignment="Center">
-      <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,0">
+      <!-- Header for the create/join arms only: the choice step is
+           the first screen and has no back button (no skip). -->
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,0"
+            IsVisible="{Binding !IsChooseStep}">
         <Button Width="44" MinHeight="48" Padding="0"
                 Background="Transparent" BorderThickness="0"
                 AutomationProperties.Name="{localize:Loc Common.Back}"
+                IsVisible="{Binding ShowBackButton}"
                 Command="{Binding WizardBackCommand}">
           <Path Width="20" Height="20" Stretch="Uniform"
                 Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2"
                 Data="M14,4 L6,12 L14,20" />
         </Button>
-        <TextBlock Grid.Column="1"
-                   Text="{localize:Loc Book.Wizard.ChooseTitle}"
-                   FontSize="17" FontWeight="SemiBold"
-                   VerticalAlignment="Center"
-                   HorizontalAlignment="Center"
-                   IsVisible="{Binding IsChooseStep}" />
         <TextBlock Grid.Column="1"
                    Text="{localize:Loc Book.Wizard.Title}"
                    FontSize="17" FontWeight="SemiBold"
@@ -74,39 +74,51 @@
                    FontSize="12" VerticalAlignment="Center"
                    Foreground="{DynamicResource SgTextWeak}" />
       </Grid>
-      <!-- Wizard progress: first step lit. -->
-      <Grid ColumnDefinitions="38*,62*" ColumnSpacing="0" Margin="24,-8,24,0">
+      <!-- Arm progress: first segment lit on create, both on join. -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="6" Margin="24,-6,24,0"
+            IsVisible="{Binding !IsChooseStep}">
         <Border Height="4" CornerRadius="2"
                 Background="{DynamicResource SgAccent}" />
-        <Border Grid.Column="1" Height="4" CornerRadius="2"
-                Background="{DynamicResource SgControlBackground}" />
+        <Panel Grid.Column="1">
+          <Border Height="4" CornerRadius="2"
+                  Background="{DynamicResource SgControlBackground}" />
+          <Border Height="4" CornerRadius="2"
+                  Background="{DynamicResource SgAccent}"
+                  IsVisible="{Binding IsJoinStep}" />
+        </Panel>
       </Grid>
+      <!-- Join step line: which of the four join screens is up. -->
+      <TextBlock Margin="24,-4,24,0"
+                 Text="{Binding JoinProgressText}"
+                 FontSize="12.5"
+                 Foreground="{DynamicResource SgTextMuted}"
+                 IsVisible="{Binding IsJoinStep}" />
 
-      <!-- Step 1: 新建 / 加入二选一 -->
-      <StackPanel Spacing="14" Margin="24,0" IsVisible="{Binding IsChooseStep}">
-        <StackPanel Spacing="7">
+      <!-- Screen 1: slogan + two big choices + no-account footer -->
+      <StackPanel Spacing="16" Margin="24,64,24,0" IsVisible="{Binding IsChooseStep}">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{localize:Loc App.Title}"
+                     FontSize="15" FontWeight="SemiBold"
+                     Foreground="{DynamicResource SgAccent}" />
           <TextBlock Text="{localize:Loc Book.Wizard.ChooseHeading}"
-                     FontSize="24" FontWeight="SemiBold"
-                     TextWrapping="Wrap" />
-          <TextBlock Text="{localize:Loc Book.Wizard.ChooseSubtitle}"
-                     FontSize="13" TextWrapping="Wrap"
-                     Foreground="{DynamicResource SgTextMuted}" />
+                     FontSize="30" FontWeight="SemiBold"
+                     TextWrapping="Wrap" LineHeight="40" />
         </StackPanel>
         <Button Classes="wizard-option" Command="{Binding ChooseCreateCommand}">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-            <Border Width="44" Height="44" CornerRadius="12"
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Border Width="48" Height="48" CornerRadius="13"
                     VerticalAlignment="Center"
                     Background="{DynamicResource SgControlBackground}">
-              <Path Width="22" Height="22" Stretch="Uniform"
+              <Path Width="24" Height="24" Stretch="Uniform"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="1.8"
                     Data="M12,5 L12,19 M5,12 L19,12" />
             </Border>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock Text="{localize:Loc Book.Wizard.CreateOptionTitle}"
-                         FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+                         FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{localize:Loc Book.Wizard.CreateOptionBody}"
-                         FontSize="13" TextWrapping="Wrap"
+                         FontSize="13.5" TextWrapping="Wrap"
                          Foreground="{DynamicResource SgTextMuted}" />
             </StackPanel>
             <Path Grid.Column="2" Width="14" Height="14" Stretch="Uniform"
@@ -118,20 +130,20 @@
         <Button Classes="wizard-option wizard-option-join"
                 Command="{Binding ChooseJoinCommand}"
                 IsVisible="{Binding ShowJoinOption}">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-            <Border Width="44" Height="44" CornerRadius="12"
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Border Width="48" Height="48" CornerRadius="13"
                     VerticalAlignment="Center"
                     Background="{DynamicResource SgAccentWash}">
-              <Path Width="22" Height="22" Stretch="Uniform"
+              <Path Width="24" Height="24" Stretch="Uniform"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Stroke="{DynamicResource SgAccent}" StrokeThickness="1.8"
                     Data="M12,4 L12,14 M7,10 L12,15 L17,10 M5,20 L19,20" />
             </Border>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock Text="{localize:Loc Book.Wizard.JoinOptionTitle}"
-                         FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+                         FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{localize:Loc Book.Wizard.JoinOptionBody}"
-                         FontSize="13" TextWrapping="Wrap"
+                         FontSize="13.5" TextWrapping="Wrap"
                          Foreground="{DynamicResource SgTextMuted}" />
             </StackPanel>
             <Path Grid.Column="2" Width="14" Height="14" Stretch="Uniform"
@@ -140,145 +152,119 @@
                   Data="M5,3 L11,9 L5,15" />
           </Grid>
         </Button>
-        <TextBlock Text="{localize:Loc Book.Wizard.ChooseNote}"
-                   FontSize="12" TextWrapping="Wrap"
+        <TextBlock Text="{Binding ChooseFooterText}"
+                   FontSize="12.5" TextWrapping="Wrap"
+                   TextAlignment="Center"
+                   Margin="0,14,0,0"
                    Foreground="{DynamicResource SgTextMuted}" />
       </StackPanel>
 
-      <!-- Step 2a: create (original form) -->
-      <StackPanel Spacing="16" Margin="24,0" IsVisible="{Binding IsCreateStep}">
-      <StackPanel Spacing="7">
-        <TextBlock Text="{localize:Loc Book.Wizard.Heading}"
-                   FontSize="24" FontWeight="SemiBold"
-                   TextWrapping="Wrap" />
-        <TextBlock Text="{localize:Loc Book.Wizard.Subtitle}"
-                   FontSize="13" TextWrapping="Wrap"
-                   Foreground="{DynamicResource SgTextMuted}" />
-      </StackPanel>
+      <!-- Screen 2a: create — one slim screen, straight into the
+           main UI on success. Default book name, no cover preview. -->
+      <StackPanel Spacing="13" Margin="24,0" IsVisible="{Binding IsCreateStep}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{localize:Loc Book.Wizard.Heading}"
+                     FontSize="24" FontWeight="SemiBold"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="{localize:Loc Book.Wizard.Subtitle}"
+                     FontSize="13" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgTextMuted}" />
+        </StackPanel>
 
-      <!-- Book-cover preview: follows the name as it is typed. -->
-      <Border Background="{DynamicResource SgSurface}"
-              BorderBrush="{DynamicResource SgBorderStrong}"
-              BorderThickness="1" CornerRadius="16" Padding="18">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
-          <views:BookCoverView Width="64" Height="84"
-                               VerticalAlignment="Center"
-                               BookName="{Binding BookName}"
-                               CoverMark="{Binding CoverMark}"
-                               ShowLock="False"
-                               AutomationProperties.Name="{Binding BookName}" />
-          <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
-            <TextBlock Text="{Binding BookName}"
-                       FontSize="20" FontWeight="SemiBold"
-                       TextWrapping="Wrap" MaxLines="2"
-                       TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{localize:Loc Book.Wizard.PreviewState}"
+        <StackPanel Spacing="7">
+          <TextBlock Text="{localize:Loc Book.Wizard.PasswordLabel}"
+                     FontSize="13" FontWeight="SemiBold"
+                     Foreground="{DynamicResource SgTextMuted}" />
+          <Grid>
+            <TextBox Classes="book-password"
+                     Text="{Binding Password}" PasswordChar="●"
+                     RevealPassword="{Binding ShowPassword}"
+                     MinHeight="52" FontSize="15" CornerRadius="12"
+                     Padding="14,0,52,0" VerticalContentAlignment="Center" />
+            <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Width="48" MinHeight="48" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                    Command="{Binding ToggleShowPasswordCommand}">
+              <Grid Width="24" Height="24">
+                <Path Stretch="Uniform"
+                      Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                      Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                <Path Stretch="Uniform"
+                      Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                      Data="M4,4 L20,20"
+                      IsVisible="{Binding ShowPassword}" />
+              </Grid>
+            </Button>
+          </Grid>
+          <!-- One small line: the hint before typing, the strength
+               readout after. -->
+          <Panel>
+            <TextBlock Text="{localize:Loc Book.Wizard.PasswordHint}"
                        FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource SgTextMuted}" />
-            <Border HorizontalAlignment="Left" CornerRadius="11"
-                    Padding="10,4" Margin="0,4,0,0"
-                    Background="{DynamicResource SgAccentWash}"
-                    BorderBrush="{DynamicResource SgChipBorder}"
-                    BorderThickness="1">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Border Width="6" Height="6" CornerRadius="3"
-                        VerticalAlignment="Center"
-                        Background="{DynamicResource SgAccent}" />
-                <TextBlock Text="{localize:Loc Book.Wizard.PasswordBadge}"
-                           FontSize="11" FontWeight="SemiBold"
-                           Foreground="{DynamicResource SgAccent}" />
-              </StackPanel>
-            </Border>
-          </StackPanel>
-        </Grid>
-      </Border>
+                       Foreground="{DynamicResource SgTextMuted}"
+                       IsVisible="{Binding !HasPasswordInput}" />
+            <TextBlock Text="{Binding StrengthLineText}"
+                       FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SgTextMuted}"
+                       IsVisible="{Binding HasPasswordInput}" />
+          </Panel>
+        </StackPanel>
 
-      <StackPanel Spacing="7">
-        <TextBlock Text="{localize:Loc Book.Wizard.BookNameLabel}"
-                   FontSize="13" FontWeight="SemiBold"
-                   Foreground="{DynamicResource SgTextMuted}" />
-        <TextBox Text="{Binding BookName}"
-                 MinHeight="52" FontSize="15" CornerRadius="12"
-                 Padding="14,0" VerticalContentAlignment="Center" />
-      </StackPanel>
-
-      <StackPanel Spacing="7">
-        <TextBlock Text="{localize:Loc Book.Wizard.PasswordLabel}"
-                   FontSize="13" FontWeight="SemiBold"
-                   Foreground="{DynamicResource SgTextMuted}" />
-        <Grid>
-          <TextBox Classes="book-password"
-                   Text="{Binding Password}" PasswordChar="●"
-                   RevealPassword="{Binding ShowPassword}"
-                   MinHeight="52" FontSize="15" CornerRadius="12"
-                   Padding="14,0,52,0" VerticalContentAlignment="Center" />
-          <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                  Width="48" MinHeight="48" Padding="0"
-                  Background="Transparent" BorderThickness="0"
-                  AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
-                  Command="{Binding ToggleShowPasswordCommand}">
-            <Grid Width="24" Height="24">
-              <Path Stretch="Uniform"
-                    Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
-                    Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
-              <Path Stretch="Uniform"
-                    Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
-                    Data="M4,4 L20,20"
-                    IsVisible="{Binding ShowPassword}" />
-            </Grid>
-          </Button>
-        </Grid>
-        <TextBlock Text="{localize:Loc Book.Wizard.PasswordHint}"
-                   FontSize="12" TextWrapping="Wrap"
-                   Foreground="{DynamicResource SgTextMuted}" />
-      </StackPanel>
-
-      <!-- Password extras: always visible (mandatory password). -->
-      <StackPanel Spacing="14">
-        <views:PasswordStrengthMeterView Score="{Binding StrengthSegments}"
-                                         Label="{Binding StrengthLabel}" />
         <StackPanel Spacing="7">
           <TextBlock Text="{localize:Loc Diary.Encryption.PasswordConfirm}"
                      FontSize="13" FontWeight="SemiBold"
                      Foreground="{DynamicResource SgTextMuted}" />
-          <TextBox Text="{Binding PasswordConfirm}" PasswordChar="●"
-                   RevealPassword="{Binding ShowPassword}"
-                   MinHeight="52" FontSize="15" CornerRadius="12"
-                   Padding="14,0" VerticalContentAlignment="Center" />
+          <Grid>
+            <TextBox Classes="book-password"
+                     Text="{Binding PasswordConfirm}" PasswordChar="●"
+                     RevealPassword="{Binding ShowPassword}"
+                     MinHeight="52" FontSize="15" CornerRadius="12"
+                     Padding="14,0,52,0" VerticalContentAlignment="Center" />
+            <Button HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Width="48" MinHeight="48" Padding="0"
+                    Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="{localize:Loc Book.Login.TogglePassword}"
+                    Command="{Binding ToggleShowPasswordCommand}">
+              <Grid Width="24" Height="24">
+                <Path Stretch="Uniform"
+                      Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                      Data="M12,5 C7,5 2.5,9.5 1,12 C2.5,14.5 7,19 12,19 C17,19 21.5,14.5 23,12 C21.5,9.5 17,5 12,5 Z M12,9.2 A2.8,2.8 0 1,0 12,14.8 A2.8,2.8 0 1,0 12,9.2" />
+                <Path Stretch="Uniform"
+                      Stroke="{DynamicResource SgTextMuted}" StrokeThickness="1.6"
+                      Data="M4,4 L20,20"
+                      IsVisible="{Binding ShowPassword}" />
+              </Grid>
+            </Button>
+          </Grid>
+          <TextBlock Text="{localize:Loc Diary.Error.Mismatch}"
+                     FontSize="12.5" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgDanger}"
+                     IsVisible="{Binding ShowPasswordMismatch}" />
         </StackPanel>
-        <!-- Disclosure card: forget = unrecoverable, and the
-             title / attachment-name scope limit, in one place. -->
-        <Border Background="{DynamicResource SgAccentWash}"
-                BorderBrush="{DynamicResource SgChipBorder}"
-                BorderThickness="1" CornerRadius="14" Padding="16">
-          <StackPanel Spacing="10">
-            <TextBlock Text="{localize:Loc Book.Setup.DisclosureTitle}"
-                       FontSize="14" FontWeight="SemiBold"
-                       Foreground="{DynamicResource SgAccent}" />
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
-              <Border Width="6" Height="6" CornerRadius="3" Margin="0,6,0,0"
-                      Background="{DynamicResource SgAccent}" />
-              <TextBlock Grid.Column="1" Text="{Binding ForgetMainCopy}"
-                         FontSize="13" TextWrapping="Wrap" />
-            </Grid>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
-              <Border Width="6" Height="6" CornerRadius="3" Margin="0,6,0,0"
-                      Background="{DynamicResource SgAccent}" />
-              <TextBlock Grid.Column="1" Text="{Binding ScopeDisclosureCopy}"
-                         FontSize="13" TextWrapping="Wrap" />
-            </Grid>
-            <TextBlock Text="{Binding PinLockCopy}"
-                       FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource SgTextMuted}" />
-          </StackPanel>
-        </Border>
-        <!-- Remembered unlock (F2): new-book default checked, with
-             the downgrade disclosure resident beside the checkbox;
-             hidden where custody is unsupported. -->
+
+        <!-- Forget line + scope small print: the mockup keeps one
+             forget sentence; the title/attachment-name scope limit
+             stays as one small-print line under it, never dropped
+             silently. -->
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding ForgetMainCopy}"
+                     FontSize="13" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ScopeDisclosureCopy}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgTextMuted}" />
+        </StackPanel>
+        <CheckBox Content="{Binding ForgetCheckboxCopy}"
+                  IsChecked="{Binding ForgetAcknowledged}"
+                  MinHeight="40" />
+
+        <!-- Remembered unlock: default on for a new book, meaning +
+             downgrade disclosure resident beside it (DPAPI line on
+             Windows); hidden where custody is unsupported. -->
         <StackPanel Spacing="4" IsVisible="{Binding ShowRememberUnlockOption}">
           <CheckBox Content="{localize:Loc Book.Remembered.CheckboxLabel}"
                     IsChecked="{Binding RememberUnlock}"
-                    MinHeight="48" />
+                    MinHeight="40" />
           <TextBlock Text="{Binding RememberedDisclosureText}"
                      FontSize="12" TextWrapping="Wrap"
                      Foreground="{DynamicResource SgTextMuted}" />
@@ -287,31 +273,28 @@
                      Foreground="{DynamicResource SgTextMuted}"
                      IsVisible="{Binding ShowRememberedDpapiDisclosure}" />
         </StackPanel>
-        <CheckBox Content="{Binding ForgetCheckboxCopy}"
-                  IsChecked="{Binding ForgetAcknowledged}"
-                  MinHeight="48" />
+
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgDanger}"
+                   IsVisible="{Binding HasError}" />
+        <Button Content="{localize:Loc Book.Wizard.CreateButton}"
+                MinHeight="54" FontSize="16" FontWeight="SemiBold"
+                CornerRadius="12"
+                Background="{DynamicResource SgAccent}"
+                Foreground="{DynamicResource SgOnAccent}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                IsEnabled="{Binding CanCreate}"
+                Command="{Binding CreateBookCommand}" />
       </StackPanel>
 
-      <TextBlock Text="{Binding ErrorMessage}"
-                 FontSize="13" TextWrapping="Wrap"
-                 Foreground="{DynamicResource SgDanger}"
-                 IsVisible="{Binding HasError}" />
-      <Button Content="{localize:Loc Book.Wizard.CreateButton}"
-              MinHeight="54" FontSize="16" FontWeight="SemiBold"
-              CornerRadius="12"
-              Background="{DynamicResource SgAccent}"
-              Foreground="{DynamicResource SgOnAccent}"
-              HorizontalAlignment="Stretch"
-              HorizontalContentAlignment="Center"
-              VerticalContentAlignment="Center"
-              IsEnabled="{Binding CanCreate}"
-              Command="{Binding CreateBookCommand}" />
-      </StackPanel>
-
-      <!-- Step 2b: join — the shared sync center, hosted as-is.
-           Its own pages carry configure errors, the disclosure,
-           the diary-password join and honest failure copy; the
-           button below always returns to the choice. -->
+      <!-- Screen 2b: join — the shared sync center, hosted as-is.
+           Its pages are the four join screens (WebDAV info →
+           disclosure → diary password → vault, skippable) with
+           their own honest error copy; the button below always
+           returns to the choice. -->
       <StackPanel Spacing="4" IsVisible="{Binding IsJoinStep}">
         <views:SyncSettingsView DataContext="{Binding Sync}" />
         <Button Margin="24,0" MinHeight="48" CornerRadius="12"

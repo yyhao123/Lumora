@@ -2729,7 +2729,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>首次设置</value>
   </data>
   <data name="Book.Wizard.Heading" xml:space="preserve">
-    <value>给这本日记一个名字</value>
+    <value>设一个日记口令</value>
   </data>
   <data name="Book.Wizard.BookNameLabel" xml:space="preserve">
     <value>日记本名称</value>
@@ -2741,10 +2741,10 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>日记口令</value>
   </data>
   <data name="Book.Wizard.PasswordHint" xml:space="preserve">
-    <value>至少 8 位；忘记口令将无法打开日记</value>
+    <value>至少 8 位，越长越难猜</value>
   </data>
   <data name="Book.Wizard.CreateButton" xml:space="preserve">
-    <value>创建日记本</value>
+    <value>创建并进入</value>
   </data>
   <data name="Book.Wizard.CreatedEncrypted" xml:space="preserve">
     <value>日记本已创建，口令已设置。</value>
@@ -2759,7 +2759,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>日记本</value>
   </data>
   <data name="Book.Wizard.Subtitle" xml:space="preserve">
-    <value>为这本日记设置口令，内容将加密保存。口令只在本机验证，忘记后无法找回。</value>
+    <value>口令用来加密日记正文，只在这台设备上验证，忘记后无法找回。</value>
   </data>
   <data name="Book.Wizard.PreviewState" xml:space="preserve">
     <value>新日记本 · 尚未写入内容</value>
@@ -2771,25 +2771,25 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>开始使用</value>
   </data>
   <data name="Book.Wizard.JoinTitle" xml:space="preserve">
-    <value>加入已有同步库</value>
+    <value>加入同步</value>
   </data>
   <data name="Book.Wizard.ChooseHeading" xml:space="preserve">
-    <value>你想怎么开始？</value>
+    <value>你的日子和工具，锁在自己手里。</value>
   </data>
   <data name="Book.Wizard.ChooseSubtitle" xml:space="preserve">
-    <value>第一次使用，或者已经在其他设备上用过时光，都从这里开始。</value>
+    <value>第一次用，还是已经在其他设备上用过？</value>
   </data>
   <data name="Book.Wizard.CreateOptionTitle" xml:space="preserve">
-    <value>新建日记本</value>
+    <value>第一次用时光</value>
   </data>
   <data name="Book.Wizard.CreateOptionBody" xml:space="preserve">
-    <value>在这台设备上从头开始，设置日记口令。</value>
+    <value>新建日记本，设一个日记口令，开始记录。</value>
   </data>
   <data name="Book.Wizard.JoinOptionTitle" xml:space="preserve">
-    <value>加入已有同步库</value>
+    <value>已在手机或其他电脑用过</value>
   </data>
   <data name="Book.Wizard.JoinOptionBody" xml:space="preserve">
-    <value>其他设备已经建好库：填 WebDAV 和那台设备的日记口令，把数据同步过来，不用先建新口令。</value>
+    <value>加入同步，把已有的日记和记账同步到这台设备。</value>
   </data>
   <data name="Book.Wizard.ChooseNote" xml:space="preserve">
     <value>加入后，日记和记账一起同步；保险库需要再输入主密码验证后才会加入。</value>
@@ -2799,6 +2799,30 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Book.Wizard.Joined" xml:space="preserve">
     <value>已加入同步库，数据已同步过来。</value>
+  </data>
+  <data name="Book.Wizard.JoinStepDone" xml:space="preserve">
+    <value>已加入同步</value>
+  </data>
+  <data name="Book.Wizard.JoinStep4" xml:space="preserve">
+    <value>第 4 步，共 4 步 · 同步密码保险库（可跳过）</value>
+  </data>
+  <data name="Book.Wizard.JoinStep3" xml:space="preserve">
+    <value>第 3 步，共 4 步 · 输入日记口令</value>
+  </data>
+  <data name="Book.Wizard.JoinStep2" xml:space="preserve">
+    <value>第 2 步，共 4 步 · 看清同步范围</value>
+  </data>
+  <data name="Book.Wizard.JoinStep1" xml:space="preserve">
+    <value>第 1 步，共 4 步 · 填 WebDAV 信息</value>
+  </data>
+  <data name="Book.Wizard.StrengthLine" xml:space="preserve">
+    <value>口令强度：{0}</value>
+  </data>
+  <data name="Book.Wizard.ChooseFooterMobile" xml:space="preserve">
+    <value>没有账号，不用注册，口令只在这台手机上验证</value>
+  </data>
+  <data name="Book.Wizard.ChooseFooterDesktop" xml:space="preserve">
+    <value>没有账号，不用注册，口令只在这台电脑上验证</value>
   </data>
   <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
     <value>设置口令前请确认</value>
@@ -3086,7 +3110,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>两台设备都改了口令。请输入最终胜出的那台设备所设的口令重新确认，时光不会自动裁决口令。</value>
   </data>
   <data name="Sync.Unauthorized.Banner" xml:space="preserve">
-    <value>服务器拒绝了凭据（401）。请确认使用的是应用密码而非登录密码，并重新配置。</value>
+    <value>服务器拒绝了凭据（401）。请确认使用的是应用密码而非登录密码（坚果云的应用密码在客户端「设置 → 第三方应用管理」生成，网页端设不了），并重新配置。</value>
   </data>
   <data name="Sync.Certificate.Banner" xml:space="preserve">
     <value>证书验证失败：自签证书服务器暂不支持（本应用不信任用户自签 CA）。请改用受信任证书，或在局域网内使用 http 并确认风险。</value>
@@ -3110,7 +3134,12 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>用应用密码，不要用登录密码。凭据只保存在本机安全存储，永不同步。</value>
   </data>
   <data name="Sync.Configure.JianguoyunHint" xml:space="preserve">
-    <value>坚果云根目录只读：请先在坚果云网盘里新建一个同步文件夹（如 shiguang），服务器地址填到该文件夹，如 https://dav.jianguoyun.com/dav/shiguang/。</value>
+    <value>1. 先在坚果云网页版建一个「个人同步文件夹」，名字填 shiguang。坚果云根目录只读，服务器地址要填到这个文件夹：https://dav.jianguoyun.com/dav/shiguang/
+2. 应用密码在坚果云客户端里生成：设置 → 第三方应用管理。网页端设不了，也不要用登录密码。
+3. 账号填你的坚果云账号，应用密码填刚生成的那串。</value>
+  </data>
+  <data name="Sync.Configure.JianguoyunGuideTitle" xml:space="preserve">
+    <value>用坚果云？先看这三步</value>
   </data>
   <data name="Sync.Configure.Provider.Jianguoyun" xml:space="preserve">
     <value>坚果云</value>
@@ -3149,7 +3178,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>将做条件写双断言检测，决定中央档/降级档；探针文件用后即清。</value>
   </data>
   <data name="Sync.Configure.Error.Unauthorized" xml:space="preserve">
-    <value>凭据被拒绝（401）。请改用应用密码（在服务商安全设置中生成），不要用登录密码；不会反复重试。</value>
+    <value>应用密码被服务器拒绝（401）。请确认填的是应用密码，不是登录密码；坚果云的应用密码要在坚果云客户端「设置 → 第三方应用管理」里生成，网页端设不了。改好再试，不会反复重试。</value>
   </data>
   <data name="Sync.Configure.Error.Certificate" xml:space="preserve">
     <value>证书验证失败：自签证书服务器暂不支持。请改用受信任证书，或在局域网内使用 http 并确认风险。</value>
@@ -3260,7 +3289,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>输入该库的日记口令</value>
   </data>
   <data name="Sync.Join.Empty.Body" xml:space="preserve">
-    <value>服务端已有同步库。请输入当初建库那台设备的日记口令，验证通过后数据会同步到这台设备。</value>
+    <value>服务端已有同步库。请输入当初建库那台设备的日记口令——是日记口令，不是刚才填的 WebDAV 应用密码。验证通过后，数据会同步到这台设备。</value>
   </data>
   <data name="Sync.Join.Empty.Password" xml:space="preserve">
     <value>该库的日记口令</value>
@@ -3278,7 +3307,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>本机日记本已上锁。请先解锁本机日记本，再重新加入同步。</value>
   </data>
   <data name="Sync.Join.Empty.WrongPassword" xml:space="preserve">
-    <value>该库口令不正确，两边数据均未改动。</value>
+    <value>日记口令不正确，两边数据均未改动。再想想建库那台设备上设的口令——这里填的不是 WebDAV 应用密码。</value>
   </data>
   <data name="Sync.Join.Merge.Title" xml:space="preserve">
     <value>是同一本日记</value>
@@ -3518,7 +3547,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>本机还没有日记本：点「继续加入同步库」，输入另一台设备的日记口令，即可获取服务器上的加密日记本。</value>
   </data>
   <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
-    <value>服务器上还没有同步库，本机也没有日记本。检查服务器地址和目录是否填对；如果还没有其他设备建过库，请先新建日记本，再开启同步。</value>
+    <value>这个地址下还没有同步库。先检查服务器地址和文件夹填对没有（坚果云要填到个人同步文件夹，如 https://dav.jianguoyun.com/dav/shiguang/）；如果还没有其他设备建过库，返回上一步选「第一次用时光」新建日记本，再开启同步。</value>
   </data>
   <data name="VaultSync.Title" xml:space="preserve">
     <value>保险库同步（WebDAV）</value>
@@ -4235,7 +4264,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>同步密码保险库</value>
   </data>
   <data name="Sync.JoinVault.Body" xml:space="preserve">
-    <value>日记和记账已经同步。服务器上还有一个密码保险库，输入它的主密码，保险库也会一起同步到这台设备。忘记主密码无法加入，服务器上的副本同样解不开。</value>
+    <value>日记和记账已经同步。服务器上还有一个密码保险库，输入它的主密码，保险库也会一起同步到这台设备。忘记主密码无法加入，服务器上的副本同样解不开。现在跳过也可以，之后会留一条提示，点它随时补加入。</value>
   </data>
   <data name="Sync.JoinVault.Password" xml:space="preserve">
     <value>保险库主密码</value>
@@ -4244,7 +4273,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>验证并同步保险库</value>
   </data>
   <data name="Sync.JoinVault.Skip" xml:space="preserve">
-    <value>稍后再说</value>
+    <value>先跳过，稍后再加入</value>
   </data>
   <data name="Sync.JoinVault.LocalExists" xml:space="preserve">
     <value>本机已经有一个密码保险库，不能直接改用服务器上的。请到保险库页解锁后验证加入；若与服务器上的不是同一个保险库，会被拒绝、不会合并（保留本地，或销毁本地改用服务器库，都在保险库页处理）。</value>

@@ -303,7 +303,34 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         if (BookSetupWizard is not null)
         {
             BookSetupWizard.ToastRequested += message => StatusMessage = message;
-            BookSetupWizard.Completed += async (_, _) => await diaryList.LoadAsync();
+            BookSetupWizard.Completed += async (_, _) =>
+            {
+                OnPropertyChanged(nameof(ShowVaultJoinPendingBanner));
+                await diaryList.LoadAsync();
+            };
+            BookSetupWizard.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(BookSetupWizardViewModel.IsOpen))
+                {
+                    OnPropertyChanged(nameof(IsBookSetupWizardOpen));
+                    OnPropertyChanged(nameof(ShowVaultJoinPendingBanner));
+                }
+            };
+        }
+
+        if (SyncSettings is not null)
+        {
+            // The main-window vault-join banner follows the sync
+            // center's pending flag (skip in the wizard, join
+            // later from settings, unified state refreshes).
+            SyncSettings.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(SyncSettingsViewModel.ShowVaultJoinPending)
+                    or "" or null)
+                {
+                    OnPropertyChanged(nameof(ShowVaultJoinPendingBanner));
+                }
+            };
         }
         diaryEditor.ReadingRequested += OnEditorReadingRequested;
         Servers = servers;
@@ -542,10 +569,24 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>
     /// The first-use book-creation wizard (C1), hosted by the desktop
-    /// shell in a dialog window when the fail-safe first-use check
-    /// passes. Null in hand-built test graphs.
+    /// shell as a whole-window overlay when the fail-safe first-use
+    /// check passes (no dialog, no skip: closing the window quits).
+    /// Null in hand-built test graphs.
     /// </summary>
     public BookSetupWizardViewModel? BookSetupWizard { get; }
+
+    /// <summary>Whole-window onboarding overlay visibility (bound in MainView).</summary>
+    public bool IsBookSetupWizardOpen => BookSetupWizard?.IsOpen == true;
+
+    /// <summary>
+    /// Main-window reminder after the vault step was skipped during
+    /// join: visible and clickable on the main UI (not only inside
+    /// settings → sync), opens settings at sync and routes into
+    /// the master-password vault-join step. Hidden while the
+    /// onboarding overlay itself is up.
+    /// </summary>
+    public bool ShowVaultJoinPendingBanner =>
+        !IsBookSetupWizardOpen && SyncSettings?.ShowVaultJoinPending == true;
 
     public DiaryListViewModel DiaryList { get; }
 
@@ -918,9 +959,6 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
     }
 
-    /// <summary>View should open the first-use book-creation wizard dialog (C1) with the shell's wizard view-model.</summary>
-    public event EventHandler<BookSetupWizardViewModel>? BookSetupWizardRequested;
-
     /// <summary>The template library (Phase 2 package B), shared by the picker / manager / save-as dialogs.</summary>
     public TemplateLibraryViewModel Templates { get; }
 
@@ -1019,11 +1057,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             // then the diary coordinator's app-open round.
             _ = InitializeSyncAsync();
 
-            // C1 first-use wizard: fail-safe check — existing users are
-            // never intercepted; a genuine new user gets the dialog.
-            if (BookSetupWizard is not null && await BookSetupWizard.TryOpenAsync())
+            // C1 first-use wizard: fail-safe check — existing users
+            // are never intercepted; a genuine new user gets the
+            // whole-window onboarding overlay (IsOpen drives it).
+            if (BookSetupWizard is not null)
             {
-                BookSetupWizardRequested?.Invoke(this, BookSetupWizard);
+                await BookSetupWizard.TryOpenAsync();
             }
 
             SetStatus("Shell.Status.Ready");
@@ -2066,6 +2105,21 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     {
         EnsureDesktopSettings().OpenAt(fromSyncEntry: true);
         DesktopSettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Main-window vault-join banner: open settings at 同步 and go
+    /// straight into the vault-join verification (or the vault
+    /// surface when a local vault already exists — the settings
+    /// view-model owns that split).
+    /// </summary>
+    [RelayCommand]
+    private void OpenVaultJoinFromBanner()
+    {
+        var settings = EnsureDesktopSettings();
+        settings.OpenAt(fromSyncEntry: true);
+        DesktopSettingsRequested?.Invoke(this, EventArgs.Empty);
+        settings.VaultConflictJoinCommand.Execute(null);
     }
 
     // The four middle-column surfaces share one grid cell, so

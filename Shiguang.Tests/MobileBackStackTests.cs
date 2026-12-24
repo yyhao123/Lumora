@@ -158,7 +158,7 @@ public sealed class MobileBackStackTests
     }
 
     [Fact]
-    public void Wizard_StepBackToChoiceBeforeDismiss()
+    public void Wizard_StepBackToChoice_ThenBackExitsWithoutDismiss()
     {
         var fixture = MobileShellFixture.Create();
         var shell = fixture.Shell;
@@ -169,7 +169,24 @@ public sealed class MobileBackStackTests
         Assert.Equal(BookSetupWizardStep.Choose, fixture.BookSetupWizard.Step);
         Assert.True(shell.IsBookSetupWizardOpen);
 
-        Assert.True(shell.HandleBackRequested());
-        Assert.False(shell.IsBookSetupWizardOpen);
+        // No skip on the choice step: the shell declines the press
+        // so the system exits the app, wizard still open — it is
+        // never dismissed into a guest main UI.
+        Assert.False(shell.HandleBackRequested());
+        Assert.True(shell.IsBookSetupWizardOpen);
+        Assert.Equal(BookSetupWizardStep.Choose, fixture.BookSetupWizard.Step);
+    }
+
+    [Fact]
+    public void Wizard_ChooseStep_BackReturnsFalse_KeepsWizardOpen()
+    {
+        var fixture = MobileShellFixture.Create();
+        var shell = fixture.Shell;
+        shell.IsBookSetupWizardOpen = true;
+        fixture.BookSetupWizard.Step = BookSetupWizardStep.Choose;
+
+        Assert.False(shell.HandleBackRequested());
+        Assert.True(shell.IsBookSetupWizardOpen);
+        Assert.Equal(BookSetupWizardStep.Choose, fixture.BookSetupWizard.Step);
     }
 }

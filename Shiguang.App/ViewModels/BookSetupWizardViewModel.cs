@@ -40,10 +40,13 @@ public enum BookSetupWizardStep
 /// library's diary password (no local book first), accounting
 /// follows the single master switch automatically, and the
 /// vault still joins only via master-password verification in
-/// the vault panel. One view-model for
-/// both shells (mobile
-/// full-screen overlay, desktop dialog); the shells only host it and
-/// react to <see cref="Completed"/>.
+/// the vault panel. One view-model for both shells (mobile
+/// full-screen overlay, desktop whole-window overlay); the shells
+/// only host it and react to <see cref="Completed"/>. There is no
+/// skip and no guest mode (approved PC onboarding mockup
+/// 2026-12-24): the choice step has no back/dismiss path — on
+/// desktop closing the window quits, on mobile the system back
+/// leaves the app with the wizard still open.
 ///
 /// First-use detection is fail-safe by construction: the wizard opens
 /// only when EVERY existing-use signal is absent — no completion flag,
@@ -162,6 +165,17 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         if (_sync is not null)
         {
             _sync.JoinCompleted += OnSyncJoinCompleted;
+            // The join progress line follows the hosted sync
+            // center's page (configure → disclosure → diary
+            // password → vault), so the wizard header always says
+            // which of the four join screens is showing.
+            _sync.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(SyncSettingsViewModel.Page) or "" or null)
+                {
+                    OnPropertyChanged(nameof(JoinProgressText));
+                }
+            };
         }
 
         _bookName = Localizer.GetString("Book.Wizard.DefaultName");
@@ -176,6 +190,37 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     public bool IsCreateStep => Step == BookSetupWizardStep.Create;
     public bool IsJoinStep => Step == BookSetupWizardStep.Join;
 
+    /// <summary>
+    /// Header back arrow: only inside the create/join arms. The
+    /// choice step is the first screen — no back, no skip.
+    /// </summary>
+    public bool ShowBackButton => Step != BookSetupWizardStep.Choose;
+
+    /// <summary>
+    /// Choice-step footer (mockup: 「没有账号，不用注册，口令只在
+    /// 这台电脑上验证」): the device word follows the shell —
+    /// phone wording on Android/iOS, computer wording elsewhere
+    /// (Windows/macOS/Linux desktop).
+    /// </summary>
+    public string ChooseFooterText => Localizer.GetString(
+        OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()
+            ? "Book.Wizard.ChooseFooterMobile"
+            : "Book.Wizard.ChooseFooterDesktop");
+
+    /// <summary>
+    /// Join-arm progress line: which of the four join screens the
+    /// hosted sync center is on (WebDAV info → disclosure → diary
+    /// password → vault, skippable), or done on the status page.
+    /// </summary>
+    public string JoinProgressText => Localizer.GetString(_sync?.Page switch
+    {
+        SyncPage.Configure => "Book.Wizard.JoinStep1",
+        SyncPage.Disclosure => "Book.Wizard.JoinStep2",
+        SyncPage.JoinVault => "Book.Wizard.JoinStep4",
+        SyncPage.Status => "Book.Wizard.JoinStepDone",
+        _ => "Book.Wizard.JoinStep3",
+    });
+
     /// <summary>Raised after the book was created or the sync library joined; the shell closes the wizard and refreshes.</summary>
     public event EventHandler? Completed;
 
@@ -186,6 +231,18 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     public bool HasPasswordInput => Password.Length > 0;
 
     public string StrengthLabel => DiaryPasswordPolicy.EvaluateStrength(Password).Label;
+
+    /// <summary>One-line strength readout under the password box (mockup: no meter segments on the slim create screen).</summary>
+    public string StrengthLineText => Localizer.GetFormatString(
+        "Book.Wizard.StrengthLine", StrengthLabel);
+
+    /// <summary>
+    /// Inline mismatch line under the confirmation box: shown as
+    /// soon as a non-matching confirmation is typed, instead of
+    /// only silently keeping the create button disabled.
+    /// </summary>
+    public bool ShowPasswordMismatch => PasswordConfirm.Length > 0
+        && !string.Equals(Password, PasswordConfirm, StringComparison.Ordinal);
 
     /// <summary>Filled strength-meter segments (0–4); any typed password lights at least one.</summary>
     public int StrengthSegments => HasPasswordInput
@@ -328,15 +385,16 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         Step = BookSetupWizardStep.Choose;
     }
 
-    /// <summary>Header back: step back inside the wizard, dismiss only from the choice.</summary>
+    /// <summary>
+    /// Header back: step back inside the wizard. On the choice
+    /// step this is a no-op — first-run setup cannot be skipped
+    /// into a guest main UI (desktop: close the window to quit;
+    /// mobile: system back exits the app, wizard stays open).
+    /// </summary>
     [RelayCommand]
     private void WizardBack()
     {
-        if (Step == BookSetupWizardStep.Choose)
-        {
-            Dismiss();
-        }
-        else
+        if (Step != BookSetupWizardStep.Choose)
         {
             BackToChoice();
         }
@@ -586,10 +644,12 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     }
 
     /// <summary>
-    /// Dismisses the wizard for this session only (back button / dialog
-    /// close): the completion flag stays unset, so a still-unused
-    /// install sees the wizard again next launch, while any diary data
-    /// created meanwhile retires it through the existing-use check.
+    /// Internal-only reset (no UI path reaches it since the
+    /// no-skip onboarding ruling): clears the form and closes for
+    /// this session, completion flag unset, so a still-unused
+    /// install sees the wizard again next launch while any diary
+    /// data created meanwhile retires it through the
+    /// existing-use check.
     /// </summary>
     [RelayCommand]
     private void Dismiss()
@@ -635,6 +695,8 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsChooseStep));
         OnPropertyChanged(nameof(IsCreateStep));
         OnPropertyChanged(nameof(IsJoinStep));
+        OnPropertyChanged(nameof(ShowBackButton));
+        OnPropertyChanged(nameof(JoinProgressText));
     }
 
     partial void OnBookNameChanged(string value) => OnPropertyChanged(nameof(CoverMark));
@@ -643,12 +705,18 @@ public sealed partial class BookSetupWizardViewModel : LocalizedViewModelBase
     {
         OnPropertyChanged(nameof(HasPasswordInput));
         OnPropertyChanged(nameof(StrengthLabel));
+        OnPropertyChanged(nameof(StrengthLineText));
         OnPropertyChanged(nameof(StrengthSegments));
+        OnPropertyChanged(nameof(ShowPasswordMismatch));
         OnPropertyChanged(nameof(CanCreate));
         OnPropertyChanged(nameof(ShowRememberUnlockOption));
     }
 
-    partial void OnPasswordConfirmChanged(string value) => OnPropertyChanged(nameof(CanCreate));
+    partial void OnPasswordConfirmChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanCreate));
+        OnPropertyChanged(nameof(ShowPasswordMismatch));
+    }
 
     partial void OnForgetAcknowledgedChanged(bool value) => OnPropertyChanged(nameof(CanCreate));
 
