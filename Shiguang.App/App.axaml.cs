@@ -78,17 +78,25 @@ public partial class App : Application
         Content = content,
     };
 
-    /// <summary>
-    /// Static first frame: app background only — no wordmark,
-    /// no progress bar on a normal launch (2026-12-23 black-
-    /// screen emergency fix). The shell replaces it as soon as
-    /// it is ready; the preparing surface appears only past
-    /// the 700 ms slow-start grace period.
-    /// </summary>
-    private static Control CreateStartupFrame() => new Border
+    private readonly TaskCompletionSource _startupContent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Android keeps its splash above the live SurfaceView while Avalonia renders.
+    public async Task WaitForStartupFrameAsync(CancellationToken cancellationToken)
     {
-        Background = StartupBackground,
-    };
+        await _startupContent.Task.WaitAsync(cancellationToken);
+        if (_mobileViewModel is { } model)
+        {
+            await model.FirstScreenReady.WaitAsync(cancellationToken);
+        }
+
+        // Drain queued bindings and layout before requesting the render-thread fence.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded, cancellationToken);
+        var visual = Avalonia.Rendering.Composition.ElementComposition.GetElementVisual(_packageHost);
+        if (visual is not null)
+        {
+            await visual.Compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(cancellationToken);
+        }
+    }
 
     /// <summary>Localized startup text that can never throw or blank.</summary>
     private static string SafeText(string key, string fallback)
@@ -112,30 +120,11 @@ public partial class App : Application
         string? requestedPackage = null;
         try
         {
-            // No preparing surface on the normal path
-            // (2026-12-23): the host already carries the app
-            // background, and a fast relaunch goes splash →
-            // main UI like before the single-package refactor.
-            // The preparing progress surface appears only if
-            // startup is still running after a grace period
-            // (first migration, recovery) — never as a ritual
-            // on every open.
             SchedulePreparingSurface();
-            // First frame is the app background, never pure
-            // black and never a wordmark/progress waiting page
-            // on a normal launch: preparation and shell
-            // construction run in the background (the verified
-            // 1.0.0.14 asynchronous path), the UI thread only
-            // mounts the finished view, and the preparing
-            // surface appears only if startup is genuinely
-            // slow (>700 ms). The 1.0.0.17 synchronous direct
-            // startup was removed after a device black-screen
-            // hang: it ran package probes (incl. sync-over-async
-            // migration), provider/VM construction and the
-            // ~4259-line MobileMainView inflation on the UI
-            // thread before the first frame, so any lock wait
-            // or slow construction froze the splash/black.
-            _packageHost.Content = CreateStartupFrame();
+            if (!OperatingSystem.IsAndroid())
+            {
+                _packageHost.Content = new Border { Background = StartupBackground };
+            }
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 requestedPackage = desktop.Args?.FirstOrDefault(arg => new StorageOptions(arg).IsPackage);
@@ -219,24 +208,13 @@ public partial class App : Application
         {
             CrashLog.WriteCrash("CreateActivityHost", ex);
             _packageHost = CreatePackageHost(new CrashView(ex.ToString()));
+            _startupContent.TrySetResult();
         }
 
         return _packageHost;
     }
 
-    /// <summary>
-    /// The preparing surface: app background, title, status text, an
-    /// indeterminate progress bar and a live elapsed-seconds line,
-    /// so a slow first migration/validation is visibly alive rather
-    /// than indistinguishable from a dead black screen.
-    /// </summary>
-    /// <summary>
-    /// Shows the preparing surface only when startup is
-    /// genuinely slow (first migration / recovery). A normal
-    /// relaunch of an already-migrated package activates the
-    /// shell well inside the grace period and never sees a
-    /// progress bar.
-    /// </summary>
+    // Android has a native splash. Only expose progress for a prolonged migration or lock wait.
     private void SchedulePreparingSurface()
     {
         if (_preparingShown || _shellActivated)
@@ -247,7 +225,7 @@ public partial class App : Application
         _preparingDelayTimer?.Stop();
         _preparingDelayTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(700),
+            Interval = OperatingSystem.IsAndroid() ? TimeSpan.FromSeconds(8) : TimeSpan.FromMilliseconds(700),
         };
         _preparingDelayTimer.Tick += (_, _) =>
         {
@@ -319,6 +297,7 @@ public partial class App : Application
         _preparingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _preparingTimer.Tick += (_, _) => UpdateElapsed();
         _preparingTimer.Start();
+        _startupContent.TrySetResult();
     }
 
     private void StopPreparingTimer()
@@ -365,6 +344,7 @@ public partial class App : Application
                 // Nothing left to try; the crash log holds the error.
             }
         }
+        _startupContent.TrySetResult();
     }
 
     private async Task OpenStartupPackageAsync(string path)
@@ -541,6 +521,7 @@ public partial class App : Application
             CrashLog.WriteCrash("ShowPackageRecovery", inner);
             ShowStartupFallback(error);
         }
+        _startupContent.TrySetResult();
     }
 
     internal StorageOptions PackageStorage =>
@@ -755,6 +736,7 @@ public partial class App : Application
         _mobileViewModel = shell.View.DataContext as MobileMainViewModel;
         _mobileMainView = _mobileViewModel is null ? null : shell.View;
         _packageHost.Content = shell.View;
+        _startupContent.TrySetResult();
         _ = shell.Provider.GetRequiredService<Theming.AppThemeService>().InitializeAsync();
         StartUpdatePrompt(() => _desktopMainWindow ?? _mobileMainView,
             () => ReferenceEquals(shell.Provider, _serviceProvider) && shell.IsReady());

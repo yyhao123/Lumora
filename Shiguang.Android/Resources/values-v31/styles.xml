@@ -6,47 +6,16 @@
 
   <style name="MyTheme.NoActionBar" parent="@style/Theme.AppCompat.NoActionBar">
     <item name="android:windowActionBar">false</item>
-    <item name="android:windowBackground">@null</item>
+    <item name="android:windowBackground">@color/splash_background</item>
     <item name="android:windowNoTitle">true</item>
     <item name="android:windowSplashScreenBackground">@color/splash_background</item>
-    <!-- Splash icon: the app's own launcher icon (adaptive icon:
-         feather-and-crescent over the charcoal icon_background),
-         NOT the Avalonia template's animated logo. The template
-         shipped @drawable/avalonia_anim here (an animated vector of
-         the Avalonia "A"), so every cold start on API 31+ opened
-         with Avalonia branding until the first frame. Pointing the
-         system splash at @mipmap/ic_launcher makes the splash show
-         exactly the icon the user knows as Shiguang; it is not an
-         AVD, so the system draws it as a static icon (the duration
-         below is then ignored). The avalonia_anim drawables were
-         removed from the project entirely. -->
     <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-    <item name="android:windowSplashScreenAnimationDuration">1000</item>
     <item name="postSplashScreenTheme">@style/MyTheme.Main</item>
 
   </style>
   <style name="MyTheme.Main"
          parent ="MyTheme.NoActionBar">
-    <!-- Post-splash main window: OPAQUE, with the shell charcoal as
-         its background. Two template defaults are deliberately
-         overridden here:
-         (1) windowBackground: inherited @null from NoActionBar is
-             replaced, so the window layer under the Avalonia
-             SurfaceView is solid #2B2F31. On a frame the surface has
-             not supplied yet (observed on device as a white flash on
-             the diary stream when a touch/scroll gesture starts), the
-             compositor now shows the app's own background color
-             instead of whatever sits beneath the window.
-         (2) windowIsTranslucent: the Avalonia template set this true
-             for the splash transition, but nothing in the app needs a
-             see-through window (single activity, no launcher-behind
-             effects), and a translucent window is exactly what lets
-             an unsupplied frame show through. The API 31+ system
-             splash screen is a separate system-owned window driven by
-             NoActionBar's splash attributes, so dropping translucency
-             from this post-splash theme does not affect it; the first
-             frame after the splash hands off to this opaque dark
-             background, then to the shell's identical #2B2F31. -->
+    <!-- Opaque background beneath the Avalonia surface after splash installation. -->
     <item name="android:windowBackground">@color/window_background</item>
   </style>
 </resources>

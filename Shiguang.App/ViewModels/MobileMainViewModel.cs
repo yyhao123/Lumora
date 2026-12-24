@@ -30,6 +30,9 @@ namespace Shiguang.App.ViewModels;
 /// </summary>
 public sealed partial class MobileMainViewModel : ViewModelBase
 {
+    private readonly TaskCompletionSource _firstScreen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task FirstScreenReady => _firstScreen.Task;
+
     private const int DiaryTabIndex = 0;
     private const int FavoritesTabIndex = 1;
     private const int SearchTabIndex = 2;
@@ -2032,6 +2035,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             // pending. Both lock states are read before any diary
             // surface loads, so content never flashes first.
             await AppLock.InitializeAsync();
+            if (AppLock.IsLocked)
+            {
+                _firstScreen.TrySetResult();
+            }
+
             if (_encryptionSession is not null)
             {
                 await _encryptionSession.InitializeAsync();
@@ -2044,6 +2052,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             if (BookSetupWizard is not null && await BookSetupWizard.TryOpenAsync())
             {
                 IsBookSetupWizardOpen = true;
+                _firstScreen.TrySetResult();
             }
 
             // Remembered unlock (plan §2.3/§七 fixed order):
@@ -2071,6 +2080,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                         TargetTab: SelectedTab));
                 }
 
+                _firstScreen.TrySetResult();
                 await Task.WhenAll(
                     Categories.LoadAsync(), Profile.RefreshAsync(),
                     Reminders.LoadAsync());
@@ -2086,6 +2096,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 // (2026-12-23 startup regression: restore the
                 // pre-refactor direct-open feel).
                 await RefreshDiarySurfaceAsync();
+                _firstScreen.TrySetResult();
                 _ = LoadSecondarySurfacesDeferredAsync();
             }
 
@@ -2116,6 +2127,10 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             CrashLog.WriteCrash("MobileMainViewModel.InitializeAsync", ex);
             CrashLog.Step("MobileMainViewModel.InitializeAsync FAILED");
             StatusMessage = LocalizationService.Instance.GetFormatString("Shell.Status.LoadFailed", ex.Message);
+        }
+        finally
+        {
+            _firstScreen.TrySetResult();
         }
     }
 

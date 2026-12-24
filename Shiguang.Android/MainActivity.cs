@@ -1,10 +1,14 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using AndroidX.Activity;
+using AndroidX.Core.SplashScreen;
+using AndroidSplash = AndroidX.Core.SplashScreen.SplashScreen;
 using Avalonia.Android;
 using Shiguang.App.Services;
 
@@ -34,6 +38,7 @@ public sealed class MainActivity : AvaloniaMainActivity
     private const int ShellBackInvokedPriority = 1_000_001;
 
     private ShellOnBackInvokedCallback? _shellInvokedCallback;
+    private readonly CancellationTokenSource _activityLifetime = new();
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -42,7 +47,9 @@ public sealed class MainActivity : AvaloniaMainActivity
         // lands but "activity-oncreate-base-done" does not, the process
         // died inside Avalonia's activity initialization.
         EarlyLog.Mark(this, "activity-oncreate-enter");
+        var splash = AndroidSplash.InstallSplashScreen(this);
         base.OnCreate(savedInstanceState);
+        splash.SetOnExitAnimationListener(new StartupExitListener(this));
         EarlyLog.Mark(this, "activity-oncreate-base-done");
 
         // System back (B2 fix round 2, defect 1): the shell's back
@@ -98,6 +105,54 @@ public sealed class MainActivity : AvaloniaMainActivity
         // A notification tap that started the process lands here, in
         // the creating intent (warm taps arrive via OnNewIntent).
         ForwardNotificationTarget(Intent);
+    }
+
+    private sealed class StartupExitListener(MainActivity activity)
+        : Java.Lang.Object, AndroidSplash.IOnExitAnimationListener
+    {
+        public void OnSplashScreenExit(SplashScreenViewProvider provider)
+        {
+            // Keep the icon on top without blocking the SurfaceView's first draw.
+            provider.View.Clickable = true;
+            _ = activity.FinishStartupAsync(provider);
+        }
+    }
+
+    private async Task FinishStartupAsync(SplashScreenViewProvider provider)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_activityLifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        try
+        {
+            if (Avalonia.Application.Current is global::Shiguang.App.App app)
+            {
+                await app.WaitForStartupFrameAsync(timeout.Token);
+            }
+        }
+        catch (System.OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            if (!IsDestroyed)
+            {
+                EarlyLog.Mark(this, "startup: splash wait timed out");
+            }
+        }
+        catch (Exception ex)
+        {
+            EarlyLog.Mark(this, $"startup: splash wait failed: {ex.Message}");
+        }
+        finally
+        {
+            if (!IsDestroyed)
+            {
+                provider.Remove();
+            }
+        }
+    }
+
+    protected override void OnDestroy()
+    {
+        _activityLifetime.Cancel();
+        base.OnDestroy();
     }
 
     protected override void OnNewIntent(Intent? intent)
