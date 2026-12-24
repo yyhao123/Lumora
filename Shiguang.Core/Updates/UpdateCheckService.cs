@@ -215,7 +215,7 @@ public sealed class UpdateCheckService : IUpdateCheckService
             : null;
         if (string.IsNullOrWhiteSpace(downloadUrl))
         {
-            downloadUrl = "https://shiguang.20250128.top/download";
+            downloadUrl = "https://furuochun.cn/download";
         }
         else if (downloadUrl.StartsWith('/'))
         {

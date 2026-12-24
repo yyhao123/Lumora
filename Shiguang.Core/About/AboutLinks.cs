@@ -19,7 +19,7 @@ public static class AboutLinks
     /// 2026-12-16, so the row now points at a real address. (A property, not a const, so the placeholder
     /// check in the view-model stays real runtime logic.)
     /// </summary>
-    public static string? OfficialWebsiteUrl => "https://shiguang.20250128.top";
+    public static string? OfficialWebsiteUrl => "https://furuochun.cn";
 
     /// <summary>
     /// Official Weibo URL. The account 「时光Shiguang-软件」 (verified, 蓝V)
