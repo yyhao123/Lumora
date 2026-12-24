@@ -228,9 +228,21 @@ public sealed class AcctDonutChart : Control
     public static readonly StyledProperty<double> ThicknessProperty =
         AvaloniaProperty.Register<AcctDonutChart, double>(nameof(Thickness), 26);
 
+    /// <summary>Legend-hover highlight: other segments dim to
+    /// opacity .22 (report mockup). -1 = no highlight.</summary>
+    public static readonly StyledProperty<int> HighlightIndexProperty =
+        AvaloniaProperty.Register<AcctDonutChart, int>(nameof(HighlightIndex), -1);
+
     static AcctDonutChart()
     {
-        AffectsRender<AcctDonutChart>(SegmentsProperty, TrackProperty, ThicknessProperty);
+        AffectsRender<AcctDonutChart>(
+            SegmentsProperty, TrackProperty, ThicknessProperty, HighlightIndexProperty);
+    }
+
+    public int HighlightIndex
+    {
+        get => GetValue(HighlightIndexProperty);
+        set => SetValue(HighlightIndexProperty, value);
     }
 
     public IEnumerable<AccountingBarViewModel>? Segments
@@ -276,12 +288,23 @@ public sealed class AcctDonutChart : Control
         // Start at 12 o'clock, clockwise, 2° gap between segments
         // (mockup donut separates slices with the card colour).
         var angle = -90.0;
-        foreach (var segment in segments)
+        for (var i = 0; i < segments.Count; i++)
         {
+            var segment = segments[i];
             var sweep = segment.SharePercent / total * 360.0;
-            var drawSweep = segments.Count > 1 ? Math.Max(1, sweep - 2) : sweep;
-            var brush = new SolidColorBrush(Color.Parse(segment.ColorHex));
-            DrawArc(context, center, radius, angle, drawSweep, new Pen(brush, Thickness));
+            // ~2.5px arc gap between segments (mockup细缝）.
+            var gapDegrees = segments.Count > 1
+                ? 2.5 / (2 * Math.PI * radius) * 360.0
+                : 0;
+            var drawSweep = Math.Max(1, sweep - gapDegrees);
+            var color = Color.Parse(segment.ColorHex);
+            if (HighlightIndex >= 0 && HighlightIndex != i)
+            {
+                color = Color.FromArgb(56, color.R, color.G, color.B);
+            }
+
+            DrawArc(context, center, radius, angle, drawSweep,
+                new Pen(new SolidColorBrush(color), Thickness));
             angle += sweep;
         }
     }

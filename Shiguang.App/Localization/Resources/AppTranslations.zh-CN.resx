@@ -4327,6 +4327,357 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Report.ProfileSubtitle" xml:space="preserve">
     <value>日记与记账的本地回顾</value>
   </data>
+  <data name="Report.Entries" xml:space="preserve">
+    <value>日记</value>
+  </data>
+  <data name="Report.EntriesUnit" xml:space="preserve">
+    <value>篇</value>
+  </data>
+  <data name="Report.Words" xml:space="preserve">
+    <value>总字数</value>
+  </data>
+  <data name="Report.WordsUnit" xml:space="preserve">
+    <value>字</value>
+  </data>
+  <data name="Report.ActiveDays" xml:space="preserve">
+    <value>活跃</value>
+  </data>
+  <data name="Report.DaysUnit" xml:space="preserve">
+    <value>天</value>
+  </data>
+  <data name="Report.AvgWordsPerDay" xml:space="preserve">
+    <value>日均</value>
+  </data>
+  <data name="Report.TxCount" xml:space="preserve">
+    <value>记账 {0} 笔</value>
+  </data>
+  <data name="Report.WritingOverview" xml:space="preserve">
+    <value>写作概览</value>
+  </data>
+  <data name="Report.SpendWhere" xml:space="preserve">
+    <value>花在哪</value>
+  </data>
+  <data name="Report.YearCategory" xml:space="preserve">
+    <value>年度分类</value>
+  </data>
+  <data name="Report.CategoryTxCount" xml:space="preserve">
+    <value>{0} 笔</value>
+  </data>
+  <data name="Report.DailyTrendNote" xml:space="preserve">
+    <value>每天一根柱：琥珀为支出，绿色为收入。</value>
+  </data>
+  <data name="Report.YearTrend" xml:space="preserve">
+    <value>12 个月趋势</value>
+  </data>
+  <data name="Report.YearTrendNote" xml:space="preserve">
+    <value>柱为支出 / 收入，折线为每月写作字数。</value>
+  </data>
+  <data name="Report.LegendExpense" xml:space="preserve">
+    <value>支出</value>
+  </data>
+  <data name="Report.LegendIncome" xml:space="preserve">
+    <value>收入</value>
+  </data>
+  <data name="Report.LegendWords" xml:space="preserve">
+    <value>写作字数</value>
+  </data>
+  <data name="Report.Heatmap" xml:space="preserve">
+    <value>全年写作</value>
+  </data>
+  <data name="Report.HeatmapLess" xml:space="preserve">
+    <value>少</value>
+  </data>
+  <data name="Report.HeatmapMore" xml:space="preserve">
+    <value>多</value>
+  </data>
+  <data name="Report.MonthInsights" xml:space="preserve">
+    <value>月度亮点</value>
+  </data>
+  <data name="Report.YearInsights" xml:space="preserve">
+    <value>年度亮点</value>
+  </data>
+  <data name="Report.InsightTopSpendDay" xml:space="preserve">
+    <value>最高支出日</value>
+  </data>
+  <data name="Report.InsightTopCategory" xml:space="preserve">
+    <value>最大支出分类</value>
+  </data>
+  <data name="Report.InsightWordsPerActiveDay" xml:space="preserve">
+    <value>每活跃日写作</value>
+  </data>
+  <data name="Report.InsightWordsPerActiveDayNote" xml:space="preserve">
+    <value>{0} 字 ÷ {1} 个活跃日</value>
+  </data>
+  <data name="Report.InsightTopWritingMonth" xml:space="preserve">
+    <value>写作最多月</value>
+  </data>
+  <data name="Report.InsightWritingMonthNote" xml:space="preserve">
+    <value>这一月写了 {0} 篇，活跃 {1} 天。</value>
+  </data>
+  <data name="Report.InsightTopSpendMonth" xml:space="preserve">
+    <value>支出最高月</value>
+  </data>
+  <data name="Report.InsightTopMood" xml:space="preserve">
+    <value>最常见心情</value>
+  </data>
+  <data name="Report.InsightNoExpense" xml:space="preserve">
+    <value>这段时间没有支出</value>
+  </data>
+  <data name="Report.InsightNoDiary" xml:space="preserve">
+    <value>这段时间没有日记</value>
+  </data>
+  <data name="Report.InsightNoMood" xml:space="preserve">
+    <value>日记还没有标心情</value>
+  </data>
+  <data name="Report.InsightMoreDays" xml:space="preserve">
+    <value> 等 {0} 天</value>
+  </data>
+  <data name="Report.DayShort" xml:space="preserve">
+    <value>{0} 日</value>
+  </data>
+  <data name="Report.MonthShort" xml:space="preserve">
+    <value>{0}月</value>
+  </data>
+  <data name="Report.WordsValue" xml:space="preserve">
+    <value>{0} 字</value>
+  </data>
+  <data name="Report.BackToThisMonth" xml:space="preserve">
+    <value>回到本月</value>
+  </data>
+  <data name="Report.BackToThisYear" xml:space="preserve">
+    <value>回到今年</value>
+  </data>
+  <data name="Report.EmptyTitle" xml:space="preserve">
+    <value>这段时间还没有记录</value>
+  </data>
+  <data name="Report.MoodNote" xml:space="preserve">
+    <value>一个点是一篇标了这个心情的日记。</value>
+  </data>
+  <data name="Report.NoIncomeMonth" xml:space="preserve">
+    <value>本月没有收入记录</value>
+  </data>
+  <data name="Report.NoIncomeYear" xml:space="preserve">
+    <value>全年没有收入记录</value>
+  </data>
+  <data name="Report.NetNegativeMonth" xml:space="preserve">
+    <value>本月支出比收入多 {0}</value>
+  </data>
+  <data name="Report.NetNegativeYear" xml:space="preserve">
+    <value>全年支出比收入多 {0}</value>
+  </data>
+  <data name="Report.NetPositiveMonth" xml:space="preserve">
+    <value>本月收入比支出多 {0}</value>
+  </data>
+  <data name="Report.NetPositiveYear" xml:space="preserve">
+    <value>全年收入比支出多 {0}</value>
+  </data>
+  <data name="Report.NetZeroMonth" xml:space="preserve">
+    <value>本月收支刚好打平</value>
+  </data>
+  <data name="Report.NetZeroYear" xml:space="preserve">
+    <value>全年收支刚好打平</value>
+  </data>
+  <data name="Report.WritingSubtitle" xml:space="preserve">
+    <value>日记 {0} 篇 · 记账 {1} 笔</value>
+  </data>
+  <data name="Report.EntriesLabel" xml:space="preserve">
+    <value>日记篇数</value>
+  </data>
+  <data name="Report.EntriesNoteMonth" xml:space="preserve">
+    <value>本月写的篇数</value>
+  </data>
+  <data name="Report.EntriesNoteYear" xml:space="preserve">
+    <value>全年写的篇数</value>
+  </data>
+  <data name="Report.WordsNote" xml:space="preserve">
+    <value>全部日记正文字数</value>
+  </data>
+  <data name="Report.ActiveDaysLabel" xml:space="preserve">
+    <value>活跃天数</value>
+  </data>
+  <data name="Report.ActiveDaysNote" xml:space="preserve">
+    <value>写过日记的天数</value>
+  </data>
+  <data name="Report.AvgWordsPerDayLabel" xml:space="preserve">
+    <value>日均字数</value>
+  </data>
+  <data name="Report.WordsPerDayUnit" xml:space="preserve">
+    <value>字/天</value>
+  </data>
+  <data name="Report.AvgNoteMonth" xml:space="preserve">
+    <value>总字数 ÷ {0} 天</value>
+  </data>
+  <data name="Report.AvgNoteYear" xml:space="preserve">
+    <value>总字数 ÷ {0} 天</value>
+  </data>
+  <data name="Report.YearEntries" xml:space="preserve">
+    <value>全年日记</value>
+  </data>
+  <data name="Report.YearEntriesSub" xml:space="preserve">
+    <value>平均每月约 {0} 篇</value>
+  </data>
+  <data name="Report.YearWordsSub" xml:space="preserve">
+    <value>每活跃日约 {0} 字</value>
+  </data>
+  <data name="Report.YearActiveSub" xml:space="preserve">
+    <value>一年里写过日记的天数</value>
+  </data>
+  <data name="Report.DonutCenterSub" xml:space="preserve">
+    <value>总支出 · {0} 笔</value>
+  </data>
+  <data name="Report.MonthDayShort" xml:space="preserve">
+    <value>{0}月{1}日</value>
+  </data>
+  <data name="Report.ListSeparator" xml:space="preserve">
+    <value>、</value>
+  </data>
+  <data name="Report.MoodCountShare" xml:space="preserve">
+    <value>{0} 篇 · {1}%</value>
+  </data>
+  <data name="Report.MoodYearSummary" xml:space="preserve">
+    <value>全年 {0} 篇标了心情。</value>
+  </data>
+  <data name="Report.MoodMonthNone" xml:space="preserve">
+    <value>本月 {0} 篇日记都没有标心情。</value>
+  </data>
+  <data name="Report.MoodMonthSummary" xml:space="preserve">
+    <value>本月 {0} 篇标了心情：{1}。</value>
+  </data>
+  <data name="Report.MoodMonthNote" xml:space="preserve">
+    <value>没标心情的日记是灰点。标得少时就这样看，不硬凑成一条长条。</value>
+  </data>
+  <data name="Report.MoodYearNote" xml:space="preserve">
+    <value>占比按标了心情的篇数算，没标的不算在内。</value>
+  </data>
+  <data name="Report.MoodCardSub" xml:space="preserve">
+    <value>一个点是一篇日记</value>
+  </data>
+  <data name="Report.DailyNoteTop" xml:space="preserve">
+    <value>柱子上的数字是当天支出（元），点柱子看明细。支出最高的是{0}，各 {1}。</value>
+  </data>
+  <data name="Report.DailyNoteNoIncome" xml:space="preserve">
+    <value>本月没有收入，所以图里没有绿柱。</value>
+  </data>
+  <data name="Report.DailyNoteHasIncome" xml:space="preserve">
+    <value>绿柱是收入。</value>
+  </data>
+  <data name="Report.DailyNoteNoExpense" xml:space="preserve">
+    <value>本月没有支出，绿柱是收入。点柱子看明细。</value>
+  </data>
+  <data name="Report.DailyNoteEmpty" xml:space="preserve">
+    <value>本月没有收支记录。</value>
+  </data>
+  <data name="Report.YearTrendNoteCurrent" xml:space="preserve">
+    <value>点柱子看每个月的具体数字。{0}柱子描了边，和月报是同一组数（支出 {1}）。</value>
+  </data>
+  <data name="Report.InsightTopSpendDayNoteOne" xml:space="preserve">
+    <value>这一天花了 {0}，是本月单日最高。</value>
+  </data>
+  <data name="Report.InsightTopSpendDayNoteMany" xml:space="preserve">
+    <value>{0} 天各花 {1}，是本月单日最高。</value>
+  </data>
+  <data name="Report.InsightTopCategoryMonth" xml:space="preserve">
+    <value>占本月支出的 {0}，共 {1}。</value>
+  </data>
+  <data name="Report.InsightTopCategoryYear" xml:space="preserve">
+    <value>占全年支出的 {0}，共 {1}。</value>
+  </data>
+  <data name="Report.InsightActiveDays" xml:space="preserve">
+    <value>活跃天数</value>
+  </data>
+  <data name="Report.DaysValue" xml:space="preserve">
+    <value>{0} 天</value>
+  </data>
+  <data name="Report.InsightActiveDaysNote" xml:space="preserve">
+    <value>本月 {0} 天里，有 {1} 天写了日记。</value>
+  </data>
+  <data name="Report.AboutWordsValue" xml:space="preserve">
+    <value>约 {0} 字</value>
+  </data>
+  <data name="Report.TopWritingMonthValue" xml:space="preserve">
+    <value>{0} · {1} 字</value>
+  </data>
+  <data name="Report.TopSpendMonthValue" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Report.InsightTopSpendMonthNote" xml:space="preserve">
+    <value>占全年支出的 {0}%。</value>
+  </data>
+  <data name="Report.EmptyMonthTitle" xml:space="preserve">
+    <value>{0} 年 {1} 月还没有数据</value>
+  </data>
+  <data name="Report.EmptyYearTitle" xml:space="preserve">
+    <value>{0} 年还没有数据</value>
+  </data>
+  <data name="Report.EmptyNote" xml:space="preserve">
+    <value>这一期没有日记和记账记录。写一篇日记或记一笔，这里就会有内容，不会拿别的月份凑数。</value>
+  </data>
+  <data name="Report.ViewMonthReport" xml:space="preserve">
+    <value>查看 {0} 年 {1} 月月报</value>
+  </data>
+  <data name="Report.ViewYearReport" xml:space="preserve">
+    <value>查看 {0} 年年报</value>
+  </data>
+  <data name="Report.LocalPill" xml:space="preserve">
+    <value>本机生成 · 不联网</value>
+  </data>
+  <data name="Report.HeatmapSubtitle" xml:space="preserve">
+    <value>每格一天，颜色越深写得越多</value>
+  </data>
+  <data name="Report.HeatmapNote" xml:space="preserve">
+    <value>点格子看那天写了多少字。颜色越深，那天写得越多。</value>
+  </data>
+  <data name="Report.TrendSubtitleMonth" xml:space="preserve">
+    <value>逐日收支</value>
+  </data>
+  <data name="Report.InsightsSubtitle" xml:space="preserve">
+    <value>都由上面的数字算出来</value>
+  </data>
+  <data name="Report.YearMoneyTitle" xml:space="preserve">
+    <value>全年收支</value>
+  </data>
+  <data name="Report.WordsChartTitle" xml:space="preserve">
+    <value>每月写作字数</value>
+  </data>
+  <data name="Report.MoneyChartTitle" xml:space="preserve">
+    <value>每月支出和收入</value>
+  </data>
+  <data name="Report.CategorySubtitleMonth" xml:space="preserve">
+    <value>按分类看本月支出</value>
+  </data>
+  <data name="Report.CategorySubtitleYear" xml:space="preserve">
+    <value>按分类看全年支出</value>
+  </data>
+  <data name="Report.NoExpenseCategory" xml:space="preserve">
+    <value>这段时间没有支出，所以没有分类占比。</value>
+  </data>
+  <data name="Report.LegendNoIncome" xml:space="preserve">
+    <value>收入（本期无收入）</value>
+  </data>
+  <data name="Report.PointTooltipDay" xml:space="preserve">
+    <value>{0} · 支出 {1} · 收入 {2}</value>
+  </data>
+  <data name="Report.PointTooltipYear" xml:space="preserve">
+    <value>{0} · 支出 {1} · 收入 {2} · {3} 字</value>
+  </data>
+  <data name="Report.HeatTooltip" xml:space="preserve">
+    <value>{0}年{1}月{2}日 · {3} 字</value>
+  </data>
+  <data name="Report.HeatTooltipNone" xml:space="preserve">
+    <value>{0}年{1}月{2}日 · 没有记录</value>
+  </data>
+  <data name="Report.HeatWeekdays" xml:space="preserve">
+    <value>一,三,五,日</value>
+  </data>
+  <data name="Report.HeatMonthLabel" xml:space="preserve">
+    <value>{0}月</value>
+  </data>
+  <data name="Report.YearCategoryTitle" xml:space="preserve">
+    <value>全年花在哪</value>
+  </data>
+  <data name="Report.HeatmapActiveSubtitle" xml:space="preserve">
+    <value>全年 {0} 天有记录</value>
+  </data>
   <data name="Desktop.Menu.Report" xml:space="preserve">
     <value>年报/月报</value>
   </data>

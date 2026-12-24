@@ -25,6 +25,13 @@ public sealed record LocalReportHighlightMonth(
 /// <summary>One mood bucket of the diary mood distribution.</summary>
 public sealed record LocalReportMoodCount(string Mood, int Count);
 
+/// <summary>Diary writing volume of one calendar day (heatmap cell).</summary>
+public sealed record LocalReportDayWriting(DateOnly Date, int EntryCount, long WordCount);
+
+/// <summary>Diary writing volume of one calendar month (year trend line).</summary>
+public sealed record LocalReportMonthWriting(
+    int Month, int EntryCount, long WordCount, int ActiveDays);
+
 /// <summary>
 /// The deterministic local report (P0 年报/月报， no AI): every amount,
 /// count and date below is computed on-device from the decrypted
@@ -48,7 +55,12 @@ public sealed record LocalReport(
     long DiaryWordCount,
     int DiaryActiveDays,
     IReadOnlyList<LocalReportMoodCount> MoodDistribution,
-    IReadOnlyList<LocalReportHighlightMonth> Highlights)
+    IReadOnlyList<LocalReportHighlightMonth> Highlights,
+    IReadOnlyList<LocalReportDayWriting> DailyWriting,
+    IReadOnlyList<LocalReportMonthWriting> MonthlyWriting,
+    int IncomeTransactionCount,
+    int ExpenseTransactionCount,
+    IReadOnlyList<string?> MoodEntryDots)
 {
     public long NetMinor => IncomeMinor - ExpenseMinor;
 
@@ -154,6 +166,33 @@ public sealed class LocalReportService : ILocalReportService
             }
         }
 
+        // Income/expense笔数 separately (summary-card sub-copy);
+        // transfers count in neither, same口径 as the amounts.
+        var incomeTxCount = 0;
+        var expenseTxCount = 0;
+        if (snapshot is not null)
+        {
+            var startText = start.ToString("yyyy-MM-dd");
+            var endText = end.ToString("yyyy-MM-dd");
+            foreach (var tx in snapshot.Transactions)
+            {
+                if (string.CompareOrdinal(tx.Payload.OccurredOn, startText) < 0
+                    || string.CompareOrdinal(tx.Payload.OccurredOn, endText) >= 0)
+                {
+                    continue;
+                }
+
+                if (tx.Payload.TxType == AccountingTxType.Income)
+                {
+                    incomeTxCount++;
+                }
+                else if (tx.Payload.TxType == AccountingTxType.Expense)
+                {
+                    expenseTxCount++;
+                }
+            }
+        }
+
         // ---- diary ----
         var periodEntries = entries
             .Where(entry => entry.DeletedAt is null
@@ -183,6 +222,38 @@ public sealed class LocalReportService : ILocalReportService
                     entry.Id, entry.DiaryDate, entry.Title, entry.Mood)).ToList()))
             .ToList();
 
+        // Writing volume per day of the period (every day present,
+        // zeros included) so the heatmap / daily columns never have
+        // to guess missing days; per month for the year trend line.
+        var writingByDay = periodEntries
+            .GroupBy(entry => entry.DiaryDate)
+            .ToDictionary(
+                group => group.Key,
+                group => (Count: group.Count(),
+                          Words: group.Sum(e => (long)Math.Max(0, e.WordCount))));
+        var dailyWriting = new List<LocalReportDayWriting>();
+        for (var day = start; day < end; day = day.AddDays(1))
+        {
+            var value = writingByDay.GetValueOrDefault(day);
+            dailyWriting.Add(new LocalReportDayWriting(day, value.Count, value.Words));
+        }
+
+        var monthlyWriting = new List<LocalReportMonthWriting>();
+        if (kind == LocalReportKind.Year)
+        {
+            for (var m = 1; m <= 12; m++)
+            {
+                var monthEntries = periodEntries
+                    .Where(entry => entry.DiaryDate.Month == m)
+                    .ToList();
+                monthlyWriting.Add(new LocalReportMonthWriting(
+                    m,
+                    monthEntries.Count,
+                    monthEntries.Sum(e => (long)Math.Max(0, e.WordCount)),
+                    monthEntries.Select(e => e.DiaryDate).Distinct().Count()));
+            }
+        }
+
         return new LocalReport(
             kind,
             year,
@@ -197,7 +268,19 @@ public sealed class LocalReportService : ILocalReportService
             periodEntries.Sum(entry => (long)Math.Max(0, entry.WordCount)),
             periodEntries.Select(entry => entry.DiaryDate).Distinct().Count(),
             moods,
-            highlights);
+            highlights,
+            dailyWriting,
+            monthlyWriting,
+            incomeTxCount,
+            expenseTxCount,
+            // Month mood dot-matrix: one dot per entry, mood-tagged
+            // first (grouped by mood rank), untagged grey after.
+            periodEntries
+                .Select(entry => entry.Mood?.Trim())
+                .OrderBy(mood => string.IsNullOrEmpty(mood) ? 1 : 0)
+                .ThenBy(mood => moods.FindIndex(m => m.Mood == mood))
+                .Select(mood => string.IsNullOrEmpty(mood) ? null : mood)
+                .ToList());
     }
 
     /// <summary>

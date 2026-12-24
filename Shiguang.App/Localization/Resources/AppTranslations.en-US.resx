@@ -4327,6 +4327,357 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Report.ProfileSubtitle" xml:space="preserve">
     <value>A local review of diary and accounting</value>
   </data>
+  <data name="Report.Entries" xml:space="preserve">
+    <value>Entries</value>
+  </data>
+  <data name="Report.EntriesUnit" xml:space="preserve">
+    <value>entries</value>
+  </data>
+  <data name="Report.Words" xml:space="preserve">
+    <value>Words</value>
+  </data>
+  <data name="Report.WordsUnit" xml:space="preserve">
+    <value>words</value>
+  </data>
+  <data name="Report.ActiveDays" xml:space="preserve">
+    <value>Active</value>
+  </data>
+  <data name="Report.DaysUnit" xml:space="preserve">
+    <value>days</value>
+  </data>
+  <data name="Report.AvgWordsPerDay" xml:space="preserve">
+    <value>Per day</value>
+  </data>
+  <data name="Report.TxCount" xml:space="preserve">
+    <value>{0} transactions</value>
+  </data>
+  <data name="Report.WritingOverview" xml:space="preserve">
+    <value>Writing</value>
+  </data>
+  <data name="Report.SpendWhere" xml:space="preserve">
+    <value>Where it went</value>
+  </data>
+  <data name="Report.YearCategory" xml:space="preserve">
+    <value>Year by category</value>
+  </data>
+  <data name="Report.CategoryTxCount" xml:space="preserve">
+    <value>{0} txns</value>
+  </data>
+  <data name="Report.DailyTrendNote" xml:space="preserve">
+    <value>One column per day: amber is expense, green is income.</value>
+  </data>
+  <data name="Report.YearTrend" xml:space="preserve">
+    <value>12-month trend</value>
+  </data>
+  <data name="Report.YearTrendNote" xml:space="preserve">
+    <value>Columns are expense / income; the line is words written each month.</value>
+  </data>
+  <data name="Report.LegendExpense" xml:space="preserve">
+    <value>Expense</value>
+  </data>
+  <data name="Report.LegendIncome" xml:space="preserve">
+    <value>Income</value>
+  </data>
+  <data name="Report.LegendWords" xml:space="preserve">
+    <value>Words written</value>
+  </data>
+  <data name="Report.Heatmap" xml:space="preserve">
+    <value>Writing through the year</value>
+  </data>
+  <data name="Report.HeatmapLess" xml:space="preserve">
+    <value>Less</value>
+  </data>
+  <data name="Report.HeatmapMore" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Report.MonthInsights" xml:space="preserve">
+    <value>Month highlights</value>
+  </data>
+  <data name="Report.YearInsights" xml:space="preserve">
+    <value>Year highlights</value>
+  </data>
+  <data name="Report.InsightTopSpendDay" xml:space="preserve">
+    <value>Highest-spend day</value>
+  </data>
+  <data name="Report.InsightTopCategory" xml:space="preserve">
+    <value>Top expense category</value>
+  </data>
+  <data name="Report.InsightWordsPerActiveDay" xml:space="preserve">
+    <value>Words per active day</value>
+  </data>
+  <data name="Report.InsightWordsPerActiveDayNote" xml:space="preserve">
+    <value>{0} words ÷ {1} active days</value>
+  </data>
+  <data name="Report.InsightTopWritingMonth" xml:space="preserve">
+    <value>Most-written month</value>
+  </data>
+  <data name="Report.InsightWritingMonthNote" xml:space="preserve">
+    <value>{0} entries that month, active {1} days.</value>
+  </data>
+  <data name="Report.InsightTopSpendMonth" xml:space="preserve">
+    <value>Highest-spend month</value>
+  </data>
+  <data name="Report.InsightTopMood" xml:space="preserve">
+    <value>Most common mood</value>
+  </data>
+  <data name="Report.InsightNoExpense" xml:space="preserve">
+    <value>No expenses in this period</value>
+  </data>
+  <data name="Report.InsightNoDiary" xml:space="preserve">
+    <value>No diary entries in this period</value>
+  </data>
+  <data name="Report.InsightNoMood" xml:space="preserve">
+    <value>No moods tagged yet</value>
+  </data>
+  <data name="Report.InsightMoreDays" xml:space="preserve">
+    <value> and {0} days in all</value>
+  </data>
+  <data name="Report.DayShort" xml:space="preserve">
+    <value>Day {0}</value>
+  </data>
+  <data name="Report.MonthShort" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Report.WordsValue" xml:space="preserve">
+    <value>{0} words</value>
+  </data>
+  <data name="Report.BackToThisMonth" xml:space="preserve">
+    <value>Back to this month</value>
+  </data>
+  <data name="Report.BackToThisYear" xml:space="preserve">
+    <value>Back to this year</value>
+  </data>
+  <data name="Report.EmptyTitle" xml:space="preserve">
+    <value>Nothing recorded in this period yet</value>
+  </data>
+  <data name="Report.MoodNote" xml:space="preserve">
+    <value>One dot is one entry tagged with this mood.</value>
+  </data>
+  <data name="Report.NoIncomeMonth" xml:space="preserve">
+    <value>No income recorded this month</value>
+  </data>
+  <data name="Report.NoIncomeYear" xml:space="preserve">
+    <value>No income recorded this year</value>
+  </data>
+  <data name="Report.NetNegativeMonth" xml:space="preserve">
+    <value>Spent {0} more than earned this month</value>
+  </data>
+  <data name="Report.NetNegativeYear" xml:space="preserve">
+    <value>Spent {0} more than earned this year</value>
+  </data>
+  <data name="Report.NetPositiveMonth" xml:space="preserve">
+    <value>Earned {0} more than spent this month</value>
+  </data>
+  <data name="Report.NetPositiveYear" xml:space="preserve">
+    <value>Earned {0} more than spent this year</value>
+  </data>
+  <data name="Report.NetZeroMonth" xml:space="preserve">
+    <value>Income and expense balance out this month</value>
+  </data>
+  <data name="Report.NetZeroYear" xml:space="preserve">
+    <value>Income and expense balance out this year</value>
+  </data>
+  <data name="Report.WritingSubtitle" xml:space="preserve">
+    <value>{0} entries · {1} transactions</value>
+  </data>
+  <data name="Report.EntriesLabel" xml:space="preserve">
+    <value>Entries</value>
+  </data>
+  <data name="Report.EntriesNoteMonth" xml:space="preserve">
+    <value>Entries written this month</value>
+  </data>
+  <data name="Report.EntriesNoteYear" xml:space="preserve">
+    <value>Entries written this year</value>
+  </data>
+  <data name="Report.WordsNote" xml:space="preserve">
+    <value>Words in entry bodies</value>
+  </data>
+  <data name="Report.ActiveDaysLabel" xml:space="preserve">
+    <value>Active days</value>
+  </data>
+  <data name="Report.ActiveDaysNote" xml:space="preserve">
+    <value>Days with an entry</value>
+  </data>
+  <data name="Report.AvgWordsPerDayLabel" xml:space="preserve">
+    <value>Words per day</value>
+  </data>
+  <data name="Report.WordsPerDayUnit" xml:space="preserve">
+    <value>words/day</value>
+  </data>
+  <data name="Report.AvgNoteMonth" xml:space="preserve">
+    <value>Total words ÷ {0} days</value>
+  </data>
+  <data name="Report.AvgNoteYear" xml:space="preserve">
+    <value>Total words ÷ {0} days</value>
+  </data>
+  <data name="Report.YearEntries" xml:space="preserve">
+    <value>Entries this year</value>
+  </data>
+  <data name="Report.YearEntriesSub" xml:space="preserve">
+    <value>About {0} a month</value>
+  </data>
+  <data name="Report.YearWordsSub" xml:space="preserve">
+    <value>About {0} words per active day</value>
+  </data>
+  <data name="Report.YearActiveSub" xml:space="preserve">
+    <value>Days with an entry this year</value>
+  </data>
+  <data name="Report.DonutCenterSub" xml:space="preserve">
+    <value>Total expense · {0} txns</value>
+  </data>
+  <data name="Report.MonthDayShort" xml:space="preserve">
+    <value>{0}/{1}</value>
+  </data>
+  <data name="Report.ListSeparator" xml:space="preserve">
+    <value>, </value>
+  </data>
+  <data name="Report.MoodCountShare" xml:space="preserve">
+    <value>{0} · {1}%</value>
+  </data>
+  <data name="Report.MoodYearSummary" xml:space="preserve">
+    <value>{0} entries tagged with a mood this year.</value>
+  </data>
+  <data name="Report.MoodMonthNone" xml:space="preserve">
+    <value>None of this month's {0} entries has a mood tag.</value>
+  </data>
+  <data name="Report.MoodMonthSummary" xml:space="preserve">
+    <value>{0} entries tagged this month: {1}.</value>
+  </data>
+  <data name="Report.MoodMonthNote" xml:space="preserve">
+    <value>Untagged entries are grey dots. When few are tagged, this is the honest picture — no padded bar.</value>
+  </data>
+  <data name="Report.MoodYearNote" xml:space="preserve">
+    <value>Shares are of mood-tagged entries only; untagged ones are excluded.</value>
+  </data>
+  <data name="Report.MoodCardSub" xml:space="preserve">
+    <value>One dot is one entry</value>
+  </data>
+  <data name="Report.DailyNoteTop" xml:space="preserve">
+    <value>Numbers on columns are that day's expense (yuan); tap a column for detail. Highest: {0}, {1} each.</value>
+  </data>
+  <data name="Report.DailyNoteNoIncome" xml:space="preserve">
+    <value>No income this month, so there are no green columns.</value>
+  </data>
+  <data name="Report.DailyNoteHasIncome" xml:space="preserve">
+    <value>Green columns are income.</value>
+  </data>
+  <data name="Report.DailyNoteNoExpense" xml:space="preserve">
+    <value>No expense this month; green columns are income. Tap a column for detail.</value>
+  </data>
+  <data name="Report.DailyNoteEmpty" xml:space="preserve">
+    <value>No income or expense this month.</value>
+  </data>
+  <data name="Report.YearTrendNoteCurrent" xml:space="preserve">
+    <value>Tap a column for exact numbers. {0} is outlined — the same figures as its month report (expense {1}).</value>
+  </data>
+  <data name="Report.InsightTopSpendDayNoteOne" xml:space="preserve">
+    <value>{0} that day, the month's highest.</value>
+  </data>
+  <data name="Report.InsightTopSpendDayNoteMany" xml:space="preserve">
+    <value>{0} days at {1} each, the month's highest.</value>
+  </data>
+  <data name="Report.InsightTopCategoryMonth" xml:space="preserve">
+    <value>{0} of this month's expense, {1} in all.</value>
+  </data>
+  <data name="Report.InsightTopCategoryYear" xml:space="preserve">
+    <value>{0} of this year's expense, {1} in all.</value>
+  </data>
+  <data name="Report.InsightActiveDays" xml:space="preserve">
+    <value>Active days</value>
+  </data>
+  <data name="Report.DaysValue" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Report.InsightActiveDaysNote" xml:space="preserve">
+    <value>Wrote on {1} of this month's {0} days.</value>
+  </data>
+  <data name="Report.AboutWordsValue" xml:space="preserve">
+    <value>About {0} words</value>
+  </data>
+  <data name="Report.TopWritingMonthValue" xml:space="preserve">
+    <value>{0} · {1} words</value>
+  </data>
+  <data name="Report.TopSpendMonthValue" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="Report.InsightTopSpendMonthNote" xml:space="preserve">
+    <value>{0}% of the year's expense.</value>
+  </data>
+  <data name="Report.EmptyMonthTitle" xml:space="preserve">
+    <value>Nothing yet for {0}-{1}</value>
+  </data>
+  <data name="Report.EmptyYearTitle" xml:space="preserve">
+    <value>Nothing yet for {0}</value>
+  </data>
+  <data name="Report.EmptyNote" xml:space="preserve">
+    <value>No diary or accounting records in this period. Write an entry or record a transaction and this page fills in — other months are never substituted.</value>
+  </data>
+  <data name="Report.ViewMonthReport" xml:space="preserve">
+    <value>View {0}-{1} report</value>
+  </data>
+  <data name="Report.ViewYearReport" xml:space="preserve">
+    <value>View {0} report</value>
+  </data>
+  <data name="Report.LocalPill" xml:space="preserve">
+    <value>On-device · offline</value>
+  </data>
+  <data name="Report.HeatmapSubtitle" xml:space="preserve">
+    <value>One cell per day; darker means more words</value>
+  </data>
+  <data name="Report.HeatmapNote" xml:space="preserve">
+    <value>Tap a cell to see that day's word count. Darker means more written.</value>
+  </data>
+  <data name="Report.TrendSubtitleMonth" xml:space="preserve">
+    <value>Day by day</value>
+  </data>
+  <data name="Report.InsightsSubtitle" xml:space="preserve">
+    <value>Computed from the numbers above</value>
+  </data>
+  <data name="Report.YearMoneyTitle" xml:space="preserve">
+    <value>Year income and expense</value>
+  </data>
+  <data name="Report.WordsChartTitle" xml:space="preserve">
+    <value>Words written each month</value>
+  </data>
+  <data name="Report.MoneyChartTitle" xml:space="preserve">
+    <value>Expense and income each month</value>
+  </data>
+  <data name="Report.CategorySubtitleMonth" xml:space="preserve">
+    <value>This month's expense by category</value>
+  </data>
+  <data name="Report.CategorySubtitleYear" xml:space="preserve">
+    <value>This year's expense by category</value>
+  </data>
+  <data name="Report.NoExpenseCategory" xml:space="preserve">
+    <value>No expense in this period, so there is no category share.</value>
+  </data>
+  <data name="Report.LegendNoIncome" xml:space="preserve">
+    <value>Income (none this period)</value>
+  </data>
+  <data name="Report.PointTooltipDay" xml:space="preserve">
+    <value>{0} · Expense {1} · Income {2}</value>
+  </data>
+  <data name="Report.PointTooltipYear" xml:space="preserve">
+    <value>{0} · Expense {1} · Income {2} · {3} words</value>
+  </data>
+  <data name="Report.HeatTooltip" xml:space="preserve">
+    <value>{0}-{1}-{2} · {3} words</value>
+  </data>
+  <data name="Report.HeatTooltipNone" xml:space="preserve">
+    <value>{0}-{1}-{2} · no entry</value>
+  </data>
+  <data name="Report.HeatWeekdays" xml:space="preserve">
+    <value>Mon,Wed,Fri,Sun</value>
+  </data>
+  <data name="Report.HeatMonthLabel" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="Report.YearCategoryTitle" xml:space="preserve">
+    <value>Where it went this year</value>
+  </data>
+  <data name="Report.HeatmapActiveSubtitle" xml:space="preserve">
+    <value>{0} active days this year</value>
+  </data>
   <data name="Desktop.Menu.Report" xml:space="preserve">
     <value>Year/month report</value>
   </data>
