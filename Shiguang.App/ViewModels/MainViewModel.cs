@@ -309,7 +309,12 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Servers = servers;
         Reader = reader;
         ReaderSession = readerSession;
-        Reader.ReadRequested += bookId => ReadingRequested?.Invoke(this, bookId);
+        Reader.ReadRequested += bookId => _ = OpenReadingPageAsync(bookId);
+        ReaderSession.SessionClosed += () =>
+        {
+            IsReaderReadingPage = false;
+            _ = Reader.LoadAsync();
+        };
         Terminal = terminal;
         AboutPage = about;
         DiaryList = diaryList;
@@ -335,14 +340,18 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // "not implemented" status) are folded away per the approved
         // mockup. Writing lives on the left column's CTA, sync on the
         // title bar's WebDAV capsule; the six real destinations stay.
+        // Diary-internal navigation, now resident in the diary
+        // list column's header (PC 五模块入主窗）: the 62px rail
+        // belongs to the five modules. 首页/全部日记 were the same
+        // destination twice, so they merge into one 全部 chip;
+        // 设置 lives at the rail's bottom. 分类/标签/统计 chips
+        // (flyouts) and the 写今天 button sit beside these in axaml.
         NavigationItems =
         [
-            new("Nav.Home", "Home", "⌂", true),
-            new("Nav.All", "All", "≡"),
+            new("Desktop.DiaryNav.All", "Home", "≡", true),
             new("Nav.Favorites", "Favorites", "★"),
             new("Nav.Calendar", "Calendar", "▦"),
-            new("Nav.Timeline", "Timeline", "◷"),
-            new("Nav.Settings", "Settings", "⚙")
+            new("Nav.Timeline", "Timeline", "◷")
         ];
         foreach (var item in NavigationItems)
         {
@@ -385,10 +394,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         };
         DiaryEditor.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(DiaryEditorViewModel.IsDirty)
-                && DiaryEditor.IsDirty)
+            if (args.PropertyName == nameof(DiaryEditorViewModel.IsDirty))
             {
-                _syncCoordinator?.SetEditingSession(true);
+                OnPropertyChanged(nameof(HasUnsavedDiaryDraft));
+                if (DiaryEditor.IsDirty)
+                {
+                    _syncCoordinator?.SetEditingSession(true);
+                }
             }
         };
         diaryEditor.SaveAsTemplateRequested += async (_, _) => await SaveAsTemplateCoreAsync();
@@ -422,15 +434,39 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             // change-master confirmations must be visible, not silent.
             Vault.ToastRequested += message => StatusMessage = message;
             // 编辑 on an ssh-host row inside the vault lands on that
-            // host's edit form in the servers dialog — the same jump
-            // the mobile shell makes between its overlays. The view
-            // owns the window stacking, so it is re-published here.
+            // host's edit form in the SSH page, carrying the unlock
+            // (see EditSshHostFromVaultAsync).
             Vault.SshHostEditRequested += hostId =>
-                VaultSshHostEditRequested?.Invoke(this, hostId);
+                _ = EditSshHostFromVaultAsync(hostId);
+            Vault.SyncCenterRequested += (_, _) => OpenSync();
         }
-        Servers.ConnectRequested += host => TerminalRequested?.Invoke(this, host);
-        Terminal.CloseRequested += OnTerminalCloseRequested;
-        Terminal.UnlockRequested += OnTerminalCloseRequested;
+        if (Accounting is not null)
+        {
+            Accounting.SyncCenterRequested += (_, _) => OpenSync();
+        }
+        if (Report is not null)
+        {
+            Report.CloseRequested += (_, _) => _ = ReturnFromOverlayPageAsync();
+            Report.EntryOpenRequested += (_, entryId) => _ = OpenEntryInDiaryAsync(entryId);
+        }
+        if (AiChat is not null)
+        {
+            AiChat.CloseRequested += (_, _) => _ = ReturnFromOverlayPageAsync();
+            AiChat.EntryOpenRequested += (_, entryId) => _ = OpenEntryInDiaryAsync(entryId);
+        }
+        Servers.ConnectRequested += host => _ = OpenTerminalPageAsync(host);
+        Terminal.CloseRequested += CloseTerminalPage;
+        // 去解锁 from the terminal's locked-reconnect state: switch
+        // to the vault page; the terminal page stays resident behind
+        // it, so reconnect works after unlocking.
+        Terminal.UnlockRequested += () => _ = SwitchToModuleAsync(DesktopModule.Vault);
+        Terminal.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SshTerminalViewModel.IsConnected))
+            {
+                OnPropertyChanged(nameof(IsSshConnected));
+            }
+        };
         _navigationService.Navigated += OnNavigated;
 
         RefreshRebuildingFlag();
@@ -884,54 +920,6 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     /// <summary>View should open the first-use book-creation wizard dialog (C1) with the shell's wizard view-model.</summary>
     public event EventHandler<BookSetupWizardViewModel>? BookSetupWizardRequested;
-
-    /// <summary>View should open the Servers (SSH hosts) dialog with the shell's servers view-model.</summary>
-    public event EventHandler<SshServersViewModel>? ServersRequested;
-
-    /// <summary>View should open the novel reader dialog with the shell's reader view-model.</summary>
-    public event EventHandler<ReaderShelfViewModel>? ReaderRequested;
-
-    /// <summary>View should open the password-vault dialog with the shell's vault view-model.</summary>
-    public event EventHandler<VaultViewModel>? VaultRequested;
-
-    /// <summary>View should open the accounting window with the shell's accounting view-model.</summary>
-    public event EventHandler<AccountingViewModel>? AccountingRequested;
-
-    /// <summary>View should open the local report window; the argument is the preset yyyy-MM or null.</summary>
-    public event EventHandler<string?>? ReportRequested;
-
-    /// <summary>View should open the AI Q&A + organize window with the shell's AI view-model.</summary>
-    public event EventHandler? AiChatRequested;
-
-    /// <summary>
-    /// View should close the vault dialog and open the servers dialog
-    /// on the given host's edit form (the vault's ssh-host 编辑 jump).
-    /// </summary>
-    public event EventHandler<Guid>? VaultSshHostEditRequested;
-
-    /// <summary>
-    /// View should open the reading window (B2) for the given book and
-    /// start the session. Re-published from the shelf's ReadRequested
-    /// so the view can stack the reading window over the shelf dialog,
-    /// the same z-order contract as the SSH terminal over the servers
-    /// dialog.
-    /// </summary>
-    public event EventHandler<Guid>? ReadingRequested;
-
-    /// <summary>View should open the SSH terminal window for the given
-    /// host and start connecting. Raised from the servers surface's
-    /// connect action, re-published here so the view can stack the
-    /// terminal window over the servers dialog.</summary>
-    public event EventHandler<SshHostItemViewModel>? TerminalRequested;
-
-    /// <summary>View should close the SSH terminal window (the
-    /// terminal view-model's own Close was invoked).</summary>
-    public event EventHandler? TerminalCloseRequested;
-
-    private void OnTerminalCloseRequested()
-    {
-        TerminalCloseRequested?.Invoke(this, EventArgs.Empty);
-    }
 
     /// <summary>The template library (Phase 2 package B), shared by the picker / manager / save-as dialogs.</summary>
     public TemplateLibraryViewModel Templates { get; }
@@ -1637,6 +1625,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task NewDiaryAsync()
     {
+        // Ctrl+N is diary-scoped: on other module pages it must not
+        // silently create an entry behind the visible page.
+        if (!IsDiaryModule)
+        {
+            return;
+        }
+
         // The plain New action applies the default template when one
         // is marked (Phase 2 package B); otherwise the entry is blank.
         // C2 R1.2/R2.4: parameters are captured before the gate and
@@ -1750,6 +1745,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void Save()
     {
+        if (!IsDiaryModule)
+        {
+            return;
+        }
+
         DiaryEditor.RequestSave();
     }
 
@@ -1778,7 +1778,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private void FocusSearch()
     {
-        FocusSearchRequested?.Invoke(this, EventArgs.Empty);
+        // Ctrl+F / Ctrl+K are diary-scoped like Ctrl+N.
+        if (IsDiaryModule)
+        {
+            FocusSearchRequested?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     [RelayCommand]
@@ -2143,23 +2147,17 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void OpenServers()
-    {
-        ServersRequested?.Invoke(this, Servers);
-    }
+    private async Task OpenServers() => await SwitchToModuleAsync(DesktopModule.Ssh);
 
     [RelayCommand]
-    private void OpenReader()
-    {
-        ReaderRequested?.Invoke(this, Reader);
-    }
+    private async Task OpenReader() => await SwitchToModuleAsync(DesktopModule.Reader);
 
     [RelayCommand]
-    private void OpenVault()
+    private async Task OpenVault()
     {
         if (Vault is not null)
         {
-            VaultRequested?.Invoke(this, Vault);
+            await SwitchToModuleAsync(DesktopModule.Vault);
         }
     }
 
@@ -2179,7 +2177,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        AccountingRequested?.Invoke(this, Accounting);
+        _ = SwitchToModuleAsync(DesktopModule.Accounting);
     }
 
     [RelayCommand]
@@ -2200,7 +2198,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        ReportRequested?.Invoke(this, presetMonth);
+        _ = OpenReportPageAsync(presetMonth);
     }
 
     [RelayCommand]
@@ -2219,7 +2217,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        AiChatRequested?.Invoke(this, EventArgs.Empty);
+        _ = SwitchToModuleAsync(DesktopModule.AiChat);
     }
 
     /// <summary>Source tap inside the AI window: open that entry in the editor.</summary>

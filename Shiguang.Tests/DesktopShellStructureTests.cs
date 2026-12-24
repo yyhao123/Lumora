@@ -79,7 +79,7 @@ public sealed class DesktopShellStructureTests
             // header (date text block) and no Save button anywhere in
             // the format bar (auto-save replaced it).
             var editor = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
-            Assert.Equal(2, Grid.GetColumn(editor));
+            Assert.Equal(1, Grid.GetColumn(editor)); // diary page: list column + editor
             Assert.DoesNotContain(
                 editor.GetVisualDescendants().OfType<Button>(),
                 button => button.Content as string == "保存");
@@ -89,13 +89,17 @@ public sealed class DesktopShellStructureTests
     }
 
     [HostedFact]
-    public void Navigation_HasTheSixRedesignDestinations()
+    public void Navigation_HasTheDiaryHeaderDestinations()
     {
         RunSync(() =>
         {
             var fixture = DesktopShellFixture.Create();
+            // Diary-internal nav lives in the list column header now
+            // （全部/收藏/日历/时间线 chips; 分类/标签/统计 flyouts and
+            // 写今天 beside them). 首页/全部日记 merged into 全部；
+            // 设置 moved to the module rail's bottom.
             Assert.Equal(
-                ["Home", "All", "Favorites", "Calendar", "Timeline", "Settings"],
+                ["Home", "Favorites", "Calendar", "Timeline"],
                 fixture.Shell.NavigationItems.Select(item => item.Route).ToArray());
         });
     }

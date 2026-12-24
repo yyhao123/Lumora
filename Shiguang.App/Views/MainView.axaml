@@ -16,6 +16,13 @@
     <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+K" Command="{Binding FocusSearchCommand}" />
     <KeyBinding Gesture="Ctrl+Shift+P" Command="{Binding OpenVaultCommand}" />
+    <!-- Module rail shortcuts (PC 五模块入主窗）: Ctrl+1..5 switch
+         pages; Ctrl+N/F/K/S stay diary-scoped in the view-model. -->
+    <KeyBinding Gesture="Ctrl+1" Command="{Binding SwitchModuleCommand}" CommandParameter="Diary" />
+    <KeyBinding Gesture="Ctrl+2" Command="{Binding SwitchModuleCommand}" CommandParameter="Accounting" />
+    <KeyBinding Gesture="Ctrl+3" Command="{Binding SwitchModuleCommand}" CommandParameter="Vault" />
+    <KeyBinding Gesture="Ctrl+4" Command="{Binding SwitchModuleCommand}" CommandParameter="Ssh" />
+    <KeyBinding Gesture="Ctrl+5" Command="{Binding SwitchModuleCommand}" CommandParameter="Reader" />
   </UserControl.KeyBindings>
   <UserControl.Styles>
     <!-- Calendar day cells (redesign): quiet circles; today is the
@@ -388,6 +395,68 @@
     <Style Selector="Border.titlebar.inactive TextBlock.capsule-text">
       <Setter Property="Foreground" Value="{DynamicResource SgTextWeak}" />
     </Style>
+
+    <!-- Module rail (PC 五模块入主窗， approved mockup): 62px rail,
+         icon over 11px label, amber wash + amber glyph selected. -->
+    <Style Selector="Button.module-item">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="0,7" />
+      <Setter Property="Width" Value="52" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.module-item:pointerover /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="Button.module-item:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgHoverWash}" />
+    </Style>
+    <Style Selector="Button.module-item.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+    </Style>
+    <Style Selector="Button.module-item.sel:pointerover /template/ Border">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+    </Style>
+    <Style Selector="Button.module-item.sel:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+    </Style>
+    <Style Selector="Button.module-item Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.module-item TextBlock.module-label">
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.module-item.sel Path">
+      <Setter Property="Stroke" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.module-item.sel TextBlock.module-label">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- Diary-internal nav chips in the list column header
+         （全部/收藏/日历/时间线/分类/标签/统计）: quiet pills,
+         selected = amber wash + amber text. -->
+    <Style Selector="Button.diary-chip">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="11,4" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.diary-chip.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWashBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
   </UserControl.Styles>
 
   <Panel>
@@ -432,6 +501,17 @@
                      Text="{localize:Loc App.Title}"
                      FontSize="14"
                      FontWeight="SemiBold" />
+          <TextBlock Margin="7,0,0,0"
+                     VerticalAlignment="Center"
+                     Text="·"
+                     FontSize="14"
+                     Foreground="{DynamicResource SgTextWeak}" />
+          <TextBlock x:Name="CurrentModuleTitleText"
+                     Margin="7,0,0,0"
+                     VerticalAlignment="Center"
+                     Text="{Binding CurrentModuleTitle}"
+                     FontSize="14"
+                     Foreground="{DynamicResource SgTextMuted}" />
         </StackPanel>
         <ToggleButton Grid.Column="1"
                       x:Name="WorkspaceSidebar"
@@ -644,261 +724,386 @@
     </Border>
 
     <Grid Grid.Row="1"
-          ColumnDefinitions="Auto,Auto,*">
-      <!-- Left column: 62px icon rail (writing-first A). The CTA
-           is an amber icon button; navigation is glyph + tooltip;
-           categories / tags / statistics live one click away in
-           flyouts (never in-window overlays). -->
+          ColumnDefinitions="62,*">
+      <!-- Module rail (PC 五模块入主窗， approved mockup
+           shi-guang-pcduan-ce-bian-lan-gai-ban-xiao-guo-tu): the
+           62px rail is module navigation now — 日记/记账/密码库/
+           SSH/小说 whole-page switching, 同步+设置 pinned at the
+           bottom. Diary-internal navigation moved into the diary
+           list column header. The rail itself never hides; the
+           title-bar toggle folds only the diary list column. -->
       <Border x:Name="NavigationPane"
               Grid.Column="0"
               Width="62"
               Background="{DynamicResource SgNavBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,*,Auto">
-          <Button Grid.Row="0"
-                  x:Name="WriteTodayCta"
-                  Margin="11,14,11,8"
-                  Width="40"
-                  Height="40"
-                  HorizontalAlignment="Center"
-                  Background="{DynamicResource SgAccent}"
-                  BorderThickness="0"
-                  CornerRadius="12"
-                  Padding="0"
-                  Command="{Binding WriteTodaysDiaryCommand}"
-                  ToolTip.Tip="{localize:Loc Panel.WriteToday}">
-            <TextBlock Text="✎"
-                       FontSize="17"
-                       FontWeight="Bold"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource SgOnAccent}" />
+        <Grid RowDefinitions="*,Auto">
+          <StackPanel Grid.Row="0" Margin="5,12,5,0" Spacing="6">
+          <Button x:Name="ModuleDiaryButton"
+                  Classes="module-item"
+                  Classes.sel="{Binding IsDiaryModule}"
+                  Command="{Binding SwitchModuleCommand}"
+                  CommandParameter="Diary">
+            <Grid>
+              <StackPanel Spacing="3">
+                <Path Data="M6,3.5 H18 V20.5 H6 Z M9.5,3.5 V20.5 M12.5,8 H15.5 M12.5,12 H15.5"
+                      Width="21" Height="21" Stretch="Uniform"
+                      Fill="Transparent" StrokeThickness="1.7"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Desktop.Module.Diary}" />
+              </StackPanel>
+                <Border Width="7" Height="7" CornerRadius="3.5"
+                        Background="{DynamicResource SgAccent}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,-2,-4,0"
+                        IsVisible="{Binding HasUnsavedDiaryDraft}" />
+            </Grid>
           </Button>
-
-          <ScrollViewer Grid.Row="1"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="11,4,11,8"
-                        Spacing="4">
-              <ItemsControl ItemsSource="{Binding NavigationItems}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
-                    <Button Classes="rail-item"
-                            Classes.sel="{Binding IsSelected}"
-                            Margin="0,1"
-                            ToolTip.Tip="{Binding Title}"
-                            Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
-                            CommandParameter="{Binding}">
-                      <TextBlock HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
-                                 Text="{Binding Glyph}"
-                                 FontSize="16" />
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-
-              <Border Height="1"
-                      Width="28"
-                      Margin="0,8"
-                      HorizontalAlignment="Center"
-                      Background="{DynamicResource SgHairline}" />
-
-              <Button x:Name="CategoriesRailButton"
-                      Classes="rail-item"
-                      ToolTip.Tip="{localize:Loc Panel.Categories}">
-                <TextBlock Text="▤" FontSize="16"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <Button.Flyout>
-                  <Flyout Placement="Right">
-                    <StackPanel Width="264" Spacing="8">
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0"
-                                   VerticalAlignment="Center"
-                                   Text="{localize:Loc Panel.Categories}"
-                                   FontSize="13"
-                                   FontWeight="SemiBold" />
-                        <Button Grid.Column="1"
-                                x:Name="CategoryAddToggle"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Padding="6,0"
-                                FontSize="15"
-                                Content="+"
-                                Click="CategoryAddToggle_Click" />
-                      </Grid>
-                      <Border x:Name="CategoryEditor"
-                              IsVisible="False"
-                              Background="{DynamicResource SgSurface}"
-                              CornerRadius="10"
-                              Padding="9">
-                        <StackPanel Spacing="7">
-                          <TextBox x:Name="CategoryNameBox"
-                                   PlaceholderText="{localize:Loc Panel.CategoryName}"
-                                   Text="{Binding Categories.EditName, Mode=TwoWay}" />
-                          <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Button Content="{localize:Loc Common.Add}"
-                                    Command="{Binding Categories.AddCommand}" />
-                            <Button Content="{localize:Loc Panel.Rename}"
-                                    Command="{Binding Categories.RenameCommand}" />
-                          </StackPanel>
-                        </StackPanel>
-                      </Border>
-                      <ItemsControl ItemsSource="{Binding Categories.Items}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:CategoryItemViewModel">
-                            <Border Classes="cat-wrap"
-                                    Classes.on="{Binding IsSelected}"
-                                    Margin="0,1">
-                              <Grid ColumnDefinitions="*,Auto">
-                                <Button Grid.Column="0"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Stretch"
-                                        Padding="8,5"
-                                        Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
-                                        CommandParameter="{Binding}">
-                                  <Grid ColumnDefinitions="Auto,*,Auto">
-                                    <Border Grid.Column="0"
-                                            Width="7"
-                                            Height="7"
-                                            Margin="0,0,9,0"
-                                            VerticalAlignment="Center"
-                                            CornerRadius="3.5"
-                                            Background="{DynamicResource SgMidGray}" />
-                                    <TextBlock Grid.Column="1"
-                                               Classes="cat-name"
-                                               VerticalAlignment="Center"
-                                               Text="{Binding Name}"
-                                               FontSize="13"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="2"
-                                               VerticalAlignment="Center"
-                                               Text="{Binding EntryCount}"
-                                               FontSize="11.5"
-                                               Foreground="{DynamicResource SgTextWeak}" />
-                                  </Grid>
-                                </Button>
-                                <Button Grid.Column="1"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Padding="5,0"
-                                        FontSize="14"
-                                        Content="⋯"
-                                        Tag="{Binding}"
-                                        Click="CategoryMore_Click" />
-                              </Grid>
-                            </Border>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </StackPanel>
-                  </Flyout>
-                </Button.Flyout>
-              </Button>
-
-              <Button x:Name="TagsRailButton"
-                      Classes="rail-item"
-                      ToolTip.Tip="{localize:Loc Panel.Tags}">
-                <TextBlock Text="#" FontSize="16"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <Button.Flyout>
-                  <Flyout Placement="Right">
-                    <StackPanel Width="240" Spacing="8">
-                      <TextBlock Text="{localize:Loc Panel.Tags}"
-                                 FontSize="13"
-                                 FontWeight="SemiBold" />
-                      <ItemsControl ItemsSource="{Binding Tags.CloudTags}">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate>
-                            <WrapPanel />
-                          </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:TagItemViewModel">
-                            <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
-                                    Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ToggleCloudTagCommand}"
-                                    CommandParameter="{Binding}">
-                              <StackPanel Orientation="Horizontal" Spacing="4">
-                                <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
-                                <TextBlock Text="{Binding Name, StringFormat='#{0}'}" />
-                              </StackPanel>
-                            </Button>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </StackPanel>
-                  </Flyout>
-                </Button.Flyout>
-              </Button>
-            </StackPanel>
-          </ScrollViewer>
-
-          <Button Grid.Row="2"
-                  x:Name="StatisticsRailButton"
-                  Classes="rail-item"
-                  Margin="11,8,11,14"
-                  ToolTip.Tip="{localize:Loc Panel.Statistics}">
-            <TextBlock Text="◔" FontSize="16"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <Button.Flyout>
-              <Flyout Placement="Right">
-                <StackPanel Width="252" Spacing="10">
-                  <TextBlock Text="{localize:Loc Panel.Statistics}"
-                             FontSize="13"
-                             FontWeight="SemiBold" />
-                  <Grid ColumnDefinitions="*,*,*">
-                    <StackPanel Grid.Column="0" Spacing="1">
-                      <TextBlock Text="{Binding Statistics.TotalEntries}"
-                                 FontSize="17"
-                                 FontWeight="Bold" />
-                      <TextBlock Text="{localize:Loc Stats.Label.Entries}"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource SgTextWeak}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="1">
-                      <TextBlock Text="{Binding Statistics.CurrentStreak}"
-                                 FontSize="17"
-                                 FontWeight="Bold" />
-                      <TextBlock Text="{localize:Loc Stats.Label.Streak}"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource SgTextWeak}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="1">
-                      <TextBlock Text="{Binding Statistics.TotalWords}"
-                                 FontSize="17"
-                                 FontWeight="Bold" />
-                      <TextBlock Text="{localize:Loc Stats.Label.Words}"
-                                 FontSize="11"
-                                 Foreground="{DynamicResource SgTextWeak}" />
-                    </StackPanel>
-                  </Grid>
-                  <ProgressBar Minimum="0"
-                               Maximum="{Binding Statistics.LongestStreak}"
-                               Value="{Binding Statistics.CurrentStreak}"
-                               Height="3"
-                               Foreground="{DynamicResource SgTextMuted}"
-                               Background="{DynamicResource SgControlBackground}" />
-                </StackPanel>
-              </Flyout>
-            </Button.Flyout>
+          <Button x:Name="ModuleAccountingButton"
+                  Classes="module-item"
+                  Classes.sel="{Binding IsAccountingModule}"
+                  Command="{Binding SwitchModuleCommand}"
+                  CommandParameter="Accounting">
+            <Grid>
+              <StackPanel Spacing="3">
+                <Path Data="M4.5,20.5 H20 M8,20.5 V13 M12.5,20.5 V6.5 M17,20.5 V10"
+                      Width="21" Height="21" Stretch="Uniform"
+                      Fill="Transparent" StrokeThickness="1.7"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Desktop.Module.Accounting}" />
+              </StackPanel>
+            </Grid>
           </Button>
+          <Button x:Name="ModuleVaultButton"
+                  Classes="module-item"
+                  Classes.sel="{Binding IsVaultModule}"
+                  Command="{Binding SwitchModuleCommand}"
+                  CommandParameter="Vault">
+            <Grid>
+              <StackPanel Spacing="3">
+                <Path Data="M6.5,11 H17.5 V20 H6.5 Z M9,11 V8 C9,5.2 10.3,3.8 12,3.8 C13.7,3.8 15,5.2 15,8 V11 M12,14.2 V16.8"
+                      Width="21" Height="21" Stretch="Uniform"
+                      Fill="Transparent" StrokeThickness="1.7"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Desktop.Module.Vault}" />
+              </StackPanel>
+            </Grid>
+          </Button>
+          <Button x:Name="ModuleSshButton"
+                  Classes="module-item"
+                  Classes.sel="{Binding IsSshModule}"
+                  Command="{Binding SwitchModuleCommand}"
+                  CommandParameter="Ssh"
+                  ToolTip.Tip="{localize:Loc Desktop.Module.SshConnected}">
+            <Grid>
+              <StackPanel Spacing="3">
+                <Path Data="M3.5,5 H20.5 V19 H3.5 Z M7,9.5 L10.5,12 L7,14.5 M12.5,15 H17"
+                      Width="21" Height="21" Stretch="Uniform"
+                      Fill="Transparent" StrokeThickness="1.7"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Desktop.Module.Ssh}" />
+              </StackPanel>
+                <Border Width="7" Height="7" CornerRadius="3.5"
+                        Background="{DynamicResource SgSuccess}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,-2,-4,0"
+                        IsVisible="{Binding IsSshConnected}" />
+            </Grid>
+          </Button>
+          <Button x:Name="ModuleReaderButton"
+                  Classes="module-item"
+                  Classes.sel="{Binding IsReaderModule}"
+                  Command="{Binding SwitchModuleCommand}"
+                  CommandParameter="Reader">
+            <Grid>
+              <StackPanel Spacing="3">
+                <Path Data="M12,6.5 C10.2,5 7.2,4.2 4,4.2 V19 C7.2,19 10.2,19.8 12,21.2 C13.8,19.8 16.8,19 20,19 V4.2 C16.8,4.2 13.8,5 12,6.5 Z M12,6.5 V21.2"
+                      Width="21" Height="21" Stretch="Uniform"
+                      Fill="Transparent" StrokeThickness="1.7"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Desktop.Module.Reader}" />
+              </StackPanel>
+            </Grid>
+          </Button>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Margin="5,0,5,12" Spacing="6">
+            <Border Height="1" Width="32" Margin="0,2,0,4"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource SgHairline}" />
+            <Button x:Name="ModuleSyncButton"
+                    Classes="module-item"
+                    Command="{Binding OpenSyncCommand}">
+              <StackPanel Spacing="3">
+                <Path Data="M4.08,12 C4.08,7.63 7.63,4.08 12,4.08 C15.34,4.17 16.93,4.96 17.93,6.49 L19.92,8.48 M19.92,4.08 L19.92,8.48 L15.52,8.48 M19.92,12 C19.92,16.37 16.37,19.92 12,19.92 C8.66,19.83 7.07,19.04 6.07,17.51 L4.08,15.52 M4.08,19.92 L4.08,15.52 L8.48,15.52"
+                      Width="20" Height="20" Stretch="Uniform"
+                      Fill="Transparent" StrokeThickness="1.8"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Nav.Sync}" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ModuleSettingsButton"
+                    Classes="module-item"
+                    Command="{Binding OpenSettingsCommand}">
+              <StackPanel Spacing="3">
+                <TextBlock Text="⚙" FontSize="19"
+                           HorizontalAlignment="Center"
+                           Foreground="{DynamicResource SgTextMuted}" />
+                <TextBlock Classes="module-label"
+                           Text="{localize:Loc Nav.Settings}" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
         </Grid>
       </Border>
 
+      <!-- Module pages: exactly one visible; views are built on
+           first visit (DeferredPage) and then kept alive hidden —
+           diary cursor/scroll, accounting month/scroll, SSH
+           session and reading position all survive switching.
+           The diary page is resident from the start. -->
+      <Panel Grid.Column="1">
+      <Grid x:Name="DiaryPage"
+            ColumnDefinitions="Auto,*"
+            IsVisible="{Binding IsDiaryModule}">
       <!-- Middle column: find & entries (writing-first: ~300px so
            the list shows 5–7 entries; DesktopWritingLayout). -->
       <Border x:Name="EntryListPane"
-              Grid.Column="1"
+              Grid.Column="0"
               Width="300"
+              IsVisible="{Binding IsSidebarVisible}"
               Background="{DynamicResource SgListBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,Auto,Auto,*">
-          <Grid Grid.Row="0"
-                Margin="16,14,16,0"
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
+          <!-- Diary-internal navigation (moved from the old rail
+               into the list column header, mockup diary page):
+               写今天 CTA + 全部/收藏/日历/时间线 chips + 分类/
+               标签/统计 flyout chips. Nothing was dropped; 首页
+               and 全部日记 were one destination and merge into
+               the single 全部 chip. -->
+          <StackPanel Grid.Row="0" Margin="16,14,16,0" Spacing="10">
+            <Button x:Name="WriteTodayCta"
+                    Height="38"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Background="{DynamicResource SgAccent}"
+                    BorderThickness="0"
+                    CornerRadius="10"
+                    Padding="0"
+                    Command="{Binding WriteTodaysDiaryCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7"
+                          VerticalAlignment="Center">
+                <TextBlock Text="✎" FontSize="15" FontWeight="Bold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource SgOnAccent}" />
+                <TextBlock Text="{localize:Loc Panel.WriteToday}"
+                           FontSize="13.5" FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource SgOnAccent}" />
+              </StackPanel>
+            </Button>
+            <WrapPanel>
+              <ItemsControl ItemsSource="{Binding NavigationItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
+                    <Button Classes="diary-chip"
+                            Classes.sel="{Binding IsSelected}"
+                            Content="{Binding Title}"
+                            Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
+                            CommandParameter="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            <Button x:Name="CategoriesRailButton"
+                    Classes="diary-chip">
+              <TextBlock Text="{localize:Loc Panel.Categories}" />
+              <Button.Flyout>
+                <Flyout Placement="Bottom">
+                  <StackPanel Width="264" Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0"
+                                 VerticalAlignment="Center"
+                                 Text="{localize:Loc Panel.Categories}"
+                                 FontSize="13"
+                                 FontWeight="SemiBold" />
+                      <Button Grid.Column="1"
+                              x:Name="CategoryAddToggle"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              Padding="6,0"
+                              FontSize="15"
+                              Content="+"
+                              Click="CategoryAddToggle_Click" />
+                    </Grid>
+                    <Border x:Name="CategoryEditor"
+                            IsVisible="False"
+                            Background="{DynamicResource SgSurface}"
+                            CornerRadius="10"
+                            Padding="9">
+                      <StackPanel Spacing="7">
+                        <TextBox x:Name="CategoryNameBox"
+                                 PlaceholderText="{localize:Loc Panel.CategoryName}"
+                                 Text="{Binding Categories.EditName, Mode=TwoWay}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Button Content="{localize:Loc Common.Add}"
+                                  Command="{Binding Categories.AddCommand}" />
+                          <Button Content="{localize:Loc Panel.Rename}"
+                                  Command="{Binding Categories.RenameCommand}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding Categories.Items}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CategoryItemViewModel">
+                          <Border Classes="cat-wrap"
+                                  Classes.on="{Binding IsSelected}"
+                                  Margin="0,1">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <Button Grid.Column="0"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Stretch"
+                                      Padding="8,5"
+                                      Command="{Binding $parent[ItemsControl].DataContext.Categories.SelectCommand}"
+                                      CommandParameter="{Binding}">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                  <Border Grid.Column="0"
+                                          Width="7"
+                                          Height="7"
+                                          Margin="0,0,9,0"
+                                          VerticalAlignment="Center"
+                                          CornerRadius="3.5"
+                                          Background="{DynamicResource SgMidGray}" />
+                                  <TextBlock Grid.Column="1"
+                                             Classes="cat-name"
+                                             VerticalAlignment="Center"
+                                             Text="{Binding Name}"
+                                             FontSize="13"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Grid.Column="2"
+                                             VerticalAlignment="Center"
+                                             Text="{Binding EntryCount}"
+                                             FontSize="11.5"
+                                             Foreground="{DynamicResource SgTextWeak}" />
+                                </Grid>
+                              </Button>
+                              <Button Grid.Column="1"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      Padding="5,0"
+                                      FontSize="14"
+                                      Content="⋯"
+                                      Tag="{Binding}"
+                                      Click="CategoryMore_Click" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            <Button x:Name="TagsRailButton"
+                    Classes="diary-chip">
+              <TextBlock Text="{localize:Loc Panel.Tags}" />
+              <Button.Flyout>
+                <Flyout Placement="Bottom">
+                  <StackPanel Width="240" Spacing="8">
+                    <TextBlock Text="{localize:Loc Panel.Tags}"
+                               FontSize="13"
+                               FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding Tags.CloudTags}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TagItemViewModel">
+                          <Button Classes="filter-chip" Classes.sel="{Binding IsSelected}"
+                                  Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ToggleCloudTagCommand}"
+                                  CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <TextBlock Text="✓" FontSize="11" IsVisible="{Binding IsSelected}" />
+                              <TextBlock Text="{Binding Name, StringFormat='#{0}'}" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            <Button x:Name="StatisticsRailButton"
+                    Classes="diary-chip">
+          <TextBlock Text="{localize:Loc Panel.Statistics}" />
+          <Button.Flyout>
+            <Flyout Placement="Bottom">
+              <StackPanel Width="252" Spacing="10">
+                <TextBlock Text="{localize:Loc Panel.Statistics}"
+                           FontSize="13"
+                           FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="*,*,*">
+                  <StackPanel Grid.Column="0" Spacing="1">
+                    <TextBlock Text="{Binding Statistics.TotalEntries}"
+                               FontSize="17"
+                               FontWeight="Bold" />
+                    <TextBlock Text="{localize:Loc Stats.Label.Entries}"
+                               FontSize="11"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="1">
+                    <TextBlock Text="{Binding Statistics.CurrentStreak}"
+                               FontSize="17"
+                               FontWeight="Bold" />
+                    <TextBlock Text="{localize:Loc Stats.Label.Streak}"
+                               FontSize="11"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="1">
+                    <TextBlock Text="{Binding Statistics.TotalWords}"
+                               FontSize="17"
+                               FontWeight="Bold" />
+                    <TextBlock Text="{localize:Loc Stats.Label.Words}"
+                               FontSize="11"
+                               Foreground="{DynamicResource SgTextWeak}" />
+                  </StackPanel>
+                </Grid>
+                <ProgressBar Minimum="0"
+                             Maximum="{Binding Statistics.LongestStreak}"
+                             Value="{Binding Statistics.CurrentStreak}"
+                             Height="3"
+                             Foreground="{DynamicResource SgTextMuted}"
+                             Background="{DynamicResource SgControlBackground}" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+            </WrapPanel>
+          </StackPanel>
+          <Grid Grid.Row="1"
+                Margin="16,10,16,0"
                 RowDefinitions="Auto,Auto">
             <TextBox x:Name="SearchTextBox"
                      Grid.Row="0"
@@ -933,7 +1138,7 @@
 
           <!-- Filter: one button + flyout; active conditions echo as
                amber chips beside it. -->
-          <WrapPanel Grid.Row="1"
+          <WrapPanel Grid.Row="2"
                      Margin="16,10,16,0"
                      Orientation="Horizontal">
             <Button Background="{DynamicResource SgSurface}"
@@ -1148,7 +1353,7 @@
                (with on-this-day riding along) opens in a flyout from
                the month title. ‹ › step the selection by a week.
                IsCalendarExpanded now means "month flyout open". -->
-          <Border Grid.Row="2"
+          <Border Grid.Row="3"
                   Margin="16,10,14,0">
             <StackPanel Spacing="5">
               <Grid ColumnDefinitions="Auto,*,Auto,Auto">
@@ -1359,7 +1564,7 @@
 
           <!-- List region: mode switch + grouped entries / archive /
                timeline; search results take over while a search runs. -->
-          <Grid Grid.Row="3"
+          <Grid Grid.Row="4"
                 Margin="16,12,16,0"
                 RowDefinitions="Auto,*">
             <StackPanel Grid.Row="0"
@@ -1685,9 +1890,114 @@
       </Border>
 
       <views:DiaryEditorView x:Name="EditorView"
-                             Grid.Column="2"
+                             Grid.Column="1"
                              DataContext="{Binding DiaryEditor}"
                              UseNativeMarkdownSurface="True" />
+      </Grid>
+
+      <views:DeferredPage IsVisible="{Binding IsAccountingModule}">
+        <views:DeferredPage.PageTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel">
+            <views:AccountingView DataContext="{Binding Accounting}"
+                                  IsEmbeddedInDesktopShell="True" />
+          </DataTemplate>
+        </views:DeferredPage.PageTemplate>
+      </views:DeferredPage>
+
+      <views:DeferredPage IsVisible="{Binding IsVaultModule}">
+        <views:DeferredPage.PageTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel">
+            <Grid>
+              <views:VaultView DataContext="{Binding Vault}"
+                               IsEmbeddedInDesktopShell="True"
+                               MaxWidth="640"
+                               HorizontalAlignment="Stretch" />
+            </Grid>
+          </DataTemplate>
+        </views:DeferredPage.PageTemplate>
+      </views:DeferredPage>
+
+      <views:DeferredPage IsVisible="{Binding IsSshModule}">
+        <views:DeferredPage.PageTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel">
+            <Grid ColumnDefinitions="Auto,*">
+              <Border Grid.Column="0"
+                      Width="{Binding SshHostPaneWidth}"
+                      IsVisible="{Binding ShowSshHostPane}"
+                      Background="{DynamicResource SgListBackground}"
+                      BorderBrush="{DynamicResource SgHairline}"
+                      BorderThickness="0,0,1,0">
+                <views:SshServersView DataContext="{Binding Servers}" />
+              </Border>
+              <Panel Grid.Column="1"
+                     IsVisible="{Binding ShowSshTerminalPane}"
+                     Background="#242529">
+                <Panel IsVisible="{Binding IsSshTerminalPage}">
+                  <views:SshTerminalView DataContext="{Binding Terminal}" />
+                </Panel>
+                <StackPanel IsVisible="{Binding IsSshHostListPage}"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Spacing="10"
+                            Margin="32,0">
+                  <TextBlock Text="SSH"
+                             FontSize="26" FontWeight="SemiBold"
+                             HorizontalAlignment="Center"
+                             Foreground="#9BA1A5" />
+                  <TextBlock Text="{localize:Loc Desktop.Module.SshPickHost}"
+                             FontSize="13"
+                             TextWrapping="Wrap"
+                             TextAlignment="Center"
+                             MaxWidth="380"
+                             Foreground="#9BA1A5" />
+                </StackPanel>
+              </Panel>
+            </Grid>
+          </DataTemplate>
+        </views:DeferredPage.PageTemplate>
+      </views:DeferredPage>
+
+      <views:DeferredPage IsVisible="{Binding IsReaderModule}">
+        <views:DeferredPage.PageTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel">
+            <Panel>
+              <Grid IsVisible="{Binding IsReaderShelfPage}">
+                <views:ReaderShelfView DataContext="{Binding Reader}"
+                                       MaxWidth="880"
+                                       HorizontalAlignment="Stretch" />
+              </Grid>
+              <Panel IsVisible="{Binding IsReaderReadingPage}">
+                <views:ReaderView DataContext="{Binding ReaderSession}" />
+              </Panel>
+            </Panel>
+          </DataTemplate>
+        </views:DeferredPage.PageTemplate>
+      </views:DeferredPage>
+
+      <views:DeferredPage IsVisible="{Binding IsReportModule}">
+        <views:DeferredPage.PageTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel">
+            <Grid>
+              <views:LocalReportView DataContext="{Binding Report}"
+                                     MaxWidth="880"
+                                     HorizontalAlignment="Stretch" />
+            </Grid>
+          </DataTemplate>
+        </views:DeferredPage.PageTemplate>
+      </views:DeferredPage>
+
+      <views:DeferredPage IsVisible="{Binding IsAiChatModule}">
+        <views:DeferredPage.PageTemplate>
+          <DataTemplate x:DataType="vm:MainViewModel">
+            <Grid>
+              <views:AiChatView DataContext="{Binding AiChat}"
+                                MaxWidth="880"
+                                HorizontalAlignment="Stretch" />
+            </Grid>
+          </DataTemplate>
+        </views:DeferredPage.PageTemplate>
+      </views:DeferredPage>
+      </Panel>
     </Grid>
 
     <!-- Status bar: save state + shell status on the left, document

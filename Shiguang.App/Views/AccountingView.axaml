@@ -621,7 +621,7 @@
     <!-- Phone header (Android mockup): back / title / search / more only.
          Hide-amounts lives in the more sheet. -->
     <Grid x:Name="PhoneHeader" ColumnDefinitions="Auto,*,Auto,Auto" Margin="18,8,18,4">
-      <Button Classes="icon-btn" Command="{Binding CloseCommand}">
+      <Button x:Name="PhoneBackButton" Classes="icon-btn" Command="{Binding CloseCommand}">
         <Path Data="M15,5 L8,12 L15,19" Width="22" Height="22" Stretch="Uniform"
               Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
               StrokeLineCap="Round" StrokeJoin="Round" />
@@ -649,7 +649,7 @@
     <!-- Desktop header: title / month capsule / sync line / search / stats / export / 记一笔 -->
     <Grid x:Name="DesktopHeader" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto"
           Margin="20,16,20,0" IsVisible="False">
-      <Button Classes="icon-btn" Command="{Binding CloseCommand}" VerticalAlignment="Center">
+      <Button x:Name="DesktopBackButton" Classes="icon-btn" Command="{Binding CloseCommand}" VerticalAlignment="Center">
         <Path Data="M15,5 L8,12 L15,19" Width="20" Height="20" Stretch="Uniform"
               Stroke="{DynamicResource AcctText}" StrokeThickness="1.8"
               StrokeLineCap="Round" StrokeJoin="Round" />
@@ -672,9 +672,8 @@
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
         </StackPanel>
       </Border>
-      <Button Grid.Column="3" Background="Transparent" Padding="10,4"
+      <Button x:Name="DesktopSyncLineButton" Grid.Column="3" Background="Transparent" Padding="10,4"
               VerticalAlignment="Center"
-              IsVisible="{Binding SyncStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
               Command="{Binding OpenSyncCenterCommand}">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <Ellipse Width="7" Height="7" Fill="{DynamicResource AcctGreen}"
@@ -683,7 +682,7 @@
                      Foreground="{DynamicResource AcctText3}" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <TextBox Grid.Column="5" Width="190" Height="38" Margin="0,0,8,0"
+      <TextBox x:Name="DesktopSearchBox" Grid.Column="5" Width="190" Height="38" Margin="0,0,8,0"
                Text="{Binding SearchText, Mode=TwoWay}"
                PlaceholderText="{localize:Loc Accounting.SearchShort}"
                VerticalAlignment="Center" />
@@ -934,8 +933,42 @@
                        PlaceholderText="{localize:Loc Accounting.Search}"
                        IsVisible="{Binding IsSearchOpen}" />
 
-              <!-- Wealth cards (phone): asset overview + primary goal -->
-              <Grid x:Name="WealthCardsHost" Margin="0,14,0,0">
+            </StackPanel>
+
+            <!-- Single-column overview strip (embedded desktop
+                 <900, mockup 860): the left column collapses into
+                 this strip on top of the flow. Code shows it only
+                 in the Single tier. -->
+            <Border x:Name="SingleOverviewStrip" Classes="card"
+                    Padding="18,14" IsVisible="False">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="28">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="{localize:Loc Accounting.MonthNetLabel}" Classes="label" />
+                  <TextBlock Text="{Binding MonthNetText}" FontSize="27"
+                             FontWeight="ExtraBold"
+                             Foreground="{DynamicResource AcctAccent}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            Spacing="28" VerticalAlignment="Center">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{localize:Loc Accounting.MonthExpense}" Classes="label" />
+                    <TextBlock Text="{Binding MonthExpenseText}" FontSize="17" FontWeight="Bold" />
+                  </StackPanel>
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{localize:Loc Accounting.MonthIncome}" Classes="label" />
+                    <TextBlock Text="{Binding MonthIncomeText}" FontSize="17" FontWeight="Bold" />
+                  </StackPanel>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding BudgetText}"
+                           FontSize="12.5" TextWrapping="Wrap" MaxWidth="180"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource AcctText2}" />
+              </Grid>
+            </Border>
+
+            <!-- Wealth cards: asset overview + primary goal. Phone
+                 home, and the sunk right column in Mid/Single. -->
+            <Grid x:Name="WealthCardsHost">
                 <StackPanel x:Name="WealthCardsRow" Spacing="14">
                   <Grid>
                     <Border Classes="card">
@@ -1070,8 +1103,7 @@
                             VerticalAlignment="Stretch" Command="{Binding OpenGoalsCommand}" />
                   </Grid>
                 </StackPanel>
-              </Grid>
-            </StackPanel>
+            </Grid>
 
             <!-- Transactions: desktop one card + filter; phone bare
                  date groups with one card per row (Android mockup). -->

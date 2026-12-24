@@ -94,13 +94,14 @@ public sealed class DesktopMarkdownSurfaceTests
             var stageBackground = FindPane(editorView, "StageBorder").Background;
             Assert.Equal(documentColor, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(stageBackground).Color);
 
-            // The sidebar toggle is the user's alone now: hiding and
-            // re-showing works the same in Markdown mode, and
-            // Ctrl+F (FocusSearch) brings the columns back.
+            // The sidebar toggle folds the diary list column; the
+            // 62px module rail is the navigation and never hides
+            // (PC 五模块入主窗）. Ctrl+F (FocusSearch) brings the
+            // list column back.
             var sidebar = view.GetVisualDescendants().OfType<Button>()
                 .Single(button => button.Name == "WorkspaceSidebar");
             Click(window, sidebar);
-            Assert.False(navigation.IsEffectivelyVisible);
+            Assert.True(navigation.IsEffectivelyVisible);
             Assert.False(entries.IsEffectivelyVisible);
             fixture.Shell.FocusSearchCommand.Execute(null);
             PumpDispatcher(100);

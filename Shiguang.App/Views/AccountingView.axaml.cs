@@ -31,6 +31,27 @@ public partial class AccountingView : UserControl
     private AccountingViewModel? _viewModel;
     private bool _wide;
 
+    /// <summary>Desktop main-window page hosting (PC 五模块入主窗）:
+    /// no back/close button (the module rail is the navigation) and
+    /// the desktop breakpoints apply at every width — content
+    /// &gt;=1100 three columns, 900-1100 right column sinks into the
+    /// centre, &lt;900 single column with the overview strip — so the
+    /// 860px minimum window (798px of content) never falls back to
+    /// the phone layout. Mobile hosting leaves this false and keeps
+    /// the phone/desktop split at 900 exactly as before.</summary>
+    public static readonly StyledProperty<bool> IsEmbeddedInDesktopShellProperty =
+        AvaloniaProperty.Register<AccountingView, bool>(nameof(IsEmbeddedInDesktopShell));
+
+    public bool IsEmbeddedInDesktopShell
+    {
+        get => GetValue(IsEmbeddedInDesktopShellProperty);
+        set => SetValue(IsEmbeddedInDesktopShellProperty, value);
+    }
+
+    /// <summary>Current layout tier name, for structure tests:
+    /// Phone / Single / Mid / Wide.</summary>
+    public string LayoutTier { get; private set; } = "Phone";
+
     private AccountingTxItemViewModel? _pressItem;
     private Point _pressPoint;
     private double _pressStartOffset;
@@ -85,36 +106,90 @@ public partial class AccountingView : UserControl
     private void OnViewModelCloseRequested(object? sender, EventArgs e) =>
         CloseRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        ApplyLayout(e.NewSize.Width);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
-        // Wide = desktop three columns （左概览 / 中流水 / 右资产+目标）;
-        // narrow = phone layout with asset/goal cards in the center
-        // column instead of the right rail. Desktop 记一笔 lives in
-        // the top bar; the floating button is phone-only.
-        _wide = e.NewSize.Width >= 900;
-        LeftPanel.IsVisible = _wide;
-        RightPanel.IsVisible = _wide;
-        DesktopHeader.IsVisible = _wide;
+        base.OnPropertyChanged(change);
+        if (change.Property == IsEmbeddedInDesktopShellProperty && Bounds.Width > 0)
+        {
+            ApplyLayout(Bounds.Width);
+        }
+    }
+
+    private void ApplyLayout(double width)
+    {
+        // Tiers (approved PC sidebar mockup, 1440/1024/860):
+        //  Wide   content >=1100: 左概览 / 中流水 / 右资产+目标三列
+        //  Mid    900-1100: left + centre, right column sinks into
+        //         the centre column (WealthCardsHost) below the flow
+        //  Single embedded <900: one column, overview strip
+        //         (SummaryCard) on top, wealth cards sunk likewise
+        //  Phone  mobile <900: the phone layout, unchanged
+        // Non-embedded >=900 (old desktop window) stays Wide.
+        var embedded = IsEmbeddedInDesktopShell;
+        LayoutTier = embedded
+            ? width >= 1100 ? "Wide" : width >= 900 ? "Mid" : "Single"
+            : width >= 900 ? "Wide" : "Phone";
+        var phone = LayoutTier == "Phone";
+        var wide = LayoutTier == "Wide";
+        var mid = LayoutTier == "Mid";
+        _wide = !phone;
+        LeftPanel.IsVisible = wide || mid;
+        RightPanel.IsVisible = wide;
+        DesktopHeader.IsVisible = !phone;
         UpdatePhoneHeader();
-        WealthCardsHost.IsVisible = !_wide;
-        PhoneHomeHead.IsVisible = !_wide;
-        SummaryCard.IsVisible = _wide;
-        FabHost.IsVisible = !_wide;
-        TxHeader.IsVisible = _wide;
-        TxHint.IsVisible = !_wide;
-        GoalsFab.IsVisible = !_wide;
-        Classes.Set("wide", _wide);
-        Classes.Set("phone", !_wide);
+        WealthCardsHost.IsVisible = !wide;
+        PhoneHomeHead.IsVisible = phone;
+        SingleOverviewStrip.IsVisible = LayoutTier == "Single";
+        // Order: phone keeps wealth under the phone head; Mid sinks
+        // the right column BELOW the flow (mockup 1024); Single puts
+        // the overview strip on top, flow, then wealth (mockup 860).
+        Control[] order = LayoutTier switch
+        {
+            "Mid" => [PhoneHomeHead, SingleOverviewStrip, TxCard, WealthCardsHost, SummaryCard],
+            "Single" => [PhoneHomeHead, SingleOverviewStrip, TxCard, WealthCardsHost, SummaryCard],
+            _ => [PhoneHomeHead, SingleOverviewStrip, WealthCardsHost, TxCard, SummaryCard],
+        };
+        if (!HomeStack.Children.SequenceEqual(order))
+        {
+            HomeStack.Children.Clear();
+            foreach (var child in order)
+            {
+                HomeStack.Children.Add(child);
+            }
+        }
+        SummaryCard.IsVisible = !phone;
+        FabHost.IsVisible = phone;
+        TxHeader.IsVisible = !phone;
+        TxHint.IsVisible = phone;
+        GoalsFab.IsVisible = phone;
+        Classes.Set("wide", !phone);
+        Classes.Set("phone", phone);
         ApplyPhoneTokens();
-        CenterGrid.Margin = _wide ? new Thickness(16, 0) : new Thickness(0);
-        HomeStack.Spacing = _wide ? 16 : 14;
-        BodyGrid.Margin = _wide
-            ? new Thickness(20, 18, 20, 22)
-            : new Thickness(18, 4, 18, 0);
-        BodyGrid.ColumnDefinitions = _wide
+        // Embedded in the main window there is no page-level back:
+        // the module rail is the navigation.
+        PhoneBackButton.IsVisible = !embedded;
+        DesktopBackButton.IsVisible = !embedded;
+        // Single-column header must fit 798px: narrower search, and
+        // the sync line yields to the title-bar capsule (same entry).
+        DesktopSearchBox.Width = LayoutTier == "Single" ? 128 : 190;
+        DesktopSyncLineButton.IsVisible = LayoutTier != "Single"
+            && !string.IsNullOrEmpty(_viewModel?.SyncStatusText);
+        CenterGrid.Margin = wide || mid ? new Thickness(16, 0) : new Thickness(0);
+        HomeStack.Spacing = phone ? 14 : 16;
+        BodyGrid.Margin = phone
+            ? new Thickness(18, 4, 18, 0)
+            : LayoutTier == "Single"
+                ? new Thickness(16, 14, 16, 18)
+                : new Thickness(20, 18, 20, 22);
+        BodyGrid.ColumnDefinitions = wide
             ? new ColumnDefinitions("292,*,364")
-            : new ColumnDefinitions("0,*,0");
-        if (!_wide)
+            : mid
+                ? new ColumnDefinitions("292,*,0")
+                : new ColumnDefinitions("0,*,0");
+        if (phone)
         {
             SetHoverItem(null);
         }
@@ -125,6 +200,12 @@ public partial class AccountingView : UserControl
         if (e.PropertyName == nameof(AccountingViewModel.ShowHomeList))
         {
             UpdatePhoneHeader();
+        }
+
+        if (e.PropertyName == nameof(AccountingViewModel.SyncStatusText)
+            && Bounds.Width > 0)
+        {
+            ApplyLayout(Bounds.Width);
         }
     }
 
