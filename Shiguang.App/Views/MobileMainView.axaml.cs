@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
@@ -66,7 +67,6 @@ public partial class MobileMainView : UserControl
         AttachedToVisualTree += OnAttachedToVisualTree;
         DataContextChanged += OnDataContextChanged;
         EditorPageGrid.SizeChanged += OnEditorPageSizeChanged;
-        EntryReadingView.CloseRequested += (_, _) => _viewModel?.CloseEntryReadingCommand.Execute(null);
 
         // Card long-presses are observed here, at the shell level, not on
         // the card buttons: Button handles PointerPressed internally
@@ -119,6 +119,34 @@ public partial class MobileMainView : UserControl
     /// </summary>
     private void OnVaultCloseRequested(object? sender, EventArgs e) =>
         _viewModel?.CloseVaultCommand.Execute(null);
+
+    private void OnDiaryCardViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
+    {
+        if (sender is Grid grid && e.EffectiveViewport.Intersects(new Rect(grid.Bounds.Size)))
+        {
+            RequestThumbnails(grid);
+        }
+    }
+
+    private void OnDiaryCardContextChanged(object? sender, EventArgs e)
+    {
+        // Recycled cards may change context without moving in the viewport.
+        if (sender is Grid { IsLoaded: true } grid)
+        {
+            RequestThumbnails(grid);
+        }
+    }
+
+    private void RequestThumbnails(Grid grid)
+    {
+        if (_viewModel is { ShowBookContent: true } shell && grid.DataContext is MobileEntryCardViewModel card)
+        {
+            _ = shell.Diary.LoadCardThumbnailsAsync(card);
+        }
+    }
+
+    private void OnEntryReadingCloseRequested(object? sender, EventArgs e) =>
+        _viewModel?.CloseEntryReadingCommand.Execute(null);
 
     private void OnAccountingCloseRequested(object? sender, EventArgs e) =>
         _viewModel?.CloseAccountingCommand.Execute(null);

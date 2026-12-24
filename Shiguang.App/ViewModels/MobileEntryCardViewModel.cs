@@ -16,7 +16,7 @@ namespace Shiguang.App.ViewModels;
 /// timeline projection (diary tab) or from a full <see cref="DiaryEntry"/>
 /// (favorites tab, tag-filtered stream, review page).
 /// </summary>
-public sealed class MobileEntryCardViewModel
+public sealed class MobileEntryCardViewModel : ViewModelBase
 {
     private const int SnippetLength = 90;
 
@@ -121,13 +121,21 @@ public sealed class MobileEntryCardViewModel
 
     public bool ShowFavoriteMarker => IsFavorite;
 
-    /// <summary>
-    /// Up to three image thumbnails decoded from the entry's image
-    /// attachments. Filled in by the shell after the card is built (the
-    /// attachment lookup is async); assigned before the card is published
-    /// into a bound collection.
-    /// </summary>
-    public IReadOnlyList<Bitmap> Thumbnails { get; set; } = [];
+    internal bool ThumbnailsRequested { get; set; }
+
+    private IReadOnlyList<Bitmap> _thumbnails = [];
+
+    public IReadOnlyList<Bitmap> Thumbnails
+    {
+        get => _thumbnails;
+        set
+        {
+            if (SetProperty(ref _thumbnails, value))
+            {
+                OnPropertyChanged(nameof(HasThumbnails));
+            }
+        }
+    }
 
     public bool HasThumbnails => Thumbnails.Count > 0;
 

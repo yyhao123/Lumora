@@ -1223,6 +1223,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             }
 
             IsReaderOpen = true;
+            _ = Reader.LoadAsync();
             IsReadingOpen = true;
             await ReaderSession.OpenBookAsync(excerpt.BookId);
             await ReaderSession.JumpToExcerptAsync(excerpt);

@@ -36,6 +36,7 @@ internal sealed class MobileShellFixture
 
     /// <summary>The timeline service behind the diary stream (the stream is built from its Days, not from the diary repository), exposed for the same probes.</summary>
     public required FakeTimelineService TimelineService { get; init; }
+    public required FakeAttachmentRepository Attachments { get; init; }
 
     /// <summary>The theme service wired into the shell's settings view-model exactly as production DI wires it (theme-entry probes drive selection through the real views and assert on this).</summary>
     public required AppThemeService ThemeService { get; init; }
@@ -214,6 +215,7 @@ internal sealed class MobileShellFixture
             SettingsService = settingsService,
             DiaryRepository = diaryRepository,
             TimelineService = timelineService,
+            Attachments = attachmentRepository,
             Session = session,
             Shelf = shelf,
             ReaderRepository = readerRepository,

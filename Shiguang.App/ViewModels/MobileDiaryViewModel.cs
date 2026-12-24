@@ -23,6 +23,9 @@ namespace Shiguang.App.ViewModels;
 /// </summary>
 public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 {
+    private readonly SemaphoreSlim _thumbnailSlots = new(2);
+    private CancellationTokenSource _thumbnailLifetime = new();
+
     private const int StreamSegmentIndex = 0;
     private const int ArchiveSegmentIndex = 1;
     private const int ReviewSegmentIndex = 2;
@@ -103,6 +106,9 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
     /// </summary>
     public void ClearForLock()
     {
+        var previous = Interlocked.Exchange(ref _thumbnailLifetime, new CancellationTokenSource());
+        previous.Cancel();
+        previous.Dispose();
         DiaryMonths.Clear();
         ArchiveYears.Clear();
         ReviewCards.Clear();
@@ -217,8 +223,6 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
             }
         }
 
-        await LoadThumbnailsAsync(days.SelectMany(day => day.Entries));
-
         DiaryMonths.Clear();
         foreach (var month in GroupDaysIntoMonths(days))
         {
@@ -239,46 +243,71 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
             .ToList();
     }
 
-    /// <summary>
-    /// Decodes up to three image-attachment thumbnails per card. Attachments
-    /// are the canonical record of inserted / pasted images (the editor's
-    /// image pipeline always creates one), and LocalPath is absolute.
-    /// Broken or missing files are skipped silently — a card without
-    /// thumbnails is the designed fallback.
-    /// </summary>
-    private async Task LoadThumbnailsAsync(IEnumerable<MobileEntryCardViewModel> cards)
+    // The timeline virtualizes months, so even one realized month can contain
+    // hundreds of cards. Query and decode only cards reaching the viewport.
+    internal async Task LoadCardThumbnailsAsync(MobileEntryCardViewModel card)
     {
-        foreach (var card in cards)
+        if (card.ThumbnailsRequested)
         {
+            return;
+        }
+
+        card.ThumbnailsRequested = true;
+        var token = _thumbnailLifetime.Token;
+        var images = new List<Bitmap>(3);
+        try
+        {
+            await _thumbnailSlots.WaitAsync(token);
             try
             {
-                var attachments = await _attachmentRepository.ListByEntryAsync(card.EntryId);
-                var bitmaps = new List<Bitmap>();
-                foreach (var attachment in attachments
-                    .Where(item => item.ContentType.StartsWith("image", StringComparison.OrdinalIgnoreCase))
-                    .Take(3))
-                {
-                    try
-                    {
-                        // Transparent read: encrypted attachments
-                        // decrypt in memory, plaintext ones (not yet
-                        // migrated) read as-is.
-                        await using var stream = _attachmentStorageService is not null
-                            ? await _attachmentStorageService.OpenReadAsync(attachment)
-                            : File.OpenRead(attachment.LocalPath);
-                        bitmaps.Add(Bitmap.DecodeToWidth(stream, 240));
-                    }
-                    catch (Exception ex)
-                    {
-                        CrashLog.Step($"Mobile thumbnail skip '{attachment.LocalPath}': {ex.Message}");
-                    }
-                }
-
-                card.Thumbnails = bitmaps;
+                // SQLite and bitmap decoding can both complete synchronously.
+                await Task.Run(() => ReadThumbnailsAsync(card.EntryId, images, token), token);
             }
-            catch (Exception ex)
+            finally
             {
-                CrashLog.WriteCrash("MobileDiaryViewModel.LoadThumbnailsAsync", ex);
+                _thumbnailSlots.Release();
+            }
+
+            token.ThrowIfCancellationRequested();
+            if (images.Count > 0)
+            {
+                card.Thumbnails = images;
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The book was locked while this card was loading.
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MobileDiaryViewModel.LoadCardThumbnailsAsync", ex);
+        }
+
+        foreach (var image in images)
+        {
+            image.Dispose();
+        }
+    }
+
+    private async Task ReadThumbnailsAsync(Guid entryId, List<Bitmap> images, CancellationToken token)
+    {
+        var attachments = await _attachmentRepository.ListByEntryAsync(entryId, token);
+        foreach (var attachment in attachments
+            .Where(item => item.ContentType.StartsWith("image", StringComparison.OrdinalIgnoreCase))
+            .Take(3))
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await using var stream = _attachmentStorageService is not null
+                    ? await _attachmentStorageService.OpenReadAsync(attachment, token)
+                    : File.OpenRead(attachment.LocalPath);
+                images.Add(Bitmap.DecodeToWidth(stream, 240));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                CrashLog.Step($"Mobile thumbnail skip '{attachment.LocalPath}': {ex.Message}");
             }
         }
     }
@@ -348,7 +377,6 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
                 }
             }
 
-            await LoadThumbnailsAsync(cards);
             ReviewCards.Clear();
             foreach (var card in cards)
             {

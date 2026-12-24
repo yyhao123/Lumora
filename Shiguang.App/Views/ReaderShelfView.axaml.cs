@@ -5,6 +5,9 @@ namespace Shiguang.App.Views;
 
 public partial class ReaderShelfView : UserControl
 {
+    // The mobile shell loads the shelf on each open, including the first one.
+    public bool LoadOnBind { get; set; } = true;
+
     public ReaderShelfView()
     {
         InitializeComponent();
@@ -13,7 +16,7 @@ public partial class ReaderShelfView : UserControl
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        if (DataContext is ReaderShelfViewModel viewModel)
+        if (LoadOnBind && DataContext is ReaderShelfViewModel viewModel)
         {
             _ = viewModel.LoadAsync();
         }

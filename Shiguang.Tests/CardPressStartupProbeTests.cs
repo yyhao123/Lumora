@@ -63,6 +63,69 @@ public sealed class CardPressStartupProbeTests
     private static bool _reportWritten;
 
     [HostedFact]
+    public void DiaryFirstFrame_DefersOtherPagesAndLoadsVisibleThumbnails()
+    {
+        Session.Dispatch(() =>
+        {
+            var fixture = MobileShellFixture.Create();
+            for (var day = 20; day >= 1; day--)
+            {
+                Seed(fixture, new DateOnly(2026, 7, day), "Photo");
+            }
+            var path = Path.GetTempFileName();
+            var window = new Window { Width = 400, Height = 800 };
+            try
+            {
+                using (var bitmap = new RenderTargetBitmap(new PixelSize(32, 32)))
+                {
+                    bitmap.Save(path, PngBitmapEncoderOptions.Default);
+                }
+                foreach (var day in fixture.TimelineService.Days)
+                {
+                    var attachment = new Shiguang.Core.Entities.DiaryAttachment
+                    {
+                        DiaryEntryId = day.Entries.Single().EntryId,
+                        ContentType = "image/png",
+                        LocalPath = path,
+                    };
+                    fixture.Attachments.ById.Add(attachment.Id, attachment);
+                }
+                fixture.Shell.Diary.RefreshDiaryAsync().GetAwaiter().GetResult();
+                var days = fixture.Shell.Diary.DiaryMonths.Single().Days;
+                var first = days.First().Entries.Single();
+                var last = days.Last().Entries.Single();
+                Assert.Empty(first.Thumbnails);
+
+                var view = new MobileMainView { DataContext = fixture.Shell };
+                window.Content = view;
+                window.Show();
+                Assert.True(WaitFor(() => first.HasThumbnails, 5000));
+                Assert.Single(first.Thumbnails);
+                Assert.Empty(last.Thumbnails);
+                var list = view.FindControl<ListBox>("DiaryListBox")!;
+                var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+                scroll.ScrollToEnd();
+                Assert.True(WaitFor(() => last.HasThumbnails, 5000));
+                Assert.All(view.GetVisualDescendants().OfType<DeferredPage>(), page => Assert.Null(page.Child));
+
+                fixture.Shell.OpenReaderCommand.Execute(null);
+                Assert.True(WaitFor(() => view.GetVisualDescendants().OfType<ReaderShelfView>().Any(), 2000));
+                var shelf = view.GetVisualDescendants().OfType<ReaderShelfView>().Single();
+                Assert.Same(fixture.Shelf, shelf.DataContext);
+                fixture.Shell.CloseReaderCommand.Execute(null);
+                fixture.Shell.OpenReaderCommand.Execute(null);
+                Assert.Same(shelf, view.GetVisualDescendants().OfType<ReaderShelfView>().Single());
+            }
+            finally
+            {
+                window.Close();
+                File.Delete(path);
+            }
+            return Task.CompletedTask;
+        }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    [HostedFact]
     public void Probe_StartupSequence()
     {
         Session.Dispatch(() =>
