@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Shiguang.App.ViewModels;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.DiaryEncryption;
 using Shiguang.Core.Repositories;
@@ -38,13 +39,37 @@ public sealed class AccountingWealthTests
     {
         public Dictionary<Guid, AccountingEnvelopeDto> Rows { get; } = [];
         public Dictionary<string, string> Kv { get; } = [];
-        public Task<IReadOnlyList<AccountingEnvelopeDto>> LoadAllAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<AccountingEnvelopeDto>>(
-                Rows.Values.Select(r => r.Clone()).ToList());
-        public Task UpsertAsync(AccountingEnvelopeDto envelope, CancellationToken ct = default)
+        public int LoadAllCount;
+        public int UpsertCount;
+        public TaskCompletionSource? UpsertGate;
+        public TaskCompletionSource? LoadAllGate;
+        public TaskCompletionSource? LoadAllEntered;
+        public bool ThrowOnUpsert;
+        public async Task<IReadOnlyList<AccountingEnvelopeDto>> LoadAllAsync(CancellationToken ct = default)
         {
+            LoadAllCount++;
+            LoadAllEntered?.TrySetResult();
+            if (LoadAllGate is { } gate)
+            {
+                await gate.Task;
+            }
+
+            return Rows.Values.Select(r => r.Clone()).ToList();
+        }
+        public async Task UpsertAsync(AccountingEnvelopeDto envelope, CancellationToken ct = default)
+        {
+            UpsertCount++;
+            if (ThrowOnUpsert)
+            {
+                throw new InvalidOperationException("disk full (test)");
+            }
+
+            if (UpsertGate is { } gate)
+            {
+                await gate.Task;
+            }
+
             Rows[envelope.Id] = envelope.Clone();
-            return Task.CompletedTask;
         }
         public Task<string?> GetKvAsync(string key, CancellationToken ct = default) =>
             Task.FromResult(Kv.GetValueOrDefault(key));
@@ -136,6 +161,189 @@ public sealed class AccountingWealthTests
         snapshot = await service.LoadAsync();
         Assert.Equal(
             2, snapshot.AssetBalances.Count(b => b.Payload.AssetCategoryId == stock.Id));
+    }
+
+    [Fact]
+    public async Task AssetUpdate_DoubleConfirmWhileSaving_SavesOnceNoFailureToast()
+    {
+        // Device report 2026-12-24: input "34548.00" (valid),
+        // save lagged, user tapped again and got a bogus
+        // "save failed" toast over the updated balance.
+        // Round 2: confirm is optimistic — the drawer closes and
+        // the total updates in the tap frame, persist runs behind
+        // a serial queue; a repeat tap hits the closed sheet.
+        var store = new MemoryStore();
+        var service = await NewServiceAsync(store);
+        await service.LoadAsync();
+        var viewModel = new AccountingViewModel(service);
+        await viewModel.PrepareAsync(autoSync: false);
+        var fund = viewModel.AssetItems[2]; // seeded order: cash, bank, fund, stock, other
+        viewModel.OpenAssetUpdateCommand.Execute(fund);
+        Assert.True(viewModel.IsAssetUpdateOpen);
+        viewModel.AssetBalanceInput = "34548.00";
+        Assert.True(viewModel.CanConfirmAssetUpdate);
+        Assert.Equal(string.Empty, viewModel.AssetUpdateErrorText);
+
+        var upsertsBefore = store.UpsertCount;
+        store.UpsertGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var click = System.Diagnostics.Stopwatch.StartNew();
+        var first = viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        // Drawer already closed + optimistic total, while the
+        // persist is still gated shut: tap-to-close must not wait
+        // for IO (the ~1s video lag), even on a slow device.
+        Assert.False(viewModel.IsAssetUpdateOpen);
+        Assert.Contains("34,548", viewModel.TotalAssetsText);
+        Assert.True(click.ElapsedMilliseconds < 500,
+            $"click-to-close took {click.ElapsedMilliseconds}ms");
+        // Second tap on the closed sheet + one after it lands.
+        var second = viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        Assert.True(viewModel.IsAssetUpdateSaving);
+        store.UpsertGate.SetResult();
+        await Task.WhenAll(first, second);
+        await viewModel.PendingAssetSaves;
+        await viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.IsAssetUpdateOpen);
+        Assert.False(viewModel.IsAssetUpdateSaving);
+        Assert.Equal(string.Empty, viewModel.ToastText);
+        // Exactly the category + today's history point, once.
+        Assert.Equal(upsertsBefore + 2, store.UpsertCount);
+        Assert.Contains("34,548", viewModel.TotalAssetsText);
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(3_454_800, snapshot.AssetCategories
+            .Single(c => c.Id == fund.Id).Payload.BalanceMinor);
+    }
+
+    [Fact]
+    public async Task AssetUpdate_SyncGateHeld_DrawerStillClosesImmediately()
+    {
+        // "Sometimes fast, sometimes slow": a sync merge / full
+        // load holding the service gate must not delay the tap.
+        // Simulate by parking a LoadAsync inside the store (it
+        // holds the gate), then confirm an asset save.
+        var store = new MemoryStore();
+        var service = await NewServiceAsync(store);
+        await service.LoadAsync();
+        var viewModel = new AccountingViewModel(service);
+        await viewModel.PrepareAsync(autoSync: false);
+        var stock = viewModel.AssetItems[3];
+        viewModel.OpenAssetUpdateCommand.Execute(stock);
+        viewModel.AssetBalanceInput = "156275";
+
+        store.LoadAllEntered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        store.LoadAllGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateHolder = service.LoadAsync(); // parks holding the gate
+        await store.LoadAllEntered.Task;
+
+        var click = System.Diagnostics.Stopwatch.StartNew();
+        var persist = viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        Assert.False(viewModel.IsAssetUpdateOpen);
+        Assert.Contains("156,275", viewModel.TotalAssetsText);
+        Assert.True(click.ElapsedMilliseconds < 500,
+            $"click-to-close under gate contention took {click.ElapsedMilliseconds}ms");
+        Assert.False(persist.IsCompleted); // persist waits behind the gate
+
+        store.LoadAllGate.SetResult();
+        await gateHolder;
+        await persist;
+        await viewModel.PendingAssetSaves;
+        Assert.Equal(string.Empty, viewModel.ToastText);
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(15_627_500, snapshot.AssetCategories
+            .Single(c => c.Id == stock.Id).Payload.BalanceMinor);
+    }
+
+    [Fact]
+    public async Task AssetUpdate_PersistFails_RollsBackWithReasonToast()
+    {
+        var store = new MemoryStore();
+        var service = await NewServiceAsync(store);
+        await service.LoadAsync();
+        var viewModel = new AccountingViewModel(service);
+        await viewModel.PrepareAsync(autoSync: false);
+        var cash = viewModel.AssetItems[0];
+        viewModel.OpenAssetUpdateCommand.Execute(cash);
+        viewModel.AssetBalanceInput = "300";
+        await viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        await viewModel.PendingAssetSaves;
+        Assert.Contains("300", viewModel.TotalAssetsText);
+
+        store.ThrowOnUpsert = true;
+        viewModel.OpenAssetUpdateCommand.Execute(viewModel.AssetItems[0]);
+        viewModel.AssetBalanceInput = "999";
+        await viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        await viewModel.PendingAssetSaves;
+
+        // Optimistic 999 rolled back to the persisted 300, with
+        // the concrete reason — never a silent divergence.
+        Assert.Contains("300", viewModel.TotalAssetsText);
+        Assert.DoesNotContain("999", viewModel.TotalAssetsText);
+        Assert.Contains("disk full (test)", viewModel.ToastText);
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(30_000, snapshot.AssetCategories
+            .Single(c => c.Id == cash.Id).Payload.BalanceMinor);
+    }
+
+    [Fact]
+    public async Task AssetUpdate_RapidResaveSameBucket_SerialQueueLastWins()
+    {
+        var store = new MemoryStore();
+        var service = await NewServiceAsync(store);
+        await service.LoadAsync();
+        var viewModel = new AccountingViewModel(service);
+        await viewModel.PrepareAsync(autoSync: false);
+        var fund = viewModel.AssetItems[2];
+
+        store.UpsertGate = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.OpenAssetUpdateCommand.Execute(fund);
+        viewModel.AssetBalanceInput = "100";
+        var first = viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        // Reopen while the first persist is still queued/gated:
+        // input shows the optimistic value, second save queues
+        // behind the first instead of racing it.
+        viewModel.OpenAssetUpdateCommand.Execute(viewModel.AssetItems[2]);
+        Assert.True(viewModel.IsAssetUpdateOpen);
+        Assert.Equal("100.00", viewModel.AssetBalanceInput);
+        viewModel.AssetBalanceInput = "200";
+        var second = viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        Assert.Contains("200", viewModel.TotalAssetsText);
+
+        store.UpsertGate.SetResult();
+        await Task.WhenAll(first, second);
+        await viewModel.PendingAssetSaves;
+        Assert.Equal(string.Empty, viewModel.ToastText);
+        Assert.Contains("200", viewModel.TotalAssetsText);
+        var snapshot = await service.LoadAsync();
+        Assert.Equal(20_000, snapshot.AssetCategories
+            .Single(c => c.Id == fund.Id).Payload.BalanceMinor);
+    }
+
+    [Fact]
+    public async Task AssetUpdate_InvalidInput_ShowsHintAndDisablesSave()
+    {
+        var store = new MemoryStore();
+        var service = await NewServiceAsync(store);
+        await service.LoadAsync();
+        var viewModel = new AccountingViewModel(service);
+        await viewModel.PrepareAsync(autoSync: false);
+        viewModel.OpenAssetUpdateCommand.Execute(viewModel.AssetItems[0]);
+        viewModel.AssetBalanceInput = "12a3";
+        Assert.False(viewModel.CanConfirmAssetUpdate);
+        Assert.Contains("156275", viewModel.AssetUpdateErrorText);
+        var upsertsBefore = store.UpsertCount;
+        await viewModel.ConfirmAssetUpdateCommand.ExecuteAsync(null);
+        Assert.True(viewModel.IsAssetUpdateOpen);
+        Assert.Equal(upsertsBefore, store.UpsertCount);
+        Assert.Equal(string.Empty, viewModel.ToastText);
+
+        // Full-width / yen / grouping forms are accepted.
+        viewModel.AssetBalanceInput = "¥１５６，２７５";
+        Assert.True(viewModel.CanConfirmAssetUpdate);
+        Assert.Equal(string.Empty, viewModel.AssetUpdateErrorText);
     }
 
     [Fact]

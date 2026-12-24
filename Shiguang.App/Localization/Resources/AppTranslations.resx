@@ -5775,6 +5775,21 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Accounting.Asset.UpdatePreview" xml:space="preserve">
     <value>更新后总资产 {0}</value>
   </data>
+  <data name="Accounting.Asset.AmountInvalid" xml:space="preserve">
+    <value>金额格式不对，例：156275 或 156275.50</value>
+  </data>
+  <data name="Accounting.Asset.Saving" xml:space="preserve">
+    <value>保存中…</value>
+  </data>
+  <data name="Accounting.Asset.AmountNegative" xml:space="preserve">
+    <value>资产余额不能为负数，例：156275 或 156275.50</value>
+  </data>
+  <data name="Accounting.Asset.UpdateFailed" xml:space="preserve">
+    <value>资产更新失败，请重新打开这个分类再试。</value>
+  </data>
+  <data name="Accounting.Asset.UpdateFailedReason" xml:space="preserve">
+    <value>资产更新失败：{0}</value>
+  </data>
   <data name="Accounting.Goal.TargetTotal" xml:space="preserve">
     <value>目标总额</value>
   </data>

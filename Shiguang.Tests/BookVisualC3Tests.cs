@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -73,6 +74,90 @@ public sealed class BookVisualC3Tests
             var submit = view.GetVisualDescendants().OfType<Button>()
                 .First(button => ReferenceEquals(button.Command, login.SubmitCommand));
             Assert.True(submit.IsEnabled);
+            window.Close();
+        });
+    }
+
+    /// <summary>
+    /// 2026-12-24 device bug: background auto-lock presented the
+    /// login page while backgrounded; on resume the column was
+    /// arranged against a stale/collapsed width (badge right,
+    /// password box reduced to its eye button, forgot card and
+    /// footer scattered) until a tap forced relayout. Sequence:
+    /// render hidden at ~zero width, then present at 390 — every
+    /// key element must already be centered/in-bounds with a
+    /// full-width password box, no tap involved.
+    /// </summary>
+    [HostedFact]
+    public void BookLoginView_PresentedAfterZeroWidth_RelayoutsCentered()
+    {
+        var session = new StubDiaryEncryptionSession
+        {
+            HasEncryption = true,
+            Password = BookPassword,
+        };
+        var login = new BookLoginViewModel(session) { BookName = "我的日记" };
+        RunSync(() =>
+        {
+            var view = new BookLoginView { DataContext = login };
+            var host = new Grid { IsVisible = false, Children = { view } };
+            var window = new Window { Content = host, Width = 2, Height = 844 };
+            window.Show();
+            PumpDispatcher(300);
+
+            // Resume: real width arrives and the gate presents.
+            window.Width = 390;
+            host.IsVisible = true;
+            PumpDispatcher(400);
+
+            (double X, double Width) Span(Control control)
+            {
+                var origin = control.TranslatePoint(new Avalonia.Point(0, 0), window);
+                Assert.NotNull(origin);
+                return (origin!.Value.X, control.Bounds.Width);
+            }
+
+            void AssertCentered(Control control, string name)
+            {
+                var (x, width) = Span(control);
+                Assert.True(width > 0, $"{name} collapsed (width {width})");
+                Assert.True(x >= -0.5, $"{name} starts off-screen at {x}");
+                Assert.True(x + width <= 390.5,
+                    $"{name} ends off-screen at {x + width}");
+                Assert.True(Math.Abs(x + width / 2 - 195) <= 2,
+                    $"{name} center {x + width / 2} != 195");
+            }
+
+            var column = view.FindControl<StackPanel>("LoginColumn")!;
+            AssertCentered(column, "LoginColumn");
+            Assert.True(column.Bounds.Width >= 330,
+                $"column width {column.Bounds.Width} < 330 at 390 host");
+
+            AssertCentered(view.FindControl<Border>("EncryptedBadge")!, "badge");
+
+            var passwordBox = view.FindControl<TextBox>("PasswordBox")!;
+            AssertCentered(passwordBox, "password box");
+            Assert.True(passwordBox.Bounds.Width >= 300,
+                $"password box width {passwordBox.Bounds.Width} < 300");
+
+            var unlock = view.FindControl<Button>("UnlockButton")!;
+            Assert.True(unlock.IsEffectivelyVisible);
+            AssertCentered(unlock, "unlock button");
+            Assert.True(unlock.Bounds.Width >= 300,
+                $"unlock width {unlock.Bounds.Width} < 300");
+
+            AssertCentered(view.FindControl<Border>("ForgotCard")!, "forgot card");
+            AssertCentered(view.FindControl<Grid>("FooterGrid")!, "footer");
+
+            var dir = Environment.GetEnvironmentVariable("SHIGUANG_SCREENSHOT_DIR");
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame.Save(Path.Combine(dir, "book-login-390.png"));
+            }
+
             window.Close();
         });
     }

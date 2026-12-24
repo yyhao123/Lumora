@@ -917,7 +917,8 @@
                            Foreground="{DynamicResource AcctText2}"
                            HorizontalAlignment="Center" />
                 <TextBlock Text="{Binding MonthNetText}" FontSize="46" FontWeight="ExtraBold"
-                           LineHeight="53" HorizontalAlignment="Center" />
+                           FontFamily="avares://Shiguang.App/Assets/Fonts#Noto Sans SC"
+                           LineHeight="64" HorizontalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0">
                   <TextBlock FontSize="13" Foreground="{DynamicResource AcctText2}">
                     <Run Text="{localize:Loc Accounting.Expense}" />
@@ -1026,7 +1027,7 @@
                           </StackPanel>
                         </Grid>
                         <TextBlock Text="{Binding TotalAssetsText}" FontSize="31"
-                                   FontWeight="ExtraBold" Margin="0,6,0,12" />
+                                   FontWeight="ExtraBold" FontFamily="avares://Shiguang.App/Assets/Fonts#Noto Sans SC" Margin="0,6,0,12" />
                         <views:AcctStackedBar Items="{Binding AssetItems}" BarHeight="9"
                                               UsePhoneColors="True"
                                               Track="{DynamicResource AcctTrack}" />
@@ -1822,7 +1823,7 @@
                          Foreground="{DynamicResource AcctText2}"
                          HorizontalAlignment="Center" />
               <TextBlock Text="{Binding TotalAssetsText}" FontSize="44"
-                         FontWeight="ExtraBold" LineHeight="52"
+                         FontWeight="ExtraBold" FontFamily="avares://Shiguang.App/Assets/Fonts#Noto Sans SC" LineHeight="62"
                          HorizontalAlignment="Center" />
               <Grid HorizontalAlignment="Center">
                 <TextBlock Text="{Binding AssetMonthChangeFullText}" FontSize="13.5"
@@ -2107,7 +2108,7 @@
                 <TextBlock Grid.Column="1" Text="{Binding AssetUpdatedText}" FontSize="12"
                            Foreground="{DynamicResource AcctText3}" />
               </Grid>
-              <TextBlock Text="{Binding TotalAssetsText}" FontSize="40" FontWeight="ExtraBold"
+              <TextBlock Text="{Binding TotalAssetsText}" FontSize="40" FontWeight="ExtraBold" FontFamily="avares://Shiguang.App/Assets/Fonts#Noto Sans SC"
                          Margin="0,2,0,0" />
               <Grid Margin="0,4,0,0">
                 <TextBlock Text="{Binding AssetMonthChangeText}" FontSize="13"
@@ -2527,12 +2528,17 @@
             </Grid>
           </Border>
           <TextBlock Text="{Binding AssetUpdatePreviewText}" FontSize="13.5"
-                     Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap" />
+                     Foreground="{DynamicResource AcctText2}" TextWrapping="Wrap"
+                     IsVisible="{Binding IsAssetUpdateValid}" />
+          <TextBlock Text="{Binding AssetUpdateErrorText}" FontSize="13.5"
+                     Foreground="{DynamicResource AcctRed}" TextWrapping="Wrap"
+                     IsVisible="{Binding !IsAssetUpdateValid}" />
           <TextBlock Text="{localize:Loc Accounting.Asset.ManualNote}" Classes="faint"
                      TextWrapping="Wrap" />
-          <Button Content="{localize:Loc Accounting.Save}" Classes="primary"
+          <Button Content="{Binding AssetUpdateSaveText}" Classes="primary"
                   Height="52" CornerRadius="15" FontSize="16"
                   HorizontalAlignment="Stretch"
+                  IsEnabled="{Binding CanConfirmAssetUpdate}"
                   Command="{Binding ConfirmAssetUpdateCommand}" />
           <Button Content="{localize:Loc Accounting.Cancel}" Classes="cancel-text"
                   Height="44" HorizontalAlignment="Stretch"
@@ -2585,7 +2591,7 @@
                          Foreground="{DynamicResource AcctAccent}"
                          VerticalAlignment="Bottom" Margin="0,0,0,6" />
               <TextBlock x:Name="QuickAmountText" Text="{Binding AmountDisplay}" FontSize="44"
-                         FontWeight="ExtraBold" LineHeight="52" />
+                         FontWeight="ExtraBold" LineHeight="60" />
             </StackPanel>
             <TextBlock x:Name="QuickAmountExpression" Text="{Binding AmountExpression}" FontSize="12"
                        Foreground="{DynamicResource AcctText3}"

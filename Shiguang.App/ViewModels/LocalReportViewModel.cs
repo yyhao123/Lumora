@@ -504,7 +504,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
                 ? "-¥" + AccountingAmount.Format(-minor)
                 : "¥" + AccountingAmount.Format(minor);
 
-    private string Count(long value) => value.ToString("N0");
+    private string Count(long value) => value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
     private void Rebuild()
     {

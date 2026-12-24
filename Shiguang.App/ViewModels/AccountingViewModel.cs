@@ -64,13 +64,16 @@ public sealed class AccountingAccountItemViewModel
     public required string BalanceText { get; init; }
 }
 
-public sealed class AccountingBarViewModel
+public sealed partial class AccountingBarViewModel : ObservableObject
 {
     public required string Name { get; init; }
-    public required string AmountText { get; init; }
+
+    [ObservableProperty]
+    private string _amountText = string.Empty;
 
     /// <summary>0..100 relative to the largest bar.</summary>
-    public required double Percent { get; init; }
+    [ObservableProperty]
+    private double _percent;
 
     /// <summary>Mockup category colour (donut segment / legend dot / thin bar).</summary>
     public string ColorHex { get; init; } = "#F6A91C";
@@ -84,7 +87,8 @@ public sealed class AccountingBarViewModel
     public string SubText { get; init; } = string.Empty;
 
     /// <summary>Raw minor units (trend line / column heights).</summary>
-    public long ValueMinor { get; init; }
+    [ObservableProperty]
+    private long _valueMinor;
 
     public double ExpenseHeight { get; init; }
     public double IncomeHeight { get; init; }

@@ -102,7 +102,9 @@ public sealed class AccountingRedesignRenderTests
             today.ToString("yyyy-MM"), 300_000).GetAwaiter().GetResult();
 
         var cash = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_cash");
-        service.UpdateAssetBalanceAsync(cash.Id, 320_000).GetAwaiter().GetResult();
+        // User's real figures (2026-12-24): total ¥191,123 —
+        // the render doubles as the thousands-comma check.
+        service.UpdateAssetBalanceAsync(cash.Id, 30_000).GetAwaiter().GetResult();
         var bank = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_bank");
         var phoneGoal = service.SaveSavingsGoalAsync(
                 null, "换新手机", 600_000, 195_000, 50_000, bank.Id)
@@ -118,11 +120,11 @@ public sealed class AccountingRedesignRenderTests
             .GetAwaiter().GetResult();
         service.SetSavingsGoalArchivedAsync(archivedGoal.Id, archived: true)
             .GetAwaiter().GetResult();
-        service.UpdateAssetBalanceAsync(bank.Id, 5_000_000).GetAwaiter().GetResult();
+        service.UpdateAssetBalanceAsync(bank.Id, 0).GetAwaiter().GetResult();
         var stock = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_stock");
-        service.UpdateAssetBalanceAsync(stock.Id, 1_642_000).GetAwaiter().GetResult();
+        service.UpdateAssetBalanceAsync(stock.Id, 15_627_500).GetAwaiter().GetResult();
         var fund = snapshot.AssetCategories.Single(c => c.Payload.SemanticCode == "asset_fund");
-        service.UpdateAssetBalanceAsync(fund.Id, 2_000_000).GetAwaiter().GetResult();
+        service.UpdateAssetBalanceAsync(fund.Id, 3_454_800).GetAwaiter().GetResult();
 
         var viewModel = new AccountingViewModel(service);
         viewModel.PrepareAsync(autoSync: false).GetAwaiter().GetResult();

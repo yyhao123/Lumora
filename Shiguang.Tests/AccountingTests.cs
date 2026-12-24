@@ -213,8 +213,46 @@ public sealed class AccountingTests
     [InlineData("")]
     [InlineData("abc")]
     [InlineData("1.2.3")]
+    [InlineData("¥")]
+    [InlineData("12a")]
     public void AmountExpression_RejectsInvalid(string expression) =>
         Assert.Null(AccountingAmount.EvaluateExpression(expression));
+
+    [Theory]
+    // Phone-IME tolerance: full-width digits/punctuation, the
+    // yen sign, spaces and grouping commas all parse the same.
+    [InlineData("156275", 15627500)]
+    [InlineData("156275.50", 15627550)]
+    [InlineData("156,275", 15627500)]
+    [InlineData("156，275", 15627500)]
+    [InlineData("１５６２７５", 15627500)]
+    [InlineData("１５６２７５．５０", 15627550)]
+    [InlineData("¥156,275", 15627500)]
+    [InlineData("￥156275", 15627500)]
+    [InlineData(" 156 275 ", 15627500)]
+    [InlineData("　156275　", 15627500)]
+    [InlineData("１２．５＋３", 1550)]
+    public void AmountExpression_ToleratesImeForms(string expression, long expected) =>
+        Assert.Equal(expected, AccountingAmount.EvaluateExpression(expression));
+
+    [Fact]
+    public void AmountFormat_GroupSeparatorIsCommaInAnyCulture()
+    {
+        // Regression: on a device locale whose group separator is
+        // '.', total assets rendered ¥191.123 for ¥191,123.
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture =
+                System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            Assert.Equal("191,123.00", AccountingAmount.Format(19_112_300));
+            Assert.Equal("156,275.50", AccountingAmount.Format(15_627_550));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+    }
 
     [Fact]
     public async Task Seed_CreatesLedgerAccountAnd8Plus4Categories_Idempotently()
