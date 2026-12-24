@@ -689,11 +689,33 @@ public partial class App : Application
             Func<bool> isReady;
             try
             {
-                // Ensure ViewModel construction (which captures
-                // SynchronizationContext.Current and starts
-                // InitializeAsync) and View creation always run
-                // on the UI thread.
-                (model, view, isReady) = await CreateShellOnUiThreadAsync(provider, desktop);
+                if (desktop)
+                {
+                    // Desktop resolves MainViewModel and creates MainView
+                    // on the UI thread so captured SynchronizationContext
+                    // matches the UI thread (prevents cross-thread crashes
+                    // in DiaryEditorView when auto-selecting the first entry).
+                    (model, view, isReady) = await CreateShellOnUiThreadAsync(provider, desktop: true);
+                }
+                else
+                {
+                    // Android MUST resolve MobileMainViewModel off the UI
+                    // thread (restores the verified d6bb949/7dadbfe startup
+                    // split): resolving ~40 view-models and their synchronous
+                    // SQLite startup queries on the UI thread froze/black-
+                    // screened Android while the splash waited for the first
+                    // frame. Only MobileMainView inflation runs on UI thread.
+                    model = await Task.Run(() =>
+                    {
+                        var vmWatch = System.Diagnostics.Stopwatch.StartNew();
+                        var resolved = provider.GetRequiredService<MobileMainViewModel>();
+                        CrashLog.Step(
+                            $"data-package: mobile shell view model resolved (background) in {vmWatch.ElapsedMilliseconds}ms");
+                        return resolved;
+                    }).ConfigureAwait(true);
+                    (model, view, isReady) = await CreateMobileViewOnUiThreadAsync(
+                        (MobileMainViewModel)model);
+                }
             }
             catch
             {
@@ -741,6 +763,23 @@ public partial class App : Application
             CrashLog.Step(
                 $"data-package: shell view created on UI thread in {viewWatch.ElapsedMilliseconds}ms");
             return (model, view, isReady);
+        }
+
+        return Dispatcher.UIThread.CheckAccess()
+            ? Task.FromResult(Build())
+            : Dispatcher.UIThread.InvokeAsync(Build).GetTask();
+    }
+
+    private static Task<(object Model, Control View, Func<bool> IsReady)>
+        CreateMobileViewOnUiThreadAsync(MobileMainViewModel mobile)
+    {
+        (object, Control, Func<bool>) Build()
+        {
+            var viewWatch = System.Diagnostics.Stopwatch.StartNew();
+            Control view = new MobileMainView { DataContext = mobile };
+            CrashLog.Step(
+                $"data-package: mobile shell view created on UI thread in {viewWatch.ElapsedMilliseconds}ms");
+            return (mobile, view, () => IsMobileMainUiReady(mobile));
         }
 
         return Dispatcher.UIThread.CheckAccess()

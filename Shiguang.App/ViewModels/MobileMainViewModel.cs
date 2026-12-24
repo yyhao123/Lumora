@@ -974,6 +974,15 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         {
             _uiContext.Post(_ => action(), null);
         }
+        else if (_uiContext is null
+                 && Avalonia.Application.Current is not null
+                 && !Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            // Android resolves MobileMainViewModel off the UI thread to
+            // avoid blocking/black-screening startup; fall back to the
+            // Avalonia UI dispatcher when no sync context was captured.
+            Avalonia.Threading.Dispatcher.UIThread.Post(action);
+        }
         else
         {
             action();
@@ -1786,6 +1795,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         if (_uiContext is not null && SynchronizationContext.Current != _uiContext)
         {
             _uiContext.Post(_ => OnSyncLocalDataChanged(sender, e), null);
+            return;
+        }
+
+        if (_uiContext is null
+            && Avalonia.Application.Current is not null
+            && !Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnSyncLocalDataChanged(sender, e));
             return;
         }
 
