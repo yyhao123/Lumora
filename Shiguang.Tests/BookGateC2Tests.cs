@@ -405,7 +405,7 @@ public sealed class BookGateC2Tests
     }
 
     [Fact]
-    public async Task CreateLocked_LoginThenTemplateChoice_CancelHasNoSideEffects()
+    public async Task CreateLocked_LoginThenDirectEditor_CancelHasNoSideEffects()
     {
         var fixture = LockedMobile();
         await WaitLockedAsync(fixture);
@@ -414,7 +414,7 @@ public sealed class BookGateC2Tests
 
         await fixture.Shell.Editor.NewEntryCommand.ExecuteAsync(null);
         Assert.Equal(BookUnlockIntentKind.CreateEntry, fixture.Shell.BookGate.Pending?.Kind);
-        Assert.True(fixture.Shell.BookGate.Pending?.NeedsTemplateChoice);
+        Assert.False(fixture.Shell.BookGate.Pending?.NeedsTemplateChoice);
         Assert.False(fixture.Shell.Editor.IsTemplateSheetOpen);
         Assert.Equal(dateBefore, fixture.DiaryList.CurrentDate);
 
@@ -424,13 +424,15 @@ public sealed class BookGateC2Tests
         Assert.False(fixture.Shell.Editor.IsTemplateSheetOpen);
         Assert.Equal(dateBefore, fixture.DiaryList.CurrentDate);
 
-        // Again, this time unlock: template choice comes after login.
+        // Again, this time unlock: straight into the editor
+        // page after login, no template picker first.
         fixture.Shell.SelectedTab = 0;
         await WaitLockedAsync(fixture);
         await fixture.Shell.Editor.NewEntryCommand.ExecuteAsync(null);
         await UnlockAsync(fixture);
         await MobileShellFixture.WaitUntilAsync(
-            () => fixture.Shell.Editor.IsTemplateSheetOpen, "the template sheet after unlock");
+            () => fixture.Shell.Editor.IsEditorOpen, "the editor after unlock");
+        Assert.False(fixture.Shell.Editor.IsTemplateSheetOpen);
     }
 
     [Fact]

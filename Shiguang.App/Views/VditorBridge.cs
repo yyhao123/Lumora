@@ -126,6 +126,9 @@ public static class VditorScript
     public static string ExecToolbar(string name)
         => $"window.shiguangVditor.execToolbar({Json(name)});";
 
+    /// <summary>Focus the writing surface (caret + soft keyboard) when a just-created entry opens.</summary>
+    public const string FocusEditor = "window.shiguangVditor.focusEditor();";
+
     /// <summary>Insert Markdown source at the caret (the insert bar while the Vditor page is active).</summary>
     public static string InsertValue(string markdown)
         => $"window.shiguangVditor.insertValue({Json(markdown)});";

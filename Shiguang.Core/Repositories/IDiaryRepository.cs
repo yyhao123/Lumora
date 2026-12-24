@@ -76,4 +76,18 @@ public interface IDiaryRepository
     /// so callers must soft-delete first.
     /// </summary>
     Task DeletePermanentlyAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Erases a just-created, never-synced draft entry without a
+    /// trace: row, tag links, attachment rows, search-index entry
+    /// and the sync journal's dirty mark all go, so the draft never
+    /// reaches the recycle bin and never counts as pending sync.
+    /// Returns false when the entry already reached the server (a
+    /// synced hash or tombstone exists) — the caller must then use
+    /// the soft-delete + permanent-delete path so other devices
+    /// drop their copy too. The default implementation cannot
+    /// prove "never synced", so it refuses.
+    /// </summary>
+    Task<bool> DiscardEntryAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }

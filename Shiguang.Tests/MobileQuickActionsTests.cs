@@ -71,10 +71,10 @@ public sealed class MobileQuickActionsTests
             .SelectMany(month => month.Days)
             .Single(d => d.Date == yesterday);
 
-        // 「＋ 再记」 on yesterday's group → template sheet → blank.
+        // 「＋ 再记」 on yesterday's group → straight into the
+        // editor for that date (no template sheet first).
         await shell.Editor.AddEntryForDateCommand.ExecuteAsync(day);
-        Assert.True(shell.Editor.IsTemplateSheetOpen);
-        await shell.Editor.PickBlankTemplateCommand.ExecuteAsync(null);
+        Assert.False(shell.Editor.IsTemplateSheetOpen);
 
         Assert.True(shell.Editor.IsEditorOpen);
         var created = fixture.DiaryRepository.Entries.Single();
@@ -84,11 +84,12 @@ public sealed class MobileQuickActionsTests
         Assert.Contains($"{yesterday.Month}月{yesterday.Day}日",
             shell.Editor.BackfillBadgeText);
 
-        // Leaving clears the badge; a fresh entry for today has none.
-        shell.Editor.BackCommand.Execute(null);
+        // Leaving the untouched backfill draft discards it and
+        // clears the badge; a fresh entry for today has none.
+        await shell.Editor.BackCommand.ExecuteAsync(null);
         Assert.False(shell.Editor.ShowBackfillBadge);
+        Assert.Empty(fixture.DiaryRepository.Entries);
         await shell.Editor.NewEntryCommand.ExecuteAsync(null);
-        await shell.Editor.PickBlankTemplateCommand.ExecuteAsync(null);
         Assert.True(shell.Editor.IsEditorOpen);
         Assert.False(shell.Editor.ShowBackfillBadge);
         Assert.Equal(today,
@@ -194,8 +195,6 @@ public sealed class MobileQuickActionsTests
                 .Single(day => day.Date == today.AddDays(-1));
             fixture.Shell.Editor.AddEntryForDateCommand
                 .ExecuteAsync(yesterday).GetAwaiter().GetResult();
-            fixture.Shell.Editor.PickBlankTemplateCommand
-                .ExecuteAsync(null).GetAwaiter().GetResult();
             PumpDispatcher(400);
             Assert.True(fixture.Shell.Editor.ShowBackfillBadge);
             var badge = view.FindControl<Border>("EditorBackfillBadge")!;
@@ -218,6 +217,89 @@ public sealed class MobileQuickActionsTests
                 frame.Save(Path.Combine(shotDir,
                     "mobile-editor-backfill-badge-390x844.png"));
             }
+
+            window.Close();
+        });
+    }
+
+    // 写日记直达空白编辑页 (2026-12-24): the in-editor
+    // 「选择模板」 capsule sits at the body's lower-left, opens
+    // the template sheet (star = set default, no big resident
+    // 设为默认 buttons), picking applies in place, and typing
+    // hides the capsule.
+    [HostedFact]
+    public void BlankEditor_TemplateCapsuleSheetAndApply_Render()
+    {
+        RunSync(() =>
+        {
+            var templateService = new FakeTemplateService();
+            templateService.CreateAsync("晨间计划", "## 今日最重要的一件事\n\n- ")
+                .GetAwaiter().GetResult();
+            templateService.CreateAsync("晚间复盘", "## 今天完成了什么\n\n- ")
+                .GetAwaiter().GetResult();
+            var fixture = MobileShellFixture.Create(templateService: templateService);
+            var shell = fixture.Shell;
+
+            var view = new MobileMainView { DataContext = shell };
+            var window = new Window { Content = view, Width = 390, Height = 844 };
+            window.Show();
+            PumpDispatcher(400);
+
+            shell.Editor.NewEntryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            PumpDispatcher(400);
+            Assert.True(shell.Editor.IsEditorOpen);
+            Assert.False(shell.Editor.IsTemplateSheetOpen);
+            var capsule = view.FindControl<Button>("TemplateEntryButton")!;
+            Assert.True(capsule.IsEffectivelyVisible);
+            Assert.Contains("选择模板", ButtonText(capsule));
+            var capsuleOrigin = capsule.TranslatePoint(new Point(0, 0), view)!.Value;
+            Assert.Equal(16, capsuleOrigin.X, precision: 0);
+            // Lower-left of the body: below mid-screen, above the
+            // insert bar / tab area.
+            Assert.True(capsuleOrigin.Y > 500,
+                $"capsule should sit low, got y={capsuleOrigin.Y}");
+
+            var shotDir = Environment.GetEnvironmentVariable("SHIGUANG_SCREENSHOT_DIR");
+            void Shot(string name)
+            {
+                if (string.IsNullOrEmpty(shotDir))
+                {
+                    return;
+                }
+
+                Directory.CreateDirectory(shotDir);
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame.Save(Path.Combine(shotDir, name));
+            }
+
+            Shot("mobile-editor-blank-template-entry-390x844.png");
+
+            shell.Editor.OpenTemplateSheetCommand.ExecuteAsync(null)
+                .GetAwaiter().GetResult();
+            PumpDispatcher(400);
+            Assert.True(shell.Editor.IsTemplateSheetOpen);
+            // No big resident 设为默认 buttons; stars carry it.
+            Assert.DoesNotContain(
+                view.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.IsEffectivelyVisible),
+                button => ButtonText(button).Contains("设为默认"));
+            Shot("mobile-editor-template-sheet-390x844.png");
+
+            var item = shell.Editor.TemplateLibrary!.Templates
+                .First(template => template.DisplayName == "晨间计划");
+            shell.Editor.PickTemplateCommand.Execute(item);
+            PumpDispatcher(400);
+            Assert.False(shell.Editor.IsTemplateSheetOpen);
+            Assert.Contains("今日最重要的一件事",
+                shell.Editor.DiaryEditor.MarkdownSource);
+            Assert.True(capsule.IsEffectivelyVisible);
+            Shot("mobile-editor-template-applied-390x844.png");
+
+            shell.Editor.DiaryEditor.MarkdownSource += "写报告";
+            PumpDispatcher(200);
+            Assert.False(shell.Editor.ShowTemplateEntry);
+            Assert.False(capsule.IsEffectivelyVisible);
 
             window.Close();
         });

@@ -34,6 +34,9 @@ internal sealed class MobileShellFixture
     /// <summary>The shell's diary store, exposed so view-level probes can seed entries and drive a refresh through the production path.</summary>
     public required FakeDiaryRepository DiaryRepository { get; init; }
 
+    /// <summary>The template store behind the editor session's in-editor template sheet.</summary>
+    public required FakeTemplateService TemplateService { get; init; }
+
     /// <summary>The timeline service behind the diary stream (the stream is built from its Days, not from the diary repository), exposed for the same probes.</summary>
     public required FakeTimelineService TimelineService { get; init; }
     public required FakeAttachmentRepository Attachments { get; init; }
@@ -90,9 +93,11 @@ internal sealed class MobileShellFixture
         bool firstUseWizardPending = false,
         Action<StubDiaryEncryptionSession>? configureSession = null,
         string? pin = null,
-        AccountingViewModel? accounting = null)
+        AccountingViewModel? accounting = null,
+        FakeTemplateService? templateService = null)
     {
         var diaryRepository = new FakeDiaryRepository();
+        templateService ??= new FakeTemplateService();
         var attachmentRepository = new FakeAttachmentRepository();
         var tagRepository = new FakeTagRepository();
         var categoryRepository = new FakeCategoryRepository();
@@ -173,6 +178,7 @@ internal sealed class MobileShellFixture
             new MobileSearchViewModel(searchService, encryptionSession: encryptionSession),
             new MobileEditorSessionViewModel(
                 diaryEditor, diaryList, diaryRepository, new FakeFilePickerService(), cardActions,
+                templateService,
                 encryptionSession: encryptionSession),
             cardActions,
             statistics,
@@ -214,6 +220,7 @@ internal sealed class MobileShellFixture
             Settings = settingsViewModel,
             SettingsService = settingsService,
             DiaryRepository = diaryRepository,
+            TemplateService = templateService,
             TimelineService = timelineService,
             Attachments = attachmentRepository,
             Session = session,

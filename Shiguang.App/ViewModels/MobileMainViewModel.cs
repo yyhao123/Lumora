@@ -1279,9 +1279,41 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         CrashLog.Step(
             $"shell-back: dispatch entered (terminal={IsTerminalOpen}, reading={IsReadingOpen}, reader={IsReaderOpen}, servers={IsServersOpen}, vault={IsVaultOpen}, accounting={IsAccountingOpen}, entryInfo={IsEntryInfoOpen}, editor={Editor.IsEditorOpen}, profilePage={Profile.CurrentPage}, tab={SelectedTab})");
         var handled = HandleBackRequestedCore();
+        if (!handled && !IsBookSetupWizardOpen
+            && ShouldConsumeRepeatBack(_lastHandledBackTick, Environment.TickCount64))
+        {
+            // Anti-double-exit (2026-12-24 device): the swipe
+            // that closed the editor was followed immediately by
+            // another — queued behind the old blocking discard —
+            // which landed on the top-level tab and left the
+            // app. A decline within 600 ms of a handled back is
+            // consumed once; a deliberate later back still exits.
+            handled = true;
+            CrashLog.Step("shell-back: repeat-back consumed (anti-double-exit)");
+        }
+
+        if (handled)
+        {
+            _lastHandledBackTick = Environment.TickCount64;
+        }
+
         CrashLog.Step($"shell-back: dispatch handled={handled}");
         return handled;
     }
+
+    private long _lastHandledBackTick;
+
+    /// <summary>Repeat-back window: a declining press this soon after a handled one is consumed.</summary>
+    internal const long RepeatBackConsumeWindowMs = 600;
+
+    internal static bool ShouldConsumeRepeatBack(long lastHandledTick, long nowTick) =>
+        lastHandledTick != 0
+        && nowTick - lastHandledTick >= 0
+        && nowTick - lastHandledTick < RepeatBackConsumeWindowMs;
+
+    /// <summary>Test hook: age the last-handled-back stamp past the consume window.</summary>
+    public void AgeLastHandledBackForTests(long milliseconds) =>
+        _lastHandledBackTick -= milliseconds;
 
     private bool HandleBackRequestedCore()
     {
@@ -1407,6 +1439,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 CloseEntryInfo();
             }
 
+            return true;
+        }
+
+        // Editor page already closing (blank-draft discard still
+        // landing behind the list): consume — a repeat swipe in
+        // this window is the same gesture intent, not an exit.
+        if (Editor.IsClosing)
+        {
             return true;
         }
 
@@ -1866,9 +1906,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
                 break;
             case BookUnlockIntentKind.CreateEntry when intent.Date is { } date:
                 SelectedTab = intent.TargetTab ?? DiaryTabIndex;
-                if (intent.NeedsTemplateChoice)
+                if (intent.TemplateContent is null)
                 {
-                    await Editor.OpenTemplateSheetForDateAsync(date);
+                    // Direct create (default template or blank) —
+                    // no template picker page before the editor.
+                    await Editor.CreateDirectEntryForDateAsync(date);
                 }
                 else
                 {
@@ -2392,7 +2434,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
         else
         {
-            await Editor.CreateEntryForDateAsync(date);
+            await Editor.CreateDirectEntryForDateAsync(date);
         }
     }
 

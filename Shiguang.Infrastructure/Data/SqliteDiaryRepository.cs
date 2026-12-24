@@ -829,6 +829,79 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         }
     }
 
+    /// <summary>
+    /// Blank-draft discard (2026-12-24 写日记直达编辑页）: leaving a
+    /// just-created entry untouched must not leave an empty entry
+    /// behind, a recycle-bin row, or a pending-sync count. When
+    /// the entry never reached the server (no synced hash, no
+    /// tombstone) everything local is erased in one transaction,
+    /// including the journal's dirty mark — as if 写日记 was never
+    /// tapped. If it DID sync meanwhile, refuse: the caller falls
+    /// back to soft-delete + permanent-delete so the deletion
+    /// propagates instead of the entry resurrecting from another
+    /// device.
+    /// </summary>
+    public async Task<bool> DiscardEntryAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var objectId = id.ToString("D").ToLowerInvariant();
+
+        if (await SyncJournal.SyncTablesExistAsync(connection, null, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            var syncedHash = await SyncJournal.ScalarAsync(connection, null,
+                "SELECT LastSyncedHash FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
+                cancellationToken, ("$t", SyncObjectType.Entry), ("$id", objectId))
+                .ConfigureAwait(false);
+            var tombstones = await SyncJournal.ScalarAsync(connection, null,
+                "SELECT COUNT(*) FROM SyncTombstones WHERE ObjectType = $t AND ObjectId = $id;",
+                cancellationToken, ("$t", SyncObjectType.Entry), ("$id", objectId))
+                .ConfigureAwait(false);
+            if (syncedHash is string { Length: > 0 } || Convert.ToInt64(tombstones) > 0)
+            {
+                return false;
+            }
+        }
+
+        await SearchIndexUpdater.RemoveEntryAsync(connection, id, cancellationToken)
+            .ConfigureAwait(false);
+
+        await using var transaction = await connection
+            .BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var sqliteTransaction = (SqliteTransaction)transaction;
+        foreach (var sql in new[]
+                 {
+                     "DELETE FROM DiaryEntryTags WHERE EntryId = $id;",
+                     "DELETE FROM DiaryAttachments WHERE DiaryEntryId = $id;",
+                     "DELETE FROM EntrySnapshots WHERE EntryId = $id;",
+                     "DELETE FROM DiaryEntries WHERE Id = $id;",
+                 })
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = sqliteTransaction;
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$id", id.ToString());
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (await SyncJournal.SyncTablesExistAsync(connection, sqliteTransaction, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            await using var journalCommand = connection.CreateCommand();
+            journalCommand.Transaction = sqliteTransaction;
+            journalCommand.CommandText =
+                "DELETE FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;";
+            journalCommand.Parameters.AddWithValue("$t", SyncObjectType.Entry);
+            journalCommand.Parameters.AddWithValue("$id", objectId);
+            await journalCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     // ---- IDiaryBulkEncryptionStore (Phase 3 B3, plan §五.2) ----
     // The bulk job's storage surface. Every write here is a raw-SQL
     // row-level CAS that touches ONLY Content/Encryption — UpdatedAt

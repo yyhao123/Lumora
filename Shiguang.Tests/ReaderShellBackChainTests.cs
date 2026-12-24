@@ -130,6 +130,7 @@ public sealed class ReaderShellBackChainTests
             () => !fixture.Shell.IsReadingOpen, "IsReadingOpen to flip off");
         Assert.True(fixture.Shell.HandleBackRequested());
         Assert.False(fixture.Shell.IsReaderOpen);
+        fixture.Shell.AgeLastHandledBackForTests(1000); // past the anti-double-exit window
         Assert.False(fixture.Shell.HandleBackRequested());
     }
 

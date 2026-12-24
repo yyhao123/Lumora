@@ -69,10 +69,46 @@ public sealed partial class TemplateLibraryViewModel : LocalizedViewModelBase
 {
     private readonly ITemplateService _templateService;
 
+    // Default-template cache (2026-12-24 device: 写日记 took ~2 s
+    // to open — the tap awaited GetDefaultAsync, whose SQLite read
+    // can queue behind a sync write lock until the 2 s timeout).
+    // The cache is preloaded at construction and refreshed after
+    // every library mutation / list load, so the tap path seeds
+    // from memory and never waits on the store. A cache miss
+    // (preload still in flight) falls back to the async-apply
+    // path in the editor session, never to a blocking wait.
+    private DiaryTemplate? _cachedDefault;
+    private bool _defaultCacheLoaded;
+
     public TemplateLibraryViewModel(ITemplateService templateService, IFuXLocalizer? localizer = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _templateService = templateService;
+        _ = RefreshDefaultCacheAsync();
+    }
+
+    /// <summary>
+    /// The cached marked default, when the preload/refresh has
+    /// landed. <c>Loaded=false</c> means "not known yet" — the
+    /// caller must not block on it (open blank, apply async).
+    /// </summary>
+    public (bool Loaded, DiaryTemplate? Default) CachedDefault =>
+        (_defaultCacheLoaded, _cachedDefault);
+
+    /// <summary>Re-reads the marked default into the cache; failures keep the previous value.</summary>
+    public async Task RefreshDefaultCacheAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            _cachedDefault = await _templateService.GetDefaultAsync(cancellationToken);
+            _defaultCacheLoaded = true;
+        }
+        catch
+        {
+            // Locked/corrupt store: the cache stays unloaded and
+            // the next tap takes the async-apply path, which
+            // surfaces/logs the failure there.
+        }
     }
 
     public ObservableCollection<TemplateItemViewModel> Templates { get; } = [];
@@ -89,11 +125,22 @@ public sealed partial class TemplateLibraryViewModel : LocalizedViewModelBase
         ChosenTemplate = null;
         BlankChosen = false;
         var templates = await _templateService.ListAsync(cancellationToken);
+        _cachedDefault = templates.FirstOrDefault(template => template.IsDefault);
+        _defaultCacheLoaded = true;
         Templates.Clear();
         foreach (var template in templates)
         {
             Templates.Add(new TemplateItemViewModel(template, Localizer));
         }
+    }
+
+    /// <summary>The marked default template, if any — the direct new-entry flow seeds it without opening the picker.</summary>
+    public async Task<DiaryTemplate?> GetDefaultAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await _templateService.GetDefaultAsync(cancellationToken);
+        _cachedDefault = result;
+        _defaultCacheLoaded = true;
+        return result;
     }
 
     public void Choose(TemplateItemViewModel? item)

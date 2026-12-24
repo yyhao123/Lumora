@@ -1219,6 +1219,35 @@ public sealed partial class DiaryEditorViewModel : LocalizedViewModelBase
             : EntryMarkdownExporter.ConvertBody(Content);
     }
 
+    /// <summary>
+    /// Replaces the open (Markdown) entry's body with template
+    /// content picked from inside the editor — the 写日记 flow now
+    /// opens a blank page first and offers 「选择模板」 in-page, so
+    /// applying happens here instead of seeding at creation. Null
+    /// clears back to blank. The caller only offers this while the
+    /// body is still untouched, so nothing the user typed can be
+    /// overwritten. Returns the normalized Markdown now in the
+    /// editor (the caller's pristine-seed reference).
+    /// </summary>
+    public string ApplyTemplateContent(string? templateContent)
+    {
+        if (_entry is null || !IsMarkdownMode || IsDecryptionFailed)
+        {
+            return MarkdownSource;
+        }
+
+        var markdown = templateContent is null
+            ? string.Empty
+            : TemplateContent.ToMarkdown(templateContent);
+        // Setting the source marks dirty (autosave persists it)
+        // and the reload pushes the new document into the
+        // wysiwyg surface, replacing the blank page in place.
+        MarkdownSource = markdown;
+        DocumentGeneration++;
+        EditorDocumentReloadRequested?.Invoke(this, EventArgs.Empty);
+        return markdown;
+    }
+
     partial void OnTitleChanged(string value)
     {
         MarkDirty();
