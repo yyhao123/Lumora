@@ -412,6 +412,130 @@ public sealed class AccountingService
             cancellationToken).ConfigureAwait(false);
     }
 
+
+    // ---- savings goals + asset overview (2026-12-24) --------------
+    // Goals are independent jars: depositing only raises the jar's
+    // saved amount; no account is deducted and the jar never counts
+    // into total assets. Asset buckets are manual balance snapshots.
+
+    public static readonly string[] SeedAssetCategoryCodes =
+        ["asset_cash", "asset_bank", "asset_fund", "asset_stock", "asset_other"];
+
+    public static Guid SeedAssetCategoryId(string code) =>
+        AccountingDeterministicId.For("asset-category:" + code);
+
+    public async Task<AccountingRecord> SaveSavingsGoalAsync(
+        Guid? id,
+        string name,
+        long targetMinor,
+        long savedMinor,
+        long monthlyMinor,
+        Guid? linkedAssetCategoryId,
+        CancellationToken cancellationToken = default)
+    {
+        RequireUnlocked();
+        using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+        var existing = id is { } goalId ? snapshot.Find(goalId) : null;
+        var payload = existing?.Payload.Clone() ?? new AccountingPayloadDto
+        {
+            LedgerId = DefaultLedgerId,
+            SortOrder = snapshot.SavingsGoals.Count,
+        };
+        payload.Name = name.Trim();
+        payload.TargetAmountMinor = targetMinor;
+        payload.SavedAmountMinor = Math.Max(0, savedMinor);
+        payload.MonthlyAmountMinor = Math.Max(0, monthlyMinor);
+        payload.LinkedAssetCategoryId = linkedAssetCategoryId;
+        return await SaveCoreAsync(
+            AccountingRecordKind.SavingsGoal, id, payload, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Deposit (positive) / withdraw (negative) on a jar; clamped at zero, may pass the target.</summary>
+    public async Task<AccountingRecord> AdjustSavingsGoalAsync(
+        Guid id, long deltaMinor, CancellationToken cancellationToken = default)
+    {
+        RequireUnlocked();
+        if (deltaMinor == 0)
+        {
+            throw new ArgumentException("Delta must not be zero.", nameof(deltaMinor));
+        }
+
+        using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+        var goal = snapshot.SavingsGoals.FirstOrDefault(g => g.Id == id)
+            ?? throw new InvalidOperationException("Savings goal not found.");
+        var payload = goal.Payload.Clone();
+        payload.SavedAmountMinor = Math.Max(0, payload.SavedAmountMinor + deltaMinor);
+        return await SaveCoreAsync(
+            AccountingRecordKind.SavingsGoal, id, payload, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<AccountingRecord> AddAssetCategoryAsync(
+        string name, CancellationToken cancellationToken = default)
+    {
+        RequireUnlocked();
+        using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+        return await SaveCoreAsync(
+            AccountingRecordKind.AssetCategory,
+            null,
+            new AccountingPayloadDto
+            {
+                Name = name.Trim(),
+                LedgerId = DefaultLedgerId,
+                SortOrder = snapshot.AssetCategories.Count,
+                BalanceMinor = 0,
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Manual balance/market-value update: rewrites the bucket's
+    /// current balance and stamps a dated history point (deterministic
+    /// id per bucket+day, so two devices updating the same day
+    /// converge instead of forking the trend).
+    /// </summary>
+    public async Task UpdateAssetBalanceAsync(
+        Guid assetCategoryId, long balanceMinor,
+        CancellationToken cancellationToken = default)
+    {
+        RequireUnlocked();
+        if (balanceMinor < 0)
+        {
+            throw new ArgumentException("Balance must not be negative.", nameof(balanceMinor));
+        }
+
+        using var gate = await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
+        var category = snapshot.AssetCategories.FirstOrDefault(c => c.Id == assetCategoryId)
+            ?? throw new InvalidOperationException("Asset category not found.");
+        var now = _clock();
+        var payload = category.Payload.Clone();
+        payload.BalanceMinor = balanceMinor;
+        payload.BalanceUpdatedAt = now;
+        await SaveCoreAsync(
+            AccountingRecordKind.AssetCategory, assetCategoryId, payload, cancellationToken)
+            .ConfigureAwait(false);
+
+        var day = now.ToString("yyyy-MM-dd");
+        var pointId = AccountingDeterministicId.For($"asset-balance:{assetCategoryId}:{day}");
+        await SaveCoreAsync(
+            AccountingRecordKind.AssetBalance,
+            pointId,
+            new AccountingPayloadDto
+            {
+                LedgerId = DefaultLedgerId,
+                AssetCategoryId = assetCategoryId,
+                BalanceMinor = balanceMinor,
+                BalanceUpdatedAt = now,
+                OccurredOn = day,
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Resolves a conflict-inbox copy. Keep-loser writes a new
     /// version of the entry descending from BOTH sides, so every
@@ -697,6 +821,19 @@ public sealed class AccountingService
                 SortOrder = sort++,
             }).ConfigureAwait(false);
         }
+
+        var assetSort = 0;
+        foreach (var code in SeedAssetCategoryCodes)
+        {
+            await SeedAsync(SeedAssetCategoryId(code), AccountingRecordKind.AssetCategory,
+                new AccountingPayloadDto
+                {
+                    SemanticCode = code,
+                    LedgerId = DefaultLedgerId,
+                    SortOrder = assetSort++,
+                    BalanceMinor = 0,
+                }).ConfigureAwait(false);
+        }
     }
 
     // ---- version plumbing ----------------------------------------
@@ -794,9 +931,34 @@ public sealed class AccountingService
         AccountingPayloadDto payload,
         AccountingSnapshot snapshot)
     {
-        if (kind != AccountingRecordKind.Transaction)
+        switch (kind)
         {
-            return;
+            case AccountingRecordKind.SavingsGoal:
+                if (string.IsNullOrWhiteSpace(payload.Name))
+                {
+                    throw new ArgumentException("Goal name must not be empty.", nameof(payload));
+                }
+
+                if (payload.TargetAmountMinor <= 0
+                    || payload.SavedAmountMinor < 0
+                    || payload.MonthlyAmountMinor < 0)
+                {
+                    throw new ArgumentException(
+                        "Goal target must be positive; saved/monthly must not be negative.",
+                        nameof(payload));
+                }
+
+                return;
+            case AccountingRecordKind.AssetCategory:
+            case AccountingRecordKind.AssetBalance:
+                if (payload.BalanceMinor < 0)
+                {
+                    throw new ArgumentException("Balance must not be negative.", nameof(payload));
+                }
+
+                return;
+            case not AccountingRecordKind.Transaction:
+                return;
         }
 
         if (payload.AmountMinor == 0)

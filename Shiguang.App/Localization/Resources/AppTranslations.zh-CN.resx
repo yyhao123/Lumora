@@ -5149,4 +5149,139 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="DataPackage.CopySaved" xml:space="preserve">
     <value>已保存副本 · {0}（包含生成快照时已保存的修改）</value>
   </data>
+  <data name="Accounting.Goals" xml:space="preserve">
+    <value>存钱目标</value>
+  </data>
+  <data name="Accounting.Goal.New" xml:space="preserve">
+    <value>新建目标</value>
+  </data>
+  <data name="Accounting.Goal.Empty" xml:space="preserve">
+    <value>还没有目标。定一个想存的数，往里存钱看进度。</value>
+  </data>
+  <data name="Accounting.Goal.SavedOf" xml:space="preserve">
+    <value>已存 {0} / {1}</value>
+  </data>
+  <data name="Accounting.Goal.Remaining" xml:space="preserve">
+    <value>还差 {0}</value>
+  </data>
+  <data name="Accounting.Goal.Monthly" xml:space="preserve">
+    <value>每月存 {0}</value>
+  </data>
+  <data name="Accounting.Goal.Eta" xml:space="preserve">
+    <value>预计 {0} 达成</value>
+  </data>
+  <data name="Accounting.Goal.Completed" xml:space="preserve">
+    <value>已完成</value>
+  </data>
+  <data name="Accounting.Goal.Deposit" xml:space="preserve">
+    <value>存钱</value>
+  </data>
+  <data name="Accounting.Goal.Withdraw" xml:space="preserve">
+    <value>取出</value>
+  </data>
+  <data name="Accounting.Goal.Name" xml:space="preserve">
+    <value>目标名称（如换新手机）</value>
+  </data>
+  <data name="Accounting.Goal.Target" xml:space="preserve">
+    <value>目标总额</value>
+  </data>
+  <data name="Accounting.Goal.SavedInput" xml:space="preserve">
+    <value>已存（可不填）</value>
+  </data>
+  <data name="Accounting.Goal.MonthlyInput" xml:space="preserve">
+    <value>每月打算存（可不填）</value>
+  </data>
+  <data name="Accounting.Goal.LinkedAsset" xml:space="preserve">
+    <value>关联资产分类（仅参照，不扣款）</value>
+  </data>
+  <data name="Accounting.Goal.None" xml:space="preserve">
+    <value>不关联</value>
+  </data>
+  <data name="Accounting.Goal.LinkedAssetRef" xml:space="preserve">
+    <value>参照：{0}</value>
+  </data>
+  <data name="Accounting.Goal.Edit" xml:space="preserve">
+    <value>编辑目标</value>
+  </data>
+  <data name="Accounting.Goal.Delete" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Accounting.Goal.DepositTitle" xml:space="preserve">
+    <value>存入「{0}」</value>
+  </data>
+  <data name="Accounting.Goal.WithdrawTitle" xml:space="preserve">
+    <value>从「{0}」取出</value>
+  </data>
+  <data name="Accounting.Goal.Amount" xml:space="preserve">
+    <value>金额</value>
+  </data>
+  <data name="Accounting.Goal.Invalid" xml:space="preserve">
+    <value>请填目标名称和大于 0 的总额。</value>
+  </data>
+  <data name="Accounting.Goal.JarNote" xml:space="preserve">
+    <value>目标是独立记数牌：存钱只涨进度，不扣账户，也不重复算进总资产。</value>
+  </data>
+  <data name="Accounting.Assets" xml:space="preserve">
+    <value>资产</value>
+  </data>
+  <data name="Accounting.Asset.Total" xml:space="preserve">
+    <value>总资产</value>
+  </data>
+  <data name="Accounting.Asset.MonthChange" xml:space="preserve">
+    <value>本月 {0}</value>
+  </data>
+  <data name="Accounting.Asset.NoBaseline" xml:space="preserve">
+    <value>本月变化：更新一次余额后开始记录</value>
+  </data>
+  <data name="Accounting.Asset.Updated" xml:space="preserve">
+    <value>更新于 {0}</value>
+  </data>
+  <data name="Accounting.Asset.NotUpdated" xml:space="preserve">
+    <value>还没更新过余额</value>
+  </data>
+  <data name="Accounting.Asset.Update" xml:space="preserve">
+    <value>更新</value>
+  </data>
+  <data name="Accounting.Asset.UpdateTitle" xml:space="preserve">
+    <value>更新「{0}」余额</value>
+  </data>
+  <data name="Accounting.Asset.BalanceInput" xml:space="preserve">
+    <value>当前余额 / 市值</value>
+  </data>
+  <data name="Accounting.Asset.ManualNote" xml:space="preserve">
+    <value>手动记录，不接银行/券商实时行情。股票、基金填当前市值。</value>
+  </data>
+  <data name="Accounting.Asset.AddCategory" xml:space="preserve">
+    <value>新增分类</value>
+  </data>
+  <data name="Accounting.Asset.NewCategoryName" xml:space="preserve">
+    <value>分类名称（如公积金）</value>
+  </data>
+  <data name="Accounting.Asset.Trend" xml:space="preserve">
+    <value>近 6 个月总资产</value>
+  </data>
+  <data name="Accounting.Asset.Cash" xml:space="preserve">
+    <value>现金</value>
+  </data>
+  <data name="Accounting.Asset.Bank" xml:space="preserve">
+    <value>银行存款</value>
+  </data>
+  <data name="Accounting.Asset.Fund" xml:space="preserve">
+    <value>基金</value>
+  </data>
+  <data name="Accounting.Asset.Stock" xml:space="preserve">
+    <value>股票</value>
+  </data>
+  <data name="Accounting.Asset.Other" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="Accounting.BackToList" xml:space="preserve">
+    <value>返回流水</value>
+  </data>
+  <data name="Accounting.MonthNetLabel" xml:space="preserve">
+    <value>本月结余</value>
+  </data>
+  <data name="Accounting.Actions" xml:space="preserve">
+    <value>更多操作</value>
+  </data>
 </root>

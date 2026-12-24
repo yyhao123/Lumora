@@ -41,21 +41,15 @@ public partial class AccountingView : UserControl
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        // Narrow (phone) header: drop the title text and tighten
-        // paddings so back/month/eye/stats/export/quick-add all fit
-        // one row at 390px instead of overlapping.
-        var narrow = e.NewSize.Width < 640;
-        TitleText.IsVisible = !narrow;
-        var pad = narrow ? new Thickness(4, 4) : new Thickness(8, 4);
-        HideButton.Padding = pad;
-        StatsButton.Padding = pad;
-        ExportButton.Padding = pad;
-
+        // Wide = desktop three columns （左概览 / 中流水 / 右资产+目标）;
+        // narrow = phone layout with asset/goal cards in the center
+        // column instead of the right rail.
         var wide = e.NewSize.Width >= 900;
         LeftPanel.IsVisible = wide;
         RightPanel.IsVisible = wide;
+        WealthCardsRow.IsVisible = !wide;
         BodyGrid.ColumnDefinitions = wide
-            ? new ColumnDefinitions("220,*,300")
+            ? new ColumnDefinitions("220,*,320")
             : new ColumnDefinitions("0,*,0");
     }
 }

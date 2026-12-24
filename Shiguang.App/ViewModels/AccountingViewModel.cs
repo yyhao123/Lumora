@@ -9,7 +9,7 @@ using Shiguang.Core.Platform;
 namespace Shiguang.App.ViewModels;
 
 /// <summary>One流水 row. Amounts are tabular text, never red/green — amber is the only accent.</summary>
-public sealed class AccountingTxItemViewModel
+public sealed partial class AccountingTxItemViewModel : ViewModelBase
 {
     public required Guid Id { get; init; }
     public required string Title { get; init; }
@@ -21,6 +21,10 @@ public sealed class AccountingTxItemViewModel
     public bool CanRefund { get; init; }
 
     public bool IsRefund { get; init; }
+
+    /// <summary>退款/删除收起在行内操作区（点 ⋯ 展开），不再常驻占行宽（2026-12-24 重设计）。</summary>
+    [ObservableProperty]
+    private bool _showActions;
 }
 
 /// <summary>日记阅读页「这一天」消费卡 data; null card = locked or no entries that day.</summary>
@@ -367,6 +371,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
         ShowUndo = false;
         ShowStats = false;
         IsQuickOpen = false;
+        ClearWealthForLock();
         NotifyDerived();
         OnPropertyChanged(nameof(AmountDisplay));
     }
@@ -437,6 +442,11 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             (AccountingRecordKind.Category, "investment") => Localizer.GetString("Accounting.Category.Investment"),
             (AccountingRecordKind.Category, "other_income") => Localizer.GetString("Accounting.Category.OtherIncome"),
             (AccountingRecordKind.Account, "cash") => Localizer.GetString("Accounting.Account.Cash"),
+            (AccountingRecordKind.AssetCategory, "asset_cash") => Localizer.GetString("Accounting.Asset.Cash"),
+            (AccountingRecordKind.AssetCategory, "asset_bank") => Localizer.GetString("Accounting.Asset.Bank"),
+            (AccountingRecordKind.AssetCategory, "asset_fund") => Localizer.GetString("Accounting.Asset.Fund"),
+            (AccountingRecordKind.AssetCategory, "asset_stock") => Localizer.GetString("Accounting.Asset.Stock"),
+            (AccountingRecordKind.AssetCategory, "asset_other") => Localizer.GetString("Accounting.Asset.Other"),
             (AccountingRecordKind.Ledger, _) => Localizer.GetString("Accounting.Ledger.Default"),
             _ => code,
         };
@@ -584,6 +594,7 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
             Conflicts.Add(ToConflictItem(snapshot, conflict));
         }
 
+        RebuildWealth(snapshot);
         NotifyDerived();
     }
 
@@ -793,7 +804,14 @@ public sealed partial class AccountingViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void ToggleStats() => ShowStats = !ShowStats;
+    private void ToggleStats()
+    {
+        ShowStats = !ShowStats;
+        if (ShowStats)
+        {
+            ShowGoals = ShowAssets = false;
+        }
+    }
 
     [RelayCommand]
     private void OpenReport() => ReportRequested?.Invoke(this, Month);
