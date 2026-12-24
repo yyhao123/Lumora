@@ -817,6 +817,9 @@
   <data name="Mobile.Card.Unpinned" xml:space="preserve">
     <value>Unpinned</value>
   </data>
+  <data name="Mobile.Diary.AddAgain" xml:space="preserve">
+    <value>+ Another</value>
+  </data>
   <data name="Mobile.Diary.AllTags" xml:space="preserve">
     <value>All</value>
   </data>
@@ -852,6 +855,12 @@
   </data>
   <data name="Mobile.Diary.Year" xml:space="preserve">
     <value>{0}</value>
+  </data>
+  <data name="Mobile.Editor.BackfillBadge" xml:space="preserve">
+    <value>{0:MMM d} · Backfill</value>
+  </data>
+  <data name="Mobile.Editor.BackfillBadgeWithYear" xml:space="preserve">
+    <value>{0:MMM d, yyyy} · Backfill</value>
   </data>
   <data name="Mobile.Editor.CategoryChip" xml:space="preserve">
     <value>Category: {0} ▾</value>

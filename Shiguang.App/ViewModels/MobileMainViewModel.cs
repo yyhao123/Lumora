@@ -89,9 +89,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private bool _isAiChatOpen;
 
     [ObservableProperty]
-    private bool _isFabExpanded;
-
-    [ObservableProperty]
     private string _accountingSubtitle = string.Empty;
 
     // In-flight background accounting prepare / subtitle refresh.
@@ -187,6 +184,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         AiChatViewModel? aiChat = null)
     {
         Diary = diary;
+        Diary.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MobileDiaryViewModel.IsStreamSegment))
+            {
+                OnPropertyChanged(nameof(ShowQuickActions));
+            }
+        };
         Favorites = favorites;
         Search = search;
         Editor = editor;
@@ -538,7 +542,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowDiaryTabContent));
         OnPropertyChanged(nameof(ShowFavoritesTabContent));
         OnPropertyChanged(nameof(ShowSearchTabContent));
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
     }
 
     /// <summary>
@@ -596,8 +600,15 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     public bool IsProfileTab => SelectedTab == ProfileTabIndex;
 
-    /// <summary>The floating action button shows on the two entry-list tabs, never over the editor or info pages.</summary>
-    public bool ShowFab => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsAiChatOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && (IsDiaryTab || IsFavoritesTab);
+    /// <summary>
+    /// The always-visible quick actions （记一笔 over 写日记， mockup B
+    /// 2026-12-24) show only on the diary stream — the diary home.
+    /// Favorites / search / profile and the 目录 / 回顾 segments are
+    /// browse surfaces; the two create entries live one tap away on
+    /// the stream and never cover those lists. Never over the editor
+    /// or info pages either.
+    /// </summary>
+    public bool ShowQuickActions => !IsBookSetupWizardOpen && !IsBookLoginVisible && ShowBookContent && !Editor.IsEditorOpen && !IsEntryInfoOpen && !IsExcerptDetailOpen && !IsEntryReadingOpen && !IsVaultOpen && !IsAccountingOpen && !IsReportOpen && !IsAiChatOpen && !IsServersOpen && !IsTerminalOpen && !IsReaderOpen && !Profile.IsSubPageOpen && IsDiaryTab && Diary.IsStreamSegment;
 
     /// <summary>
     /// The bottom tab bar hides while the editor page is open (eDiary's editor
@@ -632,7 +643,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsFavoritesTab));
         OnPropertyChanged(nameof(IsSearchTab));
         OnPropertyChanged(nameof(IsProfileTab));
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         GuardSelectedTab(value);
         NotifyBookGateChanged();
     }
@@ -689,7 +700,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsEntryInfoOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         OnPropertyChanged(nameof(ShowEditorPage));
         if (value)
@@ -713,7 +724,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsVaultOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         // The vault overlay is the one surface that must never be
         // screenshotted or caught in the app-switcher thumbnail
@@ -727,7 +738,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsServersOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         // Same rule as the vault overlay: while unlocked, this surface
         // shows server addresses and credential forms — FLAG_SECURE
@@ -741,7 +752,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsReportOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         if (value)
         {
@@ -751,7 +762,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsAiChatOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         if (value)
         {
@@ -761,13 +772,13 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsReaderOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
     }
 
     partial void OnIsExcerptDetailOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         if (value)
         {
@@ -777,7 +788,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsEntryReadingOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
     }
 
@@ -789,7 +800,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsBookSetupWizardOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         if (value)
         {
@@ -799,7 +810,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     partial void OnIsTerminalOpenChanged(bool value)
     {
-        OnPropertyChanged(nameof(ShowFab));
+        OnPropertyChanged(nameof(ShowQuickActions));
         OnPropertyChanged(nameof(ShowTabBar));
         // Screen protection is NOT toggled here: the terminal only
         // ever opens above the servers overlay, which already holds
@@ -837,12 +848,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     // ---- Accounting overlay （记账 MVP) ----
 
     [RelayCommand]
-    private void ToggleFab() => IsFabExpanded = !IsFabExpanded;
-
-    [RelayCommand]
     private Task OpenAccountingAsync()
     {
-        IsFabExpanded = false;
         if (Accounting is null)
         {
             return Task.CompletedTask;
@@ -929,7 +936,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [RelayCommand]
     private Task OpenAccountingQuickAsync()
     {
-        IsFabExpanded = false;
         if (Accounting is null)
         {
             return Task.CompletedTask;
@@ -1030,7 +1036,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
 
     private async Task OpenReportAsync(string? presetMonth)
     {
-        IsFabExpanded = false;
         if (Report is null)
         {
             return;
@@ -1068,7 +1073,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenAiChatAsync()
     {
-        IsFabExpanded = false;
         if (AiChat is null)
         {
             return;
@@ -1439,12 +1443,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             return true;
         }
 
-        if (IsFabExpanded)
-        {
-            IsFabExpanded = false;
-            return true;
-        }
-
         // Whole-book login page (R5.2): back cancels the pending
         // intent and lands on the profile tab (or stays there when
         // the round started from profile) — it never reveals the
@@ -1518,12 +1516,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             // expanded 写日记/记一笔 buttons must not stay up
             // behind it (they also read as "tap did nothing"
             // when the sheet was slow to appear).
-            IsFabExpanded = false;
-        }
+            }
 
         if (e.PropertyName == nameof(MobileEditorSessionViewModel.IsEditorOpen))
         {
-            OnPropertyChanged(nameof(ShowFab));
+            OnPropertyChanged(nameof(ShowQuickActions));
             OnPropertyChanged(nameof(ShowTabBar));
             OnPropertyChanged(nameof(ShowEditorPage));
             if (Editor.IsEditorOpen)
@@ -1697,7 +1694,6 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         IsReportOpen = false;
         AiChat?.ClearForLock();
         IsAiChatOpen = false;
-        IsFabExpanded = false;
         AccountingDayCardText = string.Empty;
         _ = RefreshAccountingSubtitleAsync();
         if (Profile.CurrentPage == MobileProfilePage.RecycleBin)
@@ -2284,7 +2280,7 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         if (e.PropertyName == nameof(MobileProfileViewModel.IsSubPageOpen))
         {
-            OnPropertyChanged(nameof(ShowFab));
+            OnPropertyChanged(nameof(ShowQuickActions));
         }
 
         if (e.PropertyName == nameof(MobileProfileViewModel.CurrentPage)
