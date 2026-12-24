@@ -261,7 +261,7 @@ public sealed partial class SyncSettingsViewModel
             }
 
             Page = SyncPage.Status;
-            StatusMessage = Localizer.GetString(IsPartial ? "Sync.Unified.Partial" : "Sync.JoinVault.Done");
+            StatusMessage = IsPartial ? PartialDetailText : Localizer.GetString("Sync.JoinVault.Done");
             _statusMessageIsCompletion = true;
             ToastRequested?.Invoke(StatusMessage);
             OnPropertyChanged(nameof(ShowVaultJoinPending));

@@ -307,6 +307,16 @@ public sealed class DataPackageService(StorageOptions storage)
     private static void SetSingleFileJournal(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();
+        // Read first (2026-12-23 startup): setting the mode on
+        // every launch is a write-side operation; a package
+        // already in delete mode — the normal relaunch — must
+        // cost one read-only PRAGMA and nothing else.
+        command.CommandText = "PRAGMA journal_mode;";
+        if (Equals(command.ExecuteScalar(), "delete"))
+        {
+            return;
+        }
+
         command.CommandText = "PRAGMA journal_mode = DELETE;";
         if (!Equals(command.ExecuteScalar(), "delete"))
         {

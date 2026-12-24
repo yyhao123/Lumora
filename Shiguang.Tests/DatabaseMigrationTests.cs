@@ -219,6 +219,34 @@ public sealed class DatabaseMigrationTests
         return (long)(await command.ExecuteScalarAsync())! > 0;
     }
 
+    [Fact]
+    public async Task CurrentVersionDatabase_RelaunchEnsure_DoesNotWriteFile()
+    {
+        // Startup fast path (2026-12-23): relaunching an
+        // already-migrated package must not re-run the
+        // safety-net DDL. Simulate a fresh process by dropping
+        // the migrated cache, then prove the file is untouched
+        // (hash + mtime) and the ensure is quick.
+        var databasePath = NewDatabasePath();
+        var repository = new SqliteDiaryRepository(new StorageOptions(databasePath));
+        await repository.SaveAsync(new DiaryEntry { Title = "Fast", Content = "relaunch" });
+        SqliteConnection.ClearAllPools();
+
+        var before = await File.ReadAllBytesAsync(databasePath);
+        var beforeWrite = File.GetLastWriteTimeUtc(databasePath);
+        DatabaseMigrator.InvalidateMigratedCache(databasePath);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await DatabaseMigrator.EnsureMigratedAsync(databasePath);
+        watch.Stop();
+        SqliteConnection.ClearAllPools();
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(databasePath));
+        Assert.Equal(beforeWrite, File.GetLastWriteTimeUtc(databasePath));
+        Assert.True(watch.ElapsedMilliseconds < 1000,
+            $"relaunch ensure took {watch.ElapsedMilliseconds}ms");
+    }
+
     private static string NewDatabasePath()
     {
         return Path.Combine(Path.GetTempPath(), "Shiguang.Tests", $"{Guid.NewGuid():N}.db");

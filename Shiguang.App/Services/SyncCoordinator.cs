@@ -184,8 +184,14 @@ public sealed class SyncCoordinator : IDisposable
             Notify();
             if (IsEnabled && _session.IsUnlocked)
             {
-                await SyncNowAsync(SyncTrigger.AppOpen, cancellationToken)
-                    .ConfigureAwait(false);
+                // Not the instant the shell appears (2026-12-23
+                // user report: opening the app immediately spun
+                // the sync icon, every time): let the main UI
+                // settle first, then run the app-open round only
+                // when there is local work pending or the last
+                // successful sync is stale. Just synced + nothing
+                // pending = no round, no spinner, no requests.
+                _ = RunAppOpenRoundDelayedAsync();
             }
         }
         catch (Exception ex)
@@ -217,6 +223,16 @@ public sealed class SyncCoordinator : IDisposable
             return;
         }
 
+        if (_lastRoundStartedAt is null
+            && !await IsAutomaticRoundDueAsync(cancellationToken)
+                .ConfigureAwait(false))
+        {
+            // Activation right after launch (or alt-tabbing back
+            // within the freshness window) with nothing pending:
+            // the app-open gate already decided no round is due.
+            return;
+        }
+
         if (_lastRoundStartedAt is { } last)
         {
             var sinceLast = DateTimeOffset.UtcNow - last;
@@ -241,6 +257,60 @@ public sealed class SyncCoordinator : IDisposable
 
         await SyncNowAsync(SyncTrigger.Foreground, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Freshness window for automatic rounds: a successful sync
+    /// younger than this with nothing pending locally needs no
+    /// repeat round on open/foreground (matches the foreground
+    /// idle throttle). Manual sync is never gated.
+    /// </summary>
+    internal static readonly TimeSpan AutomaticRoundFreshness =
+        TimeSpan.FromMinutes(5);
+
+    public async Task<bool> IsAutomaticRoundDueAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (await _store.PendingCountAsync(cancellationToken)
+                .ConfigureAwait(false) > 0)
+        {
+            return true;
+        }
+
+        var raw = await _store.GetMetaAsync(
+            SyncMetaKeys.LastSyncAtUtc, cancellationToken)
+            .ConfigureAwait(false);
+        return !DateTimeOffset.TryParse(raw,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind,
+                out var lastSync)
+            || DateTimeOffset.UtcNow - lastSync >= AutomaticRoundFreshness;
+    }
+
+    private async Task RunAppOpenRoundDelayedAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            if (_disposed || !IsEnabled || !_session.IsUnlocked || IsSyncing
+                || _lastRoundStartedAt is not null)
+            {
+                return;
+            }
+
+            if (!await IsAutomaticRoundDueAsync().ConfigureAwait(false))
+            {
+                CrashLog.Step(
+                    "sync-round: line=diary trigger=AppOpen skipped=fresh-no-pending");
+                return;
+            }
+
+            await SyncNowAsync(SyncTrigger.AppOpen).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.AppOpenDelayed", ex);
+        }
     }
 
     /// <summary>App-close / backgrounding trigger (best effort, unlocked only).</summary>

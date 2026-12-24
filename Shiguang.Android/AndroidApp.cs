@@ -94,13 +94,15 @@ public class AndroidApp : AvaloniaAndroidApplication<global::Shiguang.App.App>
         // write is synchronous so the crash is on disk before we die.
         AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
 
-        // If a previous run died later in startup and left crash.log /
-        // startup.log in Android/data (not browsable from the phone),
-        // mirror them into Downloads now — this runs before base.OnCreate,
-        // so it completes even if this launch is about to die the same way.
-        EarlyLog.CopyPreviousLogsToDownloads(this);
-
         base.OnCreate();
+
+        // Mirror previous crash/startup logs into Downloads off
+        // the startup critical path (file IO before the first
+        // frame lengthened the splash→black gap, 2026-12-23).
+        // The logs themselves stay in Android/data regardless;
+        // this copy is a retrieval convenience.
+        System.Threading.Tasks.Task.Run(
+            () => EarlyLog.CopyPreviousLogsToDownloads(this));
 
         EarlyLog.Mark(this, "app-oncreate-base-done");
     }

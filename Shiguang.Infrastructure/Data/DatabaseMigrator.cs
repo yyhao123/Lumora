@@ -256,6 +256,37 @@ internal static class DatabaseMigrator
                >= CurrentVersion;
     }
 
+    // Every table a fully migrated package carries. One
+    // read-only count over sqlite_master decides the startup
+    // fast path; keep in step with the CREATE TABLE statements
+    // in this file (a missing name only costs the safety net,
+    // never correctness).
+    private static readonly string[] ExpectedTables =
+    [
+        "AccountingKv", "AccountingRecords", "AppSettings", "DataPackage",
+        "DiaryAttachments", "DiaryBooks", "DiaryCategories", "DiaryEntries",
+        "DiaryEntryTags", "DiaryTags", "DiaryTemplates", "EntrySnapshots",
+        "PasswordEntries", "PasswordVaultMeta", "ReaderBookmarks", "ReaderBooks",
+        "ReaderChapterIndex", "ReaderExcerpts", "ReaderProgress", "SshKnownHosts",
+        "SyncConflicts", "SyncMeta", "SyncState", "SyncTombstones",
+        "VaultSyncConflicts", "VaultSyncEntryState", "VaultSyncKv", SearchIndexTable,
+    ];
+
+    private static async Task<bool> SchemaLooksCompleteAsync(
+        SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table') AND name IN ({string.Join(",", ExpectedTables.Select((_, i) => $"$t{i}"))});";
+        for (var i = 0; i < ExpectedTables.Length; i++)
+        {
+            command.Parameters.AddWithValue($"$t{i}", ExpectedTables[i]);
+        }
+
+        var count = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return count is long value && value >= ExpectedTables.Length;
+    }
+
     /// <summary>Ensures the database behind an open connection is at <see cref="CurrentVersion"/>.</summary>
     public static async Task EnsureMigratedAsync(SqliteConnection connection, CancellationToken cancellationToken = default)
     {
@@ -274,7 +305,20 @@ internal static class DatabaseMigrator
             }
 
             var version = await GetUserVersionAsync(connection, cancellationToken).ConfigureAwait(false);
-            if (version >= CurrentVersion)
+            if (version >= CurrentVersion && await SchemaLooksCompleteAsync(connection, cancellationToken).ConfigureAwait(false))
+            {
+                // Fast path (2026-12-23 startup): a current-version
+                // package whose tables are all present needs no
+                // repair. The safety-net DDL below used to run on
+                // the first open of EVERY process — 16 DDL groups,
+                // each a write transaction with fsync in
+                // single-file journal mode — which made every
+                // relaunch pay seconds behind a preparing
+                // progress bar. One read-only sqlite_master count
+                // replaces it; the full safety net still runs
+                // when a table is actually missing.
+            }
+            else if (version >= CurrentVersion)
             {
                 // Cheap safety net: aux tables added in v2 (or the FTS index
                 // from v3) might be missing if the database was created by an

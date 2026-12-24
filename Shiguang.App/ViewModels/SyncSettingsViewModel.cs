@@ -256,7 +256,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                     Localizer.GetString("Sync.Status.PendingHeadline"),
                 SyncStatusKind.Backoff =>
                     Localizer.GetString("Sync.Status.BackoffHeadline"),
-                _ when IsPartial => Localizer.GetString("Sync.Unified.Partial"),
+                _ when IsPartial => PartialHeadlineText,
                 _ => Localizer.GetString("Sync.Status.Synced"),
             };
         }
@@ -1257,10 +1257,26 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     private bool IsPartial => _unified is { LastRoundIncomplete: true } or { VaultJoinPending: true };
 
+    /// <summary>Headline naming the unfinished line(s), never a bare
+    /// "partially synced" the user cannot act on.</summary>
+    public string PartialHeadlineText =>
+        UnifiedSyncIssueText.Headline(Localizer, _unified);
+
+    /// <summary>Detail naming the line(s) and what happens next.</summary>
+    public string PartialDetailText =>
+        UnifiedSyncIssueText.Detail(Localizer, _unified);
+
+    /// <summary>Only the vault deferred (locked): say so plainly
+    /// instead of reporting the whole round as incomplete.</summary>
+    public bool VaultDeferredLocked => !IsPartial
+        && _unified?.LastRoundIssues.Contains(UnifiedSyncIssue.VaultLocked) == true;
+
     private string OutcomeText(SyncResult result) => result.Outcome switch
     {
         SyncOutcome.Completed or SyncOutcome.NoChange when IsPartial =>
-            Localizer.GetString("Sync.Unified.Partial"),
+            PartialDetailText,
+        SyncOutcome.Completed or SyncOutcome.NoChange when VaultDeferredLocked =>
+            Localizer.GetString("Sync.Unified.VaultLockedNote"),
         SyncOutcome.Completed => Localizer.GetString("Sync.Outcome.Completed"),
         SyncOutcome.NoChange => Localizer.GetString("Sync.Outcome.NoChange"),
         SyncOutcome.LockedPaused => Localizer.GetFormatString(
