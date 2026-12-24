@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -244,7 +245,7 @@ public sealed class LocalReportTests
     }
 
     private static async Task<(LocalReportViewModel Vm, DiaryEncryptionSession Session, MemoryStore Store)>
-        NewViewModelAsync(bool unlock)
+        NewViewModelAsync(bool unlock, DateOnly? today = null)
     {
         var session = new DiaryEncryptionSession(new MemoryMetaStore());
         await session.SetupAsync("correct horse battery staple", new VaultKdfParameters(
@@ -261,7 +262,10 @@ public sealed class LocalReportTests
             DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd"),
             "今天", mood: "开心"));
         var vm = new LocalReportViewModel(
-            diary, new AccountingService(store, session));
+            diary, new AccountingService(store, session),
+            todayProvider: today is { } fixedToday
+                ? () => fixedToday
+                : null);
         return (vm, session, store);
     }
 
@@ -381,6 +385,108 @@ public sealed class LocalReportTests
         vm.ShowYearCommand.Execute(null);
         Assert.Equal(6, vm.YearStats.Count);
         Assert.Equal(12, vm.Points.Count);
+    }
+
+
+    [Fact]
+    public async Task ViewModel_NextYear_RollsIntoPickerAndBecomesDefault()
+    {
+        // Nothing is pinned to the year this was written: with
+        // "today" in 2027 the picker gains 2027 and the report
+        // defaults to it.
+        var (vm, _, _) = await NewViewModelAsync(
+            unlock: true, today: new DateOnly(2027, 1, 15));
+        Assert.Equal(2027, vm.Year);
+        Assert.Equal(1, vm.Month);
+        await vm.PrepareAsync();
+        Assert.Contains(2027, vm.Years);
+        Assert.Equal(2027, vm.Years.Max());
+        Assert.Equal(2027, vm.Year);
+        Assert.False(vm.CanNext);
+    }
+
+    [HostedFact]
+    public void Report_ViewBeforePrepare_YearPickerSelected_WritingTwoColumns()
+    {
+        // Device order (2026-12-24 screenshot): the view is
+        // created and sized while Years/WritingStats are still
+        // empty, PrepareAsync fills them afterwards. The year
+        // picker must not stay blank and the writing overview
+        // must land on the phone 2x2, not squeezed 4-across.
+        var (vm, _, _) = NewViewModelAsync(unlock: true)
+            .GetAwaiter().GetResult();
+        vm.ShowMonthCommand.Execute(null);
+
+        Session.Dispatch(async () =>
+        {
+            var view = new LocalReportView { DataContext = vm };
+            var window = new Window
+            {
+                Width = 390,
+                Height = 844,
+                Content = view,
+            };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            await vm.PrepareAsync();
+            // Reload too: refilling Years must not blank it again.
+            await vm.PrepareAsync();
+            Dispatcher.UIThread.RunJobs();
+
+            var yearPicker = view.GetVisualDescendants()
+                .OfType<ComboBox>().Single(c => c.Name == "YearPicker");
+            Assert.Equal(vm.Year, yearPicker.SelectedItem);
+            Assert.Equal(DateTime.Now.Year, vm.Year);
+
+            var writing = view.GetVisualDescendants()
+                .OfType<ItemsControl>()
+                .Single(c => c.Name == "WritingStatsList");
+            var panel = writing.GetVisualDescendants()
+                .OfType<UniformGrid>().First();
+            Assert.Equal(2, panel.Columns);
+
+            // 2x2 geometry: cells 1-2 share a row, cell 3 wraps
+            // below, and no two cells overlap.
+            var cells = panel.Children.OfType<Control>().ToList();
+            Assert.Equal(4, cells.Count);
+            var origins = cells
+                .Select(c => c.TranslatePoint(new Point(0, 0), view)!.Value)
+                .ToList();
+            Assert.True(Math.Abs(origins[0].Y - origins[1].Y) < 1,
+                "first two writing cells should share a row");
+            Assert.True(origins[2].Y > origins[0].Y + 10,
+                "third writing cell should wrap to the second row");
+            for (var i = 0; i < cells.Count; i++)
+            {
+                for (var j = i + 1; j < cells.Count; j++)
+                {
+                    var overlapX = Math.Min(
+                        origins[i].X + cells[i].Bounds.Width,
+                        origins[j].X + cells[j].Bounds.Width)
+                        - Math.Max(origins[i].X, origins[j].X);
+                    var overlapY = Math.Min(
+                        origins[i].Y + cells[i].Bounds.Height,
+                        origins[j].Y + cells[j].Bounds.Height)
+                        - Math.Max(origins[i].Y, origins[j].Y);
+                    Assert.False(overlapX > 1 && overlapY > 1,
+                        $"writing cells {i} and {j} overlap");
+                }
+            }
+
+            var dir = Environment.GetEnvironmentVariable(
+                "SHIGUANG_SCREENSHOT_DIR");
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+                using var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame.Save(Path.Combine(
+                    dir, "report-phone-month-reload.png"));
+            }
+
+            window.Close();
+        }, CancellationToken.None).GetAwaiter().GetResult();
     }
 
     // ---- narrow layout guard (390 / 360) ----

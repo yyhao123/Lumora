@@ -25,6 +25,15 @@ public partial class LocalReportView : UserControl
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         SizeChanged += OnSizeChanged;
+        // The view is sized (ApplyLayout runs) before
+        // PrepareAsync populates the stat lists, so the
+        // UniformGrid panels do not exist yet and the narrow
+        // column count is silently skipped — writing stats
+        // then stay 4-across on a phone and overlap. Re-apply
+        // whenever a list lays out (items arriving included).
+        WritingStatsList.LayoutUpdated += (_, _) => ApplyPanelColumns();
+        YearStatsList.LayoutUpdated += (_, _) => ApplyPanelColumns();
+        InsightsList.LayoutUpdated += (_, _) => ApplyPanelColumns();
         LegendList.AddHandler(PointerEnteredEvent, OnLegendPointerEntered,
             RoutingStrategies.Bubble, handledEventsToo: true);
         LegendList.PointerExited += (_, _) => CategoryDonut.HighlightIndex = -1;
@@ -140,20 +149,7 @@ public partial class LocalReportView : UserControl
             MonthPicker.MinWidth = 76;
         }
 
-        if (PanelOf(WritingStatsList) is { } writing)
-        {
-            writing.Columns = narrow ? 2 : 4;
-        }
-
-        if (PanelOf(YearStatsList) is { } yearStats)
-        {
-            yearStats.Columns = narrow ? 2 : 3;
-        }
-
-        if (PanelOf(InsightsList) is { } insights)
-        {
-            insights.Columns = narrow ? 1 : 4;
-        }
+        ApplyPanelColumns();
 
         // Dual card: 1.45fr:1fr side by side, stacked when narrow.
         if (narrow)
@@ -214,6 +210,30 @@ public partial class LocalReportView : UserControl
         DailyChart.Height = narrow ? 196 : 212;
         YearMoneyChart.Height = narrow ? 186 : 202;
         YearWordsChart.Height = narrow ? 186 : 202;
+    }
+
+    private void ApplyPanelColumns()
+    {
+        // Only touch Columns on a real change: this runs from
+        // LayoutUpdated, and setting it unconditionally would
+        // invalidate layout again every pass.
+        if (PanelOf(WritingStatsList) is { } writing
+            && writing.Columns != (_narrow ? 2 : 4))
+        {
+            writing.Columns = _narrow ? 2 : 4;
+        }
+
+        if (PanelOf(YearStatsList) is { } yearStats
+            && yearStats.Columns != (_narrow ? 2 : 3))
+        {
+            yearStats.Columns = _narrow ? 2 : 3;
+        }
+
+        if (PanelOf(InsightsList) is { } insights
+            && insights.Columns != (_narrow ? 1 : 4))
+        {
+            insights.Columns = _narrow ? 1 : 4;
+        }
     }
 
     /// <summary>Current layout tier, for structure tests.</summary>
