@@ -40,6 +40,43 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     [ObservableProperty]
     private bool _isTemplateSheetOpen;
 
+    // Backfill badge （补记）: set only when this session created the
+    // open entry for a non-today date via the day group's
+    // 「＋ 再记」 capsule (or the calendar's empty-day flow) — editing
+    // an old entry never claims to be a backfill.
+    private bool _createdAsBackfill;
+
+    [ObservableProperty]
+    private string _backfillBadgeText = string.Empty;
+
+    public bool ShowBackfillBadge => BackfillBadgeText.Length > 0;
+
+    partial void OnBackfillBadgeTextChanged(string value) =>
+        OnPropertyChanged(nameof(ShowBackfillBadge));
+
+    private void RefreshBackfillBadge()
+    {
+        var date = DiaryEditor.CurrentEntry?.DiaryDate;
+        if (!_createdAsBackfill || date is null
+            || date.Value == DateOnly.FromDateTime(DateTime.Now))
+        {
+            BackfillBadgeText = string.Empty;
+            return;
+        }
+
+        var key = date.Value.Year == DateTime.Now.Year
+            ? "Mobile.Editor.BackfillBadge"
+            : "Mobile.Editor.BackfillBadgeWithYear";
+        BackfillBadgeText = Localizer.GetFormatString(
+            key, date.Value.ToDateTime(TimeOnly.MinValue));
+    }
+
+    private void ClearBackfillBadge()
+    {
+        _createdAsBackfill = false;
+        BackfillBadgeText = string.Empty;
+    }
+
     // Markdown-unique model: new entries are always Markdown +
     // wysiwyg — the template sheet no longer asks the user to
     // pick a format. (SettingKeys.NewEntryEditorMode remains in
@@ -170,6 +207,11 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
                 // style class, driven by IsPinned / IsFavorite
                 // bindings in the view.
                 break;
+            case nameof(DiaryEditorViewModel.HeaderDateOnlyText):
+                // The entry date can move via the info page; the
+                // badge follows it (and hides if it lands on today).
+                RefreshBackfillBadge();
+                break;
             case nameof(DiaryEditorViewModel.IsSourceView):
             case nameof(DiaryEditorViewModel.IsMarkdownMode):
                 OnPropertyChanged(nameof(ModeChipText));
@@ -229,6 +271,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
                 return;
             }
 
+            ClearBackfillBadge();
             DiaryEditor.LoadEntry(entry);
             IsEditorOpen = true;
             _encryptionSession?.Touch();
@@ -243,20 +286,21 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     [RelayCommand]
     private void Back()
     {
+        ClearBackfillBadge();
         IsEditorOpen = false;
         Closed?.Invoke(this, EventArgs.Empty);
     }
 
     // ---- Creating entries ----
 
-    /// <summary>FAB: pick a template (or blank) for a new entry for today.</summary>
+    /// <summary>写日记 quick action: pick a template (or blank) for a new entry for today.</summary>
     [RelayCommand]
     private async Task NewEntryAsync()
     {
         await OpenTemplateSheetAsync(DateOnly.FromDateTime(DateTime.Now));
     }
 
-    /// <summary>Day-group header "+": pick a template (or blank) for another entry for that date （补记）.</summary>
+    /// <summary>Day-group 「＋ 再记」 capsule: pick a template (or blank) for another entry for that date （补记）.</summary>
     [RelayCommand]
     private async Task AddEntryForDateAsync(MobileTimelineDayViewModel? day)
     {
@@ -420,7 +464,10 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
                 return;
             }
 
+            _createdAsBackfill =
+                date != DateOnly.FromDateTime(DateTime.Now);
             DiaryEditor.LoadEntry(entry);
+            RefreshBackfillBadge();
             IsEditorOpen = true;
             _encryptionSession?.Touch();
             EntryCreated?.Invoke(this, EventArgs.Empty);
@@ -440,6 +487,7 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// </summary>
     public void ClearForLock()
     {
+        ClearBackfillBadge();
         IsEditorOpen = false;
         IsTemplateSheetOpen = false;
         IsMetaSheetOpen = false;

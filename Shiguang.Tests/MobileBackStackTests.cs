@@ -150,10 +150,6 @@ public sealed class MobileBackStackTests
         Assert.True(shell.HandleBackRequested());
         Assert.False(shell.IsCalendarOpen);
 
-        shell.IsFabExpanded = true;
-        Assert.True(shell.HandleBackRequested());
-        Assert.False(shell.IsFabExpanded);
-
         Assert.False(shell.HandleBackRequested());
     }
 

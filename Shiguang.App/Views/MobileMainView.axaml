@@ -219,13 +219,44 @@
     <Style Selector="Button.list-row.on TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
     </Style>
-    <Style Selector="Button.fab">
-      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="28" />
-      <Setter Property="Width" Value="56" />
-      <Setter Property="Height" Value="56" />
+    <!-- Diary-home quick actions (mockup B, 2026-12-24): two
+         always-visible labeled pills replace the old pencil FAB's
+         tap-to-expand — 记一笔 (dark, secondary) over 写日记
+         (amber, primary), 124x48 each. Pressed/hover backgrounds
+         are pinned like the diary cards so the Fluent white flash
+         never washes them out. -->
+    <Style Selector="Button.quick-action">
+      <Setter Property="Width" Value="124" />
+      <Setter Property="Height" Value="48" />
+      <Setter Property="CornerRadius" Value="24" />
       <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.quick-action.secondary">
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+    </Style>
+    <Style Selector="Button.quick-action.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgControlHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+    </Style>
+    <Style Selector="Button.quick-action.secondary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgControlPressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+    </Style>
+    <Style Selector="Button.quick-action.primary">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.quick-action.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.quick-action.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgAccentStrong}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
     </Style>
     <!-- Card of the diary stream / review page (existing dark card colors). -->
     <Style Selector="Button.diary-card">
@@ -333,16 +364,28 @@
     <Style Selector="ListBoxItem:selected:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
+    <!-- Day-group backfill capsule 「＋ 再记」 (mockup ①,
+         2026-12-24): sits under the day's last card in the date
+         column's lane, labeled so it reads as "another entry for
+         this date" instead of a bare "+". 44dp tap height. -->
     <Style Selector="Button.day-add">
       <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="20" />
-      <Setter Property="Width" Value="40" />
-      <Setter Property="Height" Value="40" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="FontSize" Value="20" />
-      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+      <Setter Property="CornerRadius" Value="22" />
+      <Setter Property="MinWidth" Value="76" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.day-add:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgControlHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
+    </Style>
+    <Style Selector="Button.day-add:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SgControlPressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgToolbarBackground}" />
     </Style>
     <Style Selector="Button.meta-chip">
       <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
@@ -855,7 +898,7 @@
                      ItemsSource="{Binding Diary.DiaryMonths}"
                      Background="Transparent"
                      BorderThickness="0"
-                     Padding="12,2,12,84"
+                     Padding="12,2,12,138"
                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.ItemTemplate>
@@ -949,11 +992,16 @@
                               </ItemsControl.DataTemplates>
                             </ItemsControl>
                             <Button Classes="day-add"
-                                    Content="+"
                                     HorizontalAlignment="Left"
-                                    Margin="19,0,0,12"
+                                    Margin="0,0,0,12"
                                     Command="{Binding $parent[UserControl].DataContext.Editor.AddEntryForDateCommand}"
-                                    CommandParameter="{Binding}" />
+                                    CommandParameter="{Binding}">
+                              <TextBlock Text="{localize:Loc Mobile.Diary.AddAgain}"
+                                         FontSize="14"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource SgAccent}"
+                                         VerticalAlignment="Center" />
+                            </Button>
                           </StackPanel>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
@@ -976,7 +1024,7 @@
                       IsVisible="{Binding Diary.IsArchiveSegment}"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="12,10,12,84">
+          <StackPanel Margin="12,10,12,24">
             <TextBlock Text="{localize:Loc Mobile.Diary.Empty}"
                        Margin="2,8"
                        Foreground="{DynamicResource SgTextMuted}"
@@ -1027,7 +1075,7 @@
                       IsVisible="{Binding Diary.IsReviewSegment}"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="12,10,12,84"
+          <StackPanel Margin="12,10,12,24"
                       Spacing="12">
             <Border Background="{DynamicResource SgControlBackground}"
                     CornerRadius="10"
@@ -1091,7 +1139,7 @@
               <ScrollViewer Grid.Row="1"
                             VerticalScrollBarVisibility="Auto"
                             HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="12,10,12,84">
+                <StackPanel Margin="12,10,12,24">
                   <TextBlock Text="{localize:Loc Mobile.Favorites.Empty}"
                              Margin="2,8"
                              Opacity="0.6"
@@ -2515,10 +2563,28 @@
               <TextBlock x:Name="EditorTopDate"
                          VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"
                          TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding !Editor.ShowBackfillBadge}"
                          Text="{Binding Editor.DiaryEditor.HeaderDateOnlyText}" />
               <TextBlock Margin="8,3,0,0" VerticalAlignment="Center" FontSize="13"
                          Foreground="{DynamicResource SgTextMuted}"
+                         IsVisible="{Binding !Editor.ShowBackfillBadge}"
                          Text="{Binding Editor.DiaryEditor.HeaderTimeWeekdayText}" />
+              <!-- Backfill badge: a fresh entry created for a past
+                   date via 「＋ 再记」 says so up top
+                   (「12月23日 · 补记」), replacing the plain
+                   date+time so the target date can't be missed. -->
+              <Border x:Name="EditorBackfillBadge"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource SgControlBackground}"
+                      BorderBrush="{DynamicResource SgAccent}"
+                      BorderThickness="1"
+                      CornerRadius="999"
+                      Padding="12,4"
+                      IsVisible="{Binding Editor.ShowBackfillBadge}">
+                <TextBlock Text="{Binding Editor.BackfillBadgeText}"
+                           FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SgAccent}" />
+              </Border>
             </StackPanel>
             <Button Grid.Column="2" Focusable="False"
                     Background="Transparent" BorderThickness="0" MinWidth="44" MinHeight="44" Padding="0"
@@ -2859,41 +2925,46 @@
 
       </Grid>
 
-      <!-- Expanding主按钮 (记账 MVP): tap expands 写日记 / 记一笔;
-           the diary-page primary entry for 3-second quick accounting. -->
-      <StackPanel IsVisible="{Binding ShowFab}"
+      <!-- Diary-home quick actions (mockup B, 2026-12-24): the two
+           create entries are always visible, one tap each — no
+           pencil FAB to expand first. 记一笔 (dark) over 写日记
+           (amber), 124x48, 10 apart, 16 from the right edge and
+           16 above the tab bar (this overlay lives in the content
+           row). The diary list carries 138 bottom padding so the
+           last card scrolls fully clear of both pills. -->
+      <StackPanel x:Name="QuickActions"
+                  IsVisible="{Binding ShowQuickActions}"
                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                  Margin="0,0,20,92" Spacing="10"
-                  >
-        <Button IsVisible="{Binding IsFabExpanded}"
-                Command="{Binding Editor.NewEntryCommand}"
-                Background="{DynamicResource SgControlBackground}"
-                CornerRadius="22" Padding="16,11">
-          <TextBlock Text="{localize:Loc Accounting.WriteDiary}" FontSize="14.5" />
+                  Margin="0,0,16,16" Spacing="10">
+        <Button Classes="quick-action secondary"
+                Command="{Binding OpenAccountingQuickCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6"
+                      VerticalAlignment="Center">
+            <TextBlock Text="¥" FontSize="15" FontWeight="Bold"
+                       Foreground="{DynamicResource SgAccent}"
+                       VerticalAlignment="Center" />
+            <TextBlock Text="{localize:Loc Accounting.QuickAdd}"
+                       FontSize="15" FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
         </Button>
-        <Button IsVisible="{Binding IsFabExpanded}"
-                Command="{Binding OpenAccountingQuickCommand}"
-                Background="{DynamicResource SgControlBackground}"
-                CornerRadius="22" Padding="16,11">
-          <TextBlock Text="{localize:Loc Accounting.QuickAdd}" FontSize="14.5"
-                     Foreground="{DynamicResource SgAccent}" FontWeight="SemiBold" />
+        <Button Classes="quick-action primary"
+                Command="{Binding Editor.NewEntryCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6"
+                      VerticalAlignment="Center">
+            <Path Data="M4,20 L5.2,15.8 L15.6,5.4 L18.6,8.4 L8.2,18.8 Z M14.2,6.8 L17.2,9.8"
+                  Width="16" Height="16" Stretch="Uniform"
+                  Stroke="{DynamicResource SgOnAccent}"
+                  StrokeThickness="2"
+                  StrokeLineCap="Round" StrokeJoin="Round"
+                  VerticalAlignment="Center" />
+            <TextBlock Text="{localize:Loc Accounting.WriteDiary}"
+                       FontSize="15" FontWeight="SemiBold"
+                       Foreground="{DynamicResource SgOnAccent}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
         </Button>
       </StackPanel>
-      <Button Classes="fab"
-              Command="{Binding ToggleFabCommand}"
-              IsVisible="{Binding ShowFab}"
-              HorizontalAlignment="Right"
-              VerticalAlignment="Bottom"
-              Margin="0,0,20,20">
-        <Path Data="M4,20 L5.2,15.8 L15.6,5.4 A1.9,1.9 0 0 1 18.3,8.1 L7.9,18.5 Z M14.2,6.8 L17.2,9.8"
-              Width="24"
-              Height="24"
-              Stretch="Uniform"
-              Stroke="{DynamicResource SgBackground}"
-              StrokeThickness="2"
-              StrokeLineCap="Round"
-              StrokeJoin="Round" />
-      </Button>
 
       <!-- Calendar bottom sheet: month grid for date jumps. Days with
            entries carry an amber dot; tapping one scrolls the diary stream
@@ -3032,7 +3103,7 @@
       </Grid>
 
       <!-- Template bottom sheet (Phase 2 package B): the new-entry flow
-           (FAB and day-group "+") picks a template or blank here first.
+           (quick actions and the day-group 「＋ 再记」 capsule) picks a template or blank here first.
            Rows also carry the management actions — set/clear default and
            delete (user templates) — so the sheet doubles as the mobile
            template manager. Tapping the dim area dismisses it. -->
