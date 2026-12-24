@@ -109,24 +109,29 @@
     </Style>
   </UserControl.Styles>
 
-  <ScrollViewer VerticalScrollBarVisibility="Auto"
-                HorizontalScrollBarVisibility="Disabled">
+  <!-- Busy indicator is sticky above the scroll area: during
+       assess/join the user may be scrolled to the bottom of
+       the long disclosure page and must still see that work
+       is running (2026-12-24 disclosure-page freeze report). -->
+  <Grid RowDefinitions="Auto,*">
+    <Border Grid.Row="0" Classes="sync-card" IsVisible="{Binding IsBusy}"
+            Margin="20,12,20,0" MaxWidth="760"
+            HorizontalAlignment="Stretch">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                   Text="{Binding BusyStageText}" />
+        <TextBlock Classes="sync-note" Text="{Binding BusyDetailText}"
+                   IsVisible="{Binding HasBusyDetail}" />
+        <ProgressBar IsIndeterminate="True" Height="6"
+                     Foreground="{DynamicResource SgAccent}" />
+        <TextBlock Classes="sync-note"
+                   Text="{localize:Loc Sync.Progress.WaitNote}" />
+      </StackPanel>
+    </Border>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="20,16,20,28" Spacing="10" MaxWidth="760"
                 HorizontalAlignment="Center">
-
-      <!-- Progress: stage + bar while any sync operation runs -->
-      <Border Classes="sync-card" IsVisible="{Binding IsBusy}" MaxWidth="560">
-        <StackPanel Spacing="6">
-          <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                     Text="{Binding BusyStageText}" />
-          <TextBlock Classes="sync-note" Text="{Binding BusyDetailText}"
-                     IsVisible="{Binding HasBusyDetail}" />
-          <ProgressBar IsIndeterminate="True" Height="6"
-                       Foreground="{DynamicResource SgAccent}" />
-          <TextBlock Classes="sync-note"
-                     Text="{localize:Loc Sync.Progress.WaitNote}" />
-        </StackPanel>
-      </Border>
 
       <!-- Unsupported platform (M13: no plaintext fallback) -->
       <StackPanel Spacing="10" IsVisible="{Binding IsUnsupported}">
@@ -861,5 +866,6 @@
 
       </StackPanel>
     </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

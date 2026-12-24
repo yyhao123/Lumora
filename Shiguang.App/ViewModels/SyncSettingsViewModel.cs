@@ -71,6 +71,46 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     // backoff / syncing state instead of contradicting it.
     private bool _statusMessageIsCompletion;
 
+    // Disclosure lines are cached: the getters used to rebuild
+    // ~35 long-text rows on every binding re-evaluation, and a
+    // full-property refresh re-evaluated them all — with sync
+    // state events arriving in a burst during first-run join
+    // that rebuilt the whole disclosure page per event and
+    // ANR'd the phone before the user even tapped continue
+    // (2026-12-24 device repro, resume-join disclosure page).
+    // Rebuilt only on language change.
+    private IReadOnlyList<SyncDisclosureLine>? _ciphertextLines;
+    private IReadOnlyList<SyncDisclosureLine>? _plaintextLines;
+    private IReadOnlyList<SyncDisclosureLine>? _riskLines;
+    private IReadOnlyList<SyncDisclosureLine>? _accountingLines;
+    private IReadOnlyList<SyncDisclosureLine>? _thirdLineLines;
+
+    // Status-refresh coalescing (same incident): coordinator
+    // StateChanged can fire in bursts (engine gate/session
+    // forwards); each used to launch its own RefreshStatusAsync
+    // ending in OnPropertyChanged(string.Empty). Now explicit
+    // refreshes single-flight with at most one queued rerun,
+    // and event-driven refreshes are deferred while the
+    // disclosure page is up or an operation is busy (status
+    // is not visible then anyway), running once on exit.
+    private Task? _refreshInFlight;
+    private bool _refreshAgain;
+    private bool _statusRefreshDeferred;
+    private System.Threading.Timer? _eventRefreshTimer;
+
+    /// <summary>Actual status fetches executed (diagnostics/tests).</summary>
+    public int StatusRefreshExecutionCount { get; private set; }
+
+    // UI heartbeat diagnostics for the join flow: a background
+    // timer posts a tick to the UI thread every 250 ms while
+    // the disclosure page is up or an operation is busy; if a
+    // tick stays pending over 1 s the stall is logged from the
+    // background thread, so the log shows it even if the UI
+    // never recovers.
+    private System.Threading.Timer? _heartbeatTimer;
+    private long _heartbeatPendingSinceTicks;
+    private int _heartbeatStallLogged;
+
     [ObservableProperty]
     private SyncPage _page = SyncPage.Status;
 
@@ -465,30 +505,42 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     // ---- disclosure lines (one catalogue with the DTO对账) ----
 
-    public IReadOnlyList<SyncDisclosureLine> CiphertextLines => LinesFor(
-        SyncDisclosureSection.Ciphertext);
+    public IReadOnlyList<SyncDisclosureLine> CiphertextLines =>
+        _ciphertextLines ??= LinesFor(SyncDisclosureSection.Ciphertext);
 
-    public IReadOnlyList<SyncDisclosureLine> PlaintextLines => LinesFor(
-        SyncDisclosureSection.Plaintext);
+    public IReadOnlyList<SyncDisclosureLine> PlaintextLines =>
+        _plaintextLines ??= LinesFor(SyncDisclosureSection.Plaintext);
 
-    public IReadOnlyList<SyncDisclosureLine> RiskLines => LinesFor(
-        SyncDisclosureSection.Risks);
+    public IReadOnlyList<SyncDisclosureLine> RiskLines =>
+        _riskLines ??= LinesFor(SyncDisclosureSection.Risks);
 
     /// <summary>Accounting line boundary, same one-time disclosure page.</summary>
     public IReadOnlyList<SyncDisclosureLine> AccountingLines =>
-    [
-        new(Localizer.GetString("Sync.Unified.Disclosure.AccountingCiphertext")),
-        new(Localizer.GetString("Sync.Unified.Disclosure.AccountingVisible")),
-    ];
+        _accountingLines ??=
+        [
+            new(Localizer.GetString("Sync.Unified.Disclosure.AccountingCiphertext")),
+            new(Localizer.GetString("Sync.Unified.Disclosure.AccountingVisible")),
+        ];
 
     /// <summary>Third line boundary, same one-time disclosure page.</summary>
     public IReadOnlyList<SyncDisclosureLine> ThirdLineLines =>
-    [
-        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdMeta")),
-        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdWeak")),
-        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdForgotten")),
-        new(Localizer.GetString("Sync.Unified.Disclosure.ThirdUnlockOnly")),
-    ];
+        _thirdLineLines ??=
+        [
+            new(Localizer.GetString("Sync.Unified.Disclosure.ThirdMeta")),
+            new(Localizer.GetString("Sync.Unified.Disclosure.ThirdWeak")),
+            new(Localizer.GetString("Sync.Unified.Disclosure.ThirdForgotten")),
+            new(Localizer.GetString("Sync.Unified.Disclosure.ThirdUnlockOnly")),
+        ];
+
+    protected override void OnLanguageChanged()
+    {
+        _ciphertextLines = null;
+        _plaintextLines = null;
+        _riskLines = null;
+        _accountingLines = null;
+        _thirdLineLines = null;
+        base.OnLanguageChanged();
+    }
 
     private IReadOnlyList<SyncDisclosureLine> LinesFor(SyncDisclosureSection section) =>
         SyncDisclosure.Items
@@ -545,18 +597,210 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     partial void OnWipePhraseChanged(string value) =>
         OnPropertyChanged(nameof(CanConfirmWipe));
 
+    /// <summary>
+    /// Explicit status refresh. Single-flight: concurrent
+    /// callers share the in-flight fetch and at most one
+    /// queued rerun runs after it, so a burst of coordinator
+    /// StateChanged events cannot stack up unbounded fetches
+    /// + full-page rebinds on the UI thread (2026-12-24
+    /// disclosure-page ANR). Awaiters still observe a status
+    /// at least as fresh as their call.
+    /// </summary>
     public async Task RefreshStatusAsync()
     {
-        try
+        if (_refreshInFlight is not null)
         {
-            _status = await _coordinator.GetStatusAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            CrashLog.WriteCrash("SyncSettingsViewModel.RefreshStatusAsync", ex);
+            _refreshAgain = true;
+            await _refreshInFlight.ConfigureAwait(true);
+            return;
         }
 
-        OnPropertyChanged(string.Empty);
+        _refreshInFlight = RefreshStatusLoopAsync();
+        try
+        {
+            await _refreshInFlight.ConfigureAwait(true);
+        }
+        finally
+        {
+            _refreshInFlight = null;
+        }
+    }
+
+    private async Task RefreshStatusLoopAsync()
+    {
+        do
+        {
+            _refreshAgain = false;
+            StatusRefreshExecutionCount++;
+            try
+            {
+                _status = await _coordinator.GetStatusAsync()
+                    .ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.WriteCrash(
+                    "SyncSettingsViewModel.RefreshStatusAsync", ex);
+            }
+
+            NotifyStatusProperties();
+        }
+        while (_refreshAgain);
+    }
+
+    /// <summary>
+    /// Event-driven refresh (coordinator/session StateChanged).
+    /// While the disclosure page is showing or an operation
+    /// is busy the status surface is not visible, so the
+    /// refresh is deferred and runs once when the page is
+    /// left / the operation finishes — this also breaks any
+    /// StateChanged → refresh → notify → StateChanged cycle
+    /// at the disclosure gate, where the user froze before
+    /// tapping continue. GetStatusAsync itself never raises
+    /// StateChanged (checked 2026-12-24), so no literal
+    /// self-loop exists today; the deferral + coalescing
+    /// bound the burst regardless of its source.
+    /// </summary>
+    internal void RefreshStatusFromEvent()
+    {
+        if (Page == SyncPage.Disclosure || IsBusy)
+        {
+            _statusRefreshDeferred = true;
+            return;
+        }
+
+        // Debounce: single-flight alone does not coalesce a
+        // burst when each fetch completes before the next
+        // event lands (fast local DB) — 50 events still meant
+        // 50 fetches + rebinds (caught by the regression
+        // test). Event-driven refreshes wait for 150 ms of
+        // quiet; explicit RefreshStatusAsync stays immediate.
+        _eventRefreshTimer?.Dispose();
+        _eventRefreshTimer = new System.Threading.Timer(
+            _ => PostToUiThread(() =>
+            {
+                if (Page == SyncPage.Disclosure || IsBusy)
+                {
+                    _statusRefreshDeferred = true;
+                    return;
+                }
+
+                _ = RefreshStatusAsync();
+            }),
+            null, TimeSpan.FromMilliseconds(150),
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private void RunDeferredStatusRefresh()
+    {
+        if (!_statusRefreshDeferred
+            || Page == SyncPage.Disclosure || IsBusy)
+        {
+            return;
+        }
+
+        _statusRefreshDeferred = false;
+        _ = RefreshStatusAsync();
+    }
+
+    /// <summary>
+    /// Notify only status-derived properties. The old
+    /// OnPropertyChanged(string.Empty) re-evaluated every
+    /// binding in the 831-line view (all hidden pages, the
+    /// disclosure lists included) on every sync state event.
+    /// </summary>
+    private void NotifyStatusProperties()
+    {
+        foreach (var name in StatusPropertyNames)
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
+    private static readonly string[] StatusPropertyNames =
+    [
+        nameof(IsLocked), nameof(HasNoBook), nameof(IsJoined),
+        nameof(ShowResumeJoin), nameof(HasStatusMessage),
+        nameof(IsConfigured), nameof(IsEnabled),
+        nameof(DisclosurePending), nameof(UnifiedDisclosureAcknowledged),
+        nameof(ShowEnableButton), nameof(UnifiedSummaryText),
+        nameof(IsSyncing), nameof(ServerUrlText), nameof(UsernameText),
+        nameof(HeadlineText), nameof(StatusProjection),
+        nameof(PendingText), nameof(LastSyncText), nameof(UploadedText),
+        nameof(InBackoff), nameof(BackoffText), nameof(WaitingForBudget),
+        nameof(BudgetText), nameof(HasLastRoundMetrics),
+        nameof(LastRoundRequests), nameof(LastRoundDurationMs),
+        nameof(LastRoundPushed), nameof(LastRoundPulled),
+        nameof(LastRoundSummaryText), nameof(LastRoundTransfersText),
+        nameof(BudgetFraction), nameof(ShowAccountingSkipped),
+        nameof(AccountingSkippedText), nameof(CanSyncNow),
+        nameof(ModeText), nameof(IsShardedMode),
+        nameof(GuaranteeLineText), nameof(ShowCapabilities),
+        nameof(IfMatchText), nameof(StrongETagsText),
+        nameof(IfNoneMatchText), nameof(ShowClockSkew),
+        nameof(ClockSkewText), nameof(PasswordChangedElsewhere),
+        nameof(KeyMaterialConflict), nameof(ShowAlignBanner),
+        nameof(ShowUnauthorizedBanner), nameof(ShowCertificateBanner),
+        nameof(ShowExpiredBanner), nameof(ExpiredBannerText),
+        nameof(HasMissingAttachments), nameof(MissingAttachmentsText),
+        nameof(JoinLocalCountText), nameof(JoinMergeCountsText),
+        nameof(JoinDeviceIdConflict), nameof(JoinRetainedObjects),
+        nameof(JoinDifferentExportBody), nameof(WipeBodyText),
+        nameof(PartialHeadlineText), nameof(PartialDetailText),
+        nameof(VaultDeferredLocked), nameof(ShowVaultJoinPending),
+        nameof(HasSyncDevices),
+    ];
+
+    private void StartUiHeartbeat()
+    {
+        if (_heartbeatTimer is not null)
+        {
+            return;
+        }
+
+        _heartbeatTimer = new System.Threading.Timer(
+            _ => HeartbeatTick(), null,
+            TimeSpan.FromMilliseconds(250),
+            TimeSpan.FromMilliseconds(250));
+    }
+
+    private void StopUiHeartbeatIfIdle()
+    {
+        if (Page == SyncPage.Disclosure || IsBusy)
+        {
+            return;
+        }
+
+        _heartbeatTimer?.Dispose();
+        _heartbeatTimer = null;
+        Interlocked.Exchange(ref _heartbeatPendingSinceTicks, 0);
+        Interlocked.Exchange(ref _heartbeatStallLogged, 0);
+    }
+
+    private void HeartbeatTick()
+    {
+        var pendingSince = Interlocked.Read(ref _heartbeatPendingSinceTicks);
+        if (pendingSince == 0)
+        {
+            Interlocked.Exchange(
+                ref _heartbeatPendingSinceTicks, DateTimeOffset.UtcNow.Ticks);
+            PostToUiThread(() =>
+            {
+                Interlocked.Exchange(ref _heartbeatPendingSinceTicks, 0);
+                Interlocked.Exchange(ref _heartbeatStallLogged, 0);
+            });
+            return;
+        }
+
+        var pendingMs = (DateTimeOffset.UtcNow.Ticks - pendingSince)
+            / TimeSpan.TicksPerMillisecond;
+        if (pendingMs > 1000
+            && Interlocked.Exchange(ref _heartbeatStallLogged, 1) == 0)
+        {
+            CrashLog.Step(
+                $"join-diag ui-heartbeat stall pendingMs={pendingMs} "
+                + $"page={Page} busy={IsBusy}");
+        }
     }
 
     /// <summary>
@@ -894,6 +1138,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
             _assessment = result.Assessment;
             AppPassword = string.Empty;
+            CrashLog.Step("join-diag configure-success -> disclosure");
             DisclosureAcknowledged = false;
             Page = SyncPage.Disclosure;
         }).ConfigureAwait(true);
@@ -909,6 +1154,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             return;
         }
 
+        CrashLog.Step("join-diag disclosure-confirmed");
         _disclosureConfirmedInWizard = true;
         if (_unified is not null && _unified.MasterEnabled)
         {
@@ -939,8 +1185,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         await RunBusyAsync(async () =>
         {
             BusyStageText = Localizer.GetString("Sync.Progress.Assessing");
+            CrashLog.Step("join-diag assess-start (confirm-disclosure)");
             _assessment = await _coordinator.AssessJoinAsync()
                 .ConfigureAwait(true);
+            CrashLog.Step(
+                $"join-diag assess-end case={_assessment?.Case}");
             RouteJoinAssessment();
         }).ConfigureAwait(true);
     }
@@ -959,6 +1208,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         if (_unified is not null && !_unified.DisclosureAcknowledged
             && !_disclosureConfirmedInWizard)
         {
+            CrashLog.Step("join-diag resume-join -> disclosure (not yet acknowledged)");
             DisclosureAcknowledged = false;
             Page = SyncPage.Disclosure;
             return;
@@ -967,7 +1217,10 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         await RunBusyAsync(async () =>
         {
             BusyStageText = Localizer.GetString("Sync.Progress.Assessing");
+            CrashLog.Step("join-diag assess-start (resume)");
             _assessment = await _coordinator.AssessJoinAsync().ConfigureAwait(true);
+            CrashLog.Step(
+                $"join-diag assess-end case={_assessment?.Case}");
             RouteJoinAssessment();
         }).ConfigureAwait(true);
     }
@@ -992,12 +1245,13 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 _assessment.Detail ?? Localizer.GetString("Sync.Outcome.EncryptionGate"),
             _ => string.Empty,
         };
-        OnPropertyChanged(string.Empty);
+        NotifyStatusProperties();
     }
 
     [RelayCommand]
     private async Task JoinInitializeAsync()
     {
+        CrashLog.Step("join-diag join-start (JoinInitializeAsync)");
         await RunBusyAsync(async () =>
         {
             BusyStageText = Localizer.GetString("Sync.Progress.Joining");
@@ -1010,6 +1264,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task JoinEmptyAsync()
     {
+        CrashLog.Step("join-diag join-start (JoinEmptyAsync)");
         await RunBusyAsync(async () =>
         {
             BusyStageText = Localizer.GetString("Sync.Progress.Joining");
@@ -1042,6 +1297,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task JoinMergeAsync()
     {
+        CrashLog.Step("join-diag join-start (JoinMergeAsync)");
         await RunBusyAsync(async () =>
         {
             BusyStageText = Localizer.GetString("Sync.Progress.Joining");
@@ -1238,9 +1494,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 // Joining is the enable act: all three lines turn
                 // on and run one round (third line only if already
                 // identity-verified + unlocked).
+                CrashLog.Step("join-diag on-diary-joined-start");
                 discovery = await _unified.OnDiaryJoinedAsync(
                     _disclosureConfirmedInWizard
                     || _unified.DisclosureAcknowledged, diaryDone: true).ConfigureAwait(true);
+                CrashLog.Step("join-diag on-diary-joined-end");
                 await RefreshStatusAsync().ConfigureAwait(true);
             }
 
@@ -1273,9 +1531,11 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             // the single entry without another tap.
             if (_unified is not null)
             {
+                CrashLog.Step("join-diag on-diary-joined-start");
                 discovery = await _unified.OnDiaryJoinedAsync(
                     _disclosureConfirmedInWizard
                     || _unified.DisclosureAcknowledged).ConfigureAwait(true);
+                CrashLog.Step("join-diag on-diary-joined-end");
                 await RefreshStatusAsync().ConfigureAwait(true);
             }
 
@@ -1414,6 +1674,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         }
 
         IsBusy = true;
+        StartUiHeartbeat();
         BusyStageText = Localizer.GetString(stageKey);
         BusyDetailText = (_assessment?.RemoteEntryCount ?? 0) > 0
             ? Localizer.GetFormatString(
@@ -1436,6 +1697,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             IsBusy = false;
             BusyStageText = string.Empty;
             BusyDetailText = string.Empty;
+            StopUiHeartbeatIfIdle();
+            RunDeferredStatusRefresh();
         }
     }
 }
