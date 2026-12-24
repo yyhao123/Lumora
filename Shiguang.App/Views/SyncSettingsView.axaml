@@ -409,7 +409,8 @@
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Configure.Title}" />
             <TextBlock Grid.Column="1" Classes="sync-note"
-                       Text="{localize:Loc Sync.Configure.Step}" />
+                       Text="{localize:Loc Sync.Configure.Step}"
+                       IsVisible="{Binding ShowOwnStepLabels}" />
           </Grid>
           <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Configure.Hint}" />
           <WrapPanel>
@@ -426,9 +427,41 @@
                     Content="{localize:Loc Sync.Configure.Provider.Custom}"
                     Command="{Binding SelectProviderCommand}" CommandParameter="custom" />
           </WrapPanel>
-          <TextBlock Classes="sync-note" TextWrapping="Wrap"
-                     IsVisible="{Binding IsJianguoyunProvider}"
-                     Text="{localize:Loc Sync.Configure.JianguoyunHint}" />
+          <!-- Jianguoyun walkthrough, expandable: personal sync
+               folder first (the /dav/ root is read-only), and the
+               app password only exists in the desktop/mobile
+               client — the web UI cannot create one. Self-drawn
+               (not an Expander) so it follows the theme tokens. -->
+          <Border Classes="sync-card" Padding="0"
+                  IsVisible="{Binding IsJianguoyunProvider}">
+            <StackPanel>
+              <Button Background="Transparent" BorderThickness="0"
+                      MinHeight="48" Padding="16,0"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Stretch"
+                      Command="{Binding ToggleJianguoyunGuideCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Text="{localize:Loc Sync.Configure.JianguoyunGuideTitle}" />
+                  <Path Grid.Column="1" Width="14" Height="14" Stretch="Uniform"
+                        VerticalAlignment="Center"
+                        Stroke="{DynamicResource SgTextWeak}" StrokeThickness="2"
+                        Data="M3,5 L9,11 L15,5"
+                        IsVisible="{Binding !IsJianguoyunGuideExpanded}" />
+                  <Path Grid.Column="1" Width="14" Height="14" Stretch="Uniform"
+                        VerticalAlignment="Center"
+                        Stroke="{DynamicResource SgTextWeak}" StrokeThickness="2"
+                        Data="M3,11 L9,5 L15,11"
+                        IsVisible="{Binding IsJianguoyunGuideExpanded}" />
+                </Grid>
+              </Button>
+              <TextBlock Classes="sync-note" TextWrapping="Wrap"
+                         Margin="16,0,16,14"
+                         Text="{localize:Loc Sync.Configure.JianguoyunHint}"
+                         IsVisible="{Binding IsJianguoyunGuideExpanded}" />
+            </StackPanel>
+          </Border>
           <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Configure.Url}" />
           <TextBox Classes="sync-input" Text="{Binding ServerUrl, Mode=TwoWay}" />
           <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Configure.UrlFootnote}" />
@@ -470,7 +503,8 @@
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="sync-hero" Text="{localize:Loc Sync.Disclosure.Title}" />
             <TextBlock Grid.Column="1" Classes="sync-note"
-                       Text="{localize:Loc Sync.Disclosure.Step}" />
+                       Text="{localize:Loc Sync.Disclosure.Step}"
+                       IsVisible="{Binding ShowOwnStepLabels}" />
           </Grid>
           <Border Classes="sync-card" Background="#243A2C">
             <StackPanel Spacing="6">

@@ -460,7 +460,7 @@
   </UserControl.Styles>
 
   <Panel>
-  <Grid RowDefinitions="40,*,34"
+  <Grid RowDefinitions="40,Auto,*,34"
         Background="{DynamicResource SgWindowBackground}">
     <!-- Merged title bar + menu row (沈清和 2026-12-16): brand at
          the left end, sidebar toggle, the 9 menus left-aligned,
@@ -723,7 +723,33 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="1"
+    <!-- Vault-join pending banner: after skipping the vault step
+         during join, the reminder lives on the main window (own
+         grid row, so the editor's native WebView can never paint
+         over it) and one click routes into the master-password
+         verification in settings → sync. -->
+    <Border Grid.Row="1"
+            Background="{DynamicResource SgAccentWash}"
+            BorderBrush="{DynamicResource SgChipBorder}"
+            BorderThickness="0,0,0,1"
+            Padding="16,8"
+            IsVisible="{Binding ShowVaultJoinPendingBanner}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <TextBlock Text="{localize:Loc Sync.JoinVault.PendingBanner}"
+                   FontSize="13" TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                Content="{localize:Loc Sync.JoinVault.PendingAction}"
+                MinHeight="36" Padding="16,0" CornerRadius="9"
+                FontSize="13" FontWeight="SemiBold"
+                Background="{DynamicResource SgAccent}"
+                Foreground="{DynamicResource SgOnAccent}"
+                VerticalAlignment="Center"
+                Command="{Binding OpenVaultJoinFromBannerCommand}" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2"
           ColumnDefinitions="62,*">
       <!-- Module rail (PC 五模块入主窗， approved mockup
            shi-guang-pcduan-ce-bian-lan-gai-ban-xiao-guo-tu): the
@@ -2003,7 +2029,7 @@
 
     <!-- Status bar: save state + shell status on the left, document
          counters on the right. -->
-    <Border Grid.Row="2"
+    <Border Grid.Row="3"
             Background="{DynamicResource SgChromeBackground}"
             BorderBrush="{DynamicResource SgHairline}"
             BorderThickness="0,1,0,0"
@@ -2047,5 +2073,16 @@
        the shell including its title bar; the page carries its own
        40px title row. Settings/sync never open as dialogs. -->
   <views:DesktopSettingsView x:Name="DesktopSettingsOverlay" IsVisible="False" />
+  <!-- First-run onboarding (approved PC mockup): the wizard takes
+       over the whole window — no dialog, no skip, no guest mode.
+       Closing the main window quits the app; completing create or
+       join drops IsOpen and lands straight on the main UI. The
+       editor's native surfaces are suppressed while it is open
+       (MainView code-behind, same mechanism as settings). -->
+  <Border x:Name="BookSetupWizardOverlay"
+          Background="{DynamicResource SgBackground}"
+          IsVisible="{Binding IsBookSetupWizardOpen}">
+    <views:BookSetupWizardView DataContext="{Binding BookSetupWizard}" />
+  </Border>
   </Panel>
 </UserControl>

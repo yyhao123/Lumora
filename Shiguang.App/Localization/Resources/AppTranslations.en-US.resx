@@ -2729,7 +2729,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>First-time setup</value>
   </data>
   <data name="Book.Wizard.Heading" xml:space="preserve">
-    <value>Give this diary a name</value>
+    <value>Set a diary password</value>
   </data>
   <data name="Book.Wizard.BookNameLabel" xml:space="preserve">
     <value>Diary book name</value>
@@ -2741,10 +2741,10 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Diary password</value>
   </data>
   <data name="Book.Wizard.PasswordHint" xml:space="preserve">
-    <value>At least 8 characters; a forgotten password cannot be recovered</value>
+    <value>At least 8 characters; longer is harder to guess</value>
   </data>
   <data name="Book.Wizard.CreateButton" xml:space="preserve">
-    <value>Create diary book</value>
+    <value>Create and enter</value>
   </data>
   <data name="Book.Wizard.CreatedEncrypted" xml:space="preserve">
     <value>Your diary book is ready and its password is set.</value>
@@ -2759,7 +2759,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Diary book</value>
   </data>
   <data name="Book.Wizard.Subtitle" xml:space="preserve">
-    <value>Set a password for this diary book; its contents are stored encrypted. The password is verified only on this device and cannot be recovered if forgotten.</value>
+    <value>The password encrypts your diary text and is verified only on this device. It cannot be recovered if forgotten.</value>
   </data>
   <data name="Book.Wizard.PreviewState" xml:space="preserve">
     <value>New diary book · nothing written yet</value>
@@ -2771,25 +2771,25 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Get started</value>
   </data>
   <data name="Book.Wizard.JoinTitle" xml:space="preserve">
-    <value>Join an existing sync library</value>
+    <value>Join sync</value>
   </data>
   <data name="Book.Wizard.ChooseHeading" xml:space="preserve">
-    <value>How do you want to start?</value>
+    <value>Your days and tools, locked in your own hands.</value>
   </data>
   <data name="Book.Wizard.ChooseSubtitle" xml:space="preserve">
-    <value>New to Shiguang, or already using it on another device — start here either way.</value>
+    <value>First time here, or already using Shiguang on another device?</value>
   </data>
   <data name="Book.Wizard.CreateOptionTitle" xml:space="preserve">
-    <value>Create a new diary book</value>
+    <value>First time using Shiguang</value>
   </data>
   <data name="Book.Wizard.CreateOptionBody" xml:space="preserve">
-    <value>Start fresh on this device and set a diary password.</value>
+    <value>Create a new diary book, set a diary password, and start writing.</value>
   </data>
   <data name="Book.Wizard.JoinOptionTitle" xml:space="preserve">
-    <value>Join an existing sync library</value>
+    <value>Already used it on a phone or another computer</value>
   </data>
   <data name="Book.Wizard.JoinOptionBody" xml:space="preserve">
-    <value>Another device already has the library: enter the WebDAV server and that device's diary password to sync everything over — no new password first.</value>
+    <value>Join sync and bring your existing diary and accounting to this device.</value>
   </data>
   <data name="Book.Wizard.ChooseNote" xml:space="preserve">
     <value>After joining, diary and accounting sync together; the vault joins only after you verify with its master password.</value>
@@ -2799,6 +2799,30 @@ On a computer: scan the code on screen with WeChat.</value>
   </data>
   <data name="Book.Wizard.Joined" xml:space="preserve">
     <value>Joined the sync library; your data is here.</value>
+  </data>
+  <data name="Book.Wizard.JoinStepDone" xml:space="preserve">
+    <value>Joined sync</value>
+  </data>
+  <data name="Book.Wizard.JoinStep4" xml:space="preserve">
+    <value>Step 4 of 4 · Password vault (skippable)</value>
+  </data>
+  <data name="Book.Wizard.JoinStep3" xml:space="preserve">
+    <value>Step 3 of 4 · Diary password</value>
+  </data>
+  <data name="Book.Wizard.JoinStep2" xml:space="preserve">
+    <value>Step 2 of 4 · What syncs</value>
+  </data>
+  <data name="Book.Wizard.JoinStep1" xml:space="preserve">
+    <value>Step 1 of 4 · WebDAV details</value>
+  </data>
+  <data name="Book.Wizard.StrengthLine" xml:space="preserve">
+    <value>Password strength: {0}</value>
+  </data>
+  <data name="Book.Wizard.ChooseFooterMobile" xml:space="preserve">
+    <value>No account, no sign-up — the password is verified only on this phone</value>
+  </data>
+  <data name="Book.Wizard.ChooseFooterDesktop" xml:space="preserve">
+    <value>No account, no sign-up — the password is verified only on this computer</value>
   </data>
   <data name="Book.Setup.DisclosureTitle" xml:space="preserve">
     <value>Before you set a password</value>
@@ -3086,7 +3110,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Two devices changed the password. Re-confirm with the password set on the winning device; Shiguang never adjudicates passwords automatically.</value>
   </data>
   <data name="Sync.Unauthorized.Banner" xml:space="preserve">
-    <value>The server rejected the credentials (401). Make sure you use an app password, not the login password, and reconfigure.</value>
+    <value>The server rejected the credentials (401). Make sure you use an app password, not the login password (for Jianguoyun, generate it in the client under Settings → Third-party app management; the web UI cannot), then reconfigure.</value>
   </data>
   <data name="Sync.Certificate.Banner" xml:space="preserve">
     <value>Certificate validation failed: self-signed servers are not supported (the app does not trust user CAs). Use a trusted certificate, or http on your local network with the risk acknowledged.</value>
@@ -3110,7 +3134,12 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Use an app password, not your login password. Credentials stay in on-device secure storage and never sync.</value>
   </data>
   <data name="Sync.Configure.JianguoyunHint" xml:space="preserve">
-    <value>The Nutstore root is read-only: first create a sync folder in Nutstore (e.g. shiguang), then point the server address into that folder, e.g. https://dav.jianguoyun.com/dav/shiguang/.</value>
+    <value>1. First create a "personal sync folder" named shiguang in Jianguoyun on the web. The Jianguoyun root is read-only, so the server address must point into that folder: https://dav.jianguoyun.com/dav/shiguang/
+2. Generate the app password in the Jianguoyun client: Settings → Third-party app management. The web UI cannot create one, and the login password will not work.
+3. Username is your Jianguoyun account; app password is the string you just generated.</value>
+  </data>
+  <data name="Sync.Configure.JianguoyunGuideTitle" xml:space="preserve">
+    <value>Using Jianguoyun? Three steps first</value>
   </data>
   <data name="Sync.Configure.Provider.Jianguoyun" xml:space="preserve">
     <value>Jianguoyun</value>
@@ -3149,7 +3178,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Runs the conditional-write double assertion to decide central vs degraded tier; probe files are cleaned up afterwards.</value>
   </data>
   <data name="Sync.Configure.Error.Unauthorized" xml:space="preserve">
-    <value>Credentials rejected (401). Use an app password generated in the provider's security settings, not the login password; we will not keep retrying.</value>
+    <value>The server rejected the app password (401). Make sure it is an app password, not your login password; for Jianguoyun, generate it in the Jianguoyun client under Settings → Third-party app management — the web UI cannot create one. Fix it and try again; there are no repeated retries.</value>
   </data>
   <data name="Sync.Configure.Error.Certificate" xml:space="preserve">
     <value>Certificate validation failed: self-signed servers are not supported. Use a trusted certificate, or LAN http with the risk acknowledged.</value>
@@ -3260,7 +3289,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Enter that library's diary password</value>
   </data>
   <data name="Sync.Join.Empty.Body" xml:space="preserve">
-    <value>The server already has a sync library. Enter the diary password from the device that created it; once verified, your data syncs to this device.</value>
+    <value>The server already has a sync library. Enter the diary password of the device that created it — the diary password, not the WebDAV app password you just entered. Once verified, the data syncs to this device.</value>
   </data>
   <data name="Sync.Join.Empty.Password" xml:space="preserve">
     <value>That library's diary password</value>
@@ -3278,7 +3307,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>This device’s diary is locked. Unlock it first, then join sync again.</value>
   </data>
   <data name="Sync.Join.Empty.WrongPassword" xml:space="preserve">
-    <value>That library password is incorrect; nothing changed on either side.</value>
+    <value>That diary password is not correct; nothing on either side was changed. Think back to the password set on the device that created the library — this is not the WebDAV app password.</value>
   </data>
   <data name="Sync.Join.Merge.Title" xml:space="preserve">
     <value>Same diary</value>
@@ -3518,7 +3547,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>No diary book on this device yet: choose Continue joining and enter the diary password from your other device to fetch the encrypted book from the server.</value>
   </data>
   <data name="Sync.NoBook.EmptyServer" xml:space="preserve">
-    <value>The server has no sync library yet and this device has no diary book. Check the server address and folder; if no other device has created a library yet, create a diary book first, then turn on sync.</value>
+    <value>There is no sync library at this address yet. Check the server address and folder first (for Jianguoyun, point into the personal sync folder, e.g. https://dav.jianguoyun.com/dav/shiguang/); if no other device has created a library yet, go back and choose "First time using Shiguang" to create a diary book, then turn sync on.</value>
   </data>
   <data name="VaultSync.Title" xml:space="preserve">
     <value>Vault sync (WebDAV)</value>
@@ -4235,7 +4264,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Sync the password vault</value>
   </data>
   <data name="Sync.JoinVault.Body" xml:space="preserve">
-    <value>Your diary and accounting are synced. There is also a password vault on the server — enter its master password and the vault will sync to this device too. A forgotten master password cannot be recovered; the server copy cannot be opened either.</value>
+    <value>Diary and accounting are synced. The server also holds a password vault: enter its master password and the vault syncs to this device too. A forgotten master password cannot join, and the server copy cannot be opened either. You can skip for now — a reminder will stay, and tapping it lets you join later.</value>
   </data>
   <data name="Sync.JoinVault.Password" xml:space="preserve">
     <value>Vault master password</value>
@@ -4244,7 +4273,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Verify and sync vault</value>
   </data>
   <data name="Sync.JoinVault.Skip" xml:space="preserve">
-    <value>Later</value>
+    <value>Skip for now, join later</value>
   </data>
   <data name="Sync.JoinVault.LocalExists" xml:space="preserve">
     <value>This device already has a password vault, so it cannot simply switch to the server one. Unlock it on the vault page and verify there; if it is a different vault from the server's, joining is refused and never merged (keep local, or destroy local and use the server vault — both are handled on the vault page).</value>

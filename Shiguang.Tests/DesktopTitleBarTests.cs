@@ -76,8 +76,10 @@ public sealed class DesktopTitleBarTests
         var axaml = ReadRepoFile("Shiguang.App", "Views", "MainView.axaml");
 
         // One 40px row above content + status bar; the old 52px
-        // top bar and its duplicate status text are gone.
-        Assert.Contains("RowDefinitions=\"40,*,34\"", axaml);
+        // top bar and its duplicate status text are gone. The Auto
+        // row is the vault-join pending banner (height 0 while
+        // hidden, so the shell layout is unchanged normally).
+        Assert.Contains("RowDefinitions=\"40,Auto,*,34\"", axaml);
         Assert.DoesNotContain("RowDefinitions=\"52,*,34\"", axaml);
         Assert.Equal(
             1, CountOccurrences(axaml, "Text=\"{Binding StatusMessage}\""));

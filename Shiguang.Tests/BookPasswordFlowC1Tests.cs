@@ -232,17 +232,48 @@ public sealed class BookPasswordFlowC1Tests
     }
 
     [Fact]
-    public async Task Wizard_Dismiss_KeepsFlagUnset()
+    public async Task Wizard_ChooseStep_BackKeepsWizardOpen_NoSkip()
+    {
+        // Approved onboarding mockup: no skip, no guest mode. The
+        // choice step has no back/dismiss path — WizardBack there
+        // is a no-op and the wizard stays open on Choose.
+        var fixture = WizardFixture.Create();
+        Assert.True(await fixture.Wizard.TryOpenAsync());
+        Assert.Equal(BookSetupWizardStep.Choose, fixture.Wizard.Step);
+        Assert.False(fixture.Wizard.ShowBackButton);
+
+        fixture.Wizard.WizardBackCommand.Execute(null);
+
+        Assert.True(fixture.Wizard.IsOpen);
+        Assert.Equal(BookSetupWizardStep.Choose, fixture.Wizard.Step);
+        Assert.False(await fixture.Settings.GetAsync(SettingKeys.BookSetupWizardCompleted, false));
+
+        // Dismiss survives only as an internal reset (no UI path):
+        // it keeps the flag unset, so a still-fresh install is
+        // offered the wizard again next launch.
+        fixture.Wizard.DismissCommand.Execute(null);
+        Assert.False(fixture.Wizard.IsOpen);
+        Assert.False(await fixture.Settings.GetAsync(SettingKeys.BookSetupWizardCompleted, false));
+        Assert.True(await fixture.Wizard.TryOpenAsync());
+    }
+
+    [Fact]
+    public async Task Wizard_PasswordMismatch_ShowsInlineLine()
     {
         var fixture = WizardFixture.Create();
         Assert.True(await fixture.Wizard.TryOpenAsync());
+        fixture.Wizard.ChooseCreateCommand.Execute(null);
+        Assert.True(fixture.Wizard.ShowBackButton);
 
-        fixture.Wizard.DismissCommand.Execute(null);
+        fixture.Wizard.Password = "correct horse battery";
+        Assert.False(fixture.Wizard.ShowPasswordMismatch);
 
-        Assert.False(fixture.Wizard.IsOpen);
-        Assert.False(await fixture.Settings.GetAsync(SettingKeys.BookSetupWizardCompleted, false));
-        // Still a fresh install: next launch offers the wizard again.
-        Assert.True(await fixture.Wizard.TryOpenAsync());
+        fixture.Wizard.PasswordConfirm = "different password";
+        Assert.True(fixture.Wizard.ShowPasswordMismatch);
+        Assert.False(fixture.Wizard.CanCreate);
+
+        fixture.Wizard.PasswordConfirm = "correct horse battery";
+        Assert.False(fixture.Wizard.ShowPasswordMismatch);
     }
 
     // ---- Diary-book management view-model -----------------------------
@@ -367,14 +398,25 @@ public sealed class BookPasswordFlowC1Tests
             var wizard = fixture.Shell.BookSetupWizard!;
             var wizardView = view.GetVisualDescendants().OfType<BookSetupWizardView>().Single();
             Assert.True(wizardView.IsEffectivelyVisible);
-            // First screen is the choice (2026-12-19): create vs
-            // join existing sync library.
+            // First screen (approved onboarding mockup): slogan +
+            // two big choices + no-account footer, no back button.
             Assert.Equal(BookSetupWizardStep.Choose, wizard.Step);
             var chooseTexts = wizardView.GetVisualDescendants().OfType<TextBlock>()
                 .Where(block => block.IsEffectivelyVisible)
                 .Select(block => block.Text)
                 .ToList();
-            Assert.Contains("新建日记本", chooseTexts);
+            Assert.Contains("你的日子和工具，锁在自己手里。", chooseTexts);
+            Assert.Contains("第一次用时光", chooseTexts);
+            // The join card shows only when a sync center is wired
+            // (production DI always wires one; this bare fixture
+            // does not) — its copy is pinned by OnboardingRenderTests.
+            Assert.Equal(wizard.ShowJoinOption,
+                chooseTexts.Contains("已在手机或其他电脑用过"));
+            Assert.Contains(wizard.ChooseFooterText, chooseTexts);
+            Assert.DoesNotContain(
+                wizardView.GetVisualDescendants().OfType<Button>(),
+                button => ReferenceEquals(button.Command, wizard.WizardBackCommand)
+                    && button.IsEffectivelyVisible);
             wizard.ChooseCreateCommand.Execute(null);
             PumpDispatcher(200);
             Assert.Equal(BookSetupWizardStep.Create, wizard.Step);

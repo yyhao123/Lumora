@@ -571,6 +571,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public async Task PrepareFirstRunJoinAsync()
     {
         await OnShownAsync().ConfigureAwait(true);
+        IsFirstRunJoinHosted = true;
         if (IsJoined)
         {
             if (await TryContinueJoinAsync().ConfigureAwait(true))
@@ -594,6 +595,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     /// <summary>Entry point when the page is shown.</summary>
     public async Task OnShownAsync()
     {
+        IsFirstRunJoinHosted = false;
         if (_unified is not null)
         {
             await _unified.InitializeAsync().ConfigureAwait(true);
@@ -788,6 +790,35 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     /// <summary>坚果云 preset guidance visibility (read-only /dav/ root).</summary>
     public bool IsJianguoyunProvider => SelectedProvider == "jianguoyun";
+
+    /// <summary>
+    /// The expandable Jianguoyun walkthrough (personal sync folder
+    /// first, app password from the client only): collapsed until
+    /// asked, so the configure form stays one screen for everyone
+    /// else. Self-drawn instead of an Expander control so it
+    /// follows the dark + amber theme tokens.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isJianguoyunGuideExpanded;
+
+    [RelayCommand]
+    private void ToggleJianguoyunGuide() =>
+        IsJianguoyunGuideExpanded = !IsJianguoyunGuideExpanded;
+
+    /// <summary>
+    /// True while the first-run wizard hosts this view-model: the
+    /// wizard header already carries the four-step join progress,
+    /// so the sync center's own step labels (1/3, 披露) hide to
+    /// avoid two different step counts on one screen. Settings
+    /// hosting (OnShownAsync) resets it.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isFirstRunJoinHosted;
+
+    public bool ShowOwnStepLabels => !IsFirstRunJoinHosted;
+
+    partial void OnIsFirstRunJoinHostedChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowOwnStepLabels));
 
     partial void OnSelectedProviderChanged(string value) =>
         OnPropertyChanged(nameof(IsJianguoyunProvider));

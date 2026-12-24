@@ -295,7 +295,9 @@ public sealed partial class BookSetupWizardViewModel
     /// <summary>
     /// Step back inside the wizard (join sub-pages first, then the
     /// create/join step back to the two-way choice); false only on
-    /// the choice step, where the shell dismisses the wizard.
+    /// the choice step, where the shell declines the press and the
+    /// system exits the app — the wizard is never dismissed into
+    /// a guest main UI.
     /// </summary>
     public bool TryHandleBack()
     {
