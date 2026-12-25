@@ -205,7 +205,7 @@ shiguang-sync/
 
 - **`entry` 与 `template` 必填 `loc`**：
   - 独立版本：`{ "k": "entry", "sha": "<64hex>", "len": 5120 }` → `content/v4/body/entries/e-{sha}.bin`
-  - 包内条目：`{ "k": "pack", "pack": "<64hex>", "off": 92, "len": 5120, "sha": "<64hex>" }` → `content/v4/body/packs/p-{pack}.bin` 的 `[off, off+len)` 字节切片（`off` 为从文件字节 0 起算到 `payload` 首字节的绝对偏移；`len` 仅含 `payload` 字节，不含尾部 32 字节 SHA-256）
+  - 包内条目：`{ "k": "pack", "pack": "<64hex>", "off": 103, "len": 5120, "sha": "<64hex>" }` → `content/v4/body/packs/p-{pack}.bin` 的 `[off, off+len)` 字节切片（`off` 为从文件字节 0 起算到 `payload` 首字节的绝对偏移；`len` 仅含 `payload` 字节，不含尾部 32 字节 SHA-256；首帧为 `entry` 时标准帧头为 `12 + 91 = 103` 字节。注：此处的 `len: 5120` 为独立单条目演示值，与 §6.3 双条目黄金向量 `len: 100 / 200`、总长 `561` 字节是不同样例）
 - **`category`、`directory`、`book`、`setting`**：**禁止**携带 `loc`，内容位于 `pl`。
 - `loc` **不参与** `semanticHash` 计算。
 
@@ -290,12 +290,12 @@ bucket = uint32_be(SHA256(UTF8(objectType + "|" + objectId))[0..4]) % head.bucke
 | `SnapshotDeltaThreshold` | `128` 条 | 未覆盖独立版本达到 `128` 条时生成一个新快照包 |
 | `SnapshotPackTargetBytes` | `4 MiB` | 打包/压实目标容量 |
 | `SnapshotSmallPackCeiling` | **`2 MiB`** | **仅 `< 2 MiB` 的快照包具备压实资格**；`>= 2 MiB` 视为已成熟封存包，禁止重复压实 |
-| `SnapshotCompactionTrigger` | **`64` 个合格小包** | 当某设备快照中合格小包数 `>= 64` 时，仅合并这些小包为目标 `4 MiB` 的新包 |
-| `SnapshotCompactionBudget` | 每轮最多合并 16 个小包 | 避免单轮维护耗尽 500 次请求预算；失败则保留原 `head.json` 与原分块，下次重试 |
+| `SnapshotCompactionTrigger` | **`64` 个合格小包** | 当某设备快照中合格小包数 `>= 64` 时启动一次压实任务，冻结本次选中的源包集合 |
+| `SnapshotCompactionBudget` | 每轮最多合并 16 个小包 | 冻结集合后，后续轮次即使剩余数量低于 64 也要继续处理，直至选定集合全部完成；新生成的包不进入本任务，新增小包留给下次任务；避免单轮维护耗尽 500 次请求预算；失败则保留原 `head.json` 与原分块，下次重试 |
 
 **边界行为示例**：
 - **100 个大包（各 `3.8 MiB`）+ 1 个小包（`0.4 MiB`）**：合格小包数 = `1 < 64` → **不触发压实**，100 个大包零重写。
-- **100 个大包 + 64 个小包（各 `0.4 MiB`）**：合格小包数 = `64 >= 64` → **仅压实这 64 个小包**（约 `25.6 MiB` → 约 `7` 个 `~3.8 MiB` 新包），100 个大包引用原样保留、零重写。
+- **100 个大包 + 64 个小包（各 `0.4 MiB`）**：合格小包数 = `64 >= 64` → 启动压实任务并冻结这 64 个小包 ID，按每轮最多处理 16 个输入包推进（即使第 2 轮起剩余 `< 64` 也继续执行）。若每轮独立封包，实际输出包数随每轮实际字节和封包边界决定（按内容完整、旧大包零重写、每轮上限 `<= 16` 验收，不硬编码“恰好 7 包”）；100 个大包引用原样保留、零重写。
 
 ---
 
