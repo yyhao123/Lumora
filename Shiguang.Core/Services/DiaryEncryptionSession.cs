@@ -196,7 +196,15 @@ public sealed class DiaryEncryptionSession : IDiaryEncryptionSession
             return DiaryUnlockResult.Throttled;
         }
 
-        var diaryKey = DiaryKeyMaterial.Unlock(_material, password, UnlockTimingSink);
+        // Argon2id derivation (64MiB/3/4, ~0.5 s by design) runs on a
+        // thread-pool thread, never the caller's UI thread: the unlock
+        // button's busy animation must keep moving instead of freezing
+        // for the whole derivation (unlock-performance fix). Parameters
+        // are unchanged — this is scheduling, not weakening.
+        var material = _material;
+        var diaryKey = await Task.Run(
+            () => DiaryKeyMaterial.Unlock(material, password, UnlockTimingSink),
+            cancellationToken).ConfigureAwait(false);
         if (diaryKey is null)
         {
             Throttle.RecordFailure();

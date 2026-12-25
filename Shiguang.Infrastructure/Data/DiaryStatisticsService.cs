@@ -18,9 +18,14 @@ public sealed class DiaryStatisticsService : IDiaryStatisticsService
         _diaryRepository = diaryRepository;
     }
 
-    public async Task<DiaryStatistics> GetStatisticsAsync(DateOnly today, CancellationToken cancellationToken = default)
+    public async Task<DiaryStatistics> GetStatisticsAsync(
+        DateOnly today,
+        IReadOnlyList<DiaryEntry>? snapshot = null,
+        CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
+        // Metadata only: counts/streaks/word totals never need a body.
+        var entries = snapshot
+            ?? await _diaryRepository.ListDiaryEntryMetadataAsync(cancellationToken).ConfigureAwait(false);
         var days = entries.Select(entry => entry.DiaryDate).ToHashSet();
 
         return new DiaryStatistics(
@@ -32,9 +37,15 @@ public sealed class DiaryStatisticsService : IDiaryStatisticsService
             HasEntryToday: days.Contains(today));
     }
 
-    public async Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(DateOnly today, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(
+        DateOnly today,
+        IReadOnlyList<DiaryEntry>? snapshot = null,
+        CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
+        // Metadata only: surfaces render title/date and hydrate the
+        // one entry the user actually opens.
+        var entries = snapshot
+            ?? await _diaryRepository.ListDiaryEntryMetadataAsync(cancellationToken).ConfigureAwait(false);
         return entries
             .Where(entry => entry.DiaryDate.Month == today.Month
                 && entry.DiaryDate.Day == today.Day

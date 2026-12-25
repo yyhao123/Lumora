@@ -16,6 +16,8 @@
            on this button: Button handles PointerPressed internally, so
            handlers attached here would never run. -->
       <Button Classes="entry-card"
+              EffectiveViewportChanged="OnDiaryCardViewportChanged"
+              DataContextChanged="OnDiaryCardContextChanged"
               Command="{Binding $parent[UserControl].DataContext.Editor.OpenCardCommand}"
               CommandParameter="{Binding}">
         <Grid RowDefinitions="Auto,Auto,Auto">

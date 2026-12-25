@@ -51,6 +51,39 @@ public interface IDiarySearchIndexStore
     Task UpsertIndexRowAsync(Guid entryId, string plaintextContent, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Batch twin of <see cref="UpsertIndexRowAsync"/> for the
+    /// unlock-triggered rebuild (unlock-performance fix): one
+    /// connection, one transaction per batch instead of a connection
+    /// + journal fsync per row. Returns the ids that failed; every
+    /// other id is indexed (or correctly has no index row because it
+    /// was deleted/missing). The default implementation loops the
+    /// single-row method; SQLite overrides with a real batch.
+    /// </summary>
+    async Task<IReadOnlySet<Guid>> UpsertIndexRowsAsync(
+        IReadOnlyList<(Guid EntryId, string PlaintextContent)> rows,
+        CancellationToken cancellationToken = default)
+    {
+        var failed = new HashSet<Guid>();
+        foreach (var (entryId, plaintext) in rows)
+        {
+            try
+            {
+                await UpsertIndexRowAsync(entryId, plaintext, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                failed.Add(entryId);
+            }
+        }
+
+        return failed;
+    }
+
+    /// <summary>
     /// Deletes every index row that belongs to an encrypted entry
     /// (plan §六.3, lock-time clearing): the rows built while unlocked
     /// hold plaintext of encrypted entries and must not survive the

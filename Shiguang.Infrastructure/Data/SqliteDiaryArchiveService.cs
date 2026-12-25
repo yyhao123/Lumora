@@ -13,9 +13,13 @@ public sealed class SqliteDiaryArchiveService : IDiaryArchiveService
         _diaryRepository = diaryRepository;
     }
 
-    public async Task<IReadOnlyList<DiaryArchiveNode>> GetArchiveAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DiaryArchiveNode>> GetArchiveAsync(
+        IReadOnlyList<Shiguang.Core.Entities.DiaryEntry>? snapshot = null,
+        CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
+        // Metadata only: the archive tree is dates/titles/counts.
+        var entries = snapshot
+            ?? await _diaryRepository.ListDiaryEntryMetadataAsync(cancellationToken).ConfigureAwait(false);
         var years = entries
             .GroupBy(entry => entry.DiaryDate.Year)
             .OrderByDescending(group => group.Key)

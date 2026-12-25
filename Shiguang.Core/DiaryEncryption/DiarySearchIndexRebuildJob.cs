@@ -38,10 +38,13 @@ public sealed record DiarySearchIndexRebuildResult(
 /// </summary>
 public sealed class DiarySearchIndexRebuildJob
 {
-    /// <summary>Rows read per batch; the job yields after every <see cref="YieldEveryRows"/> rows.</summary>
-    public const int BatchSize = 50;
+    /// <summary>Rows read/decrypted/written per batch (one store transaction per batch); the job yields after every batch.</summary>
+    // 200, not 50: per-batch costs (FTS IN-delete scan, bulk reads,
+    // one journal fsync) amortize 4x better, and decrypting 200 rows
+    // between pause checks is still only tens of milliseconds.
+    public const int BatchSize = 200;
 
-    /// <summary>Yield back to the scheduler this often so editing is never starved.</summary>
+    /// <summary>Kept for compatibility; yielding is per batch now, not per row.</summary>
     public const int YieldEveryRows = 10;
 
     private readonly IDiaryEncryptionSession _session;
@@ -151,6 +154,32 @@ public sealed class DiarySearchIndexRebuildJob
         if (!_session.IsUnlocked)
         {
             RequestPause();
+
+            // The lock also clears the index rows (repository), so a
+            // previously Completed job no longer describes a whole
+            // index: report Paused (rebuild owed) instead. Without
+            // this, the search page's 「正在建立搜索索引」 notice
+            // stayed hidden through the deferred-rebuild window after
+            // a lock → unlock cycle in the same process, and content
+            // search looked silently broken for a few seconds.
+            // Counters reset: the cleared rows must all be rebuilt,
+            // so the next run's denominator starts from zero.
+            bool changed;
+            lock (_stateGate)
+            {
+                changed = _state == DiaryBulkJobState.Completed;
+                if (changed)
+                {
+                    _state = DiaryBulkJobState.Paused;
+                    _processed = 0;
+                    _failed = 0;
+                }
+            }
+
+            if (changed)
+            {
+                PublishProgress();
+            }
         }
     }
 
@@ -181,7 +210,6 @@ public sealed class DiarySearchIndexRebuildJob
             PublishProgress();
 
             var skippedThisRun = new HashSet<Guid>();
-            var rowsSinceYield = 0;
             var finalState = DiaryBulkJobState.Running;
 
             try
@@ -212,6 +240,16 @@ public sealed class DiarySearchIndexRebuildJob
                         break;
                     }
 
+                    // Batch path (unlock-performance fix): decrypt the
+                    // whole batch in memory, then land it in ONE store
+                    // transaction. The old per-row upsert paid a fresh
+                    // connection + journal fsync per row (~70 ms/row
+                    // measured, 1000 rows ≈ 70 s). Pause/lock checks
+                    // still run per row while decrypting; a pause
+                    // discards the not-yet-written batch — those rows
+                    // stay unindexed and resume re-reads them, exactly
+                    // like an interrupted per-row run.
+                    var prepared = new List<(Guid EntryId, string PlaintextContent)>(pending.Count);
                     foreach (var row in pending)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -231,42 +269,72 @@ public sealed class DiarySearchIndexRebuildJob
                             }
                         }
 
-                        var outcome = await IndexOneRowAsync(row, cancellationToken).ConfigureAwait(false);
-                        switch (outcome)
+                        string plaintext;
+                        try
                         {
-                            case RowOutcome.Done:
-                                _processed++;
-                                break;
-                            case RowOutcome.Paused:
-                                finalState = DiaryBulkJobState.Paused;
-                                break;
-                            case RowOutcome.Failed:
-                                // Decryption failed (tampered / moved /
-                                // unknown-key-version ciphertext) or the
-                                // store refused the row: count it and
-                                // skip it for this run, so a corrupt row
-                                // cannot wedge the rebuild in a retry
-                                // loop. It stays unindexed — the search
-                                // UI's "index rebuilding" state ends
-                                // with the run, and the row shows
-                                // "无法解密" where it is listed.
-                                _failed++;
-                                skippedThisRun.Add(row.Id);
-                                break;
+                            plaintext = _session.DecryptContent(row.Id, row.StoredContent);
                         }
-
-                        PublishProgress();
-                        if (finalState == DiaryBulkJobState.Paused)
+                        catch (CryptographicException)
                         {
+                            // Tampered / moved / unknown-key-version
+                            // ciphertext: count, skip for this run, stay
+                            // unindexed (shows 「无法解密」 where listed).
+                            _failed++;
+                            skippedThisRun.Add(row.Id);
+                            continue;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // Locked between check and call: pause, retry
+                            // on resume — not a failed row.
+                            RequestPause();
+                            finalState = DiaryBulkJobState.Paused;
                             break;
                         }
 
-                        if (++rowsSinceYield >= YieldEveryRows)
+                        prepared.Add((row.Id, plaintext));
+                    }
+
+                    if (finalState != DiaryBulkJobState.Paused && prepared.Count > 0)
+                    {
+                        IReadOnlySet<Guid> failedIds;
+                        try
                         {
-                            rowsSinceYield = 0;
-                            await Task.Yield();
+                            failedIds = await _store.UpsertIndexRowsAsync(prepared, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch
+                        {
+                            failedIds = prepared.Select(row => row.EntryId).ToHashSet();
+                        }
+
+                        foreach (var (entryId, _) in prepared)
+                        {
+                            if (failedIds.Contains(entryId))
+                            {
+                                _failed++;
+                                skippedThisRun.Add(entryId);
+                            }
+                            else
+                            {
+                                _processed++;
+                            }
                         }
                     }
+
+                    PublishProgress();
+                    if (finalState == DiaryBulkJobState.Paused)
+                    {
+                        break;
+                    }
+
+                    // One yield per batch keeps editing responsive
+                    // without paying scheduler round-trips per row.
+                    await Task.Yield();
 
                     if (finalState == DiaryBulkJobState.Paused)
                     {
@@ -305,48 +373,6 @@ public sealed class DiarySearchIndexRebuildJob
 
             ended.TrySetResult();
         }
-    }
-
-    private enum RowOutcome
-    {
-        Done,
-        Failed,
-        Paused,
-    }
-
-    private async Task<RowOutcome> IndexOneRowAsync(DiarySearchIndexRow row, CancellationToken cancellationToken)
-    {
-        string plaintext;
-        try
-        {
-            plaintext = _session.DecryptContent(row.Id, row.StoredContent);
-        }
-        catch (CryptographicException)
-        {
-            return RowOutcome.Failed;
-        }
-        catch (InvalidOperationException)
-        {
-            // Locked between the check and the call: pause the run —
-            // this is not a failed row, it is retried on resume.
-            RequestPause();
-            return RowOutcome.Paused;
-        }
-
-        try
-        {
-            await _store.UpsertIndexRowAsync(row.Id, plaintext, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            return RowOutcome.Failed;
-        }
-
-        return RowOutcome.Done;
     }
 
     private bool PauseRequested()

@@ -1,3 +1,4 @@
+using Shiguang.Core.Entities;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -65,11 +66,13 @@ public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
 
     public event EventHandler<DateOnly>? DateSelected;
 
-    public async Task LoadAsync(DateOnly? selectedDate = null)
+    public async Task LoadAsync(
+        DateOnly? selectedDate = null,
+        IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         SelectedDate = selectedDate ?? SelectedDate;
         _visibleMonth = new DateOnly(SelectedDate.Year, SelectedDate.Month, 1);
-        await LoadVisibleMonthAsync();
+        await LoadVisibleMonthAsync(snapshot);
     }
 
     [RelayCommand]
@@ -109,14 +112,14 @@ public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
         await LoadVisibleMonthAsync();
     }
 
-    private async Task LoadVisibleMonthAsync()
+    private async Task LoadVisibleMonthAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         MonthTitle = UiFormat.Month(Localizer, _visibleMonth);
 
         var firstDay = new DateOnly(_visibleMonth.Year, _visibleMonth.Month, 1);
         var startOffset = (int)firstDay.DayOfWeek;
         var start = firstDay.AddDays(-startOffset);
-        var datesWithEntries = await _calendarService.GetDatesWithEntriesAsync(_visibleMonth.Year, _visibleMonth.Month);
+        var datesWithEntries = await _calendarService.GetDatesWithEntriesAsync(_visibleMonth.Year, _visibleMonth.Month, snapshot);
 
         Days.Clear();
         for (var i = 0; i < 42; i++)
@@ -129,7 +132,7 @@ public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
             });
         }
 
-        await LoadWeekAsync(datesWithEntries);
+        await LoadWeekAsync(datesWithEntries, snapshot);
     }
 
     /// <summary>
@@ -139,7 +142,9 @@ public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
     /// month navigation) queries the other month(s) it touches, so
     /// the strip never shows stale markers.
     /// </summary>
-    private async Task LoadWeekAsync(IReadOnlySet<DateOnly> visibleMonthEntries)
+    private async Task LoadWeekAsync(
+        IReadOnlySet<DateOnly> visibleMonthEntries,
+        IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         var weekStart = WeekStart(SelectedDate);
         var entryDates = new HashSet<DateOnly>(visibleMonthEntries);
@@ -151,7 +156,7 @@ public sealed partial class CalendarPanelViewModel : LocalizedViewModelBase
             if (month != (_visibleMonth.Year, _visibleMonth.Month))
             {
                 entryDates.UnionWith(
-                    await _calendarService.GetDatesWithEntriesAsync(month.Year, month.Month));
+                    await _calendarService.GetDatesWithEntriesAsync(month.Year, month.Month, snapshot));
             }
         }
 

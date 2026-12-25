@@ -122,26 +122,29 @@ public partial class MobileMainView : UserControl
 
     private void OnDiaryCardViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
     {
-        if (sender is Grid grid && e.EffectiveViewport.Intersects(new Rect(grid.Bounds.Size)))
+        if (sender is Control control && e.EffectiveViewport.Intersects(new Rect(control.Bounds.Size)))
         {
-            RequestThumbnails(grid);
+            RequestCardContent(control);
         }
     }
 
     private void OnDiaryCardContextChanged(object? sender, EventArgs e)
     {
         // Recycled cards may change context without moving in the viewport.
-        if (sender is Grid { IsLoaded: true } grid)
+        if (sender is Control { IsLoaded: true } control)
         {
-            RequestThumbnails(grid);
+            RequestCardContent(control);
         }
     }
 
-    private void RequestThumbnails(Grid grid)
+    private void RequestCardContent(Control control)
     {
-        if (_viewModel is { ShowBookContent: true } shell && grid.DataContext is MobileEntryCardViewModel card)
+        if (_viewModel is { ShowBookContent: true } shell && control.DataContext is MobileEntryCardViewModel card)
         {
             _ = shell.Diary.LoadCardThumbnailsAsync(card);
+            // Snippet hydration rides the same viewport hook: cards
+            // past the first screen arrive metadata-only.
+            _ = shell.Diary.LoadCardSnippetAsync(card);
         }
     }
 

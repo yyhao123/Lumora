@@ -14,9 +14,14 @@ public sealed class DiaryCalendarService : IDiaryCalendarService
 
     public DateOnly CurrentDate => DateOnly.FromDateTime(DateTime.Now);
 
-    public async Task<IReadOnlySet<DateOnly>> GetDatesWithEntriesAsync(int year, int month, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlySet<DateOnly>> GetDatesWithEntriesAsync(
+        int year, int month,
+        IReadOnlyList<Shiguang.Core.Entities.DiaryEntry>? snapshot = null,
+        CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
+        // Metadata only: the calendar needs dates, never bodies.
+        var entries = snapshot
+            ?? await _diaryRepository.ListDiaryEntryMetadataAsync(cancellationToken).ConfigureAwait(false);
         return entries
             .Select(entry => entry.DiaryDate)
             .Where(date => date.Year == year && date.Month == month)

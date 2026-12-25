@@ -895,8 +895,17 @@ public sealed class SyncB3Tests
 
         Assert.Equal(DiaryUnlockResult.Success,
             await a.Session.UnlockAsync(PasswordA));
-        // Unlock-resume is fire-and-forget; poll pending count
+        // Unlock-performance fix: the resume round is deferred until
+        // the shell reveals the first screen — unlocking alone must
+        // not start network work that competes with the reveal.
+        await Task.Delay(300);
+        Assert.Equal(requestsBefore, server.RequestCount);
+        Assert.True(await a.Store.PendingCountAsync() > 0);
+
+        // Shell reveal releases the gate: exactly the deferred round
+        // runs and pushes the pending entry. Poll pending count
         // (V4 has no central manifest to inspect).
+        a.Coordinator.ReleaseUnlockSyncGate();
         for (var i = 0; i < 50; i++)
         {
             if (await a.Store.PendingCountAsync() == 0)

@@ -28,7 +28,7 @@ public sealed class DesktopWritingFirstTests
         public DateOnly CurrentDate => today;
 
         public Task<IReadOnlySet<DateOnly>> GetDatesWithEntriesAsync(
-            int year, int month, CancellationToken cancellationToken = default) =>
+            int year, int month, IReadOnlyList<DiaryEntry>? snapshot = null, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlySet<DateOnly>>(entryDates
                 .Where(date => date.Year == year && date.Month == month)
                 .ToHashSet());

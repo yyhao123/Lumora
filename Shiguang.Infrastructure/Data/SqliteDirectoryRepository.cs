@@ -299,6 +299,16 @@ public sealed class SqliteDirectoryRepository : IDirectoryRepository
             .ToList();
     }
 
+    public async Task<IReadOnlyList<DiaryEntry>> ListEntryMetadataAsync(
+        Guid directoryId, CancellationToken cancellationToken = default)
+    {
+        var all = await _entries.ListMetadataAsync(cancellationToken).ConfigureAwait(false);
+        return all.Where(e => e.DirectoryId == directoryId)
+            .OrderByDescending(e => e.DiaryDate)
+            .ThenByDescending(e => e.UpdatedAt)
+            .ToList();
+    }
+
     private static async Task InsertAsync(
         SqliteConnection connection, SqliteTransaction? tx,
         DiaryDirectory directory, CancellationToken cancellationToken)

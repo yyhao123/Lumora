@@ -175,6 +175,12 @@
               IsEnabled="{Binding CanSubmit}"
               IsVisible="{Binding ShowPasswordForm}"
               Command="{Binding SubmitCommand}" />
+      <!-- Derivation progress: Argon2id takes ~0.5 s by design; the
+           bar animates because derivation runs off the UI thread. -->
+      <ProgressBar IsIndeterminate="True" Height="3" CornerRadius="1.5"
+                   Foreground="{DynamicResource SgAccent}"
+                   Background="Transparent"
+                   IsVisible="{Binding IsBusy}" />
 
       <Button Content="{localize:Loc Book.Login.RememberedButton}"
               MinHeight="44" FontSize="14"

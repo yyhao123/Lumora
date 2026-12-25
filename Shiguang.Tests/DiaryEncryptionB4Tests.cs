@@ -472,7 +472,7 @@ public sealed class DiaryEncryptionB4Tests
         var searchViewModel = new MobileSearchViewModel(
             new FakeSearchService(), null, fixture.Session, fixture.RebuildJob);
         Assert.True(searchViewModel.IsIndexRebuilding);
-        Assert.Equal("索引重建中，正文搜索暂不完整", searchViewModel.IndexRebuildingText);
+        Assert.Equal("正在建立搜索索引，稍等几秒", searchViewModel.IndexRebuildingText);
 
         var (started, result) = await fixture.RebuildJob.RunAsync();
         Assert.True(started);

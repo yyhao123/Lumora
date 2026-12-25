@@ -403,7 +403,7 @@ internal sealed class StubCalendarService : IDiaryCalendarService
     public DateOnly CurrentDate => DateOnly.FromDateTime(DateTime.Today);
 
     public Task<IReadOnlySet<DateOnly>> GetDatesWithEntriesAsync(
-        int year, int month, CancellationToken cancellationToken = default) =>
+        int year, int month, IReadOnlyList<DiaryEntry>? snapshot = null, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlySet<DateOnly>>(new HashSet<DateOnly>());
 }
 

@@ -201,6 +201,6 @@ internal sealed class DesktopShellFixture
 
 internal sealed class StubArchiveService : IDiaryArchiveService
 {
-    public Task<IReadOnlyList<DiaryArchiveNode>> GetArchiveAsync(CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<DiaryArchiveNode>> GetArchiveAsync(IReadOnlyList<DiaryEntry>? snapshot = null, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<DiaryArchiveNode>>([]);
 }

@@ -146,10 +146,10 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(HasOnThisDay));
     }
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
-        var statistics = await _statisticsService.GetStatisticsAsync(today);
+        var statistics = await _statisticsService.GetStatisticsAsync(today, snapshot);
         TotalEntries = statistics.TotalEntries;
         TotalDays = statistics.TotalDays;
         CurrentStreak = statistics.CurrentStreak;
@@ -157,7 +157,7 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
         TotalWords = statistics.TotalWords;
         HasEntryToday = statistics.HasEntryToday;
 
-        var onThisDay = await _statisticsService.GetOnThisDayAsync(today);
+        var onThisDay = await _statisticsService.GetOnThisDayAsync(today, snapshot);
         OnThisDayItems.Clear();
         foreach (var entry in onThisDay)
         {

@@ -38,4 +38,22 @@ public interface IDirectoryRepository
     /// <summary>Live entries of one directory, newest diary date first. Bodies decrypted when unlocked.</summary>
     Task<IReadOnlyList<DiaryEntry>> ListEntriesAsync(
         Guid directoryId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Metadata twin of <see cref="ListEntriesAsync"/>: bodies are
+    /// never read or decrypted (ContentLoaded = false) — directory
+    /// lists only render title/date/source badge.
+    /// </summary>
+    async Task<IReadOnlyList<DiaryEntry>> ListEntryMetadataAsync(
+        Guid directoryId, CancellationToken cancellationToken = default)
+    {
+        var entries = await ListEntriesAsync(directoryId, cancellationToken).ConfigureAwait(false);
+        foreach (var entry in entries)
+        {
+            entry.Content = string.Empty;
+            entry.ContentLoaded = false;
+        }
+
+        return entries;
+    }
 }

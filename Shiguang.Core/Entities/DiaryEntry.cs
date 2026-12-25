@@ -80,6 +80,19 @@ public sealed class DiaryEntry
     /// </summary>
     public bool DecryptionFailed { get; set; }
 
+    /// <summary>
+    /// Transient read state, never persisted: false when this instance
+    /// came from a metadata-only list read (unlock-performance fix) —
+    /// <see cref="Content"/> was never selected or decrypted and is
+    /// empty, NOT the entry's real body. A full save of such an
+    /// instance is refused by the repository so the empty placeholder
+    /// can never overwrite the stored body/ciphertext; open the entry
+    /// through <c>GetByIdAsync</c> to hydrate it first. Metadata-only
+    /// updates (pin/favorite/category/…) stay allowed. Defaults true:
+    /// freshly authored and fully-read entries carry their content.
+    /// </summary>
+    public bool ContentLoaded { get; set; } = true;
+
     /// <summary>Word count of the plain-text content, maintained by the repository on save.</summary>
     public int WordCount { get; set; }
 

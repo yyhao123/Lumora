@@ -188,7 +188,7 @@ internal sealed class FakeTimelineService : IDiaryTimelineService
 {
     public List<DiaryTimelineDay> Days { get; } = [];
 
-    public Task<IReadOnlyList<DiaryTimelineDay>> GetTimelineAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DiaryTimelineDay>> GetTimelineAsync(IReadOnlyList<DiaryEntry>? snapshot = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<DiaryTimelineDay>>(Days);
     }
@@ -198,12 +198,12 @@ internal sealed class FakeStatisticsService : IDiaryStatisticsService
 {
     public List<DiaryEntry> OnThisDay { get; } = [];
 
-    public Task<DiaryStatistics> GetStatisticsAsync(DateOnly today, CancellationToken cancellationToken = default)
+    public Task<DiaryStatistics> GetStatisticsAsync(DateOnly today, IReadOnlyList<DiaryEntry>? snapshot = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new DiaryStatistics(0, 0, 0, 0, 0));
     }
 
-    public Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(DateOnly today, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(DateOnly today, IReadOnlyList<DiaryEntry>? snapshot = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<IReadOnlyList<DiaryEntry>>(OnThisDay);
     }

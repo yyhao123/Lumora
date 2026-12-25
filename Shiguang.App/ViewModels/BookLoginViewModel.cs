@@ -288,9 +288,9 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
 
     /// <summary>
     /// One submission, single-flight: repeat taps / Enter while busy
-    /// are ignored, the busy state is presented before the
-    /// synchronous Argon2id derivation runs (R6.3), and the result
-    /// is returned explicitly to the caller.
+    /// are ignored, the busy state is presented before the Argon2id
+    /// derivation starts (R6.3; derivation runs off the UI thread),
+    /// and the result is returned explicitly to the caller.
     /// </summary>
     public async Task<DiaryUnlockResult> SubmitCoreAsync()
     {
@@ -305,8 +305,9 @@ public sealed partial class BookLoginViewModel : LocalizedViewModelBase
         SubmissionStateChanged?.Invoke(true);
         try
         {
-            // Let the busy state render before the synchronous
-            // Argon2id derivation blocks the UI thread.
+            // Let the busy state render first; the Argon2id
+            // derivation itself runs off the UI thread inside the
+            // session, so the progress bar keeps animating.
             await Task.Yield();
             var result = await _session.UnlockAsync(Password);
             switch (result)
