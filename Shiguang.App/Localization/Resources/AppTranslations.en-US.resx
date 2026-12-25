@@ -6114,6 +6114,6 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Diary bodies and attachments sync as ciphertext; titles, dates, categories, tags and directory names are plaintext metadata.</value>
   </data>
   <data name="Sync.Candidate.Banner" xml:space="preserve">
-    <value>This is the V4 sync candidate build: its data is fully separate from the release app and it exists only to verify the new sync. Use a brand-new empty sync folder; do not point it at the folder the release app uses.</value>
+    <value>Diary sync currently runs the V4 content-sync engine (candidate). For verification use a brand-new empty sync folder; do not point it at a folder the legacy engine uses.</value>
   </data>
 </root>

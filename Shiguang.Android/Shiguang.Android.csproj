@@ -5,11 +5,9 @@
     <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ApplicationId>com.shiguang.app</ApplicationId>
-    <!-- S5 candidate: independent test application id so the
-         candidate installs beside the formal app with its own
-         sandbox, external files dir and keystore namespace. -->
-    <ApplicationId Condition="'$(ShiguangV4Candidate)' == 'true'">com.shiguang.app.v4test</ApplicationId>
-    <AndroidManifest Condition="'$(ShiguangV4Candidate)' == 'true'">Properties\AndroidManifest.V4Test.xml</AndroidManifest>
+    <!-- V4 candidate keeps the formal application id and
+         manifest (user decision 2026-12-25); only the sync
+         engine routing differs. -->
     <!-- versionCode and versionName both derive from the single
          version source in Directory.Build.props (release rule there):
          versionCode is $(AndroidVersionCode); versionName is the

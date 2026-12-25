@@ -7,9 +7,5 @@ namespace Shiguang.Android;
 /// </summary>
 internal static class AndroidFileProviders
 {
-#if SHIGUANG_V4_CANDIDATE
-    public const string Authority = "com.shiguang.app.v4test.fileprovider";
-#else
     public const string Authority = "com.shiguang.app.fileprovider";
-#endif
 }

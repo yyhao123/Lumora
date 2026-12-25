@@ -6114,6 +6114,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>日记正文与附件以密文同步；标题、日期、分类、标签、目录名等信息为明文。</value>
   </data>
   <data name="Sync.Candidate.Banner" xml:space="preserve">
-    <value>这是 V4 同步候选版：数据与正式版完全分开，只用于验证新同步。请使用全新的空同步目录，不要指向正式版正在用的目录。</value>
+    <value>当前日记同步走 V4 内容同步引擎（候选版）。验证请使用全新的空同步目录，不要指向旧引擎正在用的目录。</value>
   </data>
 </root>
