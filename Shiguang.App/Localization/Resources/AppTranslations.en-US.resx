@@ -1918,7 +1918,7 @@ Also keep two ideas apart: the app-lock PIN is only the door into the app. Forge
     <value>SSH credentials. Server passwords and private keys are stored only as ciphertext in the vault. They are decrypted in memory for a connection and wiped afterward. Host fingerprints are stored on this device and used only to check identity when connecting.</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood and category/tag names are plaintext; attachment files and names sync as ciphertext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
+    <value>Sync. WebDAV sync is optional, one switch controls diary, accounting and vault together, and it goes to your own server: diary/template bodies, the whole ledger and vault entries sync as ciphertext, while titles, dates, mood and category/tag/directory names are plaintext; attachment files and names sync as ciphertext — an itemized disclosure is shown before enabling. The novel shelf never syncs. Backup export is manual and kept by you.</value>
   </data>
   <data name="About.Donate" xml:space="preserve">
     <value>Support Shiguang</value>
@@ -3241,7 +3241,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>Titles, dates, mood, weather, editor mode, pin/favorite marks, deletion times</value>
   </data>
   <data name="Sync.Disclosure.Names" xml:space="preserve">
-    <value>Category names, tag names, book name, template names</value>
+    <value>Category names, tag names, directory names and purposes, book name, template names</value>
   </data>
   <data name="Sync.Disclosure.AttachmentsCiphertext" xml:space="preserve">
     <value>Attachment files themselves (ciphertext; file name, size and type are encrypted too — the drive cannot see them)</value>
@@ -5894,5 +5894,217 @@ On a computer: scan the code on screen with WeChat.</value>
   </data>
   <data name="Desktop.Module.SshPickHost" xml:space="preserve">
     <value>Pick a host on the left to connect; the terminal shows here. Switching modules does not disconnect.</value>
+  </data>
+  <data name="Dir.MyDirectories" xml:space="preserve">
+    <value>My directories</value>
+  </data>
+  <data name="Dir.New" xml:space="preserve">
+    <value>+ New directory</value>
+  </data>
+  <data name="Dir.NewEntry" xml:space="preserve">
+    <value>+ New entry here</value>
+  </data>
+  <data name="Dir.EntryCount" xml:space="preserve">
+    <value>{0} entries</value>
+  </data>
+  <data name="Dir.AiOff" xml:space="preserve">
+    <value>AI off</value>
+  </data>
+  <data name="Dir.AiBadge" xml:space="preserve">
+    <value>{0} {1}</value>
+  </data>
+  <data name="Dir.AiWarning" xml:space="preserve">
+    <value>⚠ {0}</value>
+  </data>
+  <data name="Dir.Level.Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Dir.Level.Read" xml:space="preserve">
+    <value>Read</value>
+  </data>
+  <data name="Dir.Level.ReadWrite" xml:space="preserve">
+    <value>Read/write</value>
+  </data>
+  <data name="Dir.Level.WriteOnly" xml:space="preserve">
+    <value>Write-only</value>
+  </data>
+  <data name="Dir.Level.OffDesc" xml:space="preserve">
+    <value>This client cannot see this directory at all, not even its name or entry count.</value>
+  </data>
+  <data name="Dir.Level.ReadDesc" xml:space="preserve">
+    <value>Can search and read entries in this directory, cannot write.</value>
+  </data>
+  <data name="Dir.Level.ReadWriteDesc" xml:space="preserve">
+    <value>Can search, read, create and append entries in this directory. Cannot delete or move entries.</value>
+  </data>
+  <data name="Dir.Level.WriteOnlyDesc" xml:space="preserve">
+    <value>Can only create entries here and append to its own; it cannot see existing content or counts. Good for dropping in conclusions.</value>
+  </data>
+  <data name="Dir.KindDiary" xml:space="preserve">
+    <value>Diary directory</value>
+  </data>
+  <data name="Dir.KindKnowledge" xml:space="preserve">
+    <value>Knowledge directory</value>
+  </data>
+  <data name="Dir.CountsAsDiary" xml:space="preserve">
+    <value>Count in diary statistics</value>
+  </data>
+  <data name="Dir.CountsAsDiaryDesc" xml:space="preserve">
+    <value>When on, entries here join the diary timeline, streak, reminders and reports. When off it is a knowledge directory, visible only under Directories.</value>
+  </data>
+  <data name="Dir.Name" xml:space="preserve">
+    <value>Directory name</value>
+  </data>
+  <data name="Dir.Purpose" xml:space="preserve">
+    <value>Purpose (optional)</value>
+  </data>
+  <data name="Dir.PurposeHint" xml:space="preserve">
+    <value>E.g. Discuss technical plans with Codex and keep conclusions here.</value>
+  </data>
+  <data name="Dir.EditTitle" xml:space="preserve">
+    <value>Edit directory</value>
+  </data>
+  <data name="Dir.NewTitle" xml:space="preserve">
+    <value>New directory</value>
+  </data>
+  <data name="Dir.DeleteNote" xml:space="preserve">
+    <value>Deleting a directory never deletes entries; they move back to Life Diary.</value>
+  </data>
+  <data name="Dir.DeleteConfirm" xml:space="preserve">
+    <value>Delete "{0}"? Its {1} entries move back to Life Diary; nothing is deleted.</value>
+  </data>
+  <data name="Dir.LifeDiaryNote" xml:space="preserve">
+    <value>Life Diary cannot be deleted, but it can be renamed.</value>
+  </data>
+  <data name="Dir.MoveEntry" xml:space="preserve">
+    <value>Move to directory</value>
+  </data>
+  <data name="Dir.Move" xml:space="preserve">
+    <value>Move</value>
+  </data>
+  <data name="Dir.ArchiveByMonth" xml:space="preserve">
+    <value>Archive by month</value>
+  </data>
+  <data name="Dir.EmptyEntries" xml:space="preserve">
+    <value>No entries in this directory yet.</value>
+  </data>
+  <data name="Dir.SourceAi" xml:space="preserve">
+    <value>Written by {0}</value>
+  </data>
+  <data name="Dir.SourceAiUnknown" xml:space="preserve">
+    <value>Written by AI</value>
+  </data>
+  <data name="AiAccess.Title" xml:space="preserve">
+    <value>AI access</value>
+  </data>
+  <data name="AiAccess.Master" xml:space="preserve">
+    <value>Allow external AI access</value>
+  </data>
+  <data name="AiAccess.MasterDesc" xml:space="preserve">
+    <value>When on, paired clients (such as Codex on this computer) can read/write per the directory grants below. Turning it off refuses everything at once; grants are kept.</value>
+  </data>
+  <data name="AiAccess.Clients" xml:space="preserve">
+    <value>Clients</value>
+  </data>
+  <data name="AiAccess.NoClients" xml:space="preserve">
+    <value>No paired clients yet. Pair Codex in desktop settings and it will appear here.</value>
+  </data>
+  <data name="AiAccess.AddCodex" xml:space="preserve">
+    <value>Pair Codex</value>
+  </data>
+  <data name="AiAccess.AddClaude" xml:space="preserve">
+    <value>Pair Claude Code</value>
+  </data>
+  <data name="AiAccess.AddCustom" xml:space="preserve">
+    <value>Pair another client</value>
+  </data>
+  <data name="AiAccess.CustomName" xml:space="preserve">
+    <value>Client name</value>
+  </data>
+  <data name="AiAccess.Permissions" xml:space="preserve">
+    <value>Directory grants</value>
+  </data>
+  <data name="AiAccess.PermissionsFor" xml:space="preserve">
+    <value>What "{0}" may access</value>
+  </data>
+  <data name="AiAccess.SelectClient" xml:space="preserve">
+    <value>Select a client above, then grant directories. Everything is off by default.</value>
+  </data>
+  <data name="AiAccess.Disclosure" xml:space="preserve">
+    <value>Before granting, be clear: content a client reads is sent to its model provider (for example Codex sends to OpenAI); Shiguang cannot stop that step. Directories you do not grant are invisible to the client, including names and counts. Grants apply on this device only and never sync; you can turn off the master switch, change grants or revoke the token at any time, effective immediately. Every AI read/write is recorded below; AI cannot permanently delete entries or move them. Directory names and entry titles are plaintext in your sync space (like titles already are); bodies and attachments are ciphertext. While Shiguang is locked, AI can neither read nor write.</value>
+  </data>
+  <data name="AiAccess.LifeConfirmTitle" xml:space="preserve">
+    <value>Open a diary directory to AI?</value>
+  </data>
+  <data name="AiAccess.LifeConfirm" xml:space="preserve">
+    <value>"{0}" is a diary directory. Granting "{1}" {2} lets it read the private diary entries inside, and what it reads goes to its model provider. Grant anyway? You can turn it off at any time.</value>
+  </data>
+  <data name="AiAccess.LifeConfirmYes" xml:space="preserve">
+    <value>Grant anyway</value>
+  </data>
+  <data name="AiAccess.Pairing" xml:space="preserve">
+    <value>Pairing steps</value>
+  </data>
+  <data name="AiAccess.PairingSteps" xml:space="preserve">
+    <value>1. Use a pairing button above. Shiguang mints a token and writes the bridge config file (the token stays in Shiguang's data folder on this computer and never appears in Codex config).
+2. Add the snippet below to Codex config.toml (~/.codex/config.toml), or run the one-line command.
+3. Restart Codex and keep Shiguang desktop running and unlocked; ask Codex to call list_directories to verify. When Shiguang is not running or is locked, AI gets a clear refusal; nothing is queued silently.</value>
+  </data>
+  <data name="AiAccess.CopySnippet" xml:space="preserve">
+    <value>Copy config snippet</value>
+  </data>
+  <data name="AiAccess.CopyCommand" xml:space="preserve">
+    <value>Copy command</value>
+  </data>
+  <data name="AiAccess.Copied" xml:space="preserve">
+    <value>Copied.</value>
+  </data>
+  <data name="AiAccess.TokenPrefix" xml:space="preserve">
+    <value>Token {0}</value>
+  </data>
+  <data name="AiAccess.Expires" xml:space="preserve">
+    <value>Expires {0}</value>
+  </data>
+  <data name="AiAccess.LastUsed" xml:space="preserve">
+    <value>Last used {0}</value>
+  </data>
+  <data name="AiAccess.NeverUsed" xml:space="preserve">
+    <value>Never used</value>
+  </data>
+  <data name="AiAccess.Revoked" xml:space="preserve">
+    <value>Revoked</value>
+  </data>
+  <data name="AiAccess.Revoke" xml:space="preserve">
+    <value>Revoke token</value>
+  </data>
+  <data name="AiAccess.Regenerate" xml:space="preserve">
+    <value>Regenerate token</value>
+  </data>
+  <data name="AiAccess.RevokeConfirm" xml:space="preserve">
+    <value>Revoke the token for "{0}"? It loses access immediately; directory grants are kept and return after re-pairing.</value>
+  </data>
+  <data name="AiAccess.Regenerated" xml:space="preserve">
+    <value>New token minted and bridge config updated; Codex config needs no change.</value>
+  </data>
+  <data name="AiAccess.Paired" xml:space="preserve">
+    <value>Paired "{0}". Add the config below to Codex and restart it. All directories start off; grant them one by one below.</value>
+  </data>
+  <data name="AiAccess.Audit" xml:space="preserve">
+    <value>AI activity</value>
+  </data>
+  <data name="AiAccess.AuditEmpty" xml:space="preserve">
+    <value>No AI activity yet.</value>
+  </data>
+  <data name="AiAccess.AuditOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="AiAccess.AuditDenied" xml:space="preserve">
+    <value>Refused ({0})</value>
+  </data>
+  <data name="AiAccess.BridgeMissing" xml:space="preserve">
+    <value>Bridge program shiguang-mcp was not found beside Shiguang. The snippet points at that location; it will work once the bridge file is in place.</value>
+  </data>
+  <data name="AiAccess.MobilePairNote" xml:space="preserve">
+    <value>Pairing and tokens are managed in desktop settings; on the phone you can view and change grants and turn off the master switch.</value>
   </data>
 </root>

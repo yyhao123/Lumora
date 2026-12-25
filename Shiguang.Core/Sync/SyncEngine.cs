@@ -1339,7 +1339,8 @@ public sealed partial class SyncEngine
                 && !localObjects.ContainsKey(key)
                 && !allTombstones.ContainsKey(key)
                 && snapshot.ObjectType is SyncObjectType.Entry
-                    or SyncObjectType.Category or SyncObjectType.Template)
+                    or SyncObjectType.Category or SyncObjectType.Directory
+                    or SyncObjectType.Template)
             {
                 allTombstones[key] = new SyncTombstoneRecord
                 {
@@ -1892,6 +1893,7 @@ public sealed partial class SyncEngine
     {
         SyncObjectType.Book => 0,
         SyncObjectType.Category => 1,
+        SyncObjectType.Directory => 1,
         SyncObjectType.Template => 2,
         SyncObjectType.Entry => 3,
         _ => 4, // settings, incl. default-template pointer last
@@ -2749,7 +2751,11 @@ public sealed partial class SyncEngine
                     payload.DeletedAt is null
                         ? null
                         : SyncCanonicalPayloads.ParseTimestamp(payload.DeletedAt),
-                    payload.Tags, decoded.Select(d => d.Metadata), plaintext));
+                    payload.Tags, decoded.Select(d => d.Metadata), plaintext,
+                    Guid.TryParse(payload.DirectoryId, out var payloadDirectory)
+                        ? payloadDirectory
+                        : null,
+                    payload.Source));
             if (!string.Equals(hash, descriptor.SemanticHash, StringComparison.Ordinal))
             {
                 throw new SyncIntegrityException(
@@ -2816,6 +2822,23 @@ public sealed partial class SyncEngine
                         Guid.Parse(payload.Id), Guid.Parse(payload.BookId), payload.Name,
                         payload.SortOrder,
                         SyncCanonicalPayloads.ParseTimestamp(payload.CreatedAt)));
+                break;
+            }
+            case SyncObjectType.Directory:
+            {
+                var payload = descriptor.Payload?.Deserialize(
+                    SyncJsonContext.Default.SyncDirectoryPayload)
+                    ?? throw new SyncIntegrityException("Directory payload missing.");
+                hash = _session.ComputeSyncSemanticHash(
+                    SyncKeyDerivation.DirectoryLabel,
+                    SyncCanonicalPayloads.Directory(
+                        Guid.Parse(payload.Id), payload.Name, payload.Kind,
+                        payload.SortOrder, payload.IsDefault, payload.Purpose,
+                        payload.Icon, payload.Color,
+                        SyncCanonicalPayloads.ParseTimestamp(payload.CreatedAt),
+                        payload.DeletedAt is null
+                            ? null
+                            : SyncCanonicalPayloads.ParseTimestamp(payload.DeletedAt)));
                 break;
             }
             case SyncObjectType.Book:

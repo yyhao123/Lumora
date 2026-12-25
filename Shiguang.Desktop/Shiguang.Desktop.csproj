@@ -28,6 +28,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shiguang.App\Shiguang.App.csproj" />
+    <!-- MCP bridge: built alongside the app so shiguang-mcp(.exe)
+         lands beside Shiguang.exe in publish output; the Codex config
+         snippet points at that path. No assembly reference — the
+         bridge is a separate process with no shared code. -->
+    <ProjectReference Include="..\Shiguang.McpBridge\Shiguang.McpBridge.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

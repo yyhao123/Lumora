@@ -117,6 +117,16 @@ namespace Shiguang.Infrastructure.Data;
 ///   SyncObjectId / SyncObjectHash — the random server object id
 ///   the ciphertext syncs under and the plaintext hash it was
 ///   minted for. Add-only nullable; minted lazily at sync prepare.
+/// - v21: data-package aux columns/tables (attachment payloads,
+///   reader chapter text, DataPackage installation id).
+/// - v22 (directories + AI access): DiaryDirectories (user
+///   directories, the AI authorization unit; name is plaintext
+///   metadata disclosed like titles) + DiaryEntries.DirectoryId /
+///   Source, backfilled to the fixed-id life-diary directory so two
+///   devices migrating concurrently converge on one logical
+///   directory. Plus the local-only AI access tables (AiClients /
+///   AiDirectoryPermissions / AiAuditLog / AiIdempotency /
+///   AiAccessMeta) which never enter WebDAV sync.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -161,7 +171,130 @@ internal static class DatabaseMigrator
         new(19, MigrateToV19Async),
         new(20, MigrateToV20Async),
         new(21, MigrateToV21Async),
+        new(22, MigrateToV22Async),
     ];
+
+    private static async Task MigrateToV22Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await EnsureDirectoryObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v22 objects, idempotent so the safety net can re-run it.
+    /// The life-diary directory is inserted under its FIXED id:
+    /// concurrent migration on two devices creates the same logical
+    /// row, and sync converges instead of splitting entries between
+    /// two same-named directories.
+    /// </summary>
+    internal static async Task EnsureDirectoryObjectsAsync(
+        SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await ExecuteAsync(connection, """
+            CREATE TABLE IF NOT EXISTS DiaryDirectories (
+                Id TEXT NOT NULL PRIMARY KEY,
+                Name TEXT NOT NULL,
+                Kind INTEGER NOT NULL DEFAULT 1,
+                SortOrder INTEGER NOT NULL DEFAULT 0,
+                IsDefault INTEGER NOT NULL DEFAULT 0,
+                Purpose TEXT NULL,
+                Icon TEXT NULL,
+                Color TEXT NULL,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL,
+                DeletedAt TEXT NULL
+            );
+            CREATE TABLE IF NOT EXISTS AiClients (
+                Id TEXT NOT NULL PRIMARY KEY,
+                DisplayName TEXT NOT NULL,
+                ProviderName TEXT NULL,
+                TokenHash TEXT NOT NULL,
+                TokenPrefix TEXT NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                ExpiresAt TEXT NULL,
+                LastUsedAt TEXT NULL,
+                RevokedAt TEXT NULL
+            );
+            CREATE TABLE IF NOT EXISTS AiDirectoryPermissions (
+                DirectoryId TEXT NOT NULL,
+                ClientId TEXT NOT NULL,
+                Level INTEGER NOT NULL DEFAULT 0,
+                UpdatedAt TEXT NOT NULL,
+                PRIMARY KEY (DirectoryId, ClientId)
+            );
+            CREATE TABLE IF NOT EXISTS AiAuditLog (
+                Id TEXT NOT NULL PRIMARY KEY,
+                ClientId TEXT NOT NULL,
+                Tool TEXT NOT NULL,
+                DirectoryId TEXT NULL,
+                EntryId TEXT NULL,
+                Action TEXT NOT NULL,
+                Detail TEXT NULL,
+                Result TEXT NOT NULL,
+                CreatedAt TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_AiAuditLog_CreatedAt ON AiAuditLog (CreatedAt DESC);
+            CREATE TABLE IF NOT EXISTS AiIdempotency (
+                ClientId TEXT NOT NULL,
+                IdempotencyKey TEXT NOT NULL,
+                EntryId TEXT NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                PRIMARY KEY (ClientId, IdempotencyKey)
+            );
+            CREATE TABLE IF NOT EXISTS AiAccessMeta (
+                Key TEXT NOT NULL PRIMARY KEY,
+                Value TEXT NULL
+            );
+            """, cancellationToken).ConfigureAwait(false);
+
+        if (await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+        {
+            var columns = await GetColumnNamesAsync(connection, "DiaryEntries", cancellationToken)
+                .ConfigureAwait(false);
+            if (!columns.Contains("DirectoryId"))
+            {
+                await ExecuteAsync(connection,
+                    "ALTER TABLE DiaryEntries ADD COLUMN DirectoryId TEXT NULL;",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!columns.Contains("Source"))
+            {
+                await ExecuteAsync(connection,
+                    "ALTER TABLE DiaryEntries ADD COLUMN Source TEXT NOT NULL DEFAULT 'user';",
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = """
+                INSERT OR IGNORE INTO DiaryDirectories
+                    (Id, Name, Kind, SortOrder, IsDefault, CreatedAt, UpdatedAt)
+                VALUES ($id, $name, 0, 0, 1, $now, $now);
+                """;
+            insert.Parameters.AddWithValue("$id",
+                Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString());
+            insert.Parameters.AddWithValue("$name",
+                Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryName);
+            insert.Parameters.AddWithValue("$now", now);
+            await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
+        {
+            await using var backfill = connection.CreateCommand();
+            backfill.CommandText = """
+                UPDATE DiaryEntries SET DirectoryId = $id
+                WHERE DirectoryId IS NULL OR DirectoryId = '';
+                CREATE INDEX IF NOT EXISTS IX_DiaryEntries_DirectoryId
+                    ON DiaryEntries (DirectoryId, DiaryDate DESC);
+                """;
+            backfill.Parameters.AddWithValue("$id",
+                Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString());
+            await backfill.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     private static async Task MigrateToV21Async(SqliteConnection connection, CancellationToken cancellationToken)
     {
@@ -263,8 +396,10 @@ internal static class DatabaseMigrator
     // never correctness).
     private static readonly string[] ExpectedTables =
     [
-        "AccountingKv", "AccountingRecords", "AppSettings", "DataPackage",
-        "DiaryAttachments", "DiaryBooks", "DiaryCategories", "DiaryEntries",
+        "AccountingKv", "AccountingRecords", "AiAccessMeta", "AiAuditLog",
+        "AiClients", "AiDirectoryPermissions", "AiIdempotency",
+        "AppSettings", "DataPackage",
+        "DiaryAttachments", "DiaryBooks", "DiaryCategories", "DiaryDirectories", "DiaryEntries",
         "DiaryEntryTags", "DiaryTags", "DiaryTemplates", "EntrySnapshots",
         "PasswordEntries", "PasswordVaultMeta", "ReaderBookmarks", "ReaderBooks",
         "ReaderChapterIndex", "ReaderExcerpts", "ReaderProgress", "SshKnownHosts",
@@ -339,6 +474,7 @@ internal static class DatabaseMigrator
                 await EnsureAccountingObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentEncryptionColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
                 await EnsureAttachmentSyncObjectColumnsAsync(connection, cancellationToken).ConfigureAwait(false);
+                await EnsureDirectoryObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
             }
             else
             {

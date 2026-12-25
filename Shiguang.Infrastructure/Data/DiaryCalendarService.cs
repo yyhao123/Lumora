@@ -16,7 +16,7 @@ public sealed class DiaryCalendarService : IDiaryCalendarService
 
     public async Task<IReadOnlySet<DateOnly>> GetDatesWithEntriesAsync(int year, int month, CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
         return entries
             .Select(entry => entry.DiaryDate)
             .Where(date => date.Year == year && date.Month == month)

@@ -1592,8 +1592,37 @@
                timeline; search results take over while a search runs. -->
           <Grid Grid.Row="4"
                 Margin="16,12,16,0"
-                RowDefinitions="Auto,*">
-            <StackPanel Grid.Row="0"
+                RowDefinitions="Auto,Auto,*">
+            <!-- Directory sidebar chips: name + AI grant badge; tap
+                 lists that directory in the middle column. -->
+            <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+              <Button Classes="mode-tab"
+                      Content="{localize:Loc Dir.MyDirectories}"
+                      Command="{Binding SelectAllDiaryChipCommand}"
+                      Margin="0,0,4,4" />
+              <ItemsControl ItemsSource="{Binding Directories.Directories}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DirectoryRowViewModel">
+                    <Button Classes="mode-tab"
+                            Margin="0,0,4,4"
+                            Command="{Binding $parent[UserControl].DataContext.SelectDirectoryChipCommand}"
+                            CommandParameter="{Binding}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Name}" />
+                        <TextBlock Text="{Binding BadgeText}" FontSize="10.5"
+                                   Foreground="{DynamicResource SgTextWeak}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </WrapPanel>
+            <StackPanel Grid.Row="1"
                         Orientation="Horizontal"
                         Spacing="3"
                         Margin="0,0,0,8">
@@ -1612,7 +1641,7 @@
             </StackPanel>
 
             <ScrollViewer x:Name="EntryGroupsScroll"
-                          Grid.Row="1"
+                          Grid.Row="2"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowEntryGroups}">
@@ -1640,7 +1669,7 @@
                                     Command="{Binding $parent[UserControl].DataContext.OpenEntryListItemCommand}"
                                     CommandParameter="{Binding}">
                               <StackPanel Spacing="2">
-                                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7">
+                                <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="7">
                                   <TextBlock Grid.Column="0"
                                              Text="{Binding DateText}"
                                              FontSize="11"
@@ -1654,7 +1683,17 @@
                                                FontSize="10"
                                                Foreground="{DynamicResource SgTextMuted}" />
                                   </Border>
-                                  <TextBlock Grid.Column="2"
+                                  <Border Grid.Column="2"
+                                          IsVisible="{Binding HasSourceBadge}"
+                                          Background="{DynamicResource SgSurface}"
+                                          CornerRadius="4"
+                                          Padding="5,0">
+                                    <TextBlock Text="{Binding SourceBadgeText}"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource SgAccent}" />
+                                  </Border>
+                                  <TextBlock Grid.Column="3"
                                              Text="{Binding MetaText}"
                                              FontSize="11"
                                              Foreground="{DynamicResource SgTextWeak}"
@@ -1683,7 +1722,7 @@
             </ScrollViewer>
 
             <ScrollViewer x:Name="SearchResultsScroll"
-                          Grid.Row="1"
+                          Grid.Row="2"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowSearchResults}">
@@ -1737,7 +1776,7 @@
             </ScrollViewer>
 
             <ScrollViewer x:Name="TimelineScroll"
-                          Grid.Row="1"
+                          Grid.Row="2"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowTimelineDays}">
@@ -1783,7 +1822,7 @@
             </ScrollViewer>
 
             <ScrollViewer x:Name="ArchiveScroll"
-                          Grid.Row="1"
+                          Grid.Row="2"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowArchiveTree}">

@@ -124,7 +124,8 @@ public sealed class ReminderBroadcastReceiver : BroadcastReceiver
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         var repository = new SqliteDiaryRepository(options);
-        var writtenToday = (await repository.ListByDateAsync(today)).Count > 0;
+        var writtenToday = (await ((Shiguang.Core.Repositories.IDiaryRepository)repository)
+            .ListDiaryEntriesByDateAsync(today)).Count > 0;
         if (!ReminderPolicy.ShouldPostWritingReminder(enabled: true, writtenToday))
         {
             EarlyLog.Mark(context, "reminder-receiver: writing reminder skipped (today already written)");

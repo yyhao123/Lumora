@@ -23,6 +23,7 @@ namespace Shiguang.Core.Sync;
 [JsonSerializable(typeof(SyncEntryPayload))]
 [JsonSerializable(typeof(SyncTemplatePayload))]
 [JsonSerializable(typeof(SyncCategoryPayload))]
+[JsonSerializable(typeof(SyncDirectoryPayload))]
 [JsonSerializable(typeof(SyncBookPayload))]
 [JsonSerializable(typeof(SyncSettingPayload))]
 [JsonSerializable(typeof(SyncDefaultTemplatePayload))]

@@ -20,6 +20,7 @@ using Shiguang.Core.VaultSync;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.Reports;
 using Shiguang.Core.Ai;
+using Shiguang.Core.AiAccess;
 using Shiguang.Core.Updates;
 
 namespace Shiguang.App.Bootstrap;
@@ -212,6 +213,32 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryLockCoordinator, DiaryLockCoordinator>();
         services.AddSingleton<IDiaryEncryptionService, DiaryEncryptionService>();
         services.AddSingleton<IDiaryCategoryRepository, SqliteDiaryCategoryRepository>();
+        // Directories + AI access (phase 1+2): directories sync like
+        // categories; grants/tokens/audit are local-only. The action
+        // service is the single permission gate for the MCP bridge;
+        // locked diary refuses every tool. The directory repository
+        // shares the app diary repository so entry bodies decrypt
+        // through the same encryption session.
+        services.AddSingleton<IDirectoryRepository>(provider =>
+            new SqliteDirectoryRepository(
+                storage, provider.GetRequiredService<IDiaryRepository>()));
+        services.AddSingleton<IAiAccessStore>(_ => new SqliteAiAccessStore(storage));
+        services.AddSingleton<AiActionService>(provider => new AiActionService(
+            provider.GetRequiredService<IDirectoryRepository>(),
+            provider.GetRequiredService<IDiaryRepository>(),
+            provider.GetRequiredService<IAiAccessStore>(),
+            () => provider.GetRequiredService<IDiaryEncryptionSession>().IsUnlocked,
+            provider.GetRequiredService<IDiaryTagRepository>()));
+        services.AddSingleton<AiToolDispatcher>();
+        services.AddSingleton<Services.AiIpcServer>(provider =>
+            new Services.AiIpcServer(
+                provider.GetRequiredService<AiToolDispatcher>(), dataDirectory));
+        services.AddTransient<DirectoriesViewModel>(provider =>
+            new DirectoriesViewModel(
+                provider.GetRequiredService<IDirectoryRepository>(),
+                provider.GetRequiredService<IAiAccessStore>(),
+                dataDirectory,
+                provider.GetService<ISecureClipboardService>()));
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
         services.AddSingleton<IAttachmentRepository, SqliteAttachmentRepository>();
         services.AddSingleton<IAttachmentStorageService, AttachmentStorageService>();
@@ -660,6 +687,25 @@ public static class AppBootstrapper
                 + $"median={(median is { } value ? $"{value.TotalMilliseconds:F0}ms" : "n/a (<5 samples)")}");
 
         };
+
+        // Desktop AI-access IPC: the bridge connects here. Started
+        // only for a real app run (packageStorage null) and never on
+        // mobile — phase 2 pairing is desktop-only, and tests must
+        // not bind sockets. Even with the master switch off the
+        // listener answers, so the bridge relays AI_ACCESS_DISABLED
+        // instead of a misleading "app not running".
+        if (packageStorage is null
+            && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
+        {
+            try
+            {
+                provider.GetRequiredService<Services.AiIpcServer>().Start();
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Step($"ai-ipc: start failed {ex.GetType().Name}");
+            }
+        }
 
         return provider;
     }

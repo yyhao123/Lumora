@@ -16,11 +16,14 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     {
         All,
         Date,
-        Filter
+        Filter,
+        Directory
     }
 
     private readonly IDiaryRepository _diaryRepository;
     private readonly IDiaryEncryptionSession? _encryptionSession;
+    private readonly IDirectoryRepository? _directoryRepository;
+    private Guid? _directoryId;
     private bool _suppressEntrySelected;
     private ListMode _mode = ListMode.All;
     private DiaryListFilter? _activeFilter;
@@ -49,11 +52,13 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     public DiaryListViewModel(
         IDiaryRepository diaryRepository,
         IFuXLocalizer? localizer = null,
-        IDiaryEncryptionSession? encryptionSession = null)
+        IDiaryEncryptionSession? encryptionSession = null,
+        IDirectoryRepository? directoryRepository = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryRepository = diaryRepository;
         _encryptionSession = encryptionSession;
+        _directoryRepository = directoryRepository;
         if (_encryptionSession is not null)
         {
             // 落锁即清内存明文 (§六.5; C2 R4): the list holds decrypted
@@ -98,7 +103,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var entries = await _diaryRepository.ListAsync();
+            var entries = await _diaryRepository.ListDiaryEntriesAsync();
             ReplaceEntries(entries, selectedEntryId);
         }
         finally
@@ -115,7 +120,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var entries = await _diaryRepository.ListByDateAsync(date);
+            var entries = await _diaryRepository.ListDiaryEntriesByDateAsync(date);
             ReplaceEntries(entries, selectedEntryId);
         }
         finally
@@ -123,6 +128,36 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
             IsBusy = false;
         }
     }
+
+    /// <summary>
+    /// Desktop directory sidebar: the middle column lists one user
+    /// directory's entries (knowledge directories included — this is
+    /// the one list surface that shows them on desktop). Refresh
+    /// stays in the directory until another load replaces the mode.
+    /// </summary>
+    public async Task LoadDirectoryAsync(Guid directoryId, Guid? selectedEntryId = null)
+    {
+        _mode = ListMode.Directory;
+        _activeFilter = null;
+        _directoryId = directoryId;
+        IsBusy = true;
+        try
+        {
+            var entries = _directoryRepository is not null
+                ? await _directoryRepository.ListEntriesAsync(directoryId)
+                : (await _diaryRepository.ListAsync())
+                    .Where(entry => entry.DirectoryId == directoryId)
+                    .ToList();
+            ReplaceEntries(entries, selectedEntryId);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>The directory the list is browsing, when in directory mode.</summary>
+    public Guid? CurrentDirectoryId => _mode == ListMode.Directory ? _directoryId : null;
 
     public async Task ApplyFilterAsync(DiaryListFilter filter, Guid? selectedEntryId = null)
     {
@@ -156,6 +191,9 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
                 break;
             case ListMode.Filter when _activeFilter is not null:
                 await ApplyFilterAsync(_activeFilter, keepId);
+                break;
+            case ListMode.Directory when _directoryId is { } directoryId:
+                await LoadDirectoryAsync(directoryId, keepId);
                 break;
             default:
                 await LoadAsync(keepId);
@@ -232,7 +270,8 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     public async Task<DiaryEntry?> CreateNewEntryAsync(
         string? templateContent = null,
         Shiguang.Core.Entities.EntryEditorMode editorMode = Shiguang.Core.Entities.EntryEditorMode.Markdown,
-        bool reloadList = true)
+        bool reloadList = true,
+        Guid? directoryId = null)
     {
         CreateRequiresUnlock = false;
         if (DiaryEntryLockGate.IsBookLocked(_encryptionSession))
@@ -258,6 +297,11 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
                 ? string.Empty
                 : Shiguang.Core.Entries.TemplateContent.ToMarkdown(templateContent),
             DiaryDate = CurrentDate,
+            // Explicit directory wins; browsing a directory on desktop
+            // creates into it; otherwise the life diary (the entity
+            // default). The default-directory setting is a later step.
+            DirectoryId = directoryId ?? CurrentDirectoryId
+                ?? Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId,
             CreatedAt = now,
             UpdatedAt = now
         };

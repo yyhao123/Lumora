@@ -401,7 +401,7 @@ public sealed partial class LocalReportViewModel : LocalizedViewModelBase
         IsLocked = false;
         HideAmounts = await _accounting.Store.GetKvAsync(
             AccountingKvKeys.HideAmounts) == "1";
-        _entries = await _diaryRepository.ListAsync();
+        _entries = await _diaryRepository.ListDiaryEntriesAsync();
         _snapshot = await _accounting.LoadAsync();
 
         var today = _today();

@@ -221,12 +221,14 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             "SELECT Id FROM DiaryEntries ORDER BY Id;", cancellationToken).ConfigureAwait(false);
         var categoryIds = await QueryIdsAsync(connection,
             "SELECT Id FROM DiaryCategories ORDER BY Id;", cancellationToken).ConfigureAwait(false);
+        var directoryIds = await QueryIdsAsync(connection,
+            "SELECT Id FROM DiaryDirectories ORDER BY Id;", cancellationToken).ConfigureAwait(false);
         var bookIds = await QueryIdsAsync(connection,
             "SELECT Id FROM DiaryBooks ORDER BY Id;", cancellationToken).ConfigureAwait(false);
         var templateIds = await QueryIdsAsync(connection,
             "SELECT Id FROM DiaryTemplates WHERE IsBuiltIn = 0 ORDER BY Id;",
             cancellationToken).ConfigureAwait(false);
-        var total = entryIds.Count + categoryIds.Count + bookIds.Count + templateIds.Count
+        var total = entryIds.Count + categoryIds.Count + directoryIds.Count + bookIds.Count + templateIds.Count
             + SyncSettingWhitelist.Keys.Count + 1;
         var processed = 0;
         void Report(string stage) =>
@@ -290,6 +292,14 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         {
             var (obj, wasReconciled) = await PrepareCategoryAsync(
                 connection, session, deviceId, Guid.Parse(categoryId), states, tombstoned,
+                cancellationToken).ConfigureAwait(false);
+            await AddAsync(obj, wasReconciled).ConfigureAwait(false);
+        }
+
+        foreach (var directoryId in directoryIds)
+        {
+            var (obj, wasReconciled) = await PrepareDirectoryAsync(
+                connection, session, deviceId, Guid.Parse(directoryId), states, tombstoned,
                 cancellationToken).ConfigureAwait(false);
             await AddAsync(obj, wasReconciled).ConfigureAwait(false);
         }
@@ -455,14 +465,14 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         }
 
         string title, envelope, diaryDate, bookId, updatedAt;
-        string? categoryId, mood, weather, deletedAt, createdAt;
+        string? categoryId, mood, weather, deletedAt, createdAt, directoryId, source;
         int isPinned, isFavorite, wordCount, editorMode, encryption;
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
                 SELECT Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
                        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt,
-                       EditorMode, Encryption
+                       EditorMode, Encryption, DirectoryId, Source
                 FROM DiaryEntries WHERE Id = $id;
                 """;
             command.Parameters.AddWithValue("$id", entryId.ToString());
@@ -488,6 +498,8 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             updatedAt = reader.GetString(12);
             editorMode = reader.GetInt32(13);
             encryption = reader.GetInt32(14);
+            directoryId = reader.IsDBNull(15) ? null : reader.GetString(15);
+            source = reader.IsDBNull(16) ? null : reader.GetString(16);
         }
 
         if (encryption == 0)
@@ -668,6 +680,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             isPinned.ToString(), isFavorite.ToString(), deletedAt, createdAt,
             editorMode.ToString(), SyncKeyDerivation.Sha256Hex(Encoding.UTF8.GetBytes(envelope)),
             string.Join("\n", tags.OrderBy(t => t, StringComparer.Ordinal)),
+            directoryId, source,
             string.Join("\n", attachmentMetadata
                 .Select(a => $"{a.AttachmentId}|{a.ContentHash}|{a.FileName}|{a.ContentType}|{a.Kind}|{a.SizeBytes}")
                 .OrderBy(x => x, StringComparer.Ordinal)));
@@ -686,7 +699,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                         ? null
                         : DateTimeOffset.Parse(deletedAt, CultureInfo.InvariantCulture),
                     tags, attachmentMetadata,
-                    session.DecryptContent(entryId, envelope))),
+                    session.DecryptContent(entryId, envelope),
+                    Guid.TryParse(directoryId, out var parsedDirectory) ? parsedDirectory : null,
+                    source)),
             cancellationToken).ConfigureAwait(false);
 
         byte[]? versionBytes = null;
@@ -704,6 +719,12 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 CategoryId = categoryId is null
                     ? null
                     : Guid.Parse(categoryId).ToString("D").ToLowerInvariant(),
+                DirectoryId = Guid.TryParse(directoryId, out var payloadDirectory)
+                    ? payloadDirectory.ToString("D").ToLowerInvariant()
+                    : Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString("D").ToLowerInvariant(),
+                Source = string.IsNullOrWhiteSpace(source)
+                    ? Shiguang.Core.Entities.EntrySources.User
+                    : source,
                 Mood = mood,
                 Weather = weather,
                 IsPinned = isPinned != 0,
@@ -798,6 +819,81 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         return (SmallObject(SyncObjectType.Category, objectId, hash, state, dirty,
             editHlc, deviceId,
             JsonSerializer.SerializeToElement(payload, SyncJsonContext.Default.SyncCategoryPayload),
+            name), reconciled);
+    }
+
+    private async Task<(LocalSyncObject?, bool)> PrepareDirectoryAsync(
+        SqliteConnection connection, IDiaryEncryptionSession session, string deviceId,
+        Guid directoryId, Dictionary<(string, string), StateRow> states,
+        HashSet<(string, string)> tombstoned, CancellationToken cancellationToken)
+    {
+        var objectId = directoryId.ToString("D").ToLowerInvariant();
+        if (tombstoned.Contains((SyncObjectType.Directory, objectId)))
+        {
+            return (null, false);
+        }
+
+        states.TryGetValue((SyncObjectType.Directory, objectId), out var state);
+        string name, createdAt;
+        string? purpose, icon, color, deletedAt;
+        int kind, sortOrder, isDefault;
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT Name, Kind, SortOrder, IsDefault, Purpose, Icon, Color, CreatedAt, DeletedAt
+                FROM DiaryDirectories WHERE Id = $id;
+                """;
+            command.Parameters.AddWithValue("$id", directoryId.ToString());
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return (null, false);
+            }
+
+            name = reader.GetString(0);
+            kind = reader.GetInt32(1);
+            sortOrder = reader.GetInt32(2);
+            isDefault = reader.GetInt32(3);
+            purpose = reader.IsDBNull(4) ? null : reader.GetString(4);
+            icon = reader.IsDBNull(5) ? null : reader.GetString(5);
+            color = reader.IsDBNull(6) ? null : reader.GetString(6);
+            createdAt = reader.GetString(7);
+            deletedAt = reader.IsDBNull(8) ? null : reader.GetString(8);
+        }
+
+        var kindWire = kind == (int)Shiguang.Core.Entities.DirectoryKind.Diary ? "diary" : "knowledge";
+        var created = DateTimeOffset.Parse(createdAt, CultureInfo.InvariantCulture);
+        var deleted = deletedAt is null
+            ? (DateTimeOffset?)null
+            : DateTimeOffset.Parse(deletedAt, CultureInfo.InvariantCulture);
+        var fingerprint = Fingerprint(name, kindWire, sortOrder.ToString(), isDefault.ToString(),
+            purpose, icon, color, createdAt, deletedAt);
+        var (hash, dirty, reconciled, editHlc) = await ResolveHashAsync(
+            connection, SyncObjectType.Directory, objectId, state, fingerprint,
+            () => session.ComputeSyncSemanticHash(
+                SyncKeyDerivation.DirectoryLabel,
+                SyncCanonicalPayloads.Directory(
+                    directoryId, name, kindWire, sortOrder, isDefault != 0,
+                    purpose, icon, color, created, deleted)),
+            cancellationToken).ConfigureAwait(false);
+
+        var payload = new SyncDirectoryPayload
+        {
+            Id = objectId,
+            Name = name,
+            Kind = kindWire,
+            SortOrder = sortOrder,
+            IsDefault = isDefault != 0,
+            Purpose = purpose,
+            Icon = icon,
+            Color = color,
+            CreatedAt = SyncCanonicalPayloads.FormatTimestamp(created),
+            DeletedAt = deleted is { } d ? SyncCanonicalPayloads.FormatTimestamp(d) : null,
+        };
+        return (SmallObject(SyncObjectType.Directory, objectId, hash, state, dirty,
+            editHlc, deviceId,
+            JsonSerializer.SerializeToElement(payload, SyncJsonContext.Default.SyncDirectoryPayload),
             name), reconciled);
     }
 
@@ -1459,6 +1555,10 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 await ApplyCategoryAsync(connection, descriptor, stateOverride, cancellationToken)
                     .ConfigureAwait(false);
                 break;
+            case SyncObjectType.Directory:
+                await ApplyDirectoryAsync(connection, descriptor, stateOverride, cancellationToken)
+                    .ConfigureAwait(false);
+                break;
             case SyncObjectType.Book:
                 await ApplyBookAsync(connection, descriptor, stateOverride, cancellationToken)
                     .ConfigureAwait(false);
@@ -1699,6 +1799,24 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             }
         }
 
+        // Directory归属 (v22): older payloads carry no directoryId
+        // and land in the life diary; a payload pointing at a
+        // locally-deleted directory also remaps there instead of
+        // orphaning the entry in an invisible directory.
+        var directoryId = Guid.TryParse(payload.DirectoryId, out var parsedDirectory)
+            ? parsedDirectory
+            : Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId;
+        if (directoryId != Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId)
+        {
+            var directoryDeleted = Convert.ToInt64(await SyncJournal.ScalarAsync(connection, null,
+                "SELECT COUNT(*) FROM DiaryDirectories WHERE Id = $id AND DeletedAt IS NOT NULL;",
+                cancellationToken, ("$id", directoryId.ToString())).ConfigureAwait(false)) > 0;
+            if (directoryDeleted)
+            {
+                directoryId = Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId;
+            }
+        }
+
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
         var tx = (SqliteTransaction)transaction;
@@ -1710,11 +1828,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 INSERT INTO DiaryEntries (
                     Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
                     IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt,
-                    EditorMode, Encryption)
+                    EditorMode, Encryption, DirectoryId, Source)
                 VALUES (
                     $id, $title, $content, $diaryDate, $bookId, $categoryId, $mood, $weather,
                     $isPinned, $isFavorite, $deletedAt, $wordCount, $createdAt, $updatedAt,
-                    $editorMode, 1)
+                    $editorMode, 1, $directoryId, $source)
                 ON CONFLICT(Id) DO UPDATE SET
                     Title = excluded.Title,
                     Content = excluded.Content,
@@ -1729,7 +1847,9 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     WordCount = excluded.WordCount,
                     UpdatedAt = excluded.UpdatedAt,
                     EditorMode = excluded.EditorMode,
-                    Encryption = 1;
+                    Encryption = 1,
+                    DirectoryId = excluded.DirectoryId,
+                    Source = excluded.Source;
                 """;
             command.Parameters.AddWithValue("$id", entryId.ToString());
             command.Parameters.AddWithValue("$title", payload.Title);
@@ -1752,6 +1872,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     : payload.UpdatedAt);
             command.Parameters.AddWithValue("$editorMode",
                 (int)Enum.Parse<EntryEditorMode>(payload.EditorMode));
+            command.Parameters.AddWithValue("$directoryId", directoryId.ToString());
+            command.Parameters.AddWithValue("$source",
+                string.IsNullOrWhiteSpace(payload.Source)
+                    ? Shiguang.Core.Entities.EntrySources.User
+                    : payload.Source);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -1983,6 +2108,107 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             cancellationToken).ConfigureAwait(false);
         await SyncJournal.SetMetaAsync(connection, tx,
             $"fp:{SyncObjectType.Category}:{descriptor.ObjectId}", null, cancellationToken)
+            .ConfigureAwait(false);
+        await SyncJournal.ObserveHlcAsync(connection, tx, descriptor.EditHlc, cancellationToken)
+            .ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyDirectoryAsync(
+        SqliteConnection connection, SyncObjectDescriptor descriptor,
+        (string? Baseline, string? Parent)? stateOverride,
+        CancellationToken cancellationToken)
+    {
+        var payload = descriptor.Payload is { } element
+            ? element.Deserialize(SyncJsonContext.Default.SyncDirectoryPayload)
+            : null;
+        if (payload is null)
+        {
+            throw new InvalidOperationException("Directory descriptor without payload.");
+        }
+
+        var directoryId = Guid.Parse(payload.Id);
+        var isLifeDiary = directoryId == Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId;
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var tx = (SqliteTransaction)transaction;
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = tx;
+            command.CommandText = """
+                INSERT INTO DiaryDirectories
+                    (Id, Name, Kind, SortOrder, IsDefault, Purpose, Icon, Color,
+                     CreatedAt, UpdatedAt, DeletedAt)
+                VALUES ($id, $name, $kind, $sortOrder, $isDefault, $purpose, $icon, $color,
+                        $createdAt, $updatedAt, $deletedAt)
+                ON CONFLICT(Id) DO UPDATE SET
+                    Name = excluded.Name, Kind = excluded.Kind,
+                    SortOrder = excluded.SortOrder, IsDefault = excluded.IsDefault,
+                    Purpose = excluded.Purpose, Icon = excluded.Icon,
+                    Color = excluded.Color, UpdatedAt = excluded.UpdatedAt,
+                    DeletedAt = excluded.DeletedAt;
+                """;
+            command.Parameters.AddWithValue("$id", directoryId.ToString());
+            command.Parameters.AddWithValue("$name", payload.Name);
+            command.Parameters.AddWithValue("$kind",
+                payload.Kind == "diary" ? 0 : 1);
+            command.Parameters.AddWithValue("$sortOrder", payload.SortOrder);
+            command.Parameters.AddWithValue("$isDefault", payload.IsDefault ? 1 : 0);
+            command.Parameters.AddWithValue("$purpose", (object?)payload.Purpose ?? DBNull.Value);
+            command.Parameters.AddWithValue("$icon", (object?)payload.Icon ?? DBNull.Value);
+            command.Parameters.AddWithValue("$color", (object?)payload.Color ?? DBNull.Value);
+            command.Parameters.AddWithValue("$createdAt", payload.CreatedAt);
+            command.Parameters.AddWithValue("$updatedAt",
+                descriptor.DisplayUpdatedAt ?? payload.CreatedAt);
+            // The life diary can never be deleted, even by a
+            // (buggy or hostile) remote version claiming so.
+            command.Parameters.AddWithValue("$deletedAt",
+                isLifeDiary ? DBNull.Value : (object?)payload.DeletedAt ?? DBNull.Value);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!isLifeDiary && payload.DeletedAt is not null)
+        {
+            // Remote directory deletion: its entries move back to
+            // the life diary locally and re-dirty so the move
+            // propagates instead of resurrecting the directory.
+            var affected = new List<Guid>();
+            await using (var select = connection.CreateCommand())
+            {
+                select.Transaction = tx;
+                select.CommandText = "SELECT Id FROM DiaryEntries WHERE DirectoryId = $id;";
+                select.Parameters.AddWithValue("$id", directoryId.ToString());
+                await using var reader = await select.ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    affected.Add(Guid.Parse(reader.GetString(0)));
+                }
+            }
+
+            await ExecuteAsync(connection, tx,
+                "UPDATE DiaryEntries SET DirectoryId = $life WHERE DirectoryId = $id;",
+                cancellationToken,
+                ("$life", Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString()),
+                ("$id", directoryId.ToString())).ConfigureAwait(false);
+            foreach (var entryId in affected)
+            {
+                await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Entry,
+                    entryId.ToString("D").ToLowerInvariant(), "entry-directory-moved",
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await UpsertStateAsync(connection, tx, SyncObjectType.Directory, descriptor.ObjectId,
+            string.IsNullOrEmpty(descriptor.SemanticHash) ? null : descriptor.SemanticHash,
+            stateOverride is not null ? stateOverride.Value.Baseline : descriptor.SemanticHash,
+            stateOverride is not null ? stateOverride.Value.Parent : descriptor.ParentHash,
+            descriptor.EditHlc, descriptor.DeviceId,
+            dirty: stateOverride is not null,
+            stateOverride is null ? "pulled" : "conflict-resolution",
+            cancellationToken).ConfigureAwait(false);
+        await SyncJournal.SetMetaAsync(connection, tx,
+            $"fp:{SyncObjectType.Directory}:{descriptor.ObjectId}", null, cancellationToken)
             .ConfigureAwait(false);
         await SyncJournal.ObserveHlcAsync(connection, tx, descriptor.EditHlc, cancellationToken)
             .ConfigureAwait(false);
@@ -2228,6 +2454,40 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 {
                     await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Entry,
                         entryId.ToString("D").ToLowerInvariant(), "entry-category-cleared",
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                }
+
+                break;
+            }
+            case SyncObjectType.Directory when Guid.TryParse(tombstone.ObjectId, out var directoryId)
+                && directoryId != Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId:
+            {
+                await using (var command = connection.CreateCommand())
+                {
+                    command.Transaction = tx;
+                    command.CommandText =
+                        "SELECT Id FROM DiaryEntries WHERE DirectoryId = $id;";
+                    command.Parameters.AddWithValue("$id", directoryId.ToString());
+                    await using var reader = await command.ExecuteReaderAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        affected.Add(Guid.Parse(reader.GetString(0)));
+                    }
+                }
+
+                await ExecuteAsync(connection, tx,
+                    "UPDATE DiaryEntries SET DirectoryId = $life WHERE DirectoryId = $id;",
+                    cancellationToken,
+                    ("$life", Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString()),
+                    ("$id", directoryId.ToString())).ConfigureAwait(false);
+                await ExecuteAsync(connection, tx,
+                    "DELETE FROM DiaryDirectories WHERE Id = $id;",
+                    cancellationToken, ("$id", directoryId.ToString())).ConfigureAwait(false);
+                foreach (var entryId in affected)
+                {
+                    await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Entry,
+                        entryId.ToString("D").ToLowerInvariant(), "entry-directory-moved",
                         cancellationToken: cancellationToken).ConfigureAwait(false);
                 }
 
@@ -2525,6 +2785,20 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                         "DELETE FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
                         cancellationToken, ("$t", type), ("$id", id)).ConfigureAwait(false);
                     break;
+                case SyncObjectType.Directory when Guid.TryParse(id, out var discardDirectoryId)
+                    && discardDirectoryId != Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId:
+                    await ExecuteAsync(connection, tx,
+                        "UPDATE DiaryEntries SET DirectoryId = $life WHERE DirectoryId = $id;",
+                        cancellationToken,
+                        ("$life", Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString()),
+                        ("$id", discardDirectoryId.ToString())).ConfigureAwait(false);
+                    await ExecuteAsync(connection, tx,
+                        "DELETE FROM DiaryDirectories WHERE Id = $id;",
+                        cancellationToken, ("$id", discardDirectoryId.ToString())).ConfigureAwait(false);
+                    await ExecuteAsync(connection, tx,
+                        "DELETE FROM SyncState WHERE ObjectType = $t AND ObjectId = $id;",
+                        cancellationToken, ("$t", type), ("$id", id)).ConfigureAwait(false);
+                    break;
                 case SyncObjectType.Template when Guid.TryParse(id, out var templateId):
                     await ExecuteAsync(connection, tx,
                         "DELETE FROM DiaryTemplates WHERE Id = $id AND IsBuiltIn = 0;",
@@ -2653,6 +2927,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                         "SELECT Name FROM DiaryCategories WHERE Id = $id;",
                         guidId, cancellationToken).ConfigureAwait(false);
                     break;
+                case SyncObjectType.Directory:
+                    title = await ScalarStringAsync(connection,
+                        "SELECT Name FROM DiaryDirectories WHERE Id = $id;",
+                        guidId, cancellationToken).ConfigureAwait(false);
+                    break;
                 case SyncObjectType.Book:
                     title = await ScalarStringAsync(connection,
                         "SELECT Name FROM DiaryBooks WHERE Id = $id;",
@@ -2700,6 +2979,7 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                      "DELETE FROM DiaryAttachments;",
                      "DELETE FROM DiaryEntries;",
                      "DELETE FROM DiaryCategories;",
+                     "DELETE FROM DiaryDirectories WHERE Id <> 'd17ec70a-0000-4000-8000-000000000001';",
                      "DELETE FROM DiaryTemplates WHERE IsBuiltIn = 0;",
                      "UPDATE DiaryTemplates SET IsDefault = 0 WHERE IsDefault = 1;",
                      ResetTransferState,

@@ -1918,7 +1918,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>SSH 凭据。服务器的密码与私钥只保存在保险库的密文中，连接时才在内存中临时解密、使用后抹除；服务器的主机指纹保存在本机，仅用于连接时的身份比对。</value>
   </data>
   <data name="About.Privacy.Sync" xml:space="preserve">
-    <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签名等为明文，附件文件和文件名以密文同步，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
+    <value>同步。WebDAV 同步为可选功能，一个开关同时控制日记、记账与保险库，同步到你自己的服务器：日记与模板正文、账本整体、保险库条目以密文同步，标题、日期、心情、分类/标签/目录名等为明文，附件文件和文件名以密文同步，开启前有逐项披露清单。小说书架不同步。备份导出由你手动完成、手动保管。</value>
   </data>
   <data name="About.Donate" xml:space="preserve">
     <value>支持时光</value>
@@ -3241,7 +3241,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>标题、日期、心情、天气、编辑模式、置顶/收藏标记、删除时间</value>
   </data>
   <data name="Sync.Disclosure.Names" xml:space="preserve">
-    <value>分类名、标签名、书名、模板名</value>
+    <value>分类名、标签名、目录名及用途、书名、模板名</value>
   </data>
   <data name="Sync.Disclosure.AttachmentsCiphertext" xml:space="preserve">
     <value>附件文件本身（密文；文件名、大小、类型也加密，网盘看不到）</value>
@@ -5894,5 +5894,217 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Desktop.Module.SshPickHost" xml:space="preserve">
     <value>选择左侧主机连接，终端会显示在这里。切到别的模块不会断开。</value>
+  </data>
+  <data name="Dir.MyDirectories" xml:space="preserve">
+    <value>我的目录</value>
+  </data>
+  <data name="Dir.New" xml:space="preserve">
+    <value>＋ 新建目录</value>
+  </data>
+  <data name="Dir.NewEntry" xml:space="preserve">
+    <value>＋ 在此目录新建</value>
+  </data>
+  <data name="Dir.EntryCount" xml:space="preserve">
+    <value>{0} 篇</value>
+  </data>
+  <data name="Dir.AiOff" xml:space="preserve">
+    <value>AI 关</value>
+  </data>
+  <data name="Dir.AiBadge" xml:space="preserve">
+    <value>{0} {1}</value>
+  </data>
+  <data name="Dir.AiWarning" xml:space="preserve">
+    <value>⚠ {0}</value>
+  </data>
+  <data name="Dir.Level.Off" xml:space="preserve">
+    <value>关</value>
+  </data>
+  <data name="Dir.Level.Read" xml:space="preserve">
+    <value>只读</value>
+  </data>
+  <data name="Dir.Level.ReadWrite" xml:space="preserve">
+    <value>读写</value>
+  </data>
+  <data name="Dir.Level.WriteOnly" xml:space="preserve">
+    <value>只写投递</value>
+  </data>
+  <data name="Dir.Level.OffDesc" xml:space="preserve">
+    <value>这个接入方看不到这个目录，连名字和篇数都看不到。</value>
+  </data>
+  <data name="Dir.Level.ReadDesc" xml:space="preserve">
+    <value>可以搜索和阅读这个目录里的条目，不能写入。</value>
+  </data>
+  <data name="Dir.Level.ReadWriteDesc" xml:space="preserve">
+    <value>可以搜索、阅读、新建和续写这个目录里的条目。不能删除，不能移动条目。</value>
+  </data>
+  <data name="Dir.Level.WriteOnlyDesc" xml:space="preserve">
+    <value>只能往这个目录里新建和续写自己建的条目，看不到已有内容，也看不到篇数。适合把讨论结论投递进来。</value>
+  </data>
+  <data name="Dir.KindDiary" xml:space="preserve">
+    <value>日记目录</value>
+  </data>
+  <data name="Dir.KindKnowledge" xml:space="preserve">
+    <value>知识目录</value>
+  </data>
+  <data name="Dir.CountsAsDiary" xml:space="preserve">
+    <value>计入日记统计</value>
+  </data>
+  <data name="Dir.CountsAsDiaryDesc" xml:space="preserve">
+    <value>打开后，这个目录的条目会进日记时间线、连写、提醒和年报。关掉就是知识目录，只在目录里看。</value>
+  </data>
+  <data name="Dir.Name" xml:space="preserve">
+    <value>目录名</value>
+  </data>
+  <data name="Dir.Purpose" xml:space="preserve">
+    <value>用途说明（可选）</value>
+  </data>
+  <data name="Dir.PurposeHint" xml:space="preserve">
+    <value>例如：和 Codex 讨论技术方案，结论存这里。</value>
+  </data>
+  <data name="Dir.EditTitle" xml:space="preserve">
+    <value>编辑目录</value>
+  </data>
+  <data name="Dir.NewTitle" xml:space="preserve">
+    <value>新建目录</value>
+  </data>
+  <data name="Dir.DeleteNote" xml:space="preserve">
+    <value>删除目录不会删条目，里面的条目会移回「生活日记」。</value>
+  </data>
+  <data name="Dir.DeleteConfirm" xml:space="preserve">
+    <value>删除「{0}」？里面的 {1} 篇条目会移回「生活日记」，不会被删。</value>
+  </data>
+  <data name="Dir.LifeDiaryNote" xml:space="preserve">
+    <value>生活日记不能删除，可以改名。</value>
+  </data>
+  <data name="Dir.MoveEntry" xml:space="preserve">
+    <value>移动到目录</value>
+  </data>
+  <data name="Dir.Move" xml:space="preserve">
+    <value>移动</value>
+  </data>
+  <data name="Dir.ArchiveByMonth" xml:space="preserve">
+    <value>按年月归档</value>
+  </data>
+  <data name="Dir.EmptyEntries" xml:space="preserve">
+    <value>这个目录还没有条目。</value>
+  </data>
+  <data name="Dir.SourceAi" xml:space="preserve">
+    <value>{0} 写入</value>
+  </data>
+  <data name="Dir.SourceAiUnknown" xml:space="preserve">
+    <value>AI 写入</value>
+  </data>
+  <data name="AiAccess.Title" xml:space="preserve">
+    <value>AI 接入</value>
+  </data>
+  <data name="AiAccess.Master" xml:space="preserve">
+    <value>允许外部 AI 接入</value>
+  </data>
+  <data name="AiAccess.MasterDesc" xml:space="preserve">
+    <value>打开后，配对过的接入方（如电脑上的 Codex）才能按下面每个目录的授权读写。关掉后全部立即拒绝，授权设置保留。</value>
+  </data>
+  <data name="AiAccess.Clients" xml:space="preserve">
+    <value>接入方</value>
+  </data>
+  <data name="AiAccess.NoClients" xml:space="preserve">
+    <value>还没有配对的接入方。在电脑端设置里配对 Codex 后，这里会出现。</value>
+  </data>
+  <data name="AiAccess.AddCodex" xml:space="preserve">
+    <value>配对 Codex</value>
+  </data>
+  <data name="AiAccess.AddClaude" xml:space="preserve">
+    <value>配对 Claude Code</value>
+  </data>
+  <data name="AiAccess.AddCustom" xml:space="preserve">
+    <value>配对其他接入方</value>
+  </data>
+  <data name="AiAccess.CustomName" xml:space="preserve">
+    <value>接入方名字</value>
+  </data>
+  <data name="AiAccess.Permissions" xml:space="preserve">
+    <value>目录授权</value>
+  </data>
+  <data name="AiAccess.PermissionsFor" xml:space="preserve">
+    <value>「{0}」能碰哪些目录</value>
+  </data>
+  <data name="AiAccess.SelectClient" xml:space="preserve">
+    <value>先在上面选一个接入方，再给它开目录。默认全部关。</value>
+  </data>
+  <data name="AiAccess.Disclosure" xml:space="preserve">
+    <value>授权前先看清：接入方读到的内容会发给它背后的模型服务商处理（例如 Codex 发给 OpenAI），时光拦不住那一步。没授权的目录，接入方连名字和篇数都看不到。授权只在这台设备上生效，不会同步到其他设备；随时可以关掉总开关、改授权或撤销令牌，立即生效。AI 的每一次读写都会记在下面的操作记录里；AI 不能永久删除条目，也不能移动条目。目录名和条目标题在同步空间里是明文（和标题一样），正文和附件是密文。时光锁定时，AI 读不到也写不进。</value>
+  </data>
+  <data name="AiAccess.LifeConfirmTitle" xml:space="preserve">
+    <value>把日记目录开给 AI？</value>
+  </data>
+  <data name="AiAccess.LifeConfirm" xml:space="preserve">
+    <value>「{0}」是日记目录。开给「{1}」{2}后，它能读到里面的私人日记，读到的内容会发给它背后的模型服务商。确定要开吗？之后随时可以关。</value>
+  </data>
+  <data name="AiAccess.LifeConfirmYes" xml:space="preserve">
+    <value>确定开</value>
+  </data>
+  <data name="AiAccess.Pairing" xml:space="preserve">
+    <value>配对步骤</value>
+  </data>
+  <data name="AiAccess.PairingSteps" xml:space="preserve">
+    <value>1. 点上面的配对按钮，时光会生成令牌并写好桥配置文件（令牌只存在这台电脑的时光数据目录里，不会出现在 Codex 配置中）。
+2. 把下面这段加到 Codex 的 config.toml（~/.codex/config.toml），或运行下面的一行命令。
+3. 重开 Codex，并保持时光桌面端运行且已解锁；让 Codex 调用 list_directories 验证。时光没运行或锁定时，AI 会收到明确的拒绝，不会偷偷排队写入。</value>
+  </data>
+  <data name="AiAccess.CopySnippet" xml:space="preserve">
+    <value>复制配置片段</value>
+  </data>
+  <data name="AiAccess.CopyCommand" xml:space="preserve">
+    <value>复制命令</value>
+  </data>
+  <data name="AiAccess.Copied" xml:space="preserve">
+    <value>已复制。</value>
+  </data>
+  <data name="AiAccess.TokenPrefix" xml:space="preserve">
+    <value>令牌 {0}</value>
+  </data>
+  <data name="AiAccess.Expires" xml:space="preserve">
+    <value>到期 {0}</value>
+  </data>
+  <data name="AiAccess.LastUsed" xml:space="preserve">
+    <value>上次使用 {0}</value>
+  </data>
+  <data name="AiAccess.NeverUsed" xml:space="preserve">
+    <value>还没用过</value>
+  </data>
+  <data name="AiAccess.Revoked" xml:space="preserve">
+    <value>已撤销</value>
+  </data>
+  <data name="AiAccess.Revoke" xml:space="preserve">
+    <value>撤销令牌</value>
+  </data>
+  <data name="AiAccess.Regenerate" xml:space="preserve">
+    <value>换新令牌</value>
+  </data>
+  <data name="AiAccess.RevokeConfirm" xml:space="preserve">
+    <value>撤销「{0}」的令牌？它马上就连不上了，目录授权保留，重新配对后恢复。</value>
+  </data>
+  <data name="AiAccess.Regenerated" xml:space="preserve">
+    <value>已换新令牌，桥配置文件已更新，Codex 配置不用改。</value>
+  </data>
+  <data name="AiAccess.Paired" xml:space="preserve">
+    <value>已配对「{0}」。把下面配置加到 Codex 后重开 Codex。默认所有目录都是关的，在下面逐个开。</value>
+  </data>
+  <data name="AiAccess.Audit" xml:space="preserve">
+    <value>AI 操作记录</value>
+  </data>
+  <data name="AiAccess.AuditEmpty" xml:space="preserve">
+    <value>还没有 AI 操作记录。</value>
+  </data>
+  <data name="AiAccess.AuditOk" xml:space="preserve">
+    <value>成功</value>
+  </data>
+  <data name="AiAccess.AuditDenied" xml:space="preserve">
+    <value>被拒绝（{0}）</value>
+  </data>
+  <data name="AiAccess.BridgeMissing" xml:space="preserve">
+    <value>没找到桥程序 shiguang-mcp，它应该和时光放在同一文件夹。配置片段已按这个位置生成，放好桥程序后即可用。</value>
+  </data>
+  <data name="AiAccess.MobilePairNote" xml:space="preserve">
+    <value>配对和令牌在电脑端设置里做；手机上可以看授权、改授权和关总开关。</value>
   </data>
 </root>

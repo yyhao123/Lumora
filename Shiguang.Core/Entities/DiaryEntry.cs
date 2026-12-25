@@ -30,6 +30,24 @@ public sealed class DiaryEntry
 
     public Guid? CategoryId { get; set; }
 
+    /// <summary>
+    /// The user directory this entry belongs to (exactly one).
+    /// Defaults to the life-diary directory; knowledge-directory
+    /// entries stay out of the diary timeline/statistics. Moving an
+    /// entry between directories is a user-only action — it changes
+    /// the AI authorization boundary, so external AI clients can
+    /// never move entries.
+    /// </summary>
+    public Guid DirectoryId { get; set; } = DirectoryDefaults.LifeDiaryId;
+
+    /// <summary>
+    /// Who created the entry: "user", "import", or "ai:&lt;clientId&gt;"
+    /// for entries written through the AI access layer. Rendered as a
+    /// source badge (e.g. 「Codex 写入」) so AI-written knowledge is
+    /// never mistaken for the user's own writing.
+    /// </summary>
+    public string Source { get; set; } = EntrySources.User;
+
     public string? Mood { get; set; }
 
     public string? Weather { get; set; }

@@ -23,7 +23,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
 {
     private const string EntryColumns = """
         Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
-        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode, Encryption
+        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode, Encryption, DirectoryId, Source
         """;
 
     private readonly string _connectionString;
@@ -130,6 +130,43 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// Diary-kind directories only (timeline/streak/report口径).
+    /// Entries pointing at a directory row this device has not
+    /// received yet stay visible — a sync race must not hide writing.
+    /// </summary>
+    public async Task<IReadOnlyList<DiaryEntry>> ListDiaryEntriesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await ListAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var diaryIds = new HashSet<Guid>();
+        var knownIds = new HashSet<Guid>();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id, Kind FROM DiaryDirectories WHERE DeletedAt IS NULL;";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (Guid.TryParse(reader.GetString(0), out var id))
+            {
+                knownIds.Add(id);
+                if (reader.GetInt32(1) == (int)DirectoryKind.Diary)
+                {
+                    diaryIds.Add(id);
+                }
+            }
+        }
+
+        if (knownIds.Count == 0)
+        {
+            return entries;
+        }
+
+        return entries
+            .Where(e => diaryIds.Contains(e.DirectoryId) || !knownIds.Contains(e.DirectoryId))
+            .ToList();
     }
 
     public async Task<DiaryBook> GetDefaultBookAsync(CancellationToken cancellationToken = default)
@@ -365,10 +402,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.CommandText = """
             INSERT INTO DiaryEntries (
                 Id, Title, Content, DiaryDate, BookId, CategoryId, Mood, Weather,
-                IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode, Encryption)
+                IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode, Encryption, DirectoryId, Source)
             VALUES (
                 $id, $title, $content, $diaryDate, $bookId, $categoryId, $mood, $weather,
-                $isPinned, $isFavorite, $deletedAt, $wordCount, $createdAt, $updatedAt, $editorMode, $encryption)
+                $isPinned, $isFavorite, $deletedAt, $wordCount, $createdAt, $updatedAt, $editorMode, $encryption, $directoryId, $source)
             ON CONFLICT(Id) DO UPDATE SET
                 Title = excluded.Title,
                 Content = excluded.Content,
@@ -383,7 +420,9 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
                 WordCount = excluded.WordCount,
                 UpdatedAt = excluded.UpdatedAt,
                 EditorMode = excluded.EditorMode,
-                Encryption = excluded.Encryption;
+                Encryption = excluded.Encryption,
+                DirectoryId = excluded.DirectoryId,
+                Source = excluded.Source;
             """;
         command.Parameters.AddWithValue("$editorMode", (int)entry.EditorMode);
         command.Parameters.AddWithValue("$id", entry.Id.ToString());
@@ -401,6 +440,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.Parameters.AddWithValue("$createdAt", entry.CreatedAt.ToString("O"));
         command.Parameters.AddWithValue("$updatedAt", entry.UpdatedAt.ToString("O"));
         command.Parameters.AddWithValue("$encryption", storedEncrypted ? 1 : 0);
+        command.Parameters.AddWithValue("$directoryId",
+            (entry.DirectoryId == Guid.Empty ? DirectoryDefaults.LifeDiaryId : entry.DirectoryId).ToString());
+        command.Parameters.AddWithValue("$source",
+            string.IsNullOrWhiteSpace(entry.Source) ? EntrySources.User : entry.Source);
 
         // A lock request that timed out waiting for this save asks it
         // to cancel instead of landing (plan §六.5).
@@ -475,7 +518,8 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
                         entry.Id, entry.BookId, entry.Title, entry.EditorMode,
                         entry.DiaryDate, entry.CreatedAt, entry.CategoryId,
                         entry.Mood, entry.Weather, entry.IsPinned, entry.IsFavorite,
-                        entry.DeletedAt, tags, attachments, plaintextContent));
+                        entry.DeletedAt, tags, attachments, plaintextContent,
+                        entry.DirectoryId, entry.Source));
             }
         }
 
@@ -562,6 +606,8 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
                 IsFavorite = $isFavorite,
                 DeletedAt = $deletedAt,
                 EditorMode = $editorMode,
+                DirectoryId = $directoryId,
+                Source = $source,
                 UpdatedAt = $updatedAt
             WHERE Id = $id;
             """;
@@ -575,6 +621,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         command.Parameters.AddWithValue("$isFavorite", entry.IsFavorite ? 1 : 0);
         command.Parameters.AddWithValue("$deletedAt", entry.DeletedAt is { } deletedAt ? deletedAt.ToString("O") : DBNull.Value);
         command.Parameters.AddWithValue("$editorMode", (int)entry.EditorMode);
+        command.Parameters.AddWithValue("$directoryId",
+            (entry.DirectoryId == Guid.Empty ? DirectoryDefaults.LifeDiaryId : entry.DirectoryId).ToString());
+        command.Parameters.AddWithValue("$source",
+            string.IsNullOrWhiteSpace(entry.Source) ? EntrySources.User : entry.Source);
         command.Parameters.AddWithValue("$updatedAt", entry.UpdatedAt.ToString("O"));
         command.Parameters.AddWithValue("$id", entry.Id.ToString());
 
@@ -1396,7 +1446,13 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
             CreatedAt = DateTimeOffset.Parse(reader.GetString(12)),
             UpdatedAt = DateTimeOffset.Parse(reader.GetString(13)),
             EditorMode = (EntryEditorMode)reader.GetInt32(14),
-            IsEncrypted = reader.GetInt32(15) != 0
+            IsEncrypted = reader.GetInt32(15) != 0,
+            DirectoryId = reader.IsDBNull(16) || !Guid.TryParse(reader.GetString(16), out var directoryId)
+                ? DirectoryDefaults.LifeDiaryId
+                : directoryId,
+            Source = reader.IsDBNull(17) || string.IsNullOrWhiteSpace(reader.GetString(17))
+                ? EntrySources.User
+                : reader.GetString(17)
         };
         ApplyEncryptionRead(entry, storedContent);
         return entry;

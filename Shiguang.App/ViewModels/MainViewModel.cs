@@ -206,7 +206,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         LocalReportViewModel? report = null,
         AiChatViewModel? aiChat = null,
         Services.IFactoryResetService? factoryReset = null,
-        ReminderSettingsViewModel? reminders = null)
+        ReminderSettingsViewModel? reminders = null,
+        DirectoriesViewModel? directories = null)
         : base(localizer)
     {
         _documentService = documentService;
@@ -214,6 +215,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _themeService = themeService;
         _factoryReset = factoryReset;
         _reminders = reminders;
+        Directories = directories;
+        if (Directories is not null)
+        {
+            Directories.EntryOpenRequested += (_, entryId) =>
+                _ = OpenDirectoryEntryAsync(entryId);
+            Directories.CreateEntryRequested += (_, directoryId) =>
+                _ = CreateEntryInDirectoryAsync(directoryId);
+        }
         _encryptionSession = encryptionSession;
         _rebuildJob = rebuildJob;
         _exportFileService = exportFileService;
@@ -900,6 +909,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         await Categories.LoadAsync();
         await Timeline.LoadAsync();
         await Statistics.LoadAsync();
+        if (Directories is not null)
+        {
+            await Directories.LoadAsync();
+        }
+
         await RefreshSearchFilterOptionsAsync();
         await DiaryEditor.RefreshStatusCountsAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
@@ -1277,7 +1291,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 : entry.DiaryDate == today.AddDays(-1)
                     ? "yesterday"
                     : "earlier";
-            grouped[key].Add(new DiaryEntryListItemViewModel(entry, Localizer, ResolveCategoryName)
+            grouped[key].Add(new DiaryEntryListItemViewModel(
+                entry, Localizer, ResolveCategoryName,
+                clientId => Directories?.ClientDisplayName(clientId))
             {
                 IsSelected = DiaryList.SelectedEntry?.Id == entry.Id
             });
@@ -2058,6 +2074,62 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     // ---- Tools menu ----
 
+    /// <summary>
+    /// Directories + AI access (desktop sidebar chips + settings AI
+    /// page share this instance so badges/grants never drift).
+    /// </summary>
+    public DirectoriesViewModel? Directories { get; }
+
+    /// <summary>Sidebar directory chip: middle column lists that directory.</summary>
+    [RelayCommand]
+    private async Task SelectDirectoryChipAsync(DirectoryRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        ShowEntryListModeCommand.Execute(null);
+        await DiaryList.LoadDirectoryAsync(row.Id);
+    }
+
+    /// <summary>Sidebar "all diary" chip: back to the diary-kind list.</summary>
+    [RelayCommand]
+    private async Task SelectAllDiaryChipAsync()
+    {
+        ShowEntryListModeCommand.Execute(null);
+        await DiaryList.LoadAsync();
+    }
+
+    private async Task OpenDirectoryEntryAsync(Guid entryId)
+    {
+        var entry = DiaryList.Entries.FirstOrDefault(e => e.Id == entryId);
+        if (entry is null)
+        {
+            entry = await _diaryRepository.GetByIdAsync(entryId);
+            if (entry is not null)
+            {
+                await DiaryList.LoadDirectoryAsync(entry.DirectoryId, entryId);
+                entry = DiaryList.Entries.FirstOrDefault(e => e.Id == entryId) ?? entry;
+            }
+        }
+
+        if (entry is not null)
+        {
+            DiaryList.SelectedEntry = entry;
+        }
+    }
+
+    private async Task CreateEntryInDirectoryAsync(Guid directoryId)
+    {
+        await DiaryList.LoadDirectoryAsync(directoryId);
+        var entry = await DiaryList.CreateNewEntryAsync(directoryId: directoryId);
+        if (entry is not null)
+        {
+            DiaryList.SelectedEntry = entry;
+        }
+    }
+
     /// <summary>Whole-window desktop settings page VM (created on first open).</summary>
     public DesktopSettingsViewModel? DesktopSettings { get; private set; }
 
@@ -2079,6 +2151,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 accounting: Accounting,
                 vault: Vault,
                 ai: AiChat,
+                directories: Directories,
                 openAccounting: () => OpenAccountingCommand.Execute(null),
                 openVault: () => OpenVaultCommand.Execute(null),
                 uiFontChanged: font => UiFontFamily = font);

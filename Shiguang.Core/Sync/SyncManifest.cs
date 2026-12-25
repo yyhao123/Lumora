@@ -18,6 +18,7 @@ public static class SyncObjectType
     public const string Entry = "entry";
     public const string Template = "template";
     public const string Category = "category";
+    public const string Directory = "directory";
     public const string Book = "book";
     public const string Setting = "setting";
 }

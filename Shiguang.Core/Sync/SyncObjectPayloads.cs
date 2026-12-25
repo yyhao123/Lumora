@@ -123,6 +123,12 @@ public sealed record SyncEntryPayload
     [JsonPropertyName("diaryDate")] public string DiaryDate { get; init; } = "";
     [JsonPropertyName("createdAt")] public string CreatedAt { get; init; } = "";
     [JsonPropertyName("categoryId")] public string? CategoryId { get; init; }
+
+    /// <summary>User-directory归属 (v22). Null on payloads from older clients = life diary.</summary>
+    [JsonPropertyName("directoryId")] public string? DirectoryId { get; init; }
+
+    /// <summary>Provenance: "user" / "import" / "ai:&lt;clientId&gt;". Null on older payloads = user.</summary>
+    [JsonPropertyName("source")] public string? Source { get; init; }
     [JsonPropertyName("mood")] public string? Mood { get; init; }
     [JsonPropertyName("weather")] public string? Weather { get; init; }
     [JsonPropertyName("isPinned")] public bool IsPinned { get; init; }
@@ -166,6 +172,27 @@ public sealed record SyncCategoryPayload
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("sortOrder")] public int SortOrder { get; init; }
     [JsonPropertyName("createdAt")] public string CreatedAt { get; init; } = "";
+}
+
+/// <summary>
+/// Directory inline payload (v22). The name is plaintext metadata,
+/// disclosed at the same level as entry titles. Kind decides the
+/// statistics口径 on every device; IsDefault is the landing
+/// directory for new diary entries. AI permissions/tokens/audit
+/// are local-only and never appear here.
+/// </summary>
+public sealed record SyncDirectoryPayload
+{
+    [JsonPropertyName("id")] public string Id { get; init; } = "";
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    [JsonPropertyName("kind")] public string Kind { get; init; } = "knowledge";
+    [JsonPropertyName("sortOrder")] public int SortOrder { get; init; }
+    [JsonPropertyName("isDefault")] public bool IsDefault { get; init; }
+    [JsonPropertyName("purpose")] public string? Purpose { get; init; }
+    [JsonPropertyName("icon")] public string? Icon { get; init; }
+    [JsonPropertyName("color")] public string? Color { get; init; }
+    [JsonPropertyName("createdAt")] public string CreatedAt { get; init; } = "";
+    [JsonPropertyName("deletedAt")] public string? DeletedAt { get; init; }
 }
 
 /// <summary>Book inline payload. Canonical: id/name/createdAt (label .../book, S1).</summary>
@@ -250,7 +277,8 @@ public static class SyncCanonicalPayloads
         DateOnly diaryDate, DateTimeOffset createdAt, Guid? categoryId,
         string? mood, string? weather, bool isPinned, bool isFavorite,
         DateTimeOffset? deletedAt, IEnumerable<string> tags,
-        IEnumerable<SyncAttachmentMetadata> attachments, string plaintextBody)
+        IEnumerable<SyncAttachmentMetadata> attachments, string plaintextBody,
+        Guid? directoryId = null, string? source = null)
     {
         var writer = new CanonicalPayloadWriter()
             .GuidField("id", id)
@@ -302,6 +330,25 @@ public static class SyncCanonicalPayloads
         }
 
         writer.Field("body", Encoding.UTF8.GetBytes(plaintextBody));
+
+        // v22 directory归属 + provenance join the canonical payload
+        // ONLY when they differ from the pre-v22 defaults (life
+        // diary / user). Existing entries therefore keep their
+        // semantic hash across the upgrade — no forced re-upload of
+        // the whole library — while a move to a knowledge directory
+        // or an AI-written entry hashes differently and syncs.
+        if (directoryId is { } dir && dir != Guid.Empty
+            && dir != Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId)
+        {
+            writer.GuidField("directoryId", dir);
+        }
+
+        if (!string.IsNullOrWhiteSpace(source)
+            && !string.Equals(source, Shiguang.Core.Entities.EntrySources.User, StringComparison.Ordinal))
+        {
+            writer.StringField("source", source);
+        }
+
         return writer.ToArray();
     }
 
@@ -324,6 +371,23 @@ public static class SyncCanonicalPayloads
             .StringField("name", name)
             .Int64Field("sortOrder", sortOrder)
             .TimestampField("createdAt", createdAt)
+            .ToArray();
+
+    public static byte[] Directory(
+        Guid id, string name, string kind, int sortOrder, bool isDefault,
+        string? purpose, string? icon, string? color,
+        DateTimeOffset createdAt, DateTimeOffset? deletedAt) =>
+        new CanonicalPayloadWriter()
+            .GuidField("id", id)
+            .StringField("name", name)
+            .StringField("kind", kind)
+            .Int64Field("sortOrder", sortOrder)
+            .BoolField("isDefault", isDefault)
+            .StringField("purpose", purpose)
+            .StringField("icon", icon)
+            .StringField("color", color)
+            .TimestampField("createdAt", createdAt)
+            .TimestampField("deletedAt", deletedAt)
             .ToArray();
 
     public static byte[] Book(Guid id, string name, DateTimeOffset createdAt) =>
@@ -383,6 +447,7 @@ public static class SyncCanonicalPayloads
         SyncObjectType.Entry => SyncKeyDerivation.EntryLabel,
         SyncObjectType.Template => SyncKeyDerivation.TemplateLabel,
         SyncObjectType.Category => SyncKeyDerivation.CategoryLabel,
+        SyncObjectType.Directory => SyncKeyDerivation.DirectoryLabel,
         SyncObjectType.Book => SyncKeyDerivation.BookLabel,
         SyncObjectType.Setting => SyncKeyDerivation.SettingLabel,
         _ => throw new ArgumentOutOfRangeException(nameof(objectType), objectType, "Unknown sync object type."),

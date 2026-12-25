@@ -281,7 +281,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
                 return;
             }
 
-            var entries = await _diaryRepository.ListAsync();
+            var entries = await _diaryRepository.ListDiaryEntriesAsync();
             var today = DateOnly.FromDateTime(DateTime.Now);
             TotalEntries = entries.Count;
             FavoriteCount = entries.Count(entry => entry.IsFavorite);

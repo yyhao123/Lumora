@@ -694,7 +694,8 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
     /// </summary>
     public async Task CreateEntryForDateAsync(
         DateOnly date, string? templateContent = null,
-        EntryEditorMode editorMode = EntryEditorMode.Markdown)
+        EntryEditorMode editorMode = EntryEditorMode.Markdown,
+        Guid? directoryId = null)
     {
         // C2 R1.2/R2.4: the create gate captures the full parameters
         // BEFORE any state changes — CurrentDate is not touched and
@@ -711,7 +712,8 @@ public sealed partial class MobileEditorSessionViewModel : LocalizedViewModelBas
         {
             _diaryList.CurrentDate = date;
             var entry = await _diaryList.CreateNewEntryAsync(
-                templateContent, editorMode, reloadList: false);
+                templateContent, editorMode, reloadList: false,
+                directoryId: directoryId);
             if (entry is null)
             {
                 return;

@@ -26,7 +26,7 @@ public sealed class DiaryTimelineService : IDiaryTimelineService
 
     public async Task<IReadOnlyList<DiaryTimelineDay>> GetTimelineAsync(CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
         var tagNamesByEntry = await _tagRepository.GetTagNamesByEntryAsync(cancellationToken).ConfigureAwait(false);
 
         return entries
