@@ -175,15 +175,23 @@ public sealed record SyncCategoryPayload
 }
 
 /// <summary>
-/// Directory inline payload (v22). The name is plaintext metadata,
-/// disclosed at the same level as entry titles. Kind decides the
-/// statistics口径 on every device; IsDefault is the landing
-/// directory for new diary entries. AI permissions/tokens/audit
-/// are local-only and never appear here.
+/// Directory inline payload (v22; parentId added v23 for nesting).
+/// The name is plaintext metadata, disclosed at the same level as
+/// entry titles. Kind decides the statistics口径 on every device
+/// (stored on every row, owned by the root); IsDefault is the
+/// landing directory for new diary entries. ParentId is the parent
+/// directory id, null/absent = top level (older payloads carry no
+/// parentId and read as top level). The parent pointer merges
+/// last-writer-wins like every other directory field; shapes no
+/// single device would allow (orphan/cycle/over-deep) are
+/// normalized deterministically on read (DirectoryTree), never by
+/// rewriting the stored pointer. AI permissions/tokens/audit are
+/// local-only and never appear here.
 /// </summary>
 public sealed record SyncDirectoryPayload
 {
     [JsonPropertyName("id")] public string Id { get; init; } = "";
+    [JsonPropertyName("parentId")] public string? ParentId { get; init; }
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("kind")] public string Kind { get; init; } = "knowledge";
     [JsonPropertyName("sortOrder")] public int SortOrder { get; init; }
@@ -376,7 +384,8 @@ public static class SyncCanonicalPayloads
     public static byte[] Directory(
         Guid id, string name, string kind, int sortOrder, bool isDefault,
         string? purpose, string? icon, string? color,
-        DateTimeOffset createdAt, DateTimeOffset? deletedAt) =>
+        DateTimeOffset createdAt, DateTimeOffset? deletedAt,
+        Guid? parentId = null) =>
         new CanonicalPayloadWriter()
             .GuidField("id", id)
             .StringField("name", name)
@@ -388,6 +397,10 @@ public static class SyncCanonicalPayloads
             .StringField("color", color)
             .TimestampField("createdAt", createdAt)
             .TimestampField("deletedAt", deletedAt)
+            // v23 nesting: the parent pointer is part of the
+            // directory's identity for hashing, so a move is a new
+            // version even when nothing else changed.
+            .GuidField("parentId", parentId)
             .ToArray();
 
     public static byte[] Book(Guid id, string name, DateTimeOffset createdAt) =>

@@ -20,7 +20,7 @@ public sealed class DatabaseMigrationTests
 
         await repository.SaveAsync(new DiaryEntry { Title = "Fresh", Content = "new database" });
 
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         // The v2 columns exist on a fresh database.
         var columns = await GetColumnNamesAsync(databasePath, "DiaryEntries");
@@ -129,7 +129,7 @@ public sealed class DatabaseMigrationTests
         var repository = new SqliteDiaryRepository(options);
         var entries = await repository.ListAsync();
         Assert.Contains(entries, entry => entry.Id == entryId);
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         // The v3 step backfilled the search index (or the LIKE fallback):
         // either way the pre-migration entry is findable by content.
@@ -154,7 +154,7 @@ public sealed class DatabaseMigrationTests
         var entries = await second.ListAsync();
 
         Assert.Contains(entries, item => item.Id == entry.Id && item.Title == "Keep me");
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class DatabaseMigrationTests
         var databasePath = NewDatabasePath();
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         await DatabaseMigrator.EnsureMigratedAsync(databasePath);
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath));
 
         // Cache hit: dropping an aux table is NOT repaired by the
         // next ensure (proves gate + DDL were skipped)…
@@ -194,7 +194,7 @@ public sealed class DatabaseMigrationTests
         }
 
         await DatabaseMigrator.EnsureMigratedAsync(databasePath);
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath));
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath));
         Assert.True(await TableExistsAsync(databasePath, "DiaryEntries"));
         Assert.True(await TableExistsAsync(databasePath, "AccountingRecords"));
     }

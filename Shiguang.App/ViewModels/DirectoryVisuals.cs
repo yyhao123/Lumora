@@ -13,6 +13,8 @@ namespace Shiguang.App.ViewModels;
 /// </summary>
 public enum DirectoryBadgeKind
 {
+    /// <summary>Subdirectory row: no badge of its own, inherits the root's.</summary>
+    None,
     Off,
     Read,
     ReadWrite,

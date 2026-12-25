@@ -28,6 +28,14 @@ public interface IAiAccessStore
     Task<IReadOnlyList<AiDirectoryPermission>> ListAllPermissionsAsync(
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Sets one root-directory x client grant. Grants live on
+    /// top-level directories only and subdirectories inherit them:
+    /// a non-Off level for a subdirectory (or a missing directory)
+    /// is refused with <see cref="InvalidOperationException"/>;
+    /// setting Off (clearing) is always allowed so a stale grant
+    /// left on a directory that became a subdirectory can be removed.
+    /// </summary>
     Task SetPermissionAsync(
         Guid directoryId, Guid clientId, AiPermissionLevel level,
         CancellationToken cancellationToken = default);

@@ -15,16 +15,29 @@ public enum DirectoryKind
 }
 
 /// <summary>
-/// A user directory: the container an entry belongs to and the unit of
-/// AI authorization (directory x client, see the AI access layer).
-/// One entry belongs to exactly one directory, directories do not nest
-/// (v1). The name is plaintext metadata, disclosed at the same level
+/// A user directory: the container an entry belongs to. Directories
+/// nest up to three levels (top level = depth 1, see
+/// <see cref="DirectoryTree"/>); the TOP-LEVEL directory is the unit
+/// of AI authorization (root directory x client, subdirectories
+/// inherit the root grant) and owns the <see cref="Kind"/> the whole
+/// subtree counts as. One entry belongs to exactly one directory.
+/// The life-diary directory never has children and is never a child.
+/// The name is plaintext metadata, disclosed at the same level
 /// as entry titles; the directory is an authorization boundary, not
 /// an encryption boundary — body/attachment encryption is unchanged.
 /// </summary>
 public sealed class DiaryDirectory
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>
+    /// Parent directory id; null = top level. On read paths
+    /// (List/Get) this is the EFFECTIVE parent after
+    /// <see cref="DirectoryTree.Normalize"/>: orphans, cycles and
+    /// over-deep nodes read back as top level, so every device
+    /// converges on the same tree whatever order sync delivered.
+    /// </summary>
+    public Guid? ParentId { get; set; }
 
     public string Name { get; set; } = string.Empty;
 
@@ -50,7 +63,10 @@ public sealed class DiaryDirectory
     /// <summary>Soft-delete marker; set = deleted (sync propagates the tombstone).</summary>
     public DateTimeOffset? DeletedAt { get; set; }
 
-    /// <summary>Number of live entries in this directory. Not stored; filled by list queries.</summary>
+    /// <summary>
+    /// Number of live entries in this directory INCLUDING all its
+    /// subdirectories (rollup). Not stored; filled by list queries.
+    /// </summary>
     public int EntryCount { get; set; }
 
     public bool IsLifeDiary => Id == DirectoryDefaults.LifeDiaryId;

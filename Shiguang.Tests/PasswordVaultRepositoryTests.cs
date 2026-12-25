@@ -21,7 +21,7 @@ public sealed class PasswordVaultRepositoryTests
         var repository = new SqlitePasswordVaultRepository(new StorageOptions(databasePath));
 
         Assert.Null(await repository.GetMetaAsync());
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("PasswordVaultMeta", tables);
@@ -97,7 +97,7 @@ public sealed class PasswordVaultRepositoryTests
         var diaryRepository = new SqliteDiaryRepository(options);
         var entry = new DiaryEntry { Title = "Before vault", Content = "diary body" };
         await diaryRepository.SaveAsync(entry);
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         // Simulate a pre-v4 database: drop the vault tables and rewind
         // the version stamp, as a real v3-era install would look.
@@ -115,7 +115,7 @@ public sealed class PasswordVaultRepositoryTests
 
         var vaultRepository = new SqlitePasswordVaultRepository(options);
         Assert.Null(await vaultRepository.GetMetaAsync());
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("PasswordVaultMeta", tables);
