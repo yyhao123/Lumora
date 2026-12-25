@@ -88,6 +88,34 @@ internal static class SearchIndexUpdater
             }
         }
 
+        if (encrypted && isEncrypted is null && isLive)
+        {
+            // Read-row callers (metadata update / tag change / restore)
+            // have no key and the body did not change: if the unlock
+            // rebuild already indexed this row's plaintext, keep that
+            // ContentText and refresh only the metadata columns.
+            // Deleting the whole row here (the old behavior) made the
+            // entry body-unsearchable until the next rebuild trigger
+            // after something as small as pinning it or adding a tag.
+            // No existing row (locked / not yet rebuilt) stays no row:
+            // the rebuild creates it with current metadata, and the
+            // lock-time clear still removes it.
+            var existingTagNames = await ReadTagNamesAsync(connection, entryId, cancellationToken)
+                .ConfigureAwait(false);
+            await using var update = connection.CreateCommand();
+            update.CommandText = $"""
+                UPDATE {DatabaseMigrator.SearchIndexTable}
+                SET Title = $title, TagNames = $tagNames, Mood = $mood
+                WHERE EntryId = $entryId;
+                """;
+            update.Parameters.AddWithValue("$entryId", entryId.ToString());
+            update.Parameters.AddWithValue("$title", title ?? string.Empty);
+            update.Parameters.AddWithValue("$tagNames", string.Join(" ", existingTagNames));
+            update.Parameters.AddWithValue("$mood", mood ?? string.Empty);
+            await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         await RemoveEntryAsync(connection, entryId, cancellationToken).ConfigureAwait(false);
         if (!isLive)
         {
@@ -96,29 +124,17 @@ internal static class SearchIndexUpdater
 
         if (encrypted)
         {
-            // Encrypted content has no index row: the base64 envelope
-            // must never be trigram-indexed, and the plaintext is not
-            // available here (tag/restore callers have no key).
+            // Caller declared the row encrypted with a changed/new
+            // body (save, bulk encrypt): any existing index row holds
+            // stale plaintext and goes. The base64 envelope must never
+            // be trigram-indexed; the unlock rebuild (kicked by the
+            // repository after an unlocked save) re-indexes the new
+            // plaintext, and the lock-time clear removes it again.
             return;
         }
 
-        var tagNames = new List<string>();
-        await using (var tagCommand = connection.CreateCommand())
-        {
-            tagCommand.CommandText = """
-                SELECT t.Name
-                FROM DiaryEntryTags et
-                JOIN DiaryTags t ON t.Id = et.TagId
-                WHERE et.EntryId = $entryId
-                ORDER BY t.Name;
-                """;
-            tagCommand.Parameters.AddWithValue("$entryId", entryId.ToString());
-            await using var tagReader = await tagCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await tagReader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                tagNames.Add(tagReader.GetString(0));
-            }
-        }
+        var tagNames = await ReadTagNamesAsync(connection, entryId, cancellationToken)
+            .ConfigureAwait(false);
 
         await using var insert = connection.CreateCommand();
         insert.CommandText = $"""
@@ -131,6 +147,28 @@ internal static class SearchIndexUpdater
         insert.Parameters.AddWithValue("$tagNames", string.Join(" ", tagNames));
         insert.Parameters.AddWithValue("$mood", mood ?? string.Empty);
         await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<List<string>> ReadTagNamesAsync(
+        SqliteConnection connection, Guid entryId, CancellationToken cancellationToken)
+    {
+        var tagNames = new List<string>();
+        await using var tagCommand = connection.CreateCommand();
+        tagCommand.CommandText = """
+            SELECT t.Name
+            FROM DiaryEntryTags et
+            JOIN DiaryTags t ON t.Id = et.TagId
+            WHERE et.EntryId = $entryId
+            ORDER BY t.Name;
+            """;
+        tagCommand.Parameters.AddWithValue("$entryId", entryId.ToString());
+        await using var tagReader = await tagCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await tagReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            tagNames.Add(tagReader.GetString(0));
+        }
+
+        return tagNames;
     }
 
     /// <summary>

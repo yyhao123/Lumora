@@ -524,7 +524,7 @@
     <value>Go</value>
   </data>
   <data name="Search.IndexRebuilding" xml:space="preserve">
-    <value>Search index rebuilding — content search is incomplete</value>
+    <value>Building the search index — wait a few seconds</value>
   </data>
   <data name="Search.Placeholder" xml:space="preserve">
     <value>Search</value>

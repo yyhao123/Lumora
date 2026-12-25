@@ -189,6 +189,18 @@ public sealed class UnlockPerformanceTests
     {
         var fixture = await CreateUnlockedFixtureAsync(250);
 
+        // Encrypted saves kick the rebuild themselves; let it settle
+        // so the manual clear below is not racing a kicked run.
+        for (var i = 0;
+             i < 200 && await fixture.Repository.CountUnindexedEncryptedRowsAsync() > 0;
+             i++)
+        {
+            await Task.Delay(50);
+        }
+
+        await fixture.RebuildJob.WaitForCurrentRunAsync();
+        await Task.Delay(200);
+
         // Simulate the lock-time clear, then rebuild (batch path).
         await fixture.Repository.ClearEncryptedIndexRowsAsync();
         Assert.Equal(250, await fixture.Repository.CountUnindexedEncryptedRowsAsync());
@@ -217,5 +229,86 @@ public sealed class UnlockPerformanceTests
         await using var recount = connection.CreateCommand();
         recount.CommandText = "SELECT COUNT(*) FROM DiaryEntrySearch;";
         Assert.Equal(250L, (long)(await recount.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task Search_TwoCharacterKeyword_MatchesEncryptedBodySubstring()
+    {
+        // Regression (2026-12-25 device report): an edited entry whose
+        // body contains 「魂穿16」 was findable by 「魂穿16」 (4 chars,
+        // trigram FTS) but not by 「魂穿」 (2 chars). Below trigram
+        // length the search fell back to LIKE, whose content clause
+        // excluded encrypted rows — so a two-character Chinese word
+        // could never match an encrypted body. The fallback now also
+        // LIKE-matches the index table's plaintext ContentText while
+        // unlocked; locked state stays metadata-only.
+        var fixture = await CreateUnlockedFixtureAsync(6);
+        var search = new SqliteDiarySearchService(
+            new StorageOptions(fixture.DatabasePath), fixture.Session);
+
+        // Edit one entry: new body text lands in the index on save.
+        var entries = await fixture.Repository.ListDiaryEntriesAsync();
+        var edited = entries[0];
+        edited.Content = "清晨醒来，发现自己魂穿到了十六岁那年，代号魂穿16，hello world。";
+        await fixture.Repository.SaveAsync(edited);
+
+        // The encrypted save drops the stale index row and kicks the
+        // rebuild itself — no manual run, no unlock, no sync round
+        // needed for the edited body to become searchable again.
+        for (var i = 0;
+             i < 100 && await fixture.Repository.CountUnindexedEncryptedRowsAsync() > 0;
+             i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.Equal(0, await fixture.Repository.CountUnindexedEncryptedRowsAsync());
+
+        // 2-char substring of an edited-in word, mid-sentence
+        // substring, full word, and unedited entries' 2-char word.
+        Assert.Contains(await search.SearchAsync("魂穿"),
+            result => result.EntryId == edited.Id);
+        Assert.Contains(await search.SearchAsync("穿到"),
+            result => result.EntryId == edited.Id);
+        Assert.Contains(await search.SearchAsync("魂穿16"),
+            result => result.EntryId == edited.Id);
+        Assert.Contains(await search.SearchAsync("到了十六"),
+            result => result.EntryId == edited.Id);
+        Assert.NotEmpty(await search.SearchAsync("阿尔"));
+
+        // English: whole word (FTS) and 2-char prefix (index LIKE).
+        Assert.Contains(await search.SearchAsync("hello"),
+            result => result.EntryId == edited.Id);
+        Assert.Contains(await search.SearchAsync("he"),
+            result => result.EntryId == edited.Id);
+
+        // Complete the rebuild, then lock: index rows are cleared
+        // and the job reports Paused (rebuild owed), so the search
+        // page notice shows after the next unlock instead of content
+        // search looking silently broken.
+        var (_, rebuild) = await fixture.RebuildJob.RunAsync();
+        Assert.Equal(DiaryBulkJobState.Completed, rebuild.FinalState);
+        fixture.Session.Lock();
+        await fixture.Repository.PendingLockClearTask;
+        Assert.Equal(DiaryBulkJobState.Paused, fixture.RebuildJob.State);
+        Assert.Equal(6, await fixture.Repository.CountUnindexedEncryptedRowsAsync());
+
+        // Locked: body keywords find nothing (metadata only).
+        Assert.DoesNotContain(await search.SearchAsync("魂穿"),
+            result => result.EntryId == edited.Id);
+
+        // Unlock before the deferred rebuild lands: still nothing;
+        // after the rebuild, 2-char body search works again.
+        Assert.Equal(
+            DiaryUnlockResult.Success,
+            await fixture.Session.UnlockAsync(DiaryPassword));
+        Assert.DoesNotContain(await search.SearchAsync("魂穿"),
+            result => result.EntryId == edited.Id);
+        var (_, rebuilt) = await fixture.RebuildJob.RunAsync();
+        Assert.Equal(DiaryBulkJobState.Completed, rebuilt.FinalState);
+        Assert.Equal(6, rebuilt.Processed);
+        Assert.Contains(await search.SearchAsync("魂穿"),
+            result => result.EntryId == edited.Id);
+        Assert.NotEmpty(await search.SearchAsync("阿尔"));
     }
 }

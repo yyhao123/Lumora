@@ -40,6 +40,8 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
     private readonly bool _isPackage;
     private readonly SemaphoreSlim _schemaLock = new(1, 1);
     private readonly SemaphoreSlim _lockClearGate = new(1, 1);
+    private int _rebuildKickActive;
+    private int _rebuildKickAgain;
     private bool _schemaReady;
     private IDiaryEncryptionSession? _encryptionSession;
 
@@ -622,6 +624,81 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         await SyncJournal.MarkDirtyAsync(connection, null, SyncObjectType.Entry,
             entry.Id.ToString("D").ToLowerInvariant(), "entry-save", semanticHash,
             cancellationToken).ConfigureAwait(false);
+
+        if (storedEncrypted)
+        {
+            // The save removed the stale index row; without a kick the
+            // edited body stayed unsearchable until the next unlock /
+            // sync-round rebuild (never, with sync off). The rebuild
+            // re-indexes the new plaintext while unlocked; the
+            // lock-time clear removes it again.
+            KickSearchIndexRebuild();
+        }
+    }
+
+    /// <summary>
+    /// Fire-and-forget FTS rebuild after a mutation that dropped an
+    /// encrypted row's index row (save / restore). Single-instance
+    /// with wait-and-rerun, mirroring SyncCoordinator's post-pull
+    /// rebuild: a run already in flight may have passed its scan, so
+    /// wait for it and run once more. No-op when no job is wired
+    /// (hand-built graphs) or while locked (the job pauses itself).
+    /// Never blocks or fails the mutation that kicked it.
+    /// </summary>
+    private void KickSearchIndexRebuild()
+    {
+        var job = SearchIndexRebuildJob;
+        if (job is null || EncryptionSession is not { IsUnlocked: true })
+        {
+            return;
+        }
+
+        // Coalesce: bulk saves kick per row, but one loop with a
+        // rerun flag covers them all.
+        if (Interlocked.CompareExchange(ref _rebuildKickActive, 1, 0) != 0)
+        {
+            Volatile.Write(ref _rebuildKickAgain, 1);
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    Volatile.Write(ref _rebuildKickAgain, 0);
+                    while (EncryptionSession is { IsUnlocked: true })
+                    {
+                        var (started, _) = await job.RunAsync().ConfigureAwait(false);
+                        if (started)
+                        {
+                            break;
+                        }
+
+                        await job.WaitForCurrentRunAsync().ConfigureAwait(false);
+                    }
+
+                    if (Volatile.Read(ref _rebuildKickAgain) == 0)
+                    {
+                        break;
+                    }
+                }
+            }
+            catch
+            {
+                // Index hygiene must never surface into a save; the
+                // next unlock / sync round re-triggers the rebuild.
+            }
+            finally
+            {
+                Volatile.Write(ref _rebuildKickActive, 0);
+                if (Volatile.Read(ref _rebuildKickAgain) == 1)
+                {
+                    KickSearchIndexRebuild();
+                }
+            }
+        });
     }
 
     /// <summary>
@@ -690,7 +767,8 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
     /// written back. <c>WordCount</c> is deliberately NOT written
     /// here — it only ever changes with the content, at save time.
     /// The search index is re-synced (title/mood are indexed); for an
-    /// encrypted row that means removing its index row.
+    /// encrypted row the indexed body is preserved and only the
+    /// metadata columns refresh.
     /// </summary>
     public async Task UpdateMetadataAsync(DiaryEntry entry, CancellationToken cancellationToken = default)
     {
@@ -738,6 +816,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         var updated = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await SearchIndexUpdater.SyncEntryAsync(connection, entry.Id, cancellationToken).ConfigureAwait(false);
+        KickSearchIndexRebuild();
 
         // Sync journal: metadata updates bypass SaveAsync (pin /
         // favorite / mood / weather / category / title / date),
@@ -813,8 +892,14 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         var restored = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         // The entry is live again: put it back into the search index
-        // (SyncEntryAsync recomputes the row and skips deleted entries).
+        // (SyncEntryAsync recomputes the row and skips deleted entries;
+        // an encrypted row has no index row left to preserve, so kick
+        // the rebuild to re-index its body while unlocked).
         await SearchIndexUpdater.SyncEntryAsync(connection, id, cancellationToken).ConfigureAwait(false);
+        if (restored > 0)
+        {
+            KickSearchIndexRebuild();
+        }
 
         if (restored > 0)
         {

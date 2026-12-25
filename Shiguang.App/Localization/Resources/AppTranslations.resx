@@ -524,7 +524,7 @@
     <value>转到</value>
   </data>
   <data name="Search.IndexRebuilding" xml:space="preserve">
-    <value>索引重建中，正文搜索暂不完整</value>
+    <value>正在建立搜索索引，稍等几秒</value>
   </data>
   <data name="Search.Placeholder" xml:space="preserve">
     <value>搜索</value>

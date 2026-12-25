@@ -19,7 +19,14 @@ namespace Shiguang.Infrastructure.Data;
 /// Fallback path (LIKE over title/body/mood/tag names) is used when the
 /// keyword is shorter than a trigram (1–2 characters, common for Chinese
 /// words) or when the bundled SQLite has no FTS5. Both paths apply the same
-/// structured filters and return results newest diary date first.
+/// structured filters and return results newest diary date first. A 1–2
+/// character keyword cannot form a trigram, so while unlocked the fallback
+/// also LIKE-matches the index table's plaintext ContentText — that is the
+/// only place an encrypted row's body exists in searchable form, and
+/// without this arm a two-character Chinese word (「魂穿」 inside
+/// 「魂穿16」) could never match an encrypted body even with a complete
+/// index. The scan is over the index content only, on an explicit search
+/// tap; locked state never touches the index table (metadata only).
 ///
 /// Phase 3 B2 (plan §六.1/§六.3): the <c>Encryption</c> column gates
 /// every content read. The LIKE fallback never matches an encrypted
@@ -73,8 +80,13 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
         // limits entirely while locked; the LIKE path below drops its
         // Content clause too. Unlocked state keeps the B2 paths.
         var locked = DiaryEntryLockGate.IsLocked(_encryptionSession);
-        var useFts = !locked && keyword.Length >= 3
-            && await SearchIndexUpdater.IndexExistsAsync(connection, cancellationToken).ConfigureAwait(false);
+        var indexExists = await SearchIndexUpdater.IndexExistsAsync(connection, cancellationToken).ConfigureAwait(false);
+        var useFts = !locked && keyword.Length >= 3 && indexExists;
+        // 1–2 character keyword (below trigram length) while unlocked:
+        // LIKE over the index's plaintext ContentText, so encrypted
+        // bodies are substring-searchable too once the rebuild has
+        // indexed them. Locked state never reads the index table.
+        var useShortKeywordIndexLike = !locked && keyword.Length is >= 1 and <= 2 && indexExists;
 
         await using var command = connection.CreateCommand();
         var conditions = new List<string> { "e.DeletedAt IS NULL" };
@@ -110,12 +122,20 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
                  OR EXISTS (SELECT 1 FROM DiaryEntryTags et JOIN DiaryTags t ON t.Id = et.TagId
                             WHERE et.EntryId = e.Id AND t.Name LIKE $keyword))
                 """
-                : """
+                : $"""
                 (e.Title LIKE $keyword OR (e.Encryption = 0 AND e.Content LIKE $keyword) OR e.Mood LIKE $keyword
                  OR EXISTS (SELECT 1 FROM DiaryEntryTags et JOIN DiaryTags t ON t.Id = et.TagId
-                            WHERE et.EntryId = e.Id AND t.Name LIKE $keyword))
+                            WHERE et.EntryId = e.Id AND t.Name LIKE $keyword)
+                 {(useShortKeywordIndexLike
+                     ? $"OR e.Id IN (SELECT EntryId FROM {DatabaseMigrator.SearchIndexTable} WHERE ContentText LIKE $indexKeyword ESCAPE '\\')"
+                     : string.Empty)})
                 """);
             command.Parameters.AddWithValue("$keyword", $"%{keyword}%");
+            if (useShortKeywordIndexLike)
+            {
+                command.Parameters.AddWithValue(
+                    "$indexKeyword", $"%{EscapeLikeKeyword(keyword)}%");
+            }
         }
 
         AddFilterConditions(command, conditions, query);
@@ -224,6 +244,15 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
     /// (with the trigram tokenizer a phrase is a substring query). Embedded
     /// quotes are escaped by doubling, per FTS5 string syntax.
     /// </summary>
+    /// <summary>Escapes LIKE wildcards so a 1–2 character keyword matches literally.</summary>
+    private static string EscapeLikeKeyword(string keyword)
+    {
+        return keyword
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+    }
+
     private static string BuildMatchExpression(string keyword)
     {
         return $"\"{keyword.Replace("\"", "\"\"")}\"";

@@ -154,6 +154,32 @@ public sealed class DiarySearchIndexRebuildJob
         if (!_session.IsUnlocked)
         {
             RequestPause();
+
+            // The lock also clears the index rows (repository), so a
+            // previously Completed job no longer describes a whole
+            // index: report Paused (rebuild owed) instead. Without
+            // this, the search page's 「正在建立搜索索引」 notice
+            // stayed hidden through the deferred-rebuild window after
+            // a lock → unlock cycle in the same process, and content
+            // search looked silently broken for a few seconds.
+            // Counters reset: the cleared rows must all be rebuilt,
+            // so the next run's denominator starts from zero.
+            bool changed;
+            lock (_stateGate)
+            {
+                changed = _state == DiaryBulkJobState.Completed;
+                if (changed)
+                {
+                    _state = DiaryBulkJobState.Paused;
+                    _processed = 0;
+                    _failed = 0;
+                }
+            }
+
+            if (changed)
+            {
+                PublishProgress();
+            }
         }
     }
 
