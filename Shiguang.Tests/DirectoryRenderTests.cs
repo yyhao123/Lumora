@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -47,12 +48,6 @@ public sealed class DirectoryRenderTests
                 Assert.Equal("teal", (await directories.GetAsync(tech.Id))!.Color);
                 var work = await directories.CreateAsync("工作笔记", DirectoryKind.Knowledge);
                 var reading = await directories.CreateAsync("读书摘录", DirectoryKind.Knowledge);
-                await SeedEntry(entries, DirectoryDefaults.LifeDiaryId, "今天去江边走了走");
-                await SeedEntry(entries, tech.Id, "同步分片方案结论");
-                await SeedEntry(entries, tech.Id, "MCP 桥设计");
-                await SeedEntry(entries, work.Id, "周会记录");
-                await SeedEntry(entries, reading.Id, "《置身事内》摘录");
-
                 var client = new AiClientRecord
                 {
                     DisplayName = "Codex",
@@ -62,6 +57,13 @@ public sealed class DirectoryRenderTests
                     ExpiresAt = DateTimeOffset.UtcNow.AddDays(180),
                 };
                 await aiStore.SaveClientAsync(client);
+                await SeedEntry(entries, DirectoryDefaults.LifeDiaryId, "今天去江边走了走");
+                await SeedEntry(entries, tech.Id, "STM32 USB Bulk 通信方案与性能优化",
+                    source: EntrySources.ForAiClient(client.Id),
+                    content: "USB Bulk 传输的吞吐、延迟与稳定性优化记录。",
+                    date: new DateOnly(2026, 12, 25));
+                await SeedEntry(entries, work.Id, "周会记录");
+                await SeedEntry(entries, reading.Id, "《置身事内》摘录");
                 await aiStore.SetMasterEnabledAsync(true);
                 await aiStore.SetPermissionAsync(tech.Id, client.Id, AiPermissionLevel.ReadWrite);
                 await aiStore.SetPermissionAsync(work.Id, client.Id, AiPermissionLevel.Read);
@@ -108,7 +110,37 @@ public sealed class DirectoryRenderTests
 
                 // Entries page header carries 编辑 / AI权限 entries.
                 await mobileVm.SelectDirectoryAsync(tech.Id);
+                var longTitleRow = mobileVm.Entries.Single(
+                    row => row.Title.Contains("STM32"));
+                Assert.Equal("Codex 写入", longTitleRow.SourceBadge);
+                // Summary hydrates per-row after the metadata list lands.
+                for (var i = 0; i < 60 && longTitleRow.Summary.Length == 0; i++)
+                {
+                    PumpDispatcher(50);
+                }
+
+                Assert.Contains("USB Bulk", longTitleRow.Summary);
+                Assert.True(mobileVm.ShowFewEntriesHint);
                 PumpDispatcher(400);
+                var badgeBlock = mobileWindow.GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .First(block => block.Text == "Codex 写入");
+                var titleBlock = mobileWindow.GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .First(block => (block.Text ?? string.Empty).Contains("STM32"));
+                var moveButton = mobileWindow.GetVisualDescendants()
+                    .OfType<Button>()
+                    .First(button => (button.Content as string) == "移动到…");
+                var badgeRect = RectOf(badgeBlock, mobileWindow);
+                var titleRect = RectOf(titleBlock, mobileWindow);
+                var moveRect = RectOf(moveButton, mobileWindow);
+                // Badge sits on its own row above the title, fully inside
+                // the window, and never overlaps the move capsule.
+                Assert.True(badgeRect.Right <= 390, $"badge clipped: {badgeRect}");
+                Assert.True(badgeRect.Bottom <= titleRect.Top + 1,
+                    $"badge not on own row: badge={badgeRect} title={titleRect}");
+                Assert.False(badgeRect.Intersects(moveRect),
+                    $"badge overlaps move: badge={badgeRect} move={moveRect}");
                 Shot(mobileWindow, "mobile-entries-390x844.png");
 
                 // Editor page (mockup screen 2): icon/colour pickers.
@@ -246,16 +278,57 @@ public sealed class DirectoryRenderTests
     }
 
     private static async Task SeedEntry(
-        SqliteDiaryRepository entries, Guid directoryId, string title)
+        SqliteDiaryRepository entries, Guid directoryId, string title,
+        string? source = null, string? content = null, DateOnly? date = null)
     {
         await entries.SaveAsync(new DiaryEntry
         {
             Title = title,
-            Content = title + "的正文。",
+            Content = content ?? title + "的正文。",
             EditorMode = EntryEditorMode.Markdown,
-            DiaryDate = DateOnly.FromDateTime(DateTime.Now),
+            DiaryDate = date ?? DateOnly.FromDateTime(DateTime.Now),
             DirectoryId = directoryId,
+            Source = source ?? EntrySources.User,
         });
+    }
+
+    private static Avalonia.Rect RectOf(Control control, Window window)
+    {
+        var origin = control.TranslatePoint(new Avalonia.Point(0, 0), window)
+            ?? new Avalonia.Point(0, 0);
+        return new Avalonia.Rect(origin, control.Bounds.Size);
+    }
+
+    [Fact]
+    public void ArchiveYear_SingleMonthCapsule_AndGridCells()
+    {
+        var single = new MobileArchiveYearViewModel(2026,
+            [new MobileArchiveMonthViewModel(2026, 12, 1)]);
+        Assert.True(single.IsSingleMonth);
+        Assert.False(single.ShowGrid);
+        Assert.Equal(1, single.TotalCount);
+        Assert.Equal("12月 · 1篇", single.SingleMonth!.CapsuleText);
+
+        var grid = new MobileArchiveYearViewModel(2025,
+        [
+            new MobileArchiveMonthViewModel(2025, 4, 2),
+            new MobileArchiveMonthViewModel(2025, 5, 9),
+            new MobileArchiveMonthViewModel(2025, 6, 9),
+            new MobileArchiveMonthViewModel(2025, 7, 10),
+            new MobileArchiveMonthViewModel(2025, 8, 5),
+            new MobileArchiveMonthViewModel(2025, 9, 12),
+            new MobileArchiveMonthViewModel(2025, 10, 6),
+            new MobileArchiveMonthViewModel(2025, 11, 11),
+            new MobileArchiveMonthViewModel(2025, 12, 11),
+        ]);
+        Assert.False(grid.IsSingleMonth);
+        Assert.True(grid.ShowGrid);
+        Assert.Equal(75, grid.TotalCount);
+        Assert.Equal(12, grid.Cells.Count);
+        Assert.Equal(Enumerable.Range(1, 12), grid.Cells.Select(c => c.Month));
+        Assert.True(grid.Cells[0].IsEmpty);
+        Assert.Equal("—", grid.Cells[0].CellCountText);
+        Assert.Equal("12篇", grid.Cells[8].CellCountText);
     }
 
     private static List<string> Texts(Window window) => window

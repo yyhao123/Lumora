@@ -302,6 +302,11 @@ public sealed class SqliteDirectoryRepository : IDirectoryRepository
             .ToList();
     }
 
+    public Task<DiaryEntry?> GetEntryAsync(
+        Guid entryId, CancellationToken cancellationToken = default) =>
+        // Single-row read + decrypt of just this body (summary hydration).
+        _entries.GetByIdAsync(entryId, cancellationToken);
+
     public async Task<IReadOnlyList<DiaryEntry>> ListEntryMetadataAsync(
         Guid directoryId, CancellationToken cancellationToken = default)
     {

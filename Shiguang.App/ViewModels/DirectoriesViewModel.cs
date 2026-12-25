@@ -5,6 +5,7 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
+using Shiguang.App.Diagnostics;
 using Shiguang.Core.AiAccess;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
@@ -194,6 +195,44 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         && _directoryData.FirstOrDefault(d => d.Id == id) is { } directory
             ? BadgeText(directory)
             : Localizer.GetString("Dir.SaveFirstForAi");
+
+    private DiaryDirectory? SelectedDirectory => _selectedDirectoryId is { } id
+        ? _directoryData.FirstOrDefault(d => d.Id == id)
+        : null;
+
+    public string SelectedDirectoryCountText => string.Format(
+        CultureInfo.CurrentCulture,
+        Localizer.GetString("Dir.EntryCount"), Entries.Count);
+
+    public Geometry SelectedDirectoryIconPath => SelectedDirectory is { } directory
+        ? DirectoryVisuals.IconGeometry(DirectoryVisuals.ResolveIconKey(directory))
+        : DirectoryVisuals.IconGeometry("folder");
+
+    public IBrush SelectedDirectoryIconBrush => SelectedDirectory is { } directory
+        ? DirectoryVisuals.IconBrush(DirectoryVisuals.ResolveColorKey(directory))
+        : DirectoryVisuals.IconBrush("blue");
+
+    public IBrush SelectedDirectoryTileBrush => SelectedDirectory is { } directory
+        ? DirectoryVisuals.TileBrush(DirectoryVisuals.ResolveColorKey(directory))
+        : DirectoryVisuals.TileBrush("blue");
+
+    /// <summary>Weak centred hint while the directory has almost nothing in it.</summary>
+    public bool ShowFewEntriesHint => Entries.Count is >= 1 and <= 2;
+
+    public string FewEntriesHintText => string.Format(
+        CultureInfo.CurrentCulture,
+        Localizer.GetString("Dir.FewEntriesHint"), Entries.Count);
+
+    private void NotifySelectedDirectory()
+    {
+        OnPropertyChanged(nameof(SelectedDirectoryCountText));
+        OnPropertyChanged(nameof(SelectedDirectoryIconPath));
+        OnPropertyChanged(nameof(SelectedDirectoryIconBrush));
+        OnPropertyChanged(nameof(SelectedDirectoryTileBrush));
+        OnPropertyChanged(nameof(ShowFewEntriesHint));
+        OnPropertyChanged(nameof(FewEntriesHintText));
+        OnPropertyChanged(nameof(HasNoEntries));
+    }
 
     private DiaryDirectory? AiDirectory => _aiDirectoryId is { } id
         ? _directoryData.FirstOrDefault(d => d.Id == id)
@@ -414,6 +453,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         SelectedDirectoryName = _directoryData.FirstOrDefault(d => d.Id == directoryId)?.Name
             ?? string.Empty;
         IsEntriesOpen = true;
+        NotifySelectedDirectory();
         await LoadEntriesAsync(directoryId).ConfigureAwait(true);
     }
 
@@ -435,7 +475,41 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 }));
         }
 
-        OnPropertyChanged(nameof(HasNoEntries));
+        NotifySelectedDirectory();
+        _ = HydrateSummariesAsync(directoryId, Entries.Take(12).ToList());
+    }
+
+    /// <summary>
+    /// Summary hydration for the first screen of entry cards: each
+    /// body is read + decrypted individually (never the whole
+    /// directory), stopping as soon as the page is left or locked.
+    /// </summary>
+    private async Task HydrateSummariesAsync(
+        Guid directoryId, IReadOnlyList<DirectoryEntryRowViewModel> rows)
+    {
+        foreach (var row in rows)
+        {
+            if (!IsEntriesOpen || _selectedDirectoryId != directoryId
+                || !Entries.Contains(row))
+            {
+                return;
+            }
+
+            try
+            {
+                var entry = await _directories.GetEntryAsync(row.EntryId)
+                    .ConfigureAwait(true);
+                if (entry is not null && Entries.Contains(row))
+                {
+                    row.ApplySummary(MobileEntryCardViewModel.SnippetFor(entry));
+                }
+            }
+            catch (Exception ex)
+            {
+                CrashLog.WriteCrash("DirectoriesViewModel.HydrateSummaries", ex);
+                return;
+            }
+        }
     }
 
     private string SourceBadgeText(DiaryEntry entry)
@@ -468,7 +542,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     public void ResetToListPage()
     {
         Entries.Clear();
-        OnPropertyChanged(nameof(HasNoEntries));
+        NotifySelectedDirectory();
         IsEntriesOpen = false;
         IsEditorOpen = false;
         IsAiPermissionOpen = false;
@@ -1021,6 +1095,16 @@ public sealed partial class DirectoryEntryRowViewModel : ViewModelBase
     public string SourceBadge { get; }
 
     public bool HasSourceBadge => SourceBadge.Length > 0;
+
+    [ObservableProperty]
+    private string _summary = string.Empty;
+
+    public bool HasSummary => Summary.Length > 0;
+
+    partial void OnSummaryChanged(string value) =>
+        OnPropertyChanged(nameof(HasSummary));
+
+    internal void ApplySummary(string summary) => Summary = summary;
 
     [RelayCommand]
     private void Open() => _onOpen(this);

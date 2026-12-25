@@ -80,6 +80,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         }
 
         ExcerptActions = new MobileExcerptActionsViewModel(readerRepository, clipboardService);
+        ArchiveYears.CollectionChanged += (_, _) => NotifyArchiveYears();
     }
 
     /// <summary>
@@ -125,6 +126,38 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     public bool HasNoArchiveYears => ArchiveYears.Count == 0;
 
+    /// <summary>Archive years shown before the 更早年份 fold: the two most recent.</summary>
+    private const int ArchiveVisibleYearCount = 2;
+
+    [ObservableProperty]
+    private bool _isEarlierYearsOpen;
+
+    public bool HasEarlierYears => ArchiveYears.Count > ArchiveVisibleYearCount;
+
+    public IReadOnlyList<MobileArchiveYearViewModel> VisibleArchiveYears =>
+        IsEarlierYearsOpen
+            ? ArchiveYears
+            : ArchiveYears.Take(ArchiveVisibleYearCount).ToList();
+
+    public string EarlierYearsText => LocalizationService.Instance.GetString(
+        IsEarlierYearsOpen ? "Dir.ArchiveEarlierClose" : "Dir.ArchiveEarlierOpen");
+
+    partial void OnIsEarlierYearsOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(VisibleArchiveYears));
+        OnPropertyChanged(nameof(EarlierYearsText));
+    }
+
+    [RelayCommand]
+    private void ToggleEarlierYears() => IsEarlierYearsOpen = !IsEarlierYearsOpen;
+
+    private void NotifyArchiveYears()
+    {
+        OnPropertyChanged(nameof(HasNoArchiveYears));
+        OnPropertyChanged(nameof(HasEarlierYears));
+        OnPropertyChanged(nameof(VisibleArchiveYears));
+    }
+
     public bool HasNoReviewCards => ReviewCards.Count == 0;
 
     /// <summary>
@@ -140,6 +173,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         previous.Dispose();
         DiaryMonths.Clear();
         ArchiveYears.Clear();
+        IsEarlierYearsOpen = false;
         Directories?.ResetToListPage();
         ReviewCards.Clear();
         TagOptions.Clear();
@@ -147,7 +181,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         _timeline.ClearForLock();
         _diaryList.ClearForLock();
         OnPropertyChanged(nameof(HasNoDiaryMonths));
-        OnPropertyChanged(nameof(HasNoArchiveYears));
+        NotifyArchiveYears();
         OnPropertyChanged(nameof(HasNoReviewCards));
     }
 
@@ -415,7 +449,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
                 ArchiveYears.Add(new MobileArchiveYearViewModel(yearGroup.Key, months));
             }
 
-            OnPropertyChanged(nameof(HasNoArchiveYears));
+            NotifyArchiveYears();
         }
         catch (Exception ex)
         {

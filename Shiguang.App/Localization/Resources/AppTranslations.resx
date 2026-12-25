@@ -5794,7 +5794,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>＋ 新建目录</value>
   </data>
   <data name="Dir.NewEntry" xml:space="preserve">
-    <value>＋ 在此目录新建</value>
+    <value>在此目录新建</value>
   </data>
   <data name="Dir.EntryCount" xml:space="preserve">
     <value>{0} 篇</value>
@@ -6052,5 +6052,38 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
 授权只在这台设备上生效，不同步；关掉总开关、改授权或撤销令牌都立即失效。
 AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也不能移动条目。时光锁定时，AI 读不到也写不进。
 目录名和条目标题在同步空间里是明文，正文和附件是密文。</value>
+  </data>
+  <data name="Dir.AllEntries" xml:space="preserve">
+    <value>全部条目</value>
+  </data>
+  <data name="Dir.SortRecent" xml:space="preserve">
+    <value>最近在前</value>
+  </data>
+  <data name="Dir.MoveTo" xml:space="preserve">
+    <value>移动到…</value>
+  </data>
+  <data name="Dir.FewEntriesHint" xml:space="preserve">
+    <value>这个目录还只有 {0} 篇</value>
+  </data>
+  <data name="Dir.FewEntriesHintSub" xml:space="preserve">
+    <value>新内容写入后会出现在这里</value>
+  </data>
+  <data name="Dir.EmptyEntriesSub" xml:space="preserve">
+    <value>点上面的按钮，在这个目录里写第一篇</value>
+  </data>
+  <data name="Dir.ArchiveYearTotal" xml:space="preserve">
+    <value>共 {0} 篇</value>
+  </data>
+  <data name="Dir.ArchiveSingleMonthHint" xml:space="preserve">
+    <value>其余月份还没有日记</value>
+  </data>
+  <data name="Dir.ArchiveEarlierOpen" xml:space="preserve">
+    <value>更早年份 ›</value>
+  </data>
+  <data name="Dir.ArchiveEarlierClose" xml:space="preserve">
+    <value>收起更早年份</value>
+  </data>
+  <data name="Dir.ArchiveTapHint" xml:space="preserve">
+    <value>点月份看当月日记</value>
   </data>
 </root>
