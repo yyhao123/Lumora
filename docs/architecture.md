@@ -22,6 +22,8 @@ Windows 桌面编辑区识别语言为 `mermaid` 的 Markdown 代码块，按需
 
 ## WebDAV 同步
 
+当前实现如下。后续职责拆分和验收标准见[同步引擎子系统设计](modules/sync-engine.md)。
+
 同步中心由 `SyncSettingsViewModel` 驱动。加入页和保险库主密码交互在 `SyncSettingsViewModel.Join.cs`。日记协调器只处理日记会话。统一协调器根据授权状态调度记账、保险库的独立协调器，各线自行验证密钥、身份和数据。服务器凭据由平台托管。
 
 应用启动时，`AppBootstrapper` 为三个客户端注入同一个请求门。`WebDavClientAdapter` 在实际 HTTP 调用前取得租约，默认同时最多 4 个请求，30 分钟内最多 500 次。引擎内并行及附件下载都要经过这道门。

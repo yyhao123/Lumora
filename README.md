@@ -10,4 +10,4 @@ dotnet run --project Shiguang.Desktop/Shiguang.Desktop.csproj
 dotnet test Shiguang.Tests/Shiguang.Tests.csproj
 ```
 
-开发资料包括[项目架构](docs/architecture.md)、[同步协议](docs/protocol.md)、[同步性能与复测](docs/sync-performance.md)、[技术决策](docs/decisions.md)、[已知限制](docs/known-issues.md)和[发布签名](docs/release-signing.md)。
+开发资料包括[项目架构](docs/architecture.md)、[同步引擎设计](docs/modules/sync-engine.md)、[同步协议](docs/protocol.md)、[同步性能与复测](docs/sync-performance.md)、[技术决策](docs/decisions.md)、[已知限制](docs/known-issues.md)和[发布签名](docs/release-signing.md)。
