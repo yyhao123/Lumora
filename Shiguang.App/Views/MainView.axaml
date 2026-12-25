@@ -147,25 +147,25 @@
     <Style Selector="Border.dir-badge">
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="8,2" />
-      <Setter Property="Background" Value="{DynamicResource SgDirInset}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgDirLine}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.dir-badge.rw">
-      <Setter Property="Background" Value="{DynamicResource SgBadgeAmberWash}" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
     </Style>
     <Style Selector="Border.dir-badge.read">
-      <Setter Property="Background" Value="{DynamicResource SgBadgeGreenWash}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgBadgeGreen}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgSuccess}" />
     </Style>
     <Style Selector="Border.dir-badge.wo">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Border.dir-badge.warn">
-      <Setter Property="Background" Value="{DynamicResource SgDangerSurface}" />
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgDanger}" />
     </Style>
     <Style Selector="Border.dir-badge TextBlock">
@@ -173,11 +173,11 @@
       <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
     </Style>
     <Style Selector="Border.dir-badge.rw TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource SgBadgeAmberText}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.dir-badge.read TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource SgBadgeGreen}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSuccess}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.dir-badge.warn TextBlock">
@@ -1750,7 +1750,7 @@
                                   </Border>
                                   <Border Grid.Column="2"
                                           IsVisible="{Binding HasSourceBadge}"
-                                          Background="{DynamicResource SgBadgeAmberWash}"
+                                          Background="{DynamicResource SgAccentWash}"
                                           BorderBrush="{DynamicResource SgAccentStrong}"
                                           BorderThickness="1"
                                           CornerRadius="9"
@@ -1758,7 +1758,7 @@
                                     <TextBlock Text="{Binding SourceBadgeText}"
                                                FontSize="10.5"
                                                FontWeight="SemiBold"
-                                               Foreground="{DynamicResource SgBadgeAmberText}" />
+                                               Foreground="{DynamicResource SgSetAmberText}" />
                                   </Border>
                                   <TextBlock Grid.Column="3"
                                              Text="{Binding MetaText}"

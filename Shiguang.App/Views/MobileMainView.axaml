@@ -121,14 +121,14 @@
                           Orientation="Horizontal"
                           Spacing="8">
                 <Border CornerRadius="9" Padding="8,2"
-                        Background="{DynamicResource SgBadgeAmberWash}"
+                        Background="{DynamicResource SgAccentWash}"
                         BorderBrush="{DynamicResource SgAccentStrong}"
                         BorderThickness="1"
                         IsVisible="{Binding HasSourceBadge}">
                   <TextBlock Text="{Binding SourceBadgeText}"
                              FontSize="11"
                              FontWeight="SemiBold"
-                             Foreground="{DynamicResource SgBadgeAmberText}" />
+                             Foreground="{DynamicResource SgSetAmberText}" />
                 </Border>
                 <TextBlock Text="{localize:Loc Diary.Editor.Pin}"
                            FontSize="11"
@@ -1049,9 +1049,9 @@
                          Margin="4,8"
                          Foreground="{DynamicResource SgTextMuted}"
                          IsVisible="{Binding Diary.HasNoArchiveYears}" />
-              <Border Background="{DynamicResource SgDirCard}"
+              <Border Background="{DynamicResource SgPanelBackground}"
                       CornerRadius="16"
-                      BorderBrush="{DynamicResource SgDirLine}"
+                      BorderBrush="{DynamicResource SgBorder}"
                       BorderThickness="1"
                       Padding="4"
                       IsVisible="{Binding !Diary.HasNoArchiveYears}">

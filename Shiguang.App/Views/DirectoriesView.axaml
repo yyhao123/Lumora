@@ -28,9 +28,9 @@
       <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
     </Style>
     <Style Selector="Border.dir-card">
-      <Setter Property="Background" Value="{DynamicResource SgDirCard}" />
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
       <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgDirLine}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="14" />
       <Setter Property="Margin" Value="0,0,0,12" />
@@ -48,9 +48,9 @@
       <Setter Property="MinHeight" Value="40" />
       <Setter Property="Padding" Value="14,7" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Background" Value="{DynamicResource SgDirInset}" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
       <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgDirLine}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgControlBorder}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="FontSize" Value="13.5" />
     </Style>
@@ -84,7 +84,7 @@
     <!-- Four-level segment: single track; only 读写 selected is amber,
          other selected levels are neutral raised, 关 is never amber. -->
     <Style Selector="Border.seg-track">
-      <Setter Property="Background" Value="{DynamicResource SgDirInset}" />
+      <Setter Property="Background" Value="{DynamicResource SgBackground}" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="3" />
     </Style>
@@ -113,25 +113,25 @@
     <Style Selector="Border.badge">
       <Setter Property="CornerRadius" Value="11" />
       <Setter Property="Padding" Value="9,3" />
-      <Setter Property="Background" Value="{DynamicResource SgDirInset}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgDirLine}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.badge.rw">
-      <Setter Property="Background" Value="{DynamicResource SgBadgeAmberWash}" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
     </Style>
     <Style Selector="Border.badge.read">
-      <Setter Property="Background" Value="{DynamicResource SgBadgeGreenWash}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgBadgeGreen}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgSuccess}" />
     </Style>
     <Style Selector="Border.badge.wo">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Border.badge.warn">
-      <Setter Property="Background" Value="{DynamicResource SgDangerSurface}" />
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgDanger}" />
     </Style>
     <Style Selector="TextBlock.badge-text">
@@ -140,11 +140,11 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.badge.rw TextBlock.badge-text">
-      <Setter Property="Foreground" Value="{DynamicResource SgBadgeAmberText}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.badge.read TextBlock.badge-text">
-      <Setter Property="Foreground" Value="{DynamicResource SgBadgeGreen}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSuccess}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.badge.warn TextBlock.badge-text">
@@ -155,7 +155,7 @@
     <Style Selector="Border.source-badge">
       <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="8,2" />
-      <Setter Property="Background" Value="{DynamicResource SgBadgeAmberWash}" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -163,7 +163,7 @@
     <Style Selector="Border.source-badge TextBlock">
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource SgBadgeAmberText}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
     </Style>
     <!-- Amber switch, no On/Off text (mockup screens 2/3). -->
     <Style Selector="ToggleSwitch.dir-switch">
@@ -184,8 +184,8 @@
       <Setter Property="Height" Value="44" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="Background" Value="{DynamicResource SgDirInset}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgDirLine}" />
+      <Setter Property="Background" Value="{DynamicResource SgBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -193,7 +193,7 @@
     <Style Selector="Button.pick.sel">
       <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
       <Setter Property="BorderThickness" Value="2" />
-      <Setter Property="Background" Value="{DynamicResource SgBadgeAmberWash}" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
     </Style>
     <Style Selector="Button.color-pick">
       <Setter Property="Width" Value="40" />
@@ -219,8 +219,8 @@
       <Setter Property="MinHeight" Value="46" />
       <Setter Property="FontSize" Value="15" />
       <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="Background" Value="{DynamicResource SgDirInset}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SgDirLine}" />
+      <Setter Property="Background" Value="{DynamicResource SgInputBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
       <Setter Property="Padding" Value="12,10" />
     </Style>
   </UserControl.Styles>
@@ -601,12 +601,12 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="2">
               <TextBlock Text="{localize:Loc Dir.Level.Read}" FontSize="13.5"
-                         FontWeight="SemiBold" Foreground="{DynamicResource SgBadgeGreen}" />
+                         FontWeight="SemiBold" Foreground="{DynamicResource SgSuccess}" />
               <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Level.ReadDesc}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="2">
               <TextBlock Text="{localize:Loc Dir.Level.ReadWrite}" FontSize="13.5"
-                         FontWeight="SemiBold" Foreground="{DynamicResource SgBadgeAmberText}" />
+                         FontWeight="SemiBold" Foreground="{DynamicResource SgSetAmberText}" />
               <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Level.ReadWriteDesc}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
@@ -618,8 +618,8 @@
         </Border>
 
         <!-- Amber disclosure card; semantics unchanged, plain lines. -->
-        <Border Classes="dir-card" Background="{DynamicResource SgBadgeAmberWash}"
-                BorderBrush="{DynamicResource SgAccentStrong}">
+        <Border Classes="dir-card" Background="{DynamicResource SgAccentWash}"
+                BorderBrush="{DynamicResource SgChipBorder}">
           <TextBlock Text="{localize:Loc AiAccess.DisclosureShort}" FontSize="13.5"
                      LineHeight="21" TextWrapping="Wrap"
                      Foreground="{DynamicResource SgTextPrimary}" />
@@ -676,8 +676,8 @@
           </Grid>
         </Border>
 
-        <Border Classes="dir-card" Background="{DynamicResource SgBadgeAmberWash}"
-                BorderBrush="{DynamicResource SgAccentStrong}">
+        <Border Classes="dir-card" Background="{DynamicResource SgAccentWash}"
+                BorderBrush="{DynamicResource SgChipBorder}">
           <TextBlock Text="{localize:Loc AiAccess.DisclosureShort}" FontSize="13"
                      LineHeight="20" TextWrapping="Wrap"
                      Foreground="{DynamicResource SgTextPrimary}" />
@@ -815,10 +815,10 @@
               Padding="22">
         <StackPanel Spacing="12">
           <Border Width="46" Height="46" CornerRadius="23"
-                  Background="{DynamicResource SgBadgeAmberWash}"
+                  Background="{DynamicResource SgAccentWash}"
                   HorizontalAlignment="Center">
             <Path Data="{Binding LockPath}" Width="24" Height="24" Stretch="Uniform"
-                  Stroke="{DynamicResource SgBadgeAmberText}" StrokeThickness="1.8"
+                  Stroke="{DynamicResource SgSetAmberText}" StrokeThickness="1.8"
                   HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <TextBlock Text="{Binding ConfirmTitle}" FontSize="16" FontWeight="SemiBold"

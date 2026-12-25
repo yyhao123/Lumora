@@ -75,13 +75,6 @@
           <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
           <SolidColorBrush x:Key="SgSetDangerText" Color="#FF9D8A" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#7FC97F" />
-                    <SolidColorBrush x:Key="SgDirCard" Color="#242931" />
-          <SolidColorBrush x:Key="SgDirInset" Color="#1B1F26" />
-          <SolidColorBrush x:Key="SgDirLine" Color="#2E343E" />
-          <SolidColorBrush x:Key="SgBadgeGreen" Color="#45C483" />
-          <SolidColorBrush x:Key="SgBadgeGreenWash" Color="#1E3A2E" />
-          <SolidColorBrush x:Key="SgBadgeAmberWash" Color="#3D2E12" />
-          <SolidColorBrush x:Key="SgBadgeAmberText" Color="#F6B73C" />
           <SolidColorBrush x:Key="SgScrollBase" Color="#E6E8EA" />
 
         </ResourceDictionary>
@@ -142,13 +135,6 @@
           <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
           <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
-                    <SolidColorBrush x:Key="SgDirCard" Color="#FBFAF7" />
-          <SolidColorBrush x:Key="SgDirInset" Color="#EDEAE2" />
-          <SolidColorBrush x:Key="SgDirLine" Color="#D9D4C7" />
-          <SolidColorBrush x:Key="SgBadgeGreen" Color="#2F8F5B" />
-          <SolidColorBrush x:Key="SgBadgeGreenWash" Color="#E2F2E8" />
-          <SolidColorBrush x:Key="SgBadgeAmberWash" Color="#FDEFD2" />
-          <SolidColorBrush x:Key="SgBadgeAmberText" Color="#9C671F" />
           <SolidColorBrush x:Key="SgScrollBase" Color="#26282B" />
 
         </ResourceDictionary>
@@ -209,13 +195,6 @@
           <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
           <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
-                    <SolidColorBrush x:Key="SgDirCard" Color="#FBFAF7" />
-          <SolidColorBrush x:Key="SgDirInset" Color="#EDEAE2" />
-          <SolidColorBrush x:Key="SgDirLine" Color="#D9D4C7" />
-          <SolidColorBrush x:Key="SgBadgeGreen" Color="#2F8F5B" />
-          <SolidColorBrush x:Key="SgBadgeGreenWash" Color="#E2F2E8" />
-          <SolidColorBrush x:Key="SgBadgeAmberWash" Color="#FDEFD2" />
-          <SolidColorBrush x:Key="SgBadgeAmberText" Color="#9C671F" />
           <SolidColorBrush x:Key="SgScrollBase" Color="#38301F" />
 
         </ResourceDictionary>

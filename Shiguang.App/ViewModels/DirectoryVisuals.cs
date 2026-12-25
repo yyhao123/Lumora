@@ -61,14 +61,17 @@ public static class DirectoryVisuals
             "M9.6,12.2 L15.2,12.2 M9.6,15.6 L15.2,15.6"),
     ];
 
+    // Muted to sit inside the app's neutral grey/amber scale (amber
+    // matches SgSetAmber, green SgSuccess dark); saturated mockup
+    // hues read as a foreign palette against the shell chrome.
     public static readonly IReadOnlyList<ColorOption> Colors =
     [
-        new("amber", "#F6A609"),
-        new("teal", "#2EC4B6"),
-        new("green", "#45C483"),
-        new("blue", "#5B8DEF"),
-        new("purple", "#A78BFA"),
-        new("red", "#F87171"),
+        new("amber", "#D99A4E"),
+        new("teal", "#5E9C94"),
+        new("green", "#7BC47F"),
+        new("blue", "#7E97B5"),
+        new("purple", "#9A8FBE"),
+        new("red", "#DE7B6E"),
     ];
 
     public const string LockPathData =
@@ -104,7 +107,7 @@ public static class DirectoryVisuals
     public static IBrush TileBrush(string colorKey)
     {
         var color = ColorValue(colorKey);
-        return new SolidColorBrush(new Color(40, color.R, color.G, color.B));
+        return new SolidColorBrush(new Color(36, color.R, color.G, color.B));
     }
 
     /// <summary>
