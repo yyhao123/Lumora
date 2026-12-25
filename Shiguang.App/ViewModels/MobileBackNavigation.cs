@@ -249,6 +249,33 @@ public sealed partial class MobileDiaryViewModel
             return true;
         }
 
+        if (Directories is { } directories)
+        {
+            if (directories.IsConfirmOpen)
+            {
+                directories.ConfirmNoCommand.Execute(null);
+                return true;
+            }
+
+            if (directories.IsEditorOpen)
+            {
+                directories.CloseEditorCommand.Execute(null);
+                return true;
+            }
+
+            if (directories.IsMoveOpen)
+            {
+                directories.CancelMoveCommand.Execute(null);
+                return true;
+            }
+
+            if (directories.IsEntriesOpen)
+            {
+                directories.BackToDirectoriesCommand.Execute(null);
+                return true;
+            }
+        }
+
         if (!IsTagSheetOpen)
         {
             return false;

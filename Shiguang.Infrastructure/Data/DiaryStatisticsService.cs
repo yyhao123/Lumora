@@ -20,7 +20,7 @@ public sealed class DiaryStatisticsService : IDiaryStatisticsService
 
     public async Task<DiaryStatistics> GetStatisticsAsync(DateOnly today, CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
         var days = entries.Select(entry => entry.DiaryDate).ToHashSet();
 
         return new DiaryStatistics(
@@ -34,7 +34,7 @@ public sealed class DiaryStatisticsService : IDiaryStatisticsService
 
     public async Task<IReadOnlyList<DiaryEntry>> GetOnThisDayAsync(DateOnly today, CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
         return entries
             .Where(entry => entry.DiaryDate.Month == today.Month
                 && entry.DiaryDate.Day == today.Day

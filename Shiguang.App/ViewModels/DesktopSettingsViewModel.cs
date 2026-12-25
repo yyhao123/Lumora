@@ -193,6 +193,7 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
         AccountingViewModel? accounting = null,
         VaultViewModel? vault = null,
         AiChatViewModel? ai = null,
+        DirectoriesViewModel? directories = null,
         Action? openAccounting = null,
         Action? openVault = null,
         Action<string>? uiFontChanged = null)
@@ -208,6 +209,14 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
         Accounting = accounting;
         Vault = vault;
         Ai = ai;
+        Directories = directories;
+        if (Directories is not null)
+        {
+            // Desktop settings is the pairing surface: token controls
+            // visible, AI section expanded.
+            Directories.ShowPairing = true;
+            Directories.IsAiSectionOpen = true;
+        }
         _openAccounting = openAccounting;
         _openVault = openVault;
         _uiFontChanged = uiFontChanged;
@@ -237,6 +246,7 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     public AccountingViewModel? Accounting { get; }
     public VaultViewModel? Vault { get; }
     public AiChatViewModel? Ai { get; }
+    public DirectoriesViewModel? Directories { get; }
 
     public event EventHandler? CloseRequested;
 
@@ -386,8 +396,17 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
                 case DesktopSettingsCategory.Vault when Vault is not null:
                     await Vault.PrepareAsync();
                     break;
-                case DesktopSettingsCategory.Ai when Ai is not null:
-                    await Ai.PrepareAsync();
+                case DesktopSettingsCategory.Ai:
+                    if (Ai is not null)
+                    {
+                        await Ai.PrepareAsync();
+                    }
+
+                    if (Directories is not null)
+                    {
+                        await Directories.LoadAsync();
+                    }
+
                     OnPropertyChanged(nameof(AiProviderText));
                     break;
             }

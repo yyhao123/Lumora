@@ -20,7 +20,9 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isSelected;
 
-    public DiaryEntryListItemViewModel(DiaryEntry entry, IFuXLocalizer localizer, Func<Guid?, string?> categoryNameResolver)
+    public DiaryEntryListItemViewModel(
+        DiaryEntry entry, IFuXLocalizer localizer, Func<Guid?, string?> categoryNameResolver,
+        Func<Guid, string?>? aiClientNameResolver = null)
     {
         Entry = entry;
         Title = UiFormat.Title(localizer, entry.Title);
@@ -62,6 +64,16 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
 
         IsPinned = entry.IsPinned;
         PinText = localizer.GetString("Diary.Editor.Pin");
+        // AI-written entries carry a visible provenance badge so they
+        // are never mistaken for the user's own writing.
+        if (EntrySources.TryGetAiClientId(entry.Source, out var aiClientId))
+        {
+            var clientName = aiClientNameResolver?.Invoke(aiClientId);
+            SourceBadgeText = clientName is null
+                ? localizer.GetString("Dir.SourceAiUnknown")
+                : string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                    localizer.GetString("Dir.SourceAi"), clientName);
+        }
     }
 
     public DiaryEntry Entry { get; }
@@ -77,6 +89,10 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
     public bool IsPinned { get; }
 
     public string PinText { get; }
+
+    public string SourceBadgeText { get; } = string.Empty;
+
+    public bool HasSourceBadge => SourceBadgeText.Length > 0;
 
     private static string CollapsedSnippet(string plain)
     {

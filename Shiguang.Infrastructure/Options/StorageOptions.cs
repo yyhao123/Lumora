@@ -31,6 +31,9 @@ public sealed record StorageOptions(string DatabasePath)
     public static string LegacyDataDirectory =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            // V4 is the default engine with the formal data
+            // root (user decision 2026-12-25: no isolated
+            // candidate directory).
             "Shiguang");
 
     /// <summary>

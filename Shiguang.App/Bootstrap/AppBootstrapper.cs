@@ -20,13 +20,26 @@ using Shiguang.Core.VaultSync;
 using Shiguang.Core.Accounting;
 using Shiguang.Core.Reports;
 using Shiguang.Core.Ai;
+using Shiguang.Core.AiAccess;
 using Shiguang.Core.Updates;
 
 namespace Shiguang.App.Bootstrap;
 
 public static class AppBootstrapper
 {
-    public static ServiceProvider BuildServiceProvider(StorageOptions? packageStorage = null)
+    /// <param name="startAiIpcServer">
+    /// Explicit opt-in for the desktop AI-access IPC listener. The
+    /// real desktop shell passes true; mobile heads and tests leave
+    /// it false so nothing binds a pipe/socket. This must NOT be
+    /// inferred from <paramref name="packageStorage"/> being null:
+    /// App.axaml.cs always passes an explicit StorageOptions, so the
+    /// old null-check meant the production desktop listener never
+    /// started and the bridge reported APP_NOT_RUNNING while the app
+    /// was running (device-found 2026-12-25).
+    /// </param>
+    public static ServiceProvider BuildServiceProvider(
+        StorageOptions? packageStorage = null,
+        bool startAiIpcServer = false)
     {
         var services = new ServiceCollection();
 
@@ -169,6 +182,13 @@ public static class AppBootstrapper
         services.AddSingleton<SqliteSyncStore>();
         services.AddSingleton<ISyncLocalStore>(
             provider => provider.GetRequiredService<SqliteSyncStore>());
+        // V4 content-sync local store (same business database
+        // file, its own tables). V4 is the only diary sync
+        // engine (2026-12-25 formal switch after real-device
+        // dual-end verification).
+        services.AddSingleton<ISyncV4LocalStore>(
+            provider => new SqliteSyncV4Store(
+                provider.GetRequiredService<StorageOptions>()));
         // WebDAV sync B3: the coordinator owns the engine
         // lifecycle + triggers; the settings/wizard view-model
         // is a singleton shared by both shells (never coexisting
@@ -183,7 +203,8 @@ public static class AppBootstrapper
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
                     provider.GetRequiredService<IWebDavRequestGate>()),
-                provider.GetRequiredService<DiarySearchIndexRebuildJob>()));
+                provider.GetRequiredService<ISyncV4LocalStore>(),
+                rebuildJob: provider.GetRequiredService<DiarySearchIndexRebuildJob>()));
         services.AddSingleton<SyncSettingsViewModel>();
 
         services.AddSingleton<IDiaryEncryptionSession>(provider => new DiaryEncryptionSession(
@@ -212,6 +233,32 @@ public static class AppBootstrapper
         services.AddSingleton<IDiaryLockCoordinator, DiaryLockCoordinator>();
         services.AddSingleton<IDiaryEncryptionService, DiaryEncryptionService>();
         services.AddSingleton<IDiaryCategoryRepository, SqliteDiaryCategoryRepository>();
+        // Directories + AI access (phase 1+2): directories sync like
+        // categories; grants/tokens/audit are local-only. The action
+        // service is the single permission gate for the MCP bridge;
+        // locked diary refuses every tool. The directory repository
+        // shares the app diary repository so entry bodies decrypt
+        // through the same encryption session.
+        services.AddSingleton<IDirectoryRepository>(provider =>
+            new SqliteDirectoryRepository(
+                storage, provider.GetRequiredService<IDiaryRepository>()));
+        services.AddSingleton<IAiAccessStore>(_ => new SqliteAiAccessStore(storage));
+        services.AddSingleton<AiActionService>(provider => new AiActionService(
+            provider.GetRequiredService<IDirectoryRepository>(),
+            provider.GetRequiredService<IDiaryRepository>(),
+            provider.GetRequiredService<IAiAccessStore>(),
+            () => provider.GetRequiredService<IDiaryEncryptionSession>().IsUnlocked,
+            provider.GetRequiredService<IDiaryTagRepository>()));
+        services.AddSingleton<AiToolDispatcher>();
+        services.AddSingleton<Services.AiIpcServer>(provider =>
+            new Services.AiIpcServer(
+                provider.GetRequiredService<AiToolDispatcher>(), dataDirectory));
+        services.AddTransient<DirectoriesViewModel>(provider =>
+            new DirectoriesViewModel(
+                provider.GetRequiredService<IDirectoryRepository>(),
+                provider.GetRequiredService<IAiAccessStore>(),
+                dataDirectory,
+                provider.GetService<ISecureClipboardService>()));
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
         services.AddSingleton<IAttachmentRepository, SqliteAttachmentRepository>();
         services.AddSingleton<IAttachmentStorageService, AttachmentStorageService>();
@@ -660,6 +707,29 @@ public static class AppBootstrapper
                 + $"median={(median is { } value ? $"{value.TotalMilliseconds:F0}ms" : "n/a (<5 samples)")}");
 
         };
+
+        // Desktop AI-access IPC: the bridge connects here. Started
+        // only when the caller explicitly opts in (the desktop shell
+        // in App.axaml.cs) and never on mobile — phase 2 pairing is
+        // desktop-only, and tests must not bind sockets unless they
+        // ask. Even with the master switch off the listener answers,
+        // so the bridge relays AI_ACCESS_DISABLED instead of a
+        // misleading "app not running". A second provider for the
+        // same data directory (package switch) displaces the first
+        // listener via AiIpcServer's endpoint stack; disposing the
+        // newcomer restores the previous one.
+        if (startAiIpcServer
+            && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
+        {
+            try
+            {
+                provider.GetRequiredService<Services.AiIpcServer>().Start();
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Step($"ai-ipc: start failed {ex.GetType().Name}");
+            }
+        }
 
         return provider;
     }

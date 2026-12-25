@@ -225,6 +225,54 @@ public interface ISyncLocalStore
         IProgress<SyncBaselineProgress>? progress = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Incremental dirty-only prepare: reads ONLY rows flagged <c>Dirty = 1</c>
+    /// in <c>SyncState</c> (plus their own tags/attachments), bounded by
+    /// <paramref name="maxCount"/>, so a single edit in a 100k library never
+    /// performs a full-table scan.
+    /// </summary>
+    Task<SyncPrepareResult> PrepareDirtyAsync(
+        IDiaryEncryptionSession session,
+        string deviceId,
+        int maxCount = 500,
+        CancellationToken cancellationToken = default) =>
+        PrepareAsync(session, deviceId, progress: null, cancellationToken);
+
+    /// <summary>
+    /// Targeted <c>SyncState</c> lookup for the given <c>(ObjectType, ObjectId)</c>
+    /// keys only (avoids loading all 100k rows on incremental rounds).
+    /// </summary>
+    async Task<IReadOnlyList<SyncStateSnapshot>> LoadSyncStatesForKeysAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> keys,
+        CancellationToken cancellationToken = default)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        var keySet = keys.ToHashSet();
+        var all = await LoadSyncStatesAsync(cancellationToken).ConfigureAwait(false);
+        return all.Where(s => keySet.Contains((s.ObjectType, s.ObjectId))).ToList();
+    }
+
+    /// <summary>
+    /// Targeted <c>SyncTombstones</c> lookup for the given keys only.
+    /// </summary>
+    async Task<IReadOnlyList<SyncTombstoneRecord>> LoadTombstonesForKeysAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> keys,
+        CancellationToken cancellationToken = default)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        var keySet = keys.ToHashSet();
+        var all = await LoadTombstonesAsync(cancellationToken).ConfigureAwait(false);
+        return all.Where(t => keySet.Contains((t.ObjectType, t.ObjectId))).ToList();
+    }
+
     Task<IReadOnlyList<SyncTombstoneRecord>> LoadTombstonesAsync(
         CancellationToken cancellationToken = default);
 
@@ -332,20 +380,6 @@ public interface ISyncLocalStore
     Task QueueGcBlobCandidatesAsync(
         IReadOnlyList<string> candidates, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Expired-device resolution (M10): kept objects reset to
-    /// never-synced (baseline cleared, dirty) so they re-upload
-    /// as new; discarded entries move to the local recycle bin
-    /// with sync suppression, discarded small objects are
-    /// deleted locally. Nothing is silently uploaded or
-    /// silently dropped — this runs only on explicit
-    /// confirmation (B3 UI).
-    /// </summary>
-    Task ResolveExpiredObjectsAsync(
-        IReadOnlyList<(string ObjectType, string ObjectId)> keep,
-        IReadOnlyList<(string ObjectType, string ObjectId)> discard,
-        CancellationToken cancellationToken = default);
-
     Task<IReadOnlyList<SyncMissingAttachment>> GetMissingAttachmentsAsync(
         CancellationToken cancellationToken = default);
 
@@ -359,7 +393,7 @@ public interface ISyncLocalStore
     Task<IReadOnlyList<SyncStateSnapshot>> LoadSyncStatesAsync(
         CancellationToken cancellationToken = default);
 
-    // ---- B3 join / adjudication surface ----
+    // ---- join surface ----
 
     /// <summary>Local library inventory for the join four-way decision (freeze 3).</summary>
     Task<SyncLocalInventory> GetLocalInventoryAsync(

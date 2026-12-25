@@ -32,7 +32,7 @@ namespace Shiguang.Android;
 /// re-taps in the app.
 /// </summary>
 [ContentProvider(
-    ["com.shiguang.app.attachments"],
+    [Authority],
     Exported = true,
     GrantUriPermissions = true)]
 public sealed class AndroidAttachmentContentProvider : ContentProvider

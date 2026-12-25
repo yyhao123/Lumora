@@ -15,7 +15,7 @@ public sealed class SqliteDiaryArchiveService : IDiaryArchiveService
 
     public async Task<IReadOnlyList<DiaryArchiveNode>> GetArchiveAsync(CancellationToken cancellationToken = default)
     {
-        var entries = await _diaryRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = await _diaryRepository.ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
         var years = entries
             .GroupBy(entry => entry.DiaryDate.Year)
             .OrderByDescending(group => group.Key)

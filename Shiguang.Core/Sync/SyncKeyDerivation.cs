@@ -34,6 +34,7 @@ public static class SyncKeyDerivation
     public const string EntryLabel = SyncDomain + "/entry";
     public const string TemplateLabel = SyncDomain + "/template";
     public const string CategoryLabel = SyncDomain + "/category";
+    public const string DirectoryLabel = SyncDomain + "/directory";
     public const string BookLabel = SyncDomain + "/book";
     public const string SettingLabel = SyncDomain + "/setting";
     public const string ManifestLabel = SyncDomain + "/manifest";

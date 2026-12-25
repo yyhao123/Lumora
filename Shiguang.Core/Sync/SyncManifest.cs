@@ -18,6 +18,7 @@ public static class SyncObjectType
     public const string Entry = "entry";
     public const string Template = "template";
     public const string Category = "category";
+    public const string Directory = "directory";
     public const string Book = "book";
     public const string Setting = "setting";
 }
@@ -97,6 +98,7 @@ public sealed record SyncObjectDescriptor
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
 }
 
 /// <summary>
@@ -214,6 +216,44 @@ public sealed record SyncKeyMaterial
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Validates and converts to the local meta record shape the
+    /// encryption session adopts/verifies against. Null when the
+    /// material is structurally unusable (bad base64, empty or
+    /// oversized fields, unparseable timestamp) — callers must
+    /// stop the join, never guess.
+    /// </summary>
+    public DiaryEncryption.DiaryEncryptionMetaRecord? TryToMetaRecord()
+    {
+        if (FormatVersion != DiaryEncryption.DiaryEncryptionMetaRecord.CurrentFormatVersion
+            || KeyVersion != DiaryEncryption.DiaryEncryptionMetaRecord.CurrentKeyVersion
+            || string.IsNullOrWhiteSpace(KdfParameters) || KdfParameters.Length > 1024
+            || string.IsNullOrWhiteSpace(WrappedDiaryKey) || WrappedDiaryKey.Length > 4096
+            || string.IsNullOrWhiteSpace(VerificationBlob) || VerificationBlob.Length > 4096)
+        {
+            return null;
+        }
+
+        try
+        {
+            var changedAt = SyncCanonicalPayloads.ParseTimestamp(ChangedAt);
+            var wrapped = Convert.FromBase64String(WrappedDiaryKey);
+            var verification = Convert.FromBase64String(VerificationBlob);
+            if (wrapped.Length == 0 || verification.Length == 0)
+            {
+                return null;
+            }
+
+            return new DiaryEncryption.DiaryEncryptionMetaRecord(
+                FormatVersion, KeyVersion, KdfParameters,
+                wrapped, verification, changedAt, changedAt);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>

@@ -76,6 +76,9 @@ public sealed class MobileEntryCardViewModel : ViewModelBase
         }
 
         MetaText = string.Join(" · ", indicators);
+        SourceBadgeText = EntrySources.IsAi(entry.Source)
+            ? localizer.GetString("Dir.SourceAiUnknown")
+            : string.Empty;
     }
 
     public Guid EntryId { get; }
@@ -101,6 +104,11 @@ public sealed class MobileEntryCardViewModel : ViewModelBase
     public string Snippet { get; }
 
     public string MetaText { get; }
+
+    /// <summary>AI provenance badge (「AI 写入」); empty for the user's own entries.</summary>
+    public string SourceBadgeText { get; } = string.Empty;
+
+    public bool HasSourceBadge => SourceBadgeText.Length > 0;
 
     public bool HasMeta => MetaText.Length > 0;
 

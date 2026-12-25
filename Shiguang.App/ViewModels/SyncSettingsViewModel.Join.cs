@@ -22,8 +22,6 @@ public enum SyncPage
     JoinEmpty,
     JoinMerge,
     JoinDifferent,
-    WipeConfirm,
-    Expired,
     AlignPassword,
 
     /// <summary>
@@ -121,8 +119,7 @@ public sealed partial class SyncSettingsViewModel
                      nameof(IsStatusPage), nameof(IsConfigurePage),
                      nameof(IsDisclosurePage), nameof(IsJoinInitializePage),
                      nameof(IsJoinEmptyPage), nameof(IsJoinMergePage),
-                     nameof(IsJoinDifferentPage), nameof(IsWipeConfirmPage),
-                     nameof(IsExpiredPage), nameof(IsAlignPasswordPage),
+                     nameof(IsJoinDifferentPage), nameof(IsAlignPasswordPage),
                      nameof(IsJoinVaultPage),
                  })
         {

@@ -16,36 +16,11 @@ namespace Shiguang.App.ViewModels;
 /// <summary>One disclosure line rendered from <see cref="SyncDisclosure"/>.</summary>
 public sealed record SyncDisclosureLine(string Text);
 
-/// <summary>One suspected-deleted row on the expired-device page (visual spec 12).</summary>
-public sealed partial class SyncExpiredItemViewModel : ObservableObject
-{
-    public required string ObjectType { get; init; }
-    public required string ObjectId { get; init; }
-    public required string Title { get; init; }
-    public string? Detail { get; init; }
-
-    /// <summary>Checked = 移入回收站 (safe default); unchecked = 重新上传.</summary>
-    [ObservableProperty]
-    private bool _toRecycleBin = true;
-}
-
-/// <summary>
-/// One server-side device identity row. Read-only diagnostics:
-/// old identities are tidied by background housekeeping, never
-/// by a button here (user ruling 2026-12-22).
-/// </summary>
-public sealed partial class SyncDeviceItemViewModel : ObservableObject
-{
-    public required SyncDeviceInfo Info { get; init; }
-    public required string Title { get; init; }
-    public required string Detail { get; init; }
-}
-
 /// <summary>
 /// Backing view-model for the WebDAV sync settings page and
-/// join wizard (plan §五 B3, visual spec by 沈清和）: configure
-/// + probe → disclosure gate → join four-way → status, plus
-/// expired-device confirmation and password alignment.
+/// join wizard (visual spec by 沈清和）: configure
+/// → disclosure gate → join four-way → status, plus
+/// password alignment. Diary sync is the V4 content engine.
 /// Simultaneous edits resolve by publish order (the device
 /// that syncs later wins, the other version is overwritten),
 /// disclosed on the status page — there is no adjudication
@@ -169,8 +144,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private int _differentKeyChoice;
 
-    [ObservableProperty]
-    private string _wipePhrase = string.Empty;
 
     // Status confirmations
     [ObservableProperty]
@@ -193,15 +166,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     /// </summary>
     public event EventHandler? JoinCompleted;
 
-    public ObservableCollection<SyncExpiredItemViewModel> ExpiredItems { get; } = [];
-
-    public ObservableCollection<SyncDeviceItemViewModel> SyncDevices { get; } = [];
-
-    [ObservableProperty]
-    private bool _syncDevicesLoaded;
-
-    public bool HasSyncDevices => SyncDevices.Count > 0;
-
     /// <summary>Book exists but is locked. No-book first run is NOT locked — see HasNoBook.</summary>
     public bool IsLocked => _session.HasEncryption && !_session.IsUnlocked;
 
@@ -223,8 +187,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool IsJoinEmptyPage => Page == SyncPage.JoinEmpty;
     public bool IsJoinMergePage => Page == SyncPage.JoinMerge;
     public bool IsJoinDifferentPage => Page == SyncPage.JoinDifferent;
-    public bool IsWipeConfirmPage => Page == SyncPage.WipeConfirm;
-    public bool IsExpiredPage => Page == SyncPage.Expired;
     public bool IsAlignPasswordPage => Page == SyncPage.AlignPassword;
     public bool HasError => ErrorMessage.Length > 0;
 
@@ -432,22 +394,15 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool CanSyncNow =>
         IsConfigured && IsJoined && IsEnabled && !IsSyncing && !InBackoff && !IsLocked;
 
-    public string ModeText => _status?.Mode switch
-    {
-        SyncMode.Central => Localizer.GetString("Sync.Guarantee.Central"),
-        SyncMode.Sharded => Localizer.GetString("Sync.Guarantee.Sharded"),
-        _ => Localizer.GetString("Sync.Capability.Unknown"),
-    };
+    public string ModeText => _status?.Mode == V4DiarySyncService.ModeName
+        ? Localizer.GetString("Sync.Guarantee.V4")
+        : Localizer.GetString("Sync.Capability.Unknown");
 
-    public bool IsShardedMode => _status?.Mode == SyncMode.Sharded;
-
-    public string GuaranteeLineText => IsShardedMode
-        ? Localizer.GetString("Sync.Guarantee.ShardedLine")
-        : Localizer.GetString("Sync.Guarantee.CentralLine");
+    public string GuaranteeLineText =>
+        Localizer.GetString("Sync.Guarantee.V4Line");
 
     /// <summary>Capability rows expand only in degraded/abnormal states (visual spec 02).</summary>
-    public bool ShowCapabilities => IsShardedMode
-        || _status?.Capabilities is { } caps
+    public bool ShowCapabilities => _status?.Capabilities is { } caps
            && (caps.IfMatchEnforced == false || caps.StrongETags == false
                || caps.IfNoneMatchEnforced == false)
         || ShowClockSkew || ShowDpapiRow;
@@ -488,13 +443,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     public bool ShowCertificateBanner =>
         _coordinator.LastResult?.Outcome == SyncOutcome.CertificateUnsupported;
-
-    public bool ShowExpiredBanner =>
-        _coordinator.LastResult?.Outcome == SyncOutcome.ExpiredDevice;
-
-    public string ExpiredBannerText => Localizer.GetFormatString(
-        "Sync.Expired.Banner",
-        _coordinator.LastResult?.SuspectedDeleted?.Count ?? 0);
 
     public bool HasMissingAttachments => (_status?.MissingAttachments.Count ?? 0) > 0;
 
@@ -572,18 +520,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         (_assessment?.Inventory.EntryCount ?? 0)
         + (_assessment?.Inventory.RecycleBinCount ?? 0));
 
-    public string WipeBodyText => Localizer.GetFormatString(
-        "Sync.Wipe.Body", _assessment?.RemoteEntryCount ?? 0);
-
-    public bool CanConfirmWipe => string.Equals(
-        WipePhrase.Trim(), Localizer.GetString("Sync.Wipe.Phrase"),
-        StringComparison.Ordinal);
-
     public bool IsHttpUrl => ServerUrl.Trim().StartsWith(
         "http://", StringComparison.OrdinalIgnoreCase);
-
-    public string ExpiredHeroText => Localizer.GetFormatString(
-        "Sync.Expired.Hero", ExpiredItems.Count);
 
     partial void OnErrorMessageChanged(string value) =>
         OnPropertyChanged(nameof(HasError));
@@ -593,9 +531,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     partial void OnServerUrlChanged(string value) =>
         OnPropertyChanged(nameof(IsHttpUrl));
-
-    partial void OnWipePhraseChanged(string value) =>
-        OnPropertyChanged(nameof(CanConfirmWipe));
 
     /// <summary>
     /// Explicit status refresh. Single-flight: concurrent
@@ -734,21 +669,19 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         nameof(LastRoundSummaryText), nameof(LastRoundTransfersText),
         nameof(BudgetFraction), nameof(ShowAccountingSkipped),
         nameof(AccountingSkippedText), nameof(CanSyncNow),
-        nameof(ModeText), nameof(IsShardedMode),
+        nameof(ModeText),
         nameof(GuaranteeLineText), nameof(ShowCapabilities),
         nameof(IfMatchText), nameof(StrongETagsText),
         nameof(IfNoneMatchText), nameof(ShowClockSkew),
         nameof(ClockSkewText), nameof(PasswordChangedElsewhere),
         nameof(KeyMaterialConflict), nameof(ShowAlignBanner),
         nameof(ShowUnauthorizedBanner), nameof(ShowCertificateBanner),
-        nameof(ShowExpiredBanner), nameof(ExpiredBannerText),
         nameof(HasMissingAttachments), nameof(MissingAttachmentsText),
         nameof(JoinLocalCountText), nameof(JoinMergeCountsText),
         nameof(JoinDeviceIdConflict), nameof(JoinRetainedObjects),
-        nameof(JoinDifferentExportBody), nameof(WipeBodyText),
+        nameof(JoinDifferentExportBody),
         nameof(PartialHeadlineText), nameof(PartialDetailText),
         nameof(VaultDeferredLocked), nameof(ShowVaultJoinPending),
-        nameof(HasSyncDevices),
     ];
 
     private void StartUiHeartbeat()
@@ -847,10 +780,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
         await _coordinator.InitializeAsync().ConfigureAwait(true);
         await RefreshStatusAsync().ConfigureAwait(true);
-        if (Page == SyncPage.Status && ShowExpiredBanner)
-        {
-            await LoadExpiredAsync().ConfigureAwait(true);
-        }
     }
 
     // ---- commands: status ----
@@ -960,70 +889,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private async Task LoadSyncDevicesAsync()
-    {
-        if (_unified is null)
-        {
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Devices.Loading");
-            var devices = await _unified.ListSyncDevicesAsync()
-                .ConfigureAwait(true);
-            SyncDevices.Clear();
-            foreach (var device in devices)
-            {
-                SyncDevices.Add(new SyncDeviceItemViewModel
-                {
-                    Info = device,
-                    Title = DeviceTitle(device),
-                    Detail = DeviceDetail(device),
-                });
-            }
-
-            SyncDevicesLoaded = true;
-            OnPropertyChanged(nameof(HasSyncDevices));
-        }).ConfigureAwait(true);
-    }
-
-    private string DeviceTitle(SyncDeviceInfo device)
-    {
-        var line = Localizer.GetString(device.Line switch
-        {
-            SyncDeviceLine.Diary => "Sync.Devices.Diary",
-            SyncDeviceLine.Accounting => "Sync.Devices.Accounting",
-            _ => "Sync.Devices.Passwords",
-        });
-        var shortId = device.DeviceId.Length > 8
-            ? device.DeviceId[..8]
-            : device.DeviceId;
-        return device.IsCurrent
-            ? Localizer.GetFormatString(
-                "Sync.Devices.CurrentTitle", line, shortId)
-            : $"{line} · {shortId}";
-    }
-
-    private string DeviceDetail(SyncDeviceInfo device)
-    {
-        var activity = device.LastActiveUtc is { } at
-            ? Localizer.GetFormatString(
-                "Sync.Devices.LastActive",
-                at.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))
-            : Localizer.GetString("Sync.Devices.UnknownActivity");
-        var size = device.TotalBytes >= 1024 * 1024
-            ? $"{device.TotalBytes / 1024.0 / 1024.0:0.0} MB"
-            : $"{Math.Max(1, device.TotalBytes / 1024)} KB";
-        var files = Localizer.GetFormatString(
-            "Sync.Devices.Files", device.FileCount, size);
-        return device is { Line: SyncDeviceLine.Diary, IsCurrent: true }
-            ? $"{activity} · {files} · "
-              + Localizer.GetString("Sync.Devices.DiaryKept")
-            : $"{activity} · {files}";
-    }
-
-    [RelayCommand]
     private void BackToStatus()
     {
         Page = SyncPage.Status;
@@ -1110,23 +975,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                         Localizer.GetString("Sync.Configure.Error.Certificate"),
                     WebDavErrorKind.InsecureTransportRefused =>
                         Localizer.GetString("Sync.Configure.Error.Insecure"),
-                    // Setup failures outrank the generic
-                    // ClientError bucket: a 409 MKCOL classifies
-                    // as ClientError but is a path problem with
-                    // its own guidance, not an invalid URL.
-                    _ when IsReadOnlyRootSetupFailure(result.ErrorDetail) =>
-                        Localizer.GetFormatString(
-                            "Sync.Configure.Error.ReadOnlyRoot",
-                            SetupFailureDetail(result.ErrorDetail!)),
-                    _ when result.ErrorDetail?.StartsWith(
-                            "probe-setup:", StringComparison.Ordinal) == true =>
-                        Localizer.GetFormatString(
-                            "Sync.Configure.Error.SetupFailed",
-                            SetupFailureDetail(result.ErrorDetail)),
                     WebDavErrorKind.ClientError =>
                         Localizer.GetString("Sync.Configure.Error.InvalidUrl"),
-                    _ when result.ErrorDetail == "neither-tier" =>
-                        Localizer.GetString("Sync.Configure.Error.NeitherTier"),
                     _ when result.ErrorDetail?.StartsWith("custody:", StringComparison.Ordinal) == true =>
                         Localizer.GetString("Sync.Configure.Error.Custody"),
                     _ => Localizer.GetFormatString(
@@ -1243,6 +1093,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 Localizer.GetString("Sync.Locked.Body"),
             SyncJoinCase.EncryptionGateBlocked =>
                 _assessment.Detail ?? Localizer.GetString("Sync.Outcome.EncryptionGate"),
+            // Foreign/legacy/non-empty directory or a newer
+            // library: refuse on the status page with the plain
+            // reason. Never route to the different-key page,
+            // whose options include clearing local data.
+            SyncJoinCase.ForeignLibraryRefused or SyncJoinCase.UpgradeRequired =>
+                _assessment.Detail ?? Localizer.GetString("Sync.Outcome.Integrity"),
             _ => string.Empty,
         };
         NotifyStatusProperties();
@@ -1331,93 +1187,7 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                     Page = SyncPage.JoinEmpty;
                 }).ConfigureAwait(true);
                 break;
-            case 2: // 清空服务端 → 整页二次确认
-                WipePhrase = string.Empty;
-                Page = SyncPage.WipeConfirm;
-                break;
         }
-    }
-
-    [RelayCommand]
-    private async Task ConfirmWipeAsync()
-    {
-        if (!CanConfirmWipe)
-        {
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Progress.Joining");
-            var result = await _coordinator.WipeServerAndInitializeAsync()
-                .ConfigureAwait(true);
-            WipePhrase = string.Empty;
-            await HandleJoinResultAsync(result).ConfigureAwait(true);
-        }).ConfigureAwait(true);
-    }
-
-    // ---- commands: expired ----
-
-    [RelayCommand]
-    private async Task OpenExpiredAsync()
-    {
-        await LoadExpiredAsync().ConfigureAwait(true);
-        Page = SyncPage.Expired;
-    }
-
-    private async Task LoadExpiredAsync()
-    {
-        var suspected = _coordinator.LastResult?.SuspectedDeleted ?? [];
-        var summaries = await _coordinator.DescribeObjectsAsync(suspected)
-            .ConfigureAwait(true);
-        ExpiredItems.Clear();
-        foreach (var summary in summaries)
-        {
-            ExpiredItems.Add(new SyncExpiredItemViewModel
-            {
-                ObjectType = summary.ObjectType,
-                ObjectId = summary.ObjectId,
-                Title = summary.Title
-                    ?? Localizer.GetString("Sync.Conflict.Untitled"),
-                Detail = summary.Detail,
-            });
-        }
-
-        OnPropertyChanged(nameof(ExpiredHeroText));
-    }
-
-    [RelayCommand]
-    private async Task ConfirmExpiredAsync()
-    {
-        await RunBusyAsync(async () =>
-        {
-            BusyStageText = Localizer.GetString("Sync.Progress.Syncing");
-            var keep = ExpiredItems.Where(i => !i.ToRecycleBin)
-                .Select(i => (i.ObjectType, i.ObjectId)).ToList();
-            var discard = ExpiredItems.Where(i => i.ToRecycleBin)
-                .Select(i => (i.ObjectType, i.ObjectId)).ToList();
-            await _coordinator.ResolveExpiredAsync(keep, discard)
-                .ConfigureAwait(true);
-            Page = SyncPage.Status;
-            await RefreshStatusAsync().ConfigureAwait(true);
-            await HandleResultAsync(_coordinator.LastResult).ConfigureAwait(true);
-            if (IsJoined
-                && !await TryContinueJoinAsync().ConfigureAwait(true))
-            {
-                JoinCompleted?.Invoke(this, EventArgs.Empty);
-            }
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task BatchRecycleExpiredAsync()
-    {
-        foreach (var item in ExpiredItems)
-        {
-            item.ToRecycleBin = true;
-        }
-
-        await ConfirmExpiredAsync().ConfigureAwait(true);
     }
 
     // ---- commands: align password ----
@@ -1461,28 +1231,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
 
     // ---- helpers ----
 
-    /// <summary>
-    /// Probe died creating the sync directory with 403/405/409:
-    /// the endpoint root is read-only (坚果云 /dav/) or the
-    /// folder does not exist yet — point the user at creating
-    /// the folder first, not at a capability verdict.
-    /// </summary>
-    private static bool IsReadOnlyRootSetupFailure(string? errorDetail)
-    {
-        var parts = errorDetail?.Split(':');
-        return parts is ["probe-setup", WebDavProbeStage.CreateProbeDirectory, var status]
-            && status is "403" or "405" or "409";
-    }
-
-    /// <summary>"stage · HTTP status" for the generic setup-failure line.</summary>
-    private static string SetupFailureDetail(string errorDetail)
-    {
-        var parts = errorDetail.Split(':');
-        return parts.Length == 3
-            ? parts[2] == "none" ? parts[1] : $"{parts[1]} · HTTP {parts[2]}"
-            : errorDetail;
-    }
-
     private async Task HandleJoinResultAsync(SyncResult? result)
     {
         UnifiedSyncCoordinator.JoinDiscovery? discovery = null;
@@ -1511,13 +1259,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             ToastRequested?.Invoke(StatusMessage);
 
             JoinCompleted?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        if (result?.Outcome == SyncOutcome.ExpiredDevice)
-        {
-            await LoadExpiredAsync().ConfigureAwait(true);
-            Page = SyncPage.Expired;
             return;
         }
 
@@ -1556,13 +1297,6 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (result.Outcome == SyncOutcome.ExpiredDevice)
-        {
-            await LoadExpiredAsync().ConfigureAwait(true);
-            Page = SyncPage.Expired;
-            return;
-        }
-
         _statusMessageIsCompletion = result.Outcome
             is SyncOutcome.Completed or SyncOutcome.NoChange;
         StatusMessage = OutcomeText(result);
@@ -1594,7 +1328,15 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         SyncOutcome.NoChange => Localizer.GetString("Sync.Outcome.NoChange"),
         SyncOutcome.LockedPaused => Localizer.GetFormatString(
             "Sync.Outcome.Locked", result.PendingCount),
+        // V4 partial completion arrives as Deferred with a
+        // plain-language detail (remaining count / missing
+        // attachments); the debounce wording would be wrong.
+        SyncOutcome.Deferred when !string.IsNullOrEmpty(result.Detail) =>
+            result.Detail,
         SyncOutcome.Deferred => Localizer.GetString("Sync.Outcome.Deferred"),
+        SyncOutcome.WrongLibraryPassword or SyncOutcome.KeyMismatch
+            or SyncOutcome.LibraryInconsistent
+            when !string.IsNullOrEmpty(result.Detail) => result.Detail,
         SyncOutcome.Backoff => Localizer.GetFormatString(
             "Sync.Outcome.Backoff", MinutesUntil(result.NextEligibleAt)),
         SyncOutcome.RateLimited => Localizer.GetFormatString(

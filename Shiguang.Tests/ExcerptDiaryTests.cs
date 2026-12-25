@@ -145,7 +145,7 @@ public sealed class ExcerptDiaryTests
         var repository = new SqliteReaderRepository(new StorageOptions(databasePath));
         var all = await repository.ListAllExcerptsAsync();
 
-        Assert.Equal(21L, await GetUserVersionAsync(databasePath)); // v21 = single-file data package
+        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
         Assert.Equal(2, all.Count);
         var withBook = Assert.Single(all, excerpt => excerpt.Text == "有书的摘录");
         Assert.Equal("旧书", withBook.BookTitle);

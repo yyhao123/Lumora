@@ -28,6 +28,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shiguang.App\Shiguang.App.csproj" />
+    <!-- MCP bridge: built alongside the app; the targets below copy
+         the complete bridge file set beside Shiguang.exe in build
+         and publish output, because the Codex config snippet points
+         at that path. No assembly reference — the bridge is a
+         separate process with no shared code. (ReferenceOutputAssembly
+         =false alone does NOT copy the bridge output; shipping only
+         the apphost exe without its dll/runtimeconfig/deps made the
+         bridge crash on startup — device-found 2026-12-25.) -->
+    <ProjectReference Include="..\Shiguang.McpBridge\Shiguang.McpBridge.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -60,4 +70,50 @@
              Link="Assets\Editor\Vditor\shiguang-vditor-assets\dist\js\mermaid\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- Copy the complete MCP bridge (apphost + dll + runtimeconfig +
+       deps) beside Shiguang.exe after every build, so running from
+       bin\Debug or bin\Release pairs with Codex with no manual
+       file copying. -->
+  <Target Name="CopyMcpBridgeToOutput" AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="..\Shiguang.McpBridge\Shiguang.McpBridge.csproj"
+             Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier)">
+      <Output TaskParameter="TargetOutputs" ItemName="_McpBridgeTargetPath" />
+    </MSBuild>
+    <PropertyGroup>
+      <_McpBridgeDir>@(_McpBridgeTargetPath->'%(RootDir)%(Directory)')</_McpBridgeDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_McpBridgeFiles Include="$(_McpBridgeDir)shiguang-mcp*"
+                       Exclude="$(_McpBridgeDir)*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_McpBridgeFiles)" DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Publish: ship the bridge as one self-contained single file in
+       the publish directory. The framework-dependent file set above
+       is not enough here (a self-contained/trimmed app publish does
+       not carry the bridge's runtime), and a lone apphost exe
+       crashes without its dll. -->
+  <Target Name="PublishMcpBridgeSingleFile" AfterTargets="Publish"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_McpBridgeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_McpBridgeRid>
+      <_McpBridgeRid Condition="'$(_McpBridgeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_McpBridgeRid>
+      <!-- Locate the dotnet host next to the SDK (MSBuildBinPath is
+           <dotnet-root>/sdk/<version> for CLI builds); plain
+           "dotnet" fails when the SDK is not on PATH. VS-hosted
+           MSBuild has no such sibling, so fall back to PATH. -->
+      <_DotNetHost Condition="Exists('$(MSBuildBinPath)/../../dotnet.exe')">$(MSBuildBinPath)/../../dotnet.exe</_DotNetHost>
+      <_DotNetHost Condition="'$(_DotNetHost)' == '' and Exists('$(MSBuildBinPath)/../../dotnet')">$(MSBuildBinPath)/../../dotnet</_DotNetHost>
+      <_DotNetHost Condition="'$(_DotNetHost)' == ''">dotnet</_DotNetHost>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_DotNetHost)&quot; publish &quot;$(MSBuildThisFileDirectory)..\Shiguang.McpBridge\Shiguang.McpBridge.csproj&quot; -c $(Configuration) -r $(_McpBridgeRid) --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=none -o &quot;$(PublishDir.TrimEnd('\'))&quot;" />
+    <!-- Drop the framework-dependent bridge leftovers the app
+         publish carried in; the single file needs neither. -->
+    <Delete Files="$(PublishDir)shiguang-mcp.deps.json;$(PublishDir)shiguang-mcp.runtimeconfig.json" />
+  </Target>
 </Project>

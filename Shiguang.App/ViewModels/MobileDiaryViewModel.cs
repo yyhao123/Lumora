@@ -55,7 +55,8 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         IReaderRepository readerRepository,
         ISecureClipboardService clipboardService,
         IFuXLocalizer? localizer = null,
-        IAttachmentStorageService? attachmentStorageService = null)
+        IAttachmentStorageService? attachmentStorageService = null,
+        DirectoriesViewModel? directories = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _diaryList = diaryList;
@@ -66,6 +67,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         _tagRepository = tagRepository;
         _readerRepository = readerRepository;
         _attachmentStorageService = attachmentStorageService;
+        Directories = directories;
         ExcerptActions = new MobileExcerptActionsViewModel(readerRepository, clipboardService);
     }
 
@@ -79,6 +81,15 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     /// <summary>Diary tab stream: month groups (newest month first) of day groups of entry cards.</summary>
     public ObservableCollection<MobileTimelineMonthViewModel> DiaryMonths { get; } = [];
+
+    /// <summary>
+    /// 我的目录 + AI 授权 (phase 1+2), shown at the top of the 目录
+    /// segment above the year/month archive. Null in fixtures that do
+    /// not wire it; the segment then shows the archive only.
+    /// </summary>
+    public DirectoriesViewModel? Directories { get; }
+
+    public bool HasDirectories => Directories is not null;
 
     /// <summary>目录 segment: year groups with month rows (count per month).</summary>
     public ObservableCollection<MobileArchiveYearViewModel> ArchiveYears { get; } = [];
@@ -111,6 +122,11 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         previous.Dispose();
         DiaryMonths.Clear();
         ArchiveYears.Clear();
+        if (Directories is not null)
+        {
+            Directories.Entries.Clear();
+            Directories.BackToDirectoriesCommand.Execute(null);
+        }
         ReviewCards.Clear();
         TagOptions.Clear();
         IsTagSheetOpen = false;
@@ -321,7 +337,12 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
             // Same grouping the desktop archive service performs, computed
             // straight from the repository list: cheaper than pulling the
             // full year/month/day/entry node tree for a month index.
-            var entries = await _diaryRepository.ListAsync();
+            if (Directories is not null)
+            {
+                await Directories.LoadAsync();
+            }
+
+            var entries = await _diaryRepository.ListDiaryEntriesAsync();
             ArchiveYears.Clear();
             foreach (var yearGroup in entries.GroupBy(entry => entry.DiaryDate.Year).OrderByDescending(group => group.Key))
             {

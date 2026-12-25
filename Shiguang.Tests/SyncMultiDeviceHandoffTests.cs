@@ -11,6 +11,7 @@ using Shiguang.Core.Vault;
 using Shiguang.Infrastructure.Data;
 using Shiguang.Infrastructure.Options;
 using System.Collections.Concurrent;
+using Microsoft.Data.Sqlite;
 
 namespace Shiguang.Tests;
 
@@ -22,7 +23,7 @@ namespace Shiguang.Tests;
 /// recovery, zero-request idle operations, shard write version
 /// rollback protection, and ETag mismatch cache rejection.
 /// </summary>
-[Collection("SyncEngineB2")]
+[Collection("SyncSerial")]
 public sealed class SyncMultiDeviceHandoffTests
 {
     private const string Password = "correct horse battery staple";
@@ -87,9 +88,24 @@ public sealed class SyncMultiDeviceHandoffTests
             return entry;
         }
 
-        public void Dispose()
+        /// <summary>
+        /// Simulate closing the app: stop the coordinator and drop
+        /// pooled SQLite connections, but keep the data directory
+        /// for a later cold start. (Dispose-then-reopen used to
+        /// delete the directory and silently continue on the
+        /// pooled connection's unlinked inode; the V4 store's
+        /// separate connections then landed on a fresh empty
+        /// file — split-brain, not a cold start.)
+        /// </summary>
+        public void Close()
         {
             Coordinator.Dispose();
+            SqliteConnection.ClearAllPools();
+        }
+
+        public void Dispose()
+        {
+            Close();
             try { Directory.Delete(DirectoryPath, recursive: true); } catch { }
         }
     }
@@ -114,6 +130,7 @@ public sealed class SyncMultiDeviceHandoffTests
             store, session, new FakeCustody(), new WebDavRequestGate(),
             Path.Combine(directory, "no-backup"),
             (_, _) => client,
+            new SqliteSyncV4Store(storage),
             timeProvider: timeProvider,
             appOpenDelay: appOpenDelay ?? TimeSpan.Zero);
 
@@ -185,7 +202,7 @@ public sealed class SyncMultiDeviceHandoffTests
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero));
         var (pc, phone, _) = await SetupTwoDeviceAsync(server, clock);
         var phoneDir = phone.DirectoryPath;
-        phone.Dispose(); // Phone closed at 10:00 after syncing.
+        phone.Close(); // Phone closed at 10:00 after syncing.
 
         // PC creates a new entry at 10:00:30 and uploads.
         clock.Advance(TimeSpan.FromSeconds(30));
@@ -214,7 +231,7 @@ public sealed class SyncMultiDeviceHandoffTests
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero));
         var (pc, phone, seed) = await SetupTwoDeviceAsync(server, clock);
         var pcDir = pc.DirectoryPath;
-        pc.Dispose(); // PC closed at 10:00 after syncing.
+        pc.Close(); // PC closed at 10:00 after syncing.
 
         // Phone modifies the entry at 10:00:30 and uploads.
         clock.Advance(TimeSpan.FromSeconds(30));
@@ -298,7 +315,7 @@ public sealed class SyncMultiDeviceHandoffTests
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero));
         var (pc, phone, seed) = await SetupTwoDeviceAsync(server, clock);
         var pcDir = pc.DirectoryPath;
-        pc.Dispose();
+        pc.Close();
 
         // Simulate offline for PC.
         switchable.IsOffline = true;
@@ -312,7 +329,7 @@ public sealed class SyncMultiDeviceHandoffTests
         // Close while offline.
         await pcOffline.Coordinator.FlushPendingOnDesktopCloseAsync();
         Assert.True(await pcOffline.Store.PendingCountAsync() > 0);
-        pcOffline.Dispose();
+        pcOffline.Close();
 
         // Network returns, PC reopens.
         switchable.IsOffline = false;
@@ -357,80 +374,13 @@ public sealed class SyncMultiDeviceHandoffTests
     }
 
     [Fact]
-    public async Task Scenario8_ShardWrite_VersionRollbackBlocked_DoesNotReportCompleted()
-    {
-        var server = new FakeWebDavServer { OmitGetETag = true };
-        var dir = Path.Combine(Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var storage = new StorageOptions(Path.Combine(dir, "shiguang.db"));
-            var diary = new SqliteDiaryRepository(storage);
-            var session = new DiaryEncryptionSession(diary);
-            diary.EncryptionSession = session;
-            var store = new SqliteSyncStore(storage);
-            await session.SetupAsync(Password, FastParameters());
-
-            var entry = new DiaryEntry
-            {
-                Title = "并发版本回退测试",
-                Content = "v1",
-                DiaryDate = new DateOnly(2026, 12, 24),
-            };
-            await diary.SaveAsync(entry);
-
-            var racingClient = new ConcurrentShardWriteInterceptor(server);
-            var engine = new SyncEngine(
-                store, session, racingClient,
-                new SyncEngineOptions
-                {
-                    NoBackupDirectory = Path.Combine(dir, "no-backup"),
-                    DelayAsync = (_, _) => Task.CompletedTask,
-                    EngineOwnsGating = true,
-                },
-                new WebDavRequestGate());
-
-            var init = await engine.InitializeLibraryAsync(SyncMode.Sharded);
-            Assert.Equal(SyncOutcome.Completed, init.Outcome);
-            var deviceId = await store.EnsureDeviceIdAsync(Path.Combine(dir, "no-backup"));
-            var shardPath = SyncLayout.ShardPath(deviceId);
-            var initialShardRaw = (await server.GetAsync(shardPath)).Content;
-            var initialShard = SyncManifestCodec.Deserialize(initialShardRaw);
-            Assert.Equal(1, initialShard.ManifestRevision);
-
-            // Prepare local edit (would publish rev 2).
-            entry.Content = "v2-local";
-            await diary.SaveAsync(entry);
-
-            // During object upload PUT, another writer advances the
-            // remote shard to revision 11!
-            racingClient.OnFirstObjectPut = async () =>
-            {
-                var rev11 = initialShard with { ManifestRevision = 11 };
-                var rev11Bytes = SyncManifestCodec.Serialize(rev11);
-                await server.PutAsync(shardPath, rev11Bytes, WebDavWriteCondition.None, "application/json");
-            };
-
-            var round = await engine.SyncAsync(SyncTrigger.EditorExit);
-            var finalShard = SyncManifestCodec.Deserialize((await server.GetAsync(shardPath)).Content);
-
-            Assert.Equal(11, finalShard.ManifestRevision);
-            Assert.NotEqual(SyncOutcome.Completed, round.Outcome);
-        }
-        finally
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { }
-        }
-    }
-
-    [Fact]
     public async Task Scenario9_ColdStartLocked_NoRequestsUntilUnlock_ThenPullsOnce()
     {
         var server = new FakeWebDavServer { OmitGetETag = true };
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero));
         var (pc, phone, seed) = await SetupTwoDeviceAsync(server, clock);
         var pcDir = pc.DirectoryPath;
-        pc.Dispose();
+        pc.Close();
 
         // Phone updates an encrypted entry while PC is closed.
         seed.Content = "解锁后拉取";
@@ -453,56 +403,6 @@ public sealed class SyncMultiDeviceHandoffTests
             (await pcLocked.Diary.GetByIdAsync(seed.Id))?.Content == "解锁后拉取");
         Assert.Equal("解锁后拉取", (await pcLocked.Diary.GetByIdAsync(seed.Id))!.Content);
         phone.Dispose();
-    }
-
-    [Fact]
-    public async Task ETagCache_DisagreeingPropFindAndGetETag_NotCached()
-    {
-        var server = new FakeWebDavServer();
-        var dir = Path.Combine(Path.GetTempPath(), "Shiguang.Tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var storage = new StorageOptions(Path.Combine(dir, "shiguang.db"));
-            var diary = new SqliteDiaryRepository(storage);
-            var session = new DiaryEncryptionSession(diary);
-            diary.EncryptionSession = session;
-            var store = new SqliteSyncStore(storage);
-            await session.SetupAsync(Password, FastParameters());
-            await diary.SaveAsync(new DiaryEntry
-            {
-                Title = "ETag",
-                Content = "body",
-                DiaryDate = new DateOnly(2026, 12, 24),
-            });
-
-            var engine = new SyncEngine(
-                store, session, server,
-                new SyncEngineOptions
-                {
-                    NoBackupDirectory = Path.Combine(dir, "no-backup"),
-                    DelayAsync = (_, _) => Task.CompletedTask,
-                    EngineOwnsGating = true,
-                },
-                new WebDavRequestGate());
-            await engine.InitializeLibraryAsync(SyncMode.Sharded);
-            var deviceId = await store.EnsureDeviceIdAsync(Path.Combine(dir, "no-backup"));
-
-            var mismatchClient = new DisagreeingETagClient(server);
-            var transport = new ShardedManifestTransport(mismatchClient);
-
-            await transport.ReadAllAsync(deviceId);
-            var firstGets = mismatchClient.ShardGetCount;
-            Assert.Equal(1, firstGets);
-
-            // Second read must NOT trust the stale PROPFIND ETag.
-            await transport.ReadAllAsync(deviceId);
-            Assert.Equal(2, mismatchClient.ShardGetCount);
-        }
-        finally
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { }
-        }
     }
 
     private sealed class DelayedSaveDiaryRepository(

@@ -381,6 +381,14 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         Editor.EntryCreated += OnEditorEntryCreated;
         Editor.PropertyChanged += OnEditorPropertyChanged;
         Diary.ScrollToMonthRequested += (_, date) => ScrollToMonthRequested?.Invoke(this, date);
+        if (Diary.Directories is { } directories)
+        {
+            directories.EntryOpenRequested += async (_, entryId) =>
+                await Editor.OpenEntryAsync(entryId);
+            directories.CreateEntryRequested += async (_, directoryId) =>
+                await Editor.CreateEntryForDateAsync(
+                    DateOnly.FromDateTime(DateTime.Now), directoryId: directoryId);
+        }
 
         DiaryEditor.EntrySaved += OnEntrySavedAsync;
         DiaryEditor.EntryAutoSaved += OnEntryAutoSavedAsync;

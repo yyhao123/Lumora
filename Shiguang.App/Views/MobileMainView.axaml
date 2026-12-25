@@ -118,6 +118,11 @@
               <StackPanel Grid.Column="1"
                           Orientation="Horizontal"
                           Spacing="8">
+                <TextBlock Text="{Binding SourceBadgeText}"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SgAccent}"
+                           IsVisible="{Binding HasSourceBadge}" />
                 <TextBlock Text="{localize:Loc Diary.Editor.Pin}"
                            FontSize="11"
                            Foreground="{DynamicResource SgAccent}"
@@ -1025,6 +1030,10 @@
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="12,10,12,24">
+            <views:DirectoriesView DataContext="{Binding Diary.Directories}"
+                                   IsVisible="{Binding $parent[UserControl].((vm:MobileMainViewModel)DataContext).Diary.HasDirectories}" />
+            <TextBlock Text="{localize:Loc Dir.ArchiveByMonth}"
+                       FontSize="17" FontWeight="SemiBold" Margin="2,14,0,8" />
             <TextBlock Text="{localize:Loc Mobile.Diary.Empty}"
                        Margin="2,8"
                        Foreground="{DynamicResource SgTextMuted}"

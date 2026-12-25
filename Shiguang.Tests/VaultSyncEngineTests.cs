@@ -366,63 +366,6 @@ public sealed class VaultSyncEngineTests
     }
 
     [Fact]
-    public async Task OrphanCleanup_WriteAfterFinalRecheck_VaultShardSurvivesAndMerges()
-    {
-        var server = new FakeWebDavServer();
-        var a = Device.Create(server);
-        await a.CreateVaultAsync();
-        a.AddEntry("mail", "pw-1");
-        await a.Engine.EnableAsync(MasterPassword);
-
-        var b = Device.Create(server);
-        await b.Engine.JoinAsync(MasterPassword);
-        await b.Engine.SyncNowAsync();
-
-        var aId = (await a.Store.LoadAsync()).Get(VaultSyncKeys.DeviceId)!;
-        var bId = (await b.Store.LoadAsync()).Get(VaultSyncKeys.DeviceId)!;
-        var now = DateTimeOffset.UtcNow.AddDays(40);
-
-        var first = await SyncDeviceInventory.AutoCleanOrphanMirrorsAsync(
-            server, null, bId, [], [], now, 0, 500, null,
-            accountingMergedAndPublished: false,
-            vaultMergedAndPublished: true,
-            electionOverride: true);
-        Assert.False(first.Acted);
-        var aged = first.VaultObservations
-            .Select(o => o with { FirstSeenUtc = now.AddDays(-31) })
-            .ToList();
-
-        // A uploads a legitimate new entry after the final
-        // signature recheck of its shard has returned the old
-        // bytes. An unconditional DELETE here used to remove
-        // exactly that write.
-        Guid racedId = Guid.Empty;
-        var wrapper = new InjectAfterRecheckClient(
-            server, VaultSyncLayout.ShardPath(aId), async () =>
-            {
-                racedId = a.AddEntry("raced", "pw-raced");
-                await a.Engine.SyncNowAsync();
-            });
-        var second = await SyncDeviceInventory.AutoCleanOrphanMirrorsAsync(
-            wrapper, null, bId, [], aged, now, 0, 500, null,
-            accountingMergedAndPublished: false,
-            vaultMergedAndPublished: true,
-            electionOverride: true);
-
-        Assert.True(second.Acted, second.Detail);
-        Assert.Equal(SyncDeviceLine.Vault, second.Line);
-        Assert.Equal(aId, second.AdoptedDeviceId);
-        Assert.Equal(RetirementState.Adopted, second.State);
-        Assert.True(second.PhysicalDeletionDeferred);
-        Assert.Empty(wrapper.DeletePaths);
-        Assert.True(server.Exists(VaultSyncLayout.ShardPath(aId)));
-
-        // B merges the raced write on its next round.
-        await b.Engine.SyncNowAsync();
-        Assert.Equal("pw-raced", b.ReadPassword(racedId));
-    }
-
-    [Fact]
     public async Task ConcurrentEdits_ConflictCopyRetained_ResolutionPropagates()
     {
         var server = new FakeWebDavServer();

@@ -386,8 +386,14 @@ public partial class App : Application
             // still surfaces before any shell touches the package;
             // the unused provider is then disposed.
             var storage = StorageOptions.CreateDefault();
+            // Desktop shell only: start the AI-access IPC listener
+            // the MCP bridge connects to. Explicit flag — storage is
+            // always non-null here, so the bootstrapper cannot (and
+            // must not) infer "real run" from it.
+            var startAiIpcServer = _desktopMainWindow is not null;
             var providerTask = Task.Run(
-                () => AppBootstrapper.BuildServiceProvider(storage));
+                () => AppBootstrapper.BuildServiceProvider(
+                    storage, startAiIpcServer: startAiIpcServer));
             StorageOptions prepared;
             try
             {
@@ -565,6 +571,7 @@ public partial class App : Application
         var diarySync = current?.GetService<SyncCoordinator>();
         var accountingSync = current?.GetService<AccountingSyncCoordinator>();
         var vaultSync = current?.GetService<VaultSyncCoordinator>();
+        var unifiedSync = current?.GetService<UnifiedSyncCoordinator>();
         ServiceProvider? next = null;
         try
         {
@@ -576,7 +583,9 @@ public partial class App : Application
             var packages = new DataPackageService(oldStorage);
             await Task.Run(() => packages.ValidateFile(path));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            unifiedSync?.AdvanceBindingGeneration();
             await Task.WhenAll(
+                unifiedSync?.CancelActiveRoundAsync(timeout.Token) ?? Task.CompletedTask,
                 diarySync?.PauseForPackageSwitchAsync(timeout.Token) ?? Task.CompletedTask,
                 accountingSync?.PauseForPackageSwitchAsync(timeout.Token) ?? Task.CompletedTask,
                 vaultSync?.PauseForPackageSwitchAsync(timeout.Token) ?? Task.CompletedTask);
@@ -679,7 +688,14 @@ public partial class App : Application
                 : await Task.Run(() =>
                 {
                     CrashLog.Step("data-package: building service provider (background)");
-                    return AppBootstrapper.BuildServiceProvider(storage);
+                    // Package-switch fallback build: same explicit
+                    // desktop IPC opt-in as the parallel startup
+                    // build. The new provider's listener displaces
+                    // the current one on the shared endpoint; if the
+                    // switch fails and this provider is disposed, the
+                    // old listener is restored (AiIpcServer stack).
+                    return AppBootstrapper.BuildServiceProvider(
+                        storage, startAiIpcServer: desktop);
                 }).ConfigureAwait(true);
             CrashLog.Step(
                 $"data-package: provider ready in {providerWatch.ElapsedMilliseconds}ms; resolving shell view model on UI thread");
@@ -1035,7 +1051,10 @@ public partial class App : Application
 
             try
             {
+                var unified = provider.GetService<UnifiedSyncCoordinator>();
+                unified?.AdvanceBindingGeneration();
                 await Task.WhenAll(
+                    unified?.CancelActiveRoundAsync(CancellationToken.None) ?? Task.CompletedTask,
                     diary?.PauseForPackageSwitchAsync(CancellationToken.None) ?? Task.CompletedTask,
                     provider.GetService<AccountingSyncCoordinator>()?.PauseForPackageSwitchAsync(CancellationToken.None) ?? Task.CompletedTask,
                     provider.GetService<VaultSyncCoordinator>()?.PauseForPackageSwitchAsync(CancellationToken.None) ?? Task.CompletedTask);

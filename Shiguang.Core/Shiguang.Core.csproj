@@ -27,6 +27,7 @@
     <!-- User-facing strings resolve through the shared localizer.
          The eight copied FUXGen2 sources in that project stay untouched. -->
     <ProjectReference Include="..\Shiguang.Localization\Shiguang.Localization.csproj" />
+    <ProjectReference Include="..\Shiguang.Sync\Shiguang.Sync.csproj" />
   </ItemGroup>
 
   <ItemGroup>

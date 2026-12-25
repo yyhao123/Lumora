@@ -5,6 +5,9 @@
     <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ApplicationId>com.shiguang.app</ApplicationId>
+    <!-- V4 candidate keeps the formal application id and
+         manifest (user decision 2026-12-25); only the sync
+         engine routing differs. -->
     <!-- versionCode and versionName both derive from the single
          version source in Directory.Build.props (release rule there):
          versionCode is $(AndroidVersionCode); versionName is the

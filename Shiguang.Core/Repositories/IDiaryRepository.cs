@@ -11,6 +11,26 @@ public interface IDiaryRepository
     Task<IReadOnlyList<DiaryEntry>> ListAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Entries in diary-kind directories only — the diary timeline /
+    /// streak / reminder / report口径. Knowledge-directory entries
+    /// are excluded; entries whose directory row is not known yet
+    /// (sync race) are included so nothing silently vanishes.
+    /// </summary>
+    async Task<IReadOnlyList<DiaryEntry>> ListDiaryEntriesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await ListAsync(cancellationToken).ConfigureAwait(false);
+        return entries.Where(e => e.DirectoryId == DirectoryDefaults.LifeDiaryId).ToList();
+    }
+
+    async Task<IReadOnlyList<DiaryEntry>> ListDiaryEntriesByDateAsync(
+        DateOnly date, CancellationToken cancellationToken = default)
+    {
+        var entries = await ListDiaryEntriesAsync(cancellationToken).ConfigureAwait(false);
+        return entries.Where(e => e.DiaryDate == date).ToList();
+    }
+
+    /// <summary>
     /// The (single) diary book every entry belongs to, created on first
     /// use exactly like entry saves create it. Used by the book info page.
     /// </summary>

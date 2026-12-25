@@ -173,15 +173,6 @@
                       Command="{Binding OpenAlignPasswordCommand}" />
             </StackPanel>
           </Border>
-          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
-                  IsVisible="{Binding ShowExpiredBanner}">
-            <StackPanel Spacing="8">
-              <TextBlock Classes="sync-body" Text="{Binding ExpiredBannerText}" />
-              <Button Classes="sync-secondary"
-                      Content="{localize:Loc Sync.Expired.Action}"
-                      Command="{Binding OpenExpiredCommand}" />
-            </StackPanel>
-          </Border>
           <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Locked.Body}"
                      IsVisible="{Binding IsLocked}" />
           <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
@@ -378,34 +369,6 @@
               </StackPanel>
             </StackPanel>
           </WrapPanel>
-
-          <!-- Server device identities: read-only diagnostics.
-               Old identities are tidied by background
-               housekeeping; there is deliberately no delete or
-               retire button here. -->
-          <StackPanel Spacing="8" IsVisible="{Binding IsConfigured}">
-            <TextBlock Classes="sync-group"
-                       Text="{localize:Loc Sync.Devices.Title}" />
-            <TextBlock Classes="sync-note"
-                       Text="{localize:Loc Sync.Devices.Hint}" />
-            <Button Classes="sync-secondary"
-                    Content="{localize:Loc Sync.Devices.Load}"
-                    Command="{Binding LoadSyncDevicesCommand}"
-                    IsEnabled="{Binding !IsBusy}" />
-            <ItemsControl ItemsSource="{Binding SyncDevices}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:SyncDeviceItemViewModel">
-                  <Border Classes="sync-card" Margin="0,0,0,8">
-                    <StackPanel Spacing="5">
-                      <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                                 Text="{Binding Title}" />
-                      <TextBlock Classes="sync-note" Text="{Binding Detail}" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
 
         </StackPanel>
 
@@ -702,19 +665,6 @@
               </StackPanel>
             </RadioButton>
           </Border>
-          <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
-                  BorderThickness="1">
-            <RadioButton Classes="sync-option" GroupName="different-key"
-                         IsChecked="{Binding DifferentKeyChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=2, Mode=TwoWay}">
-              <StackPanel Spacing="3">
-                <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                           Foreground="{DynamicResource SgDanger}"
-                           Text="{localize:Loc Sync.Join.Different.WipeServer}" />
-                <TextBlock Classes="sync-note"
-                           Text="{localize:Loc Sync.Join.Different.WipeServerBody}" />
-              </StackPanel>
-            </RadioButton>
-          </Border>
           <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
                      Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
           <Button Classes="sync-primary"
@@ -724,64 +674,6 @@
           <Button Classes="sync-ghost"
                   Content="{localize:Loc Sync.Join.Different.Cancel}"
                   Command="{Binding BackToStatusCommand}" />
-        </StackPanel>
-
-        <!-- ============ 09 Wipe confirm ============ -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsWipeConfirmPage}" MaxWidth="520">
-          <TextBlock Classes="sync-hero" Foreground="{DynamicResource SgDanger}"
-                     Text="{localize:Loc Sync.Wipe.Hero}" />
-          <TextBlock Classes="sync-body" Text="{Binding WipeBodyText}" />
-          <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
-                  BorderThickness="1">
-            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Wipe.Keeps}" />
-          </Border>
-          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Wipe.TypePhrase}" />
-          <TextBox Classes="sync-input" Text="{Binding WipePhrase, Mode=TwoWay}" />
-          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
-                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
-          <Button Classes="sync-danger" Content="{localize:Loc Sync.Wipe.Confirm}"
-                  Command="{Binding ConfirmWipeCommand}"
-                  IsEnabled="{Binding CanConfirmWipe}" />
-          <Button Classes="sync-secondary" Content="{localize:Loc Sync.Wipe.Back}"
-                  Command="{Binding BackToStatusCommand}" />
-        </StackPanel>
-
-        <!-- ============ 12 Expired device ============ -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsExpiredPage}" MaxWidth="560">
-          <TextBlock Classes="sync-hero" Text="{Binding ExpiredHeroText}" />
-          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Expired.Body}" />
-          <ItemsControl ItemsSource="{Binding ExpiredItems}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:SyncExpiredItemViewModel">
-                <Border Classes="sync-card" Margin="0,0,0,8">
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <CheckBox IsChecked="{Binding ToRecycleBin, Mode=TwoWay}"
-                              VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Spacing="2" Margin="8,0">
-                      <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                                 Text="{Binding Title}" />
-                      <TextBlock Classes="sync-note" Text="{Binding Detail}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                      <TextBlock FontSize="12" Foreground="{DynamicResource SgAccentBright}"
-                                 Text="{localize:Loc Sync.Expired.ToRecycle}"
-                                 IsVisible="{Binding ToRecycleBin}" />
-                      <TextBlock FontSize="12" Foreground="{DynamicResource SgSuccess}"
-                                 Text="{localize:Loc Sync.Expired.Reupload}"
-                                 IsVisible="{Binding !ToRecycleBin}" />
-                    </StackPanel>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Expired.Footnote}" />
-          <Button Classes="sync-primary" Content="{localize:Loc Sync.Expired.Confirm}"
-                  Command="{Binding ConfirmExpiredCommand}" IsEnabled="{Binding !IsBusy}" />
-          <Button Classes="sync-secondary"
-                  Content="{localize:Loc Sync.Expired.BatchRecycle}"
-                  Command="{Binding BatchRecycleExpiredCommand}"
-                  IsEnabled="{Binding !IsBusy}" />
         </StackPanel>
 
         <!-- ============ 13 Align password ============ -->

@@ -16,7 +16,7 @@ namespace Shiguang.Tests;
 /// pending or the last successful sync is stale. Just synced +
 /// nothing pending = no round.
 /// </summary>
-[Collection("SyncEngineB2")]
+[Collection("SyncSerial")]
 public sealed class StartupSyncGateTests : IDisposable
 {
     private sealed class FakeCustody : IWebDavCredentialCustodyService
@@ -54,7 +54,8 @@ public sealed class StartupSyncGateTests : IDisposable
         _coordinator = new SyncCoordinator(
             _store, session, new FakeCustody(), new WebDavRequestGate(),
             Path.Combine(_directory, "no-backup"),
-            (_, _) => throw new InvalidOperationException("no transport in gate tests"));
+            (_, _) => throw new InvalidOperationException("no transport in gate tests"),
+            new SqliteSyncV4Store(storage));
     }
 
     [Fact]

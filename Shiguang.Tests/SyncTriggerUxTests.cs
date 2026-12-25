@@ -175,7 +175,8 @@ public sealed class SyncTriggerUxTests
             var coordinator = new SyncCoordinator(
                 new SqliteSyncStore(storage), session, new FakeCustody(),
                 new WebDavRequestGate(), Path.Combine(directory, "no-backup"),
-                (_, _) => throw new InvalidOperationException("no client expected"));
+                (_, _) => throw new InvalidOperationException("no client expected"),
+                new SqliteSyncV4Store(storage));
             var settings = new SyncSettingsViewModel(
                 coordinator, session, diary,
                 new SqliteDiaryTagRepository(storage), new FakeExport());

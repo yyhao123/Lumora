@@ -17,7 +17,7 @@ using Shiguang.Infrastructure.Reader;
 
 namespace Shiguang.Tests;
 
-[Collection("SyncEngineB2")]
+[Collection("SyncSerial")]
 public sealed class DataPackageTests
 {
     private const string Password = "correct horse battery staple";
@@ -177,7 +177,10 @@ public sealed class DataPackageTests
         Assert.Contains("data:image/png;base64,", documents.ToDisplayMarkdown(restored.Content));
         var oldImageUri = new Uri(AttachmentCrypto.LogicalName(imageRow.LocalPath)).AbsoluteUri;
         Assert.Contains("data:image/png;base64,", documents.ToEditableHtml($"<p><img src=\"{oldImageUri}\" /></p>"));
-        Assert.DoesNotContain(Path.GetPathRoot(home.Legacy.DatabasePath)!, landedImage.LocalPath);
+        // Logical attachment name only — never an absolute legacy
+        // path (Path.GetPathRoot is "/" on Linux, which every
+        // relative "attachments/..." name contains).
+        Assert.False(Path.IsPathRooted(landedImage.LocalPath));
         var exported = new ExportCapture();
         var markdownExport = new AttachmentExportFileService(exported, cleanAttachments, cleanStorage);
         Assert.Equal("diary.zip", await markdownExport.SaveTextFileAsync("diary.md", restored.Content));
@@ -274,13 +277,18 @@ public sealed class DataPackageTests
         var session = await SetUpAsync(diary);
         var legacyStore = new SqliteSyncStore(home.Legacy) { EncryptionSession = session };
         var legacyEngine = Engine(home.Legacy, legacyStore, session, server);
-        Assert.Equal(SyncOutcome.Completed, (await legacyEngine.InitializeLibraryAsync()).Outcome);
+        // V4: creating an empty library pushes/pulls nothing yet,
+        // so the outcome is NoChange (old engine said Completed);
+        // both are success, the entry sync below is the real check.
+        Assert.Contains(
+            (await legacyEngine.InitializeLibraryAsync(null)).Outcome,
+            new[] { SyncOutcome.Completed, SyncOutcome.NoChange });
         var entry = new DiaryEntry { Title = "同步记录" };
         await diary.SaveAsync(entry);
         var repo = new SqliteAttachmentRepository(home.Legacy);
         await new AttachmentStorageService(home.Legacy, repo, session)
             .SaveFileAsync(entry.Id, new MemoryStream("old"u8.ToArray()), "old.txt", "text/plain");
-        Assert.Equal(SyncOutcome.Completed, (await legacyEngine.SyncAsync(SyncTrigger.Manual)).Outcome);
+        Assert.Equal(SyncOutcome.Completed, (await legacyEngine.SyncMultiRoundAsync(SyncTrigger.Manual)).Outcome);
         var oldDevice = await legacyStore.GetMetaAsync(SyncMetaKeys.DeviceId);
         var uploaded = server.RequestLog.Count(line => line.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/"));
 
@@ -290,7 +298,7 @@ public sealed class DataPackageTests
         var upgradedStore = new SqliteSyncStore(home.Package) { EncryptionSession = upgradedSession };
         var upgradedEngine = Engine(home.Package, upgradedStore, upgradedSession, server);
         Assert.Equal(oldDevice, await upgradedStore.EnsureDeviceIdAsync(Path.Combine(home.Root.FullName, "no-backup")));
-        Assert.Equal(SyncOutcome.NoChange, (await upgradedEngine.SyncAsync(SyncTrigger.Manual)).Outcome);
+        Assert.Equal(SyncOutcome.NoChange, (await upgradedEngine.SyncMultiRoundAsync(SyncTrigger.Manual)).Outcome);
         Assert.Equal(uploaded, server.RequestLog.Count(line => line.StartsWith($"PUT {SyncLayout.AttachmentsDirectory}/")));
 
         // Ship only the package and run the normal WebDAV adoption on
@@ -302,26 +310,30 @@ public sealed class DataPackageTests
         var peerStore = new SqliteSyncStore(other.Package) { EncryptionSession = peerSession };
         Assert.Null(await peerStore.GetMetaAsync(SyncMetaKeys.DeviceId));
         var peerEngine = Engine(other.Package, peerStore, peerSession, server);
-        Assert.Equal(SyncOutcome.Completed, (await peerEngine.AdoptLibraryBindingAsync()).Outcome);
-        await peerEngine.SyncAsync(SyncTrigger.Manual);
+        // Same-key merge of an already-synced package copy moves
+        // nothing: NoChange is the honest V4 outcome (the old
+        // engine reported Completed); attachment checks below
+        // and the new-attachment round are the real assertions.
+        Assert.Contains(
+            (await peerEngine.MergeSameKeyAsync(null)).Outcome,
+            new[] { SyncOutcome.Completed, SyncOutcome.NoChange });
+        await peerEngine.SyncMultiRoundAsync(SyncTrigger.Manual);
         Assert.NotEqual(oldDevice, await peerStore.GetMetaAsync(SyncMetaKeys.DeviceId));
         var peerRepo = new SqliteAttachmentRepository(other.Package);
         var peerStorage = new AttachmentStorageService(other.Package, peerRepo, peerSession);
         Assert.Equal("old"u8.ToArray(), await peerStorage.ReadAllBytesAsync(Assert.Single(await peerRepo.ListByEntryAsync(entry.Id))));
 
         var added = await peerStorage.SaveFileAsync(entry.Id, new MemoryStream("new"u8.ToArray()), "new.txt", "text/plain");
-        Assert.Equal(SyncOutcome.Completed, (await peerEngine.SyncAsync(SyncTrigger.Manual)).Outcome);
-        Assert.Equal(SyncOutcome.Completed, (await upgradedEngine.SyncAsync(SyncTrigger.Manual)).Outcome);
+        Assert.Equal(SyncOutcome.Completed, (await peerEngine.SyncMultiRoundAsync(SyncTrigger.Manual)).Outcome);
+        Assert.Equal(SyncOutcome.Completed, (await upgradedEngine.SyncMultiRoundAsync(SyncTrigger.Manual)).Outcome);
         var upgradedRepo = new SqliteAttachmentRepository(home.Package);
         var upgradedStorage = new AttachmentStorageService(home.Package, upgradedRepo, upgradedSession);
         Assert.Equal("new"u8.ToArray(), await upgradedStorage.ReadAllBytesAsync((await upgradedRepo.GetByIdAsync(added.AttachmentId))!));
     }
 
-    private static SyncEngine Engine(StorageOptions options, SqliteSyncStore store, DiaryEncryptionSession session, FakeWebDavServer server) =>
-        new(store, session, server, new SyncEngineOptions
-        {
-            NoBackupDirectory = Path.Combine(options.DataDirectory, "no-backup"), DelayAsync = (_, _) => Task.CompletedTask,
-        });
+    private static V4DiarySyncService Engine(StorageOptions options, SqliteSyncStore store, DiaryEncryptionSession session, FakeWebDavServer server) =>
+        new(server, store, new SqliteSyncV4Store(options), session,
+            new WebDavRequestGate(), Path.Combine(options.DataDirectory, "no-backup"));
 
     private static async Task<DiaryEncryptionSession> SetUpAsync(SqliteDiaryRepository diary)
     {

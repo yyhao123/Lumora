@@ -7,7 +7,6 @@ namespace Shiguang.App.Services;
 /// <summary>Outcome of the configure step (probe + custody + join assessment).</summary>
 public sealed record SyncConfigureResult(
     bool Success,
-    WebDavProbeResult? Probe,
     SyncJoinAssessment? Assessment,
     WebDavErrorKind? ErrorKind,
     string? ErrorDetail);
@@ -34,8 +33,10 @@ public sealed class SyncCoordinator : IDisposable
     private readonly DiarySearchIndexRebuildJob? _rebuildJob;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _appOpenDelay;
-    private readonly SemaphoreSlim _engineLock = new(1, 1);
-    private SyncEngine? _engine;
+    private readonly SemaphoreSlim _clientLock = new(1, 1);
+    private readonly ISyncV4LocalStore _v4Store;
+    private readonly SemaphoreSlim _v4RoundLock = new(1, 1);
+    private V4DiarySyncService? _v4;
     private WebDavCredentials? _credentials;
     private bool _allowInsecureHttp;
     private Timer? _debounceTimer;
@@ -54,23 +55,6 @@ public sealed class SyncCoordinator : IDisposable
     internal async Task PauseForPackageSwitchAsync(CancellationToken cancellationToken)
     {
         _packagePaused = true;
-        Task? housekeeping;
-        lock (_housekeepingLock)
-        {
-            housekeeping = _housekeepingTask;
-        }
-        if (housekeeping is not null)
-        {
-            try
-            {
-                await housekeeping.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (housekeeping.IsCanceled && !cancellationToken.IsCancellationRequested)
-            {
-                // An already-cancelled housekeeping run has released its resources.
-            }
-        }
-
         while (Volatile.Read(ref _activePackageRounds) != 0)
         {
             await Task.Delay(50, cancellationToken).ConfigureAwait(false);
@@ -86,6 +70,7 @@ public sealed class SyncCoordinator : IDisposable
         IWebDavRequestGate gate,
         string noBackupDirectory,
         Func<WebDavCredentials, bool, IWebDavClient> clientFactory,
+        ISyncV4LocalStore v4Store,
         DiarySearchIndexRebuildJob? rebuildJob = null,
         TimeProvider? timeProvider = null,
         TimeSpan? appOpenDelay = null)
@@ -99,6 +84,7 @@ public sealed class SyncCoordinator : IDisposable
         _clientFactory = clientFactory
             ?? throw new ArgumentNullException(nameof(clientFactory));
         _rebuildJob = rebuildJob;
+        _v4Store = v4Store ?? throw new ArgumentNullException(nameof(v4Store));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _appOpenDelay = appOpenDelay ?? TimeSpan.FromSeconds(3);
         _session.StateChanged += OnSessionStateChanged;
@@ -119,6 +105,9 @@ public sealed class SyncCoordinator : IDisposable
     public event EventHandler? LocalDataChanged;
 
     public bool IsCustodySupported => _custody.IsSupported;
+
+    /// <summary>Latest V4 progress snapshot.</summary>
+    public ContentSyncV4Progress? LastV4Progress { get; private set; }
 
     public bool IsEnabled { get; private set; }
 
@@ -208,7 +197,7 @@ public sealed class SyncCoordinator : IDisposable
             _allowInsecureHttp = await _store.GetMetaAsync(
                 SyncMetaKeys.InsecureHttpAcknowledged, cancellationToken)
                 .ConfigureAwait(false) == "1";
-            await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
+            await EnsureV4Async(cancellationToken).ConfigureAwait(false);
             StartDebounceTimer();
             Notify();
             if (IsEnabled)
@@ -428,17 +417,17 @@ public sealed class SyncCoordinator : IDisposable
 
     public Task<SyncResult?> SyncNowAsync(
         SyncTrigger trigger, CancellationToken cancellationToken = default) =>
-        SyncCoreAsync(trigger, cancellationToken, null);
+        SyncCoreAsync(trigger, cancellationToken);
 
     internal async Task<SyncResult?> SyncCoreAsync(
-        SyncTrigger trigger, CancellationToken cancellationToken, Action<Task>? trackClock)
+        SyncTrigger trigger, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _activePackageRounds);
         try
         {
             return _packagePaused || _disposed
                 ? null
-                : await RunRoundAsync(trigger, cancellationToken, trackClock).ConfigureAwait(false);
+                : await RunRoundAsync(trigger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -447,7 +436,7 @@ public sealed class SyncCoordinator : IDisposable
     }
 
     private async Task<SyncResult?> RunRoundAsync(
-        SyncTrigger trigger, CancellationToken cancellationToken, Action<Task>? trackClock)
+        SyncTrigger trigger, CancellationToken cancellationToken)
     {
         if (IsEditingSession && trigger is SyncTrigger.DebouncedEdit
                 or SyncTrigger.UnlockResume or SyncTrigger.Foreground)
@@ -460,92 +449,8 @@ public sealed class SyncCoordinator : IDisposable
                 Detail: "editing-session");
         }
 
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
-        {
-            return null;
-        }
-
-        IsSyncing = true;
-        _lastRoundStartedAt = _timeProvider.GetUtcNow();
-        if (trigger is SyncTrigger.AppOpen or SyncTrigger.UnlockResume
-            or SyncTrigger.Manual or SyncTrigger.Foreground)
-        {
-            Interlocked.Exchange(ref _coldStartCheckPending, 0);
-        }
-        Notify();
-        try
-        {
-            var result = await engine.SyncAsync(trigger, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-            LastResult = result;
-            LastRoundMetrics = result.Metrics;
-            // One counts-only line per round using the exact
-            // per-round counter (isolated from historical window
-            // restore, rolling-window expiry, and concurrent
-            // accounting/vault rounds).
-            if (result.Metrics is { } metrics)
-            {
-                CrashLog.Step(metrics.ToLogLine(
-                    result.Outcome.ToString(),
-                    _gate.RequestsInWindow,
-                    _gate.Budget));
-            }
-            else
-            {
-                CrashLog.Step(
-                    $"sync-round: line=diary trigger={trigger} outcome={result.Outcome} "
-                    + $"requests=0 gateUsed={_gate.RequestsInWindow}/{_gate.Budget} "
-                    + $"pushed={result.Pushed} pulled={result.Pulled} "
-                    + $"gcDeleted={result.GcDeleted} pending={result.PendingCount}");
-            }
-            ScheduleRetryIfDeferred(result);
-            await LogPendingIfStuckAsync(trigger, result, cancellationToken)
-                .ConfigureAwait(false);
-            // Skip background housekeeping and clock-skew HEAD
-            // on AppClose (shutting down) and on idle NoChange
-            // EditorExit rounds.
-            var runMaintenance = trigger != SyncTrigger.AppClose
-                && !(trigger == SyncTrigger.EditorExit && result.Outcome == SyncOutcome.NoChange);
-            if (runMaintenance && result.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange)
-            {
-                // Background housekeeping: observe shard
-                // activity and, at most once a day, retire one
-                // provably inactive old shard. Fire-and-forget;
-                // the unified coordinator joins the same task
-                // when it needs the verdict for mirror cleanup.
-                _ = RunAutoHousekeepingAsync();
-                if (trigger is SyncTrigger.AppOpen or SyncTrigger.Manual or SyncTrigger.Foreground)
-                {
-                    if (trackClock is null)
-                    {
-                        _ = engine.MeasureClockSkewAsync(CancellationToken.None);
-                    }
-                    else
-                    {
-                        trackClock(engine.MeasureClockSkewAsync(cancellationToken));
-                    }
-                }
-            }
-
-            if (result.Outcome == SyncOutcome.Completed)
-            {
-                RaiseLocalDataChanged();
-            }
-
-            return result;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            CrashLog.WriteCrash("SyncCoordinator.SyncNowAsync", ex);
-            LastResult = new SyncResult(SyncOutcome.Failed, Detail: ex.Message);
-            return LastResult;
-        }
-        finally
-        {
-            IsSyncing = false;
-            Notify();
-        }
+        return await RunV4RoundAsync(trigger, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -570,107 +475,19 @@ public sealed class SyncCoordinator : IDisposable
         }
         catch (WebDavSyncException ex)
         {
-            return new SyncConfigureResult(false, null, null, ex.Kind, ex.Message);
+            return new SyncConfigureResult(false, null, ex.Kind, ex.Message);
         }
         catch (ArgumentException ex)
         {
             return new SyncConfigureResult(
-                false, null, null, WebDavErrorKind.ClientError, ex.Message);
+                false, null, WebDavErrorKind.ClientError, ex.Message);
         }
 
         var client = _clientFactory(credentials, allowInsecureHttp);
-        WebDavErrorKind? probeError = null;
-        // Joining an existing library: one marker GET replaces
-        // the full scratch probe (the tier is already recorded
-        // in library.json) — first-join request budget matters
-        // on 坚果云 (2026-12-21 perf pass). A fresh server
-        // (no marker) still runs the full probe.
-        WebDavProbeResult? probe;
-        try
-        {
-            probe = await WebDavCapabilityProbe.TryExistingLibraryAsync(
-                client, assessment.ServerBindingFingerprint,
-                diagnosticSink: CrashLog.Step,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
-        catch (WebDavSyncException ex)
-        {
-            DisposeClient(client);
-            return new SyncConfigureResult(false, null, null, ex.Kind, null);
-        }
-
-        probe ??= await WebDavCapabilityProbe.RunAsync(
-            client, assessment.ServerBindingFingerprint,
-            errorSink: failure => probeError = failure.Kind,
-            // Per-step probe trail (stage/outcome/status only,
-            // never credentials or the server URL).
-            diagnosticSink: CrashLog.Step,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (probeError is WebDavErrorKind.Unauthorized
-            or WebDavErrorKind.CertificateError)
-        {
-            DisposeClient(client);
-            return new SyncConfigureResult(false, probe, null, probeError, null);
-        }
-
-        if (probe.SetupFailure is { } setupFailure)
-        {
-            // Configuration/path failure before any capability
-            // measurement (e.g. read-only server root): report
-            // the real stage + status, never a tier verdict.
-            DisposeClient(client);
-            return new SyncConfigureResult(
-                false, probe, null, setupFailure.Kind,
-                $"probe-setup:{setupFailure.Stage}:"
-                + (setupFailure.StatusCode?.ToString() ?? "none"));
-        }
-
-        if (probe.RequiresUserDecision)
-        {
-            DisposeClient(client);
-            return new SyncConfigureResult(
-                false, probe, null, probeError, "neither-tier");
-        }
-
-        var stored = await _custody.StoreAsync(credentials, cancellationToken)
-            .ConfigureAwait(false);
-        if (stored != WebDavCredentialStoreResult.Stored)
-        {
-            DisposeClient(client);
-            return new SyncConfigureResult(
-                false, probe, null, null, "custody:" + stored);
-        }
-
-        await _store.SetMetaAsync(SyncMetaKeys.InsecureHttpAcknowledged,
-            allowInsecureHttp ? "1" : null, cancellationToken).ConfigureAwait(false);
-        _allowInsecureHttp = allowInsecureHttp;
-
-        await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            DisposeClient(_engineClient);
-            _credentials = credentials;
-            _engineClient = client;
-            _engine = BuildEngine(client);
-        }
-        finally
-        {
-            _engineLock.Release();
-        }
-
-        await _engine!.SaveProbeResultAsync(probe, cancellationToken)
-            .ConfigureAwait(false);
-        // The wizard always re-assesses after disclosure. Avoid downloading a
-        // view here that would be stale by the time the user confirms.
-        var join = deferAssessment ? null : await _engine.AssessJoinAsync(cancellationToken)
-            .ConfigureAwait(false);
-        // Configuration counts as initialization for trigger
-        // purposes: unlock-resume and the debounce timer must
-        // work in the same session that just joined.
-        _initialized = true;
-        StartDebounceTimer();
-        Notify();
-        return new SyncConfigureResult(true, probe, join, null, null);
+        _ = assessment; // endpoint policy already enforced above
+        return await ConfigureCoreAsync(
+            credentials, allowInsecureHttp, client,
+            deferAssessment, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetEnabledAsync(
@@ -701,32 +518,31 @@ public sealed class SyncCoordinator : IDisposable
             await _store.SetMetaAsync(key, null, cancellationToken).ConfigureAwait(false);
         }
 
-        await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _clientLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            DisposeClient(_engineClient);
-            _engineClient = null;
-            _engine = null;
+            _v4?.AdvanceBindingGeneration();
+            _v4 = null;
+            DisposeClient(_client);
+            _client = null;
             _credentials = null;
         }
         finally
         {
-            _engineLock.Release();
+            _clientLock.Release();
         }
 
         Notify();
     }
 
-    internal Task MeasureJoinClockSkewAsync(CancellationToken token) =>
-        _engine is { } engine ? engine.MeasureClockSkewAsync(token) : Task.CompletedTask;
-
     public async Task<SyncStatus?> GetStatusAsync(
         CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is not null)
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is not null)
         {
-            return await engine.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+            return await v4.GetStatusAsync(cancellationToken)
+                .ConfigureAwait(false);
         }
 
         // Not configured: the pending count still shows
@@ -746,128 +562,95 @@ public sealed class SyncCoordinator : IDisposable
             DeviceId: null, LibraryId: null, Mode: null);
     }
 
-    // ---- engine delegations for the wizard UI ----
+    // ---- V4 delegations for the wizard UI ----
 
     public async Task<SyncJoinAssessment?> AssessJoinAsync(
         CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        return engine is null
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        return v4 is null
             ? null
-            : await engine.AssessJoinAsync(cancellationToken).ConfigureAwait(false);
+            : await v4.AssessJoinAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<SyncResult?> InitializeLibraryAsync(
         CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is null)
         {
             return null;
         }
 
-        var mode = await DeterminedModeAsync(cancellationToken).ConfigureAwait(false);
-        var result = await engine.InitializeLibraryAsync(
-            mode, await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
+        var result = await v4.InitializeLibraryAsync(
+            await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false);
-        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    public async Task<SyncResult?> JoinEmptyBookAsync(
-        string libraryPassword, CancellationToken cancellationToken = default)
+    public async Task<SyncResult?> JoinEmptyBookAsync(string libraryPassword, CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is null)
         {
             return null;
         }
 
-        var result = await engine.JoinEmptyBookAsync(
+        var result = await v4.JoinEmptyBookAsync(
             libraryPassword,
             await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false);
-        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task<SyncResult?> MergeSameKeyAsync(
         CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is null)
         {
             return null;
         }
 
-        var result = await engine.MergeSameKeyAsync(
+        var result = await v4.MergeSameKeyAsync(
             await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false);
-        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    public async Task<SyncResult?> ClearLocalAndJoinAsync(
-        string libraryPassword, CancellationToken cancellationToken = default)
+    public async Task<SyncResult?> ClearLocalAndJoinAsync(string libraryPassword, CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is null)
         {
             return null;
         }
 
-        var result = await engine.ClearLocalAndJoinAsync(
+        var result = await v4.ClearLocalAndJoinAsync(
             libraryPassword,
             await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false);
-        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task<SyncResult?> WipeServerAndInitializeAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
-        {
-            return null;
-        }
-
-        var mode = await DeterminedModeAsync(cancellationToken).ConfigureAwait(false);
-        var result = await engine.WipeServerAndInitializeAsync(
-            mode, await BindingFingerprintAsync(cancellationToken).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
-        return await AfterJoinAsync(result, cancellationToken).ConfigureAwait(false);
+        return await AfterJoinAsync(result, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task<SyncResult?> AlignPasswordAsync(
         string newPassword, CancellationToken cancellationToken = default)
     {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is null)
         {
             return null;
         }
 
-        var result = await engine.AlignPasswordAsync(newPassword, cancellationToken)
-            .ConfigureAwait(false);
+        var result = await v4.AlignPasswordAsync(
+            newPassword, cancellationToken).ConfigureAwait(false);
         LastResult = result;
         Notify();
         return result;
-    }
-
-    public async Task ResolveExpiredAsync(
-        IReadOnlyList<(string ObjectType, string ObjectId)> keep,
-        IReadOnlyList<(string ObjectType, string ObjectId)> discard,
-        CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null)
-        {
-            return;
-        }
-
-        await engine.ResolveExpiredAsync(keep, discard, cancellationToken)
-            .ConfigureAwait(false);
-        Notify();
-        RaiseLocalDataChanged();
-        await SyncNowAsync(SyncTrigger.Manual, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<SyncObjectSummary>> DescribeObjectsAsync(
@@ -875,95 +658,10 @@ public sealed class SyncCoordinator : IDisposable
         CancellationToken cancellationToken = default) =>
         _store.DescribeObjectsAsync(objects, cancellationToken);
 
-    /// <summary>
-    /// Client + diary device id for sync-center device
-    /// inventory (housekeeping across lines lives in the
-    /// unified coordinator, not the diary sync paths).
-    /// </summary>
-    public async Task<(IWebDavClient Client, string DeviceId)?>
-        InventoryAccessAsync(CancellationToken cancellationToken = default)
-    {
-        var engine = await EnsureEngineAsync(cancellationToken).ConfigureAwait(false);
-        if (engine is null || _engineClient is null)
-        {
-            return null;
-        }
-
-        var deviceId = await _store.EnsureDeviceIdAsync(
-            _noBackupDirectory, cancellationToken).ConfigureAwait(false);
-        return (_engineClient, deviceId);
-    }
-
-    /// <summary>Request-gate usage for housekeeping budget checks.</summary>
+    /// <summary>Request-gate usage for budget display.</summary>
     public int BudgetUsed => _gate.RequestsInWindow;
 
     public int Budget => _gate.Budget;
-
-    private readonly object _housekeepingLock = new();
-    private Task<AutoRetirementHousekeepingResult?>? _housekeepingTask;
-
-    /// <summary>
-    /// Background automatic old-shard retirement after a
-    /// successful round (user ruling 2026-12-22: never ask the
-    /// user to retire anything). Single-flight: the unified
-    /// coordinator awaiting housekeeping joins the background
-    /// run the diary round already started instead of racing
-    /// it. Deliberately does not set <see cref="IsSyncing"/> —
-    /// the user should not see a spinner for housekeeping —
-    /// and failures only log; the engine backs off and retries
-    /// on a later check.
-    /// </summary>
-    public Task<AutoRetirementHousekeepingResult?> RunAutoHousekeepingAsync(
-        CancellationToken cancellationToken = default)
-    {
-        lock (_housekeepingLock)
-        {
-            if (_packagePaused || _disposed)
-            {
-                return Task.FromResult<AutoRetirementHousekeepingResult?>(null);
-            }
-
-            if (_housekeepingTask is { IsCompleted: false } running)
-            {
-                return running;
-            }
-
-            _housekeepingTask = RunAutoHousekeepingCoreAsync(cancellationToken);
-            return _housekeepingTask;
-        }
-    }
-
-    private async Task<AutoRetirementHousekeepingResult?>
-        RunAutoHousekeepingCoreAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var engine = await EnsureEngineAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (engine is null)
-            {
-                return null;
-            }
-
-            var result = await engine.RunAutoRetirementHousekeepingAsync(
-                cancellationToken).ConfigureAwait(false);
-            // State distinguishes observed / adopted (logical
-            // retirement, physical deletion deferred) /
-            // physically deleted.
-            CrashLog.Step(
-                $"auto-retire: acted={result.Acted} reason={result.Reason} "
-                + $"elected={result.Elected} state={result.State} "
-                + $"physicalDeletionDeferred={result.PhysicalDeletionDeferred} "
-                + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget}");
-            return result;
-        }
-        catch (Exception ex) when (
-            ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            CrashLog.WriteCrash("SyncCoordinator.AutoHousekeeping", ex);
-            return null;
-        }
-    }
 
     public void Dispose()
     {
@@ -973,41 +671,45 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         _disposed = true;
+        _v4?.AdvanceBindingGeneration();
         _session.StateChanged -= OnSessionStateChanged;
         _debounceTimer?.Dispose();
         _retryTimer?.Dispose();
-        DisposeClient(_engineClient);
+        DisposeClient(_client);
     }
 
-    private IWebDavClient? _engineClient;
+    private IWebDavClient? _client;
 
-    private SyncEngine BuildEngine(IWebDavClient client)
-    {
-        var engine = new SyncEngine(
-            _store, _session, client,
-            new SyncEngineOptions
-            {
-                NoBackupDirectory = _noBackupDirectory,
-                TimeProvider = _timeProvider,
-            },
-            _gate);
-        engine.StateChanged += (_, _) => Notify();
-        return engine;
-    }
+    // ---- V4 engine wiring ----
 
-    private async Task<SyncEngine?> EnsureEngineAsync(CancellationToken cancellationToken)
+    private V4DiarySyncService BuildV4(IWebDavClient client)
     {
-        if (_engine is not null)
+        _v4?.AdvanceBindingGeneration();
+        var v4 = new V4DiarySyncService(
+            client, _store, _v4Store, _session, _gate,
+            _noBackupDirectory, _timeProvider);
+        v4.ProgressChanged += (_, progress) =>
         {
-            return _engine;
+            LastV4Progress = progress;
+            Notify();
+        };
+        return v4;
+    }
+
+    private async Task<V4DiarySyncService?> EnsureV4Async(
+        CancellationToken cancellationToken)
+    {
+        if (_v4 is not null)
+        {
+            return _v4;
         }
 
-        await _engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _clientLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_engine is not null)
+            if (_v4 is not null)
             {
-                return _engine;
+                return _v4;
             }
 
             var retrieved = await _custody.TryRetrieveAsync(cancellationToken)
@@ -1019,35 +721,222 @@ public sealed class SyncCoordinator : IDisposable
 
             try
             {
-                _engineClient = _clientFactory(credentials, _allowInsecureHttp);
+                _client = _clientFactory(credentials, _allowInsecureHttp);
             }
             catch (Exception ex) when (ex is WebDavSyncException or ArgumentException)
             {
-                // Stored endpoint no longer passes policy (e.g.
-                // http acknowledgement lost): stay unconfigured
-                // rather than reaching the network unassessed.
                 CrashLog.Step("sync: stored endpoint refused by policy");
                 return null;
             }
 
             _credentials = credentials;
-            _engine = BuildEngine(_engineClient);
-            return _engine;
+            _v4 = BuildV4(_client);
+            return _v4;
         }
         finally
         {
-            _engineLock.Release();
+            _clientLock.Release();
         }
     }
 
-    private async Task<string> DeterminedModeAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Configure: V4 needs no conditional-write tier, so there
+    /// is no scratch probe writing probe files; instead a read-only
+    /// connectivity + auth check — marker GET, and a root
+    /// PROPFIND when no library exists yet. Nothing is written
+    /// before disclosure and the join decision.
+    /// </summary>
+    private async Task<SyncConfigureResult> ConfigureCoreAsync(
+        WebDavCredentials credentials,
+        bool allowInsecureHttp,
+        IWebDavClient client,
+        bool deferAssessment,
+        CancellationToken cancellationToken)
     {
-        // Probe bits persisted at configure time decide the tier
-        // a fresh library records (plan §四: mode is the
-        // library's property, fixed at initialization).
-        var ifMatch = await _store.GetMetaAsync(
-            SyncMetaKeys.ProbeIfMatchEnforced, cancellationToken).ConfigureAwait(false);
-        return ifMatch == "1" ? SyncMode.Central : SyncMode.Sharded;
+        try
+        {
+            try
+            {
+                _ = await client.GetAsync(
+                    SyncLayout.LibraryMarkerPath, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+            {
+                try
+                {
+                    _ = await client.ListAsync(SyncLayout.Root, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (WebDavSyncException listEx)
+                    when (listEx.Kind == WebDavErrorKind.NotFound)
+                {
+                    // Fresh empty directory: the sync root does
+                    // not exist yet, which is the expected
+                    // first-device state.
+                }
+            }
+        }
+        catch (WebDavSyncException ex)
+        {
+            DisposeClient(client);
+            return new SyncConfigureResult(false, null, ex.Kind, null);
+        }
+
+        var stored = await _custody.StoreAsync(credentials, cancellationToken)
+            .ConfigureAwait(false);
+        if (stored != WebDavCredentialStoreResult.Stored)
+        {
+            DisposeClient(client);
+            return new SyncConfigureResult(
+                false, null, null, "custody:" + stored);
+        }
+
+        await _store.SetMetaAsync(SyncMetaKeys.InsecureHttpAcknowledged,
+            allowInsecureHttp ? "1" : null, cancellationToken).ConfigureAwait(false);
+        _allowInsecureHttp = allowInsecureHttp;
+
+        await _clientLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _v4?.AdvanceBindingGeneration();
+            DisposeClient(_client);
+            _credentials = credentials;
+            _client = client;
+            _v4 = BuildV4(client);
+        }
+        finally
+        {
+            _clientLock.Release();
+        }
+
+        var join = deferAssessment
+            ? null
+            : await _v4!.AssessJoinAsync(cancellationToken).ConfigureAwait(false);
+        _initialized = true;
+        StartDebounceTimer();
+        Notify();
+        return new SyncConfigureResult(true, join, null, null);
+    }
+
+    /// <summary>
+    /// One diary round on the V4 engine. Single-flight: an
+    /// automatic trigger arriving mid-round defers instead of
+    /// queueing a second full round behind the first (the
+    /// legacy engine serialized internally; V4 rounds are
+    /// longer and queueing burns the request budget). A manual
+    /// trigger waits for the in-flight round, then runs.
+    /// </summary>
+    private async Task<SyncResult?> RunV4RoundAsync(
+        SyncTrigger trigger, CancellationToken cancellationToken)
+    {
+        var v4 = await EnsureV4Async(cancellationToken).ConfigureAwait(false);
+        if (v4 is null)
+        {
+            return null;
+        }
+
+        // Debounce/backoff policy (5 s edit quiet, 30 s minimum
+        // push interval for automatic triggers, rate-limit
+        // backoff): the legacy engine enforced this internally;
+        // the V4 engine does not, so the coordinator applies it
+        // here. Manual/app-open/foreground/editor-exit rounds
+        // are exempt from the push interval by policy.
+        var now = _timeProvider.GetUtcNow();
+        var backoffUntil = ParseMetaTime(await _store.GetMetaAsync(
+            SyncMetaKeys.BackoffUntilUtc, cancellationToken)
+            .ConfigureAwait(false));
+        var (allowed, nextEligible) = SyncDebouncePolicy.Evaluate(
+            trigger, now,
+            ParseMetaTime(await _store.GetMetaAsync(
+                SyncMetaKeys.LastEditAtUtc, cancellationToken)
+                .ConfigureAwait(false)),
+            ParseMetaTime(await _store.GetMetaAsync(
+                "lastPushAtUtc", cancellationToken).ConfigureAwait(false)),
+            backoffUntil);
+        if (!allowed)
+        {
+            var deferred = new SyncResult(
+                backoffUntil is { } b && now < b
+                    ? SyncOutcome.Backoff
+                    : SyncOutcome.Deferred,
+                PendingCount: await _store.PendingCountAsync(cancellationToken)
+                    .ConfigureAwait(false),
+                NextEligibleAt: nextEligible);
+            LastResult = deferred;
+            ScheduleRetryIfDeferred(deferred);
+            Notify();
+            return deferred;
+        }
+
+        if (!await _v4RoundLock.WaitAsync(0, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            if (trigger != SyncTrigger.Manual)
+            {
+                return new SyncResult(
+                    SyncOutcome.Deferred,
+                    PendingCount: await _store.PendingCountAsync(cancellationToken)
+                        .ConfigureAwait(false),
+                    Detail: "同步正在进行中。");
+            }
+
+            await _v4RoundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            IsSyncing = true;
+            _lastRoundStartedAt = _timeProvider.GetUtcNow();
+            if (trigger is SyncTrigger.AppOpen or SyncTrigger.UnlockResume
+                or SyncTrigger.Manual or SyncTrigger.Foreground)
+            {
+                Interlocked.Exchange(ref _coldStartCheckPending, 0);
+            }
+
+            Notify();
+            var result = await v4.SyncMultiRoundAsync(trigger, cancellationToken)
+                .ConfigureAwait(false);
+            LastResult = result;
+            LastRoundMetrics = result.Metrics;
+            CrashLog.Step(
+                $"sync-round: line=diary-v4 trigger={trigger} outcome={result.Outcome} "
+                + $"gateUsed={_gate.RequestsInWindow}/{_gate.Budget} "
+                + $"pushed={result.Pushed} pulled={result.Pulled} "
+                + $"pending={result.PendingCount}");
+            if (result.Pushed > 0
+                && result.Outcome is SyncOutcome.Completed
+                    or SyncOutcome.NoChange)
+            {
+                await _store.SetMetaAsync(
+                    "lastPushAtUtc",
+                    _timeProvider.GetUtcNow().ToString(
+                        "O", System.Globalization.CultureInfo.InvariantCulture),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            ScheduleRetryIfDeferred(result);
+            await LogPendingIfStuckAsync(trigger, result, cancellationToken)
+                .ConfigureAwait(false);
+            if (result.Outcome == SyncOutcome.Completed || result.Pulled > 0)
+            {
+                RaiseLocalDataChanged();
+            }
+
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.RunV4RoundAsync", ex);
+            LastResult = new SyncResult(SyncOutcome.Failed, Detail: ex.Message);
+            return LastResult;
+        }
+        finally
+        {
+            IsSyncing = false;
+            _v4RoundLock.Release();
+            Notify();
+        }
     }
 
     private async Task<string?> BindingFingerprintAsync(CancellationToken cancellationToken)
@@ -1083,7 +972,7 @@ public sealed class SyncCoordinator : IDisposable
         }
 
         Notify();
-        if (result.Outcome == SyncOutcome.Completed)
+        if (result.Outcome == SyncOutcome.Completed || result.Pulled > 0)
         {
             RaiseLocalDataChanged();
         }
@@ -1274,6 +1163,13 @@ public sealed class SyncCoordinator : IDisposable
     /// reschedules itself the same way. Locked/disabled at
     /// fire time drops it — unlock-resume covers that path.
     /// </summary>
+    private static DateTimeOffset? ParseMetaTime(string? raw) =>
+        DateTimeOffset.TryParse(
+            raw, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+            ? parsed
+            : null;
+
     private void ScheduleRetryIfDeferred(SyncResult result)
     {
         if (result.Outcome is not (SyncOutcome.Deferred

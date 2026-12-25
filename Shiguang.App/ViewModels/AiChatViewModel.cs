@@ -570,7 +570,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     private async Task<AiSendPreview> BuildToolPreviewAsync(
         IReadOnlyList<AiToolCallDto> toolCalls)
     {
-        var entries = await _diary.ListAsync();
+        var entries = await _diary.ListDiaryEntriesAsync();
         var snapshot = await _accounting.LoadAsync();
         var diaryCategories = (await _diaryCategories.ListAsync())
             .ToDictionary(c => c.Id, c => c.Name);
@@ -715,7 +715,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             return;
         }
 
-        var entries = await _diary.ListAsync();
+        var entries = await _diary.ListDiaryEntriesAsync();
         var tagsByEntry = await _tags.GetTagNamesByEntryAsync();
         var candidates = AiOrganizeService.PickCandidates(entries, tagsByEntry);
         if (candidates.Count == 0)
