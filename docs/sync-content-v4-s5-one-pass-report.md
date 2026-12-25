@@ -1,4 +1,4 @@
-# V4 内容同步 S5 一次交付报告（应用接入 + 双端验证 + 候选包）
+# V4 内容同步 S5 报告（应用接入 + 双端真机验证 + 正式切换）
 
 日期：2026-12-25。分支 `feat/directories-ai-mcp`，基线 head `de03e4d`，
 本报告随 S5 接入代码一并提交推送至该分支（PR #124）。
@@ -9,14 +9,20 @@
 
 ## 结论
 
-V4 引擎已真正接入应用：候选构建（`-p:ShiguangV4Candidate=true`）下，
-正常编辑器、正常业务库、现有同步设置页/onboarding/同步按钮全部走 V4
-完成日记/知识条目同步；普通构建保持旧引擎默认路由不变。
+V4 引擎已接入应用并完成正式切换：普通构建、Rider 直接运行、正式包
+一律走 V4 完成日记/知识条目同步，无新旧选择、无失败回退、无双写；
+候选开关、候选横幅与旧日记同步引擎专属代码已删除（见文末
+「正式切换与旧引擎清理」）。
 双实例生产路径验证通过（建库→第二台仅凭日记口令加入→三篇修改→
 双端离线各加一篇收敛五篇→并发→软删/恢复/永久删→重启）。
-Windows 候选包与 Android 候选 APK 已构建并逐项验最终文件（见下）。
-真机 + 真实坚果云验证仍待用户执行（手册：
-`docs/sync-content-v4-s5b-checklist.md`）；验证通过前不删旧引擎、不切默认。
+**真机 + 真实坚果云验证通过（2026-12-25，用户实测）**：电脑建库
+3 篇（含图片）→手机凭日记口令加入核对→手机修改 3 篇回同步→双端
+离线各加 1 篇收敛 5 篇无重复无丢失→删除/恢复/杀进程重启均正常
+（手册：`docs/sync-content-v4-s5b-checklist.md`）。
+**1000 篇测试本真机验证通过（2026-12-25，用户实测）**：电脑上传
+1000 篇、手机接收最新同步均正常。模拟实测请求数：首传 61 次
+（含配置）、手机冷恢复 49 次（含配置）；用户未报耗时，不记录
+真机耗时数字。
 
 ## 交付物
 
@@ -157,7 +163,8 @@ Android 公共 Download 日志/导出目录与正式版同名（固定名日志�
 未跑：全量测试套件（本 VM 约 40 分钟且可能不完成，不声称通过）；
 十万篇压测（按规格不跑，沿用既有 10k/50k/512 轮证据）；
 生产 `WebDavClientAdapter` 对 mock HTTP 端点的路径/方法核查（仍为缺口，
-双实例用的是磁盘 mock 客户端）；真机/真实坚果云（待用户）。
+双实例用的是磁盘 mock 客户端）；真机/真实坚果云已由用户验证通过
+（见结论，含 1000 篇测试本）。
 
 请求数口径：热路径单篇编辑实测 11（协调器全路径，含标记 GET 等；
 引擎直调热路径既有证据 10）。冷缓存 19 的构成既有审计已定位为
@@ -167,41 +174,83 @@ Android 公共 Download 日志/导出目录与正式版同名（固定名日志�
 （上限 256），一键完成由续轮逻辑 + 既有 21 轮证据推得，
 本次未在万篇规模复测。
 
-## 旧引擎依赖与清理准备（真机验证通过后才执行，本次不删）
+## 正式切换与旧引擎清理（2026-12-25，真机验证通过后执行）
 
-仅旧日记线使用、可在切换后删除（约 310KB 源码）：
-`SyncEngine.cs`、`SyncEngineRetireShard.cs`、`SyncEngineAutoRetire.cs`、
-`AutoRetirement.cs`、`RetiredShards.cs`、`ShardedManifestTransport.cs`、
-`CentralManifestTransport.cs`、`SyncEngineSnapshot.cs`、
-`DiaryRemoteLayout.cs`、`SyncDeviceInventory.cs`，
-及 `SyncCoordinator` 内旧分支与旧 V4 测试卡
-（`V4TestSyncService`/`SyncSettingsViewModel.V4Test.cs`）。
-`SyncEngineB3.cs` 需拆分：其中 `SyncResult/SyncJoinAssessment/
-SyncKeyMaterial` 等契约类型已被 V4 适配层与记账/保险库共用，保留；
-旧 join/merge 实现部分随旧引擎删。
+用户真实手机 + 电脑 + 真实坚果云验证全部通过（含 1000 篇测试本
+首传/冷恢复）后，按约完成正式收尾，基线 `8fad9fa`：
 
-必须保留（V4/记账/保险库共用，误删即断线）：
-`SyncManifest.cs`（描述符/钥匙材料/标记类型）、`SyncMergeCore.cs`、
-`SyncKeyDerivation.cs`、`DiarySnapshot.cs`、`SyncObjectPayloads.cs`、
-`WebDavCapabilityProbe.cs`（记账/保险库在用）、`SyncDisclosure.cs`（UI）、
-WebDAV 客户端/请求门/凭据保管、`SqliteSyncStore`、加密会话与附件加密、
-统一协调器与同步设置 UI、记账/保险库协调器。
-切换顺序建议：真机验证通过 → 候选开关翻为默认（或移除开关、V4 无条件）→
-跑旧线相关测试确认删除面 → 删上表旧文件与旧测试 → 更新协议/模块文档。
-在那之前普通构建继续旧引擎，旧源码完整保留。
+- **去开关**：删除 `ShiguangV4Candidate` 属性、
+  `SHIGUANG_V4_CANDIDATE` 常量、同步页候选横幅、V4 测试卡及全部
+  条件分支。普通构建、Rider 直接运行、正式包一律 V4；无新旧
+  选择、无失败回退、无双写。模式文案改为「V4 内容同步」。
+- **删旧引擎**：`SyncEngine.cs`、`SyncEngineB3.cs`（契约类型抽到
+  新 `SyncContracts.cs`）、`SyncEngineRetireShard.cs`、
+  `SyncEngineAutoRetire.cs`、`SyncEngineSnapshot.cs`、
+  `AutoRetirement.cs`、`RetiredShards.cs`、
+  `ShardedManifestTransport.cs`、`CentralManifestTransport.cs`、
+  `DiaryRemoteLayout.cs`、`SyncDeviceInventory.cs`、
+  `V4TestSyncService.cs`、`SyncSettingsViewModel.V4Test.cs`，
+  及旧引擎专属测试与布局研究 harness。同步设置页随之删除
+  清空服务端、过期设备裁决、设备清单三块 UI（候选期本就停用；
+  记账/保险库孤儿镜像不再自动收养，镜像继续参与合并、永不
+  物理删除）。`WebDavCapabilityProbe.cs` 精简为记账/保险库仍用
+  的 `IsStrongETag`。
+- **规模**：76 文件（37 改、37 删、2 新增），+540 / −28,025 行。
+- **共用保留**：`SyncManifest.cs`（描述符/钥匙材料类型）、
+  `SyncMergeCore.cs`、`SyncKeyDerivation.cs`、`DiarySnapshot.cs`、
+  `SyncObjectPayloads.cs`、`SyncContracts.cs`、`SyncDisclosure.cs`、
+  WebDAV 客户端/请求门/凭据保管、`SqliteSyncStore`、加密会话与
+  附件加密、统一协调器与同步设置 UI、记账 V2 与保险库独立线。
+  目录元数据、`directoryId/source` 与「Codex 写入」徽章经 V4
+  同步不变（目录/AI 权限测试覆盖）。
+
+### 清理回归中抓到并修复的真实缺陷
+
+1. 附件密文被篡改/明文对象时 `AttachmentDecryptionException`
+   逃逸同步轮次 → 引擎映射为完整性停止，零落库、明确报错。
+2. 一台改日记口令后另一台普通同步检测不到代次前进、不弹对齐
+   提示 → 每轮比对 marker 钥匙代次并标记
+   `PasswordChangedElsewhere`（同钥匙，同步不中断）。
+3. V4 路径未执行 5 秒编辑静默/30 秒最小推送间隔/退避策略
+   （旧引擎内部执行）→ 协调器在 V4 轮次前统一评估，手动/
+   冷启/前台/退出编辑按策略豁免推送间隔，延后轮自动重试。
+4. 忘记旧服务器→新空目录建库时本地数据因旧基线被当作已同步
+   而不重新发布（新库为空却报成功）→ 建库前清传输基线，
+   首轮全量本地 prepare 扫描重新发布；建库中途崩溃后经
+   同钥匙合并恢复同样补发。记账/保险库发布状态随基线重置
+   一并重新发布，设备身份保留。
+
+### 清理回归证据（2026-12-25，沙箱/mock；真机证据见结论）
+
+- S5 OnePass + S5A + 目录/AI 权限 33/35（2 失败为缺陷 1，
+  修复后附件加密组 6/6）；V4 核心（端到端/恢复故障/正文包/
+  快照/预算/风险复现）56/56。
+- SyncB3 加入/披露/口令对齐/锁定/401 提示 22/22；JoinVault
+  12/12（含忘记→新库全线重新发布、空设备加入核对正文/附件/
+  记账/保险库）；MultiDevice 双端交接 6/6；UnifiedSync 8/8；
+  TriggerUx 19 通过 + 2 跳过；DataPackage 7/7；
+  Manifest/MergeCore 27/27。
+- 保险库+记账组（VaultSync 引擎/协调器/合并、VaultCrypto、
+  AccountingV2Sync、Accounting、SyncB4Gate、SyncAutoCleanup、
+  SyncPerf）168/168；WebDAV 凭据/披露风暴/冷启门/UI 线程/
+  目录渲染/AI IPC/AI 对话/onboarding 渲染 80 通过 + 3 跳过；
+  Shiguang.Sync.Tests 11/11。
+- 未跑：全量套件（VM 约 40 分钟可能跑不完，不声称通过）；
+  100k/50k 全恢复/10 年规模组（沿用既有证据，本次改动不触及
+  规模路径）；真机升级验证（最终包覆盖现有 1000 篇测试库）
+  待用户按交付说明执行。
 
 ## 剩余风险与未决
 
-- 真机 + 真实坚果云未验：MKCOL/PROPFIND 在坚果云的实际返回、请求预算
-  体感、Android WebView 编辑器内写日记→退出同步的完整手感、DPAPI/Keystore
-  记住解锁在候选包的表现，都要靠用户按手册走一遍定性。
-- 编辑器 ViewModel 未无头驱动；生产 HTTP 适配器未对 mock HTTP 端点核查。
-- 设置页尚无 V4 分阶段进度明细（阶段/剩余/字节已到协调器
-  `LastV4Progress`，UI 只显示既有忙碌/状态文案）；加入页远端篇数为空降级。
-- 标记钥匙刷新冲突分支（双端同时改口令、本地脏遇远端更新）有实现、
-  缺专项测试；口令变更→对端对齐全流程未做双实例专项。
-- 候选隔离边角（日志/导出/自启/更新检查，见交付物节）正式切换前处理。
-- 旧协议两失败仍在（既有）；全量套件未跑。
-- 本次改动未提交未推送：25 文件改 + 4 新文件（适配层、候选清单、S5 测试、本报告）
-  + 本报告/手册/模块文档更新。推送需用户在场批批准卡；PR #124 现 head
-  与本工作树关系需推送前再核对（本树基线 de03e4d 为分支当时 head）。
+- 最终包对现有 1000 篇测试库的升级验证待用户执行（覆盖安装
+  保数据、空转同步待同步 0、双向改一篇互传、杀进程重开无
+  重复）；在此之前不宣称升级路径真机通过。
+- 编辑器 ViewModel 未无头驱动；生产 HTTP 适配器未对 mock
+  HTTP 端点核查。
+- 设置页尚无 V4 分阶段进度明细；加入页远端篇数为空降级。
+- 双端同时改口令的冲突分支有实现、缺专项测试（单端改口令→
+  对端对齐已由 SyncB3 覆盖）。
+- 冷缓存逐级 MKCOL 优化（乐观 PUT）未做，待坚果云实测确认
+  父目录缺失返回码后再议；请求数显示用户决定暂不加。
+- `SyncManifest.cs` 内中央/分片模式常量与清单编解码为共用
+  类型保留面，未做文件内瘦身（不影响运行路径）。

@@ -3031,18 +3031,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Status.Guarantee" xml:space="preserve">
     <value>保证等级</value>
   </data>
-  <data name="Sync.Guarantee.Central" xml:space="preserve">
-    <value>中央档</value>
-  </data>
-  <data name="Sync.Guarantee.Sharded" xml:space="preserve">
-    <value>降级档</value>
-  </data>
-  <data name="Sync.Guarantee.CentralLine" xml:space="preserve">
-    <value>条件写串行化 · 冲突即时可见</value>
-  </data>
-  <data name="Sync.Guarantee.ShardedLine" xml:space="preserve">
-    <value>该服务器不执行条件写，时光改用分设备分片同步：并发写入不会丢数据，但冲突可能晚一轮同步才出现。</value>
-  </data>
   <data name="Sync.Capability.IfMatch" xml:space="preserve">
     <value>条件写 If-Match</value>
   </data>
@@ -3123,12 +3111,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Sync.Certificate.Banner" xml:space="preserve">
     <value>证书验证失败：自签证书服务器暂不支持（本应用不信任用户自签 CA）。请改用受信任证书，或在局域网内使用 http 并确认风险。</value>
-  </data>
-  <data name="Sync.Expired.Banner" xml:space="preserve">
-    <value>本机离线过久，有 {0} 项疑似已被其他设备彻底删除，需要确认后继续同步。</value>
-  </data>
-  <data name="Sync.Expired.Action" xml:space="preserve">
-    <value>逐项确认</value>
   </data>
   <data name="Sync.MissingAttachments" xml:space="preserve">
     <value>{0} 个附件文件在本机缺失，已在同步中标注，不会静默跳过。</value>
@@ -3351,12 +3333,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Join.Different.ExportClearBody" xml:space="preserve">
     <value>先把本机 {0} 篇导出为备份文件，再清空本机并以该库口令加入。</value>
   </data>
-  <data name="Sync.Join.Different.WipeServer" xml:space="preserve">
-    <value>清空服务端以本地为准</value>
-  </data>
-  <data name="Sync.Join.Different.WipeServerBody" xml:space="preserve">
-    <value>删除服务端同步库全部副本并以本机重新初始化；其他设备将无法再同步旧库。</value>
-  </data>
   <data name="Sync.Join.Different.Action" xml:space="preserve">
     <value>按所选继续</value>
   </data>
@@ -3372,56 +3348,8 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Sync.Join.Export.PasswordTitle" xml:space="preserve">
     <value>导出完成，输入该库口令加入</value>
   </data>
-  <data name="Sync.Wipe.Title" xml:space="preserve">
-    <value>清空服务端</value>
-  </data>
-  <data name="Sync.Wipe.Hero" xml:space="preserve">
-    <value>此操作不可撤销</value>
-  </data>
-  <data name="Sync.Wipe.Body" xml:space="preserve">
-    <value>将删除服务端同步库的全部副本：约 {0} 篇日记的版本文件、附件副本与全部历史指针。其他设备将失去同步来源。</value>
-  </data>
-  <data name="Sync.Wipe.Keeps" xml:space="preserve">
-    <value>不会删除：本机日记、其他设备上的本地日记。但服务端副本删除后不可恢复。</value>
-  </data>
-  <data name="Sync.Wipe.TypePhrase" xml:space="preserve">
-    <value>输入「清空服务端」以确认</value>
-  </data>
-  <data name="Sync.Wipe.Phrase" xml:space="preserve">
-    <value>清空服务端</value>
-  </data>
-  <data name="Sync.Wipe.Confirm" xml:space="preserve">
-    <value>确认清空并以本地初始化</value>
-  </data>
-  <data name="Sync.Wipe.Back" xml:space="preserve">
-    <value>返回，不清空</value>
-  </data>
   <data name="Sync.Conflict.Untitled" xml:space="preserve">
     <value>（无标题）</value>
-  </data>
-  <data name="Sync.Expired.Title" xml:space="preserve">
-    <value>基线重建确认</value>
-  </data>
-  <data name="Sync.Expired.Hero" xml:space="preserve">
-    <value>需要确认 {0} 项</value>
-  </data>
-  <data name="Sync.Expired.Body" xml:space="preserve">
-    <value>本机离线超过删除记录保留期，以下内容疑似已被其他设备彻底删除。默认移入回收站，不会静默重新上传；取消勾选的将重新上传。</value>
-  </data>
-  <data name="Sync.Expired.ToRecycle" xml:space="preserve">
-    <value>移入回收站</value>
-  </data>
-  <data name="Sync.Expired.Reupload" xml:space="preserve">
-    <value>重新上传</value>
-  </data>
-  <data name="Sync.Expired.Footnote" xml:space="preserve">
-    <value>勾选 = 移入回收站（可恢复）；取消勾选 = 重新上传到服务端。离线新建、从未同步的内容不在此列，将正常上行。</value>
-  </data>
-  <data name="Sync.Expired.Confirm" xml:space="preserve">
-    <value>按以上确认并继续同步</value>
-  </data>
-  <data name="Sync.Expired.BatchRecycle" xml:space="preserve">
-    <value>整批移入回收站</value>
   </data>
   <data name="Sync.Align.Title" xml:space="preserve">
     <value>输入新口令以对齐</value>
@@ -4959,42 +4887,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Mobile.Settings.IntervalShort" xml:space="preserve">
     <value>保存间隔</value>
   </data>
-  <data name="Sync.Devices.Title" xml:space="preserve">
-    <value>同步设备</value>
-  </data>
-  <data name="Sync.Devices.Hint" xml:space="preserve">
-    <value>重装或恢复出厂留下的旧设备记录会在后台自动整理，不用手动处理。下面只列出服务器上的设备身份，方便查看。</value>
-  </data>
-  <data name="Sync.Devices.Load" xml:space="preserve">
-    <value>查看同步设备</value>
-  </data>
-  <data name="Sync.Devices.Loading" xml:space="preserve">
-    <value>正在读取同步设备…</value>
-  </data>
-  <data name="Sync.Devices.Diary" xml:space="preserve">
-    <value>日记</value>
-  </data>
-  <data name="Sync.Devices.Accounting" xml:space="preserve">
-    <value>记账</value>
-  </data>
-  <data name="Sync.Devices.Passwords" xml:space="preserve">
-    <value>保险库</value>
-  </data>
-  <data name="Sync.Devices.CurrentTitle" xml:space="preserve">
-    <value>{0} · {1}（本机）</value>
-  </data>
-  <data name="Sync.Devices.LastActive" xml:space="preserve">
-    <value>最近活动 {0}</value>
-  </data>
-  <data name="Sync.Devices.UnknownActivity" xml:space="preserve">
-    <value>活动时间未知</value>
-  </data>
-  <data name="Sync.Devices.Files" xml:space="preserve">
-    <value>{0} 个文件 · {1}</value>
-  </data>
-  <data name="Sync.Devices.DiaryKept" xml:space="preserve">
-    <value>本机分片保留</value>
-  </data>
   <data name="PcSettings.Title" xml:space="preserve">
     <value>时光 · 设置</value>
   </data>
@@ -6108,12 +6000,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>配对和令牌在电脑端设置里做；手机上可以看授权、改授权和关总开关。</value>
   </data>
   <data name="Sync.Guarantee.V4" xml:space="preserve">
-    <value>V4 内容同步（候选版）</value>
+    <value>V4 内容同步</value>
   </data>
   <data name="Sync.Guarantee.V4Line" xml:space="preserve">
     <value>日记正文与附件以密文同步；标题、日期、分类、标签、目录名等信息为明文。</value>
-  </data>
-  <data name="Sync.Candidate.Banner" xml:space="preserve">
-    <value>当前日记同步走 V4 内容同步引擎（候选版）。验证请使用全新的空同步目录，不要指向旧引擎正在用的目录。</value>
   </data>
 </root>

@@ -144,11 +144,6 @@
         <!-- ============ 01/02 Status ============ -->
         <StackPanel Spacing="10" IsVisible="{Binding IsStatusPage}">
           <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
-                  IsVisible="{Binding IsV4Candidate}">
-            <TextBlock Classes="sync-body"
-                       Text="{localize:Loc Sync.Candidate.Banner}" />
-          </Border>
-          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
                   IsVisible="{Binding InBackoff}">
             <TextBlock Classes="sync-body" Text="{Binding BackoffText}" />
           </Border>
@@ -176,15 +171,6 @@
               <Button Classes="sync-secondary"
                       Content="{localize:Loc Sync.PasswordChanged.Action}"
                       Command="{Binding OpenAlignPasswordCommand}" />
-            </StackPanel>
-          </Border>
-          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
-                  IsVisible="{Binding ShowExpiredBanner}">
-            <StackPanel Spacing="8">
-              <TextBlock Classes="sync-body" Text="{Binding ExpiredBannerText}" />
-              <Button Classes="sync-secondary"
-                      Content="{localize:Loc Sync.Expired.Action}"
-                      Command="{Binding OpenExpiredCommand}" />
             </StackPanel>
           </Border>
           <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Locked.Body}"
@@ -383,93 +369,6 @@
               </StackPanel>
             </StackPanel>
           </WrapPanel>
-
-          <!-- Server device identities: read-only diagnostics.
-               Old identities are tidied by background
-               housekeeping; there is deliberately no delete or
-               retire button here. -->
-          <StackPanel Spacing="8" IsVisible="{Binding IsConfigured}">
-            <TextBlock Classes="sync-group"
-                       Text="{localize:Loc Sync.Devices.Title}" />
-            <TextBlock Classes="sync-note"
-                       Text="{localize:Loc Sync.Devices.Hint}" />
-            <Button Classes="sync-secondary"
-                    Content="{localize:Loc Sync.Devices.Load}"
-                    Command="{Binding LoadSyncDevicesCommand}"
-                    IsEnabled="{Binding !IsBusy}" />
-            <ItemsControl ItemsSource="{Binding SyncDevices}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:SyncDeviceItemViewModel">
-                  <Border Classes="sync-card" Margin="0,0,0,8">
-                    <StackPanel Spacing="5">
-                      <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                                 Text="{Binding Title}" />
-                      <TextBlock Classes="sync-note" Text="{Binding Detail}" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-
-          <!-- Isolated V4 test sync entry (opt-in, default OFF; never replaces formal sync) -->
-          <StackPanel Spacing="8" IsVisible="{Binding ShowV4TestEntry}">
-            <TextBlock Classes="sync-group" Text="V4 测试同步（独立隔离）" />
-            <Border Classes="sync-card">
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Spacing="2">
-                    <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                               Text="启用 V4 测试同步" />
-                    <TextBlock Classes="sync-note"
-                               Text="仅用于独立测试库与空测试目录，不会影响正式数据、记账或保险库。开启本身不会上传任何内容。" />
-                  </StackPanel>
-                  <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                IsChecked="{Binding IsV4TestModeEnabled, Mode=TwoWay}"
-                                OnContent="" OffContent="" />
-                </Grid>
-
-                <StackPanel Spacing="6" IsVisible="{Binding IsV4TestModeEnabled}">
-                  <TextBlock Classes="sync-note" Text="{Binding V4TestRootText}" />
-                  <TextBlock Classes="sync-body" Text="{Binding V4TestStageText}" />
-                  <ProgressBar IsIndeterminate="True" Height="5"
-                               Foreground="{DynamicResource SgAccent}"
-                               IsVisible="{Binding IsV4TestRunning}" />
-                  <TextBlock Classes="sync-note" Text="{Binding V4TestCountsText}" />
-                  <TextBlock Classes="sync-note" Text="{Binding V4TestTransferText}" />
-                  <TextBlock Classes="sync-note" Text="{Binding V4TestLastSuccessText}" />
-                  <TextBlock Classes="sync-note" Text="{Binding V4TestRetryWaitText}"
-                             IsVisible="{Binding HasV4TestRetryWait}" />
-                  <Border Classes="sync-banner" Background="{DynamicResource SgDangerSurface}"
-                          IsVisible="{Binding HasV4TestMissingAttachments}">
-                    <TextBlock Classes="sync-body" Text="{Binding V4TestMissingAttachmentsText}" />
-                  </Border>
-                  <Border Classes="sync-banner" Background="{DynamicResource SgDangerSurface}"
-                          IsVisible="{Binding HasV4TestError}">
-                    <StackPanel Spacing="3">
-                      <TextBlock Classes="sync-body" Text="{Binding V4TestErrorText}" />
-                      <TextBlock Classes="sync-note" Text="{Binding V4TestNextActionText}"
-                                 IsVisible="{Binding HasV4TestNextAction}" />
-                    </StackPanel>
-                  </Border>
-                  <WrapPanel>
-                    <Button Classes="sync-primary" MinWidth="136" Margin="0,0,8,8"
-                            Content="开始测试同步"
-                            Command="{Binding StartV4TestSyncCommand}"
-                            IsEnabled="{Binding CanStartV4TestSync}" />
-                    <Button Classes="sync-secondary" MinWidth="104" Margin="0,0,8,8"
-                            Content="继续 / 重试"
-                            Command="{Binding RetryV4TestSyncCommand}"
-                            IsVisible="{Binding CanRetryV4TestSync}" />
-                    <Button Classes="sync-ghost" MinWidth="88" Margin="0,0,8,8"
-                            Content="取消"
-                            Command="{Binding CancelV4TestSyncCommand}"
-                            IsVisible="{Binding CanCancelV4TestSync}" />
-                  </WrapPanel>
-                </StackPanel>
-              </StackPanel>
-            </Border>
-          </StackPanel>
 
         </StackPanel>
 
@@ -766,19 +665,6 @@
               </StackPanel>
             </RadioButton>
           </Border>
-          <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
-                  BorderThickness="1" IsVisible="{Binding ShowWipeServerChoice}">
-            <RadioButton Classes="sync-option" GroupName="different-key"
-                         IsChecked="{Binding DifferentKeyChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=2, Mode=TwoWay}">
-              <StackPanel Spacing="3">
-                <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                           Foreground="{DynamicResource SgDanger}"
-                           Text="{localize:Loc Sync.Join.Different.WipeServer}" />
-                <TextBlock Classes="sync-note"
-                           Text="{localize:Loc Sync.Join.Different.WipeServerBody}" />
-              </StackPanel>
-            </RadioButton>
-          </Border>
           <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
                      Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
           <Button Classes="sync-primary"
@@ -788,64 +674,6 @@
           <Button Classes="sync-ghost"
                   Content="{localize:Loc Sync.Join.Different.Cancel}"
                   Command="{Binding BackToStatusCommand}" />
-        </StackPanel>
-
-        <!-- ============ 09 Wipe confirm ============ -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsWipeConfirmPage}" MaxWidth="520">
-          <TextBlock Classes="sync-hero" Foreground="{DynamicResource SgDanger}"
-                     Text="{localize:Loc Sync.Wipe.Hero}" />
-          <TextBlock Classes="sync-body" Text="{Binding WipeBodyText}" />
-          <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
-                  BorderThickness="1">
-            <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Wipe.Keeps}" />
-          </Border>
-          <TextBlock Classes="sync-group" Text="{localize:Loc Sync.Wipe.TypePhrase}" />
-          <TextBox Classes="sync-input" Text="{Binding WipePhrase, Mode=TwoWay}" />
-          <TextBlock Classes="sync-body" Foreground="{DynamicResource SgDanger}"
-                     Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
-          <Button Classes="sync-danger" Content="{localize:Loc Sync.Wipe.Confirm}"
-                  Command="{Binding ConfirmWipeCommand}"
-                  IsEnabled="{Binding CanConfirmWipe}" />
-          <Button Classes="sync-secondary" Content="{localize:Loc Sync.Wipe.Back}"
-                  Command="{Binding BackToStatusCommand}" />
-        </StackPanel>
-
-        <!-- ============ 12 Expired device ============ -->
-        <StackPanel Spacing="10" IsVisible="{Binding IsExpiredPage}" MaxWidth="560">
-          <TextBlock Classes="sync-hero" Text="{Binding ExpiredHeroText}" />
-          <TextBlock Classes="sync-body" Text="{localize:Loc Sync.Expired.Body}" />
-          <ItemsControl ItemsSource="{Binding ExpiredItems}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:SyncExpiredItemViewModel">
-                <Border Classes="sync-card" Margin="0,0,0,8">
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <CheckBox IsChecked="{Binding ToRecycleBin, Mode=TwoWay}"
-                              VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Spacing="2" Margin="8,0">
-                      <TextBlock Classes="sync-body" FontWeight="SemiBold"
-                                 Text="{Binding Title}" />
-                      <TextBlock Classes="sync-note" Text="{Binding Detail}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                      <TextBlock FontSize="12" Foreground="{DynamicResource SgAccentBright}"
-                                 Text="{localize:Loc Sync.Expired.ToRecycle}"
-                                 IsVisible="{Binding ToRecycleBin}" />
-                      <TextBlock FontSize="12" Foreground="{DynamicResource SgSuccess}"
-                                 Text="{localize:Loc Sync.Expired.Reupload}"
-                                 IsVisible="{Binding !ToRecycleBin}" />
-                    </StackPanel>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Classes="sync-note" Text="{localize:Loc Sync.Expired.Footnote}" />
-          <Button Classes="sync-primary" Content="{localize:Loc Sync.Expired.Confirm}"
-                  Command="{Binding ConfirmExpiredCommand}" IsEnabled="{Binding !IsBusy}" />
-          <Button Classes="sync-secondary"
-                  Content="{localize:Loc Sync.Expired.BatchRecycle}"
-                  Command="{Binding BatchRecycleExpiredCommand}"
-                  IsEnabled="{Binding !IsBusy}" />
         </StackPanel>
 
         <!-- ============ 13 Align password ============ -->

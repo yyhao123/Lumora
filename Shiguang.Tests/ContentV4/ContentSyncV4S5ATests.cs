@@ -22,7 +22,6 @@ namespace Shiguang.Tests.ContentV4;
 /// 2. Real child-process exit simulation and SQLite reopen recovery.
 /// 3. Missing attachment + mixed healthy/missing -> PartialCompleted (never false NoChange/success).
 /// 4. Shared WebDAV collection cache MKCOL reuse and 404/409 recovery.
-/// 5. V4TestSyncService + ScopedV4TestWebDavClient + SyncSettingsViewModel integration & isolation.
 /// </summary>
 public sealed class ContentSyncV4S5ATests(ITestOutputHelper output)
 {
@@ -425,82 +424,6 @@ public sealed class ContentSyncV4S5ATests(ITestOutputHelper output)
 
         Assert.True(server.MkcolCount > firstMkcol);
         Assert.True(server.ContainsFile(ContentManifestV4Paths.RootPath(devId)));
-    }
-
-    [Fact]
-    public async Task V4TestSyncService_Isolation_PathJail_And_SettingsViewModel_EndToEnd()
-    {
-        using var server = new DiskBackedV4WebDavClient();
-        using var phone = await V4TestDevice.CreateAsync(server);
-
-        // Path jail MUST reject formal sync paths, accounting, vault, and traversal.
-        Assert.Throws<InvalidOperationException>(() => ScopedV4TestWebDavClient.ValidateAndNormalizePrefix(""));
-        Assert.Throws<InvalidOperationException>(() => ScopedV4TestWebDavClient.ValidateAndNormalizePrefix("shiguang-sync"));
-        Assert.Throws<InvalidOperationException>(() => ScopedV4TestWebDavClient.ValidateAndNormalizePrefix("accounting/v2"));
-        Assert.Throws<InvalidOperationException>(() => ScopedV4TestWebDavClient.ValidateAndNormalizePrefix("vault/v1"));
-        Assert.Throws<InvalidOperationException>(() => ScopedV4TestWebDavClient.ValidateAndNormalizePrefix("test/../shiguang-sync"));
-
-        var jailed = new ScopedV4TestWebDavClient(server, "v4-sandbox-isolated");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => jailed.GetAsync("../shiguang-sync/library.json"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => jailed.DeleteAsync("shiguang-sync/library.json"));
-
-        // Wire real V4TestSyncService into real SyncSettingsViewModel.
-        var v4Service = new V4TestSyncService(
-            () => new V4TestSyncBinding(
-                TestRootPrefix: "v4-sandbox-isolated",
-                TestNoBackupDirectory: phone.NoBackupDir,
-                TestLocalStore: phone.LocalStore,
-                TestV4Store: phone.V4Store,
-                TestSession: phone.Session,
-                RawTestClient: server),
-            entryAvailable: true);
-
-        var formalCoordinator = new SyncCoordinator(
-            phone.LocalStore, phone.Session, new InMemoryCustody(), new WebDavRequestGate(),
-            phone.NoBackupDir, (_, _) => server);
-        var vm = new SyncSettingsViewModel(
-            formalCoordinator, phone.Session, phone.DiaryRepo, new SqliteDiaryTagRepository(phone.Storage), new NoOpExportFileService());
-        vm.AttachV4TestSync(v4Service);
-
-        // Default OFF — no requests fired!
-        Assert.True(vm.ShowV4TestEntry);
-        Assert.False(vm.IsV4TestModeEnabled);
-        Assert.Equal(0, server.TotalRequests);
-
-        // Enabling toggle alone MUST NOT trigger any WebDAV request or library creation.
-        vm.IsV4TestModeEnabled = true;
-        Assert.True(vm.IsV4TestModeEnabled);
-        Assert.Equal(0, server.TotalRequests);
-
-        // Seed 1 entry in the isolated test DB, run StartV4TestSyncCommand via real ViewModel!
-        await phone.SaveEntryAsync("UI Test Entry", "Synced via SyncSettingsViewModel -> V4TestSyncService -> ContentSyncEngineV4.");
-        await vm.StartV4TestSyncCommand.ExecuteAsync(null);
-
-        Assert.True(vm.ShowV4TestFullSuccessBadge);
-        Assert.True(vm.HasV4TestLastSuccess);
-        Assert.True(server.ContainsFile("v4-sandbox-isolated/shiguang-sync/library.json"));
-        Assert.False(server.ContainsFile("shiguang-sync/library.json")); // Formal root untouched!
-
-        // Foreign non-empty test root MUST be refused before writing library.json.
-        await server.PutAsync("foreign-nonempty/readme.txt", Encoding.UTF8.GetBytes("do-not-touch"), WebDavWriteCondition.None);
-        var foreignSvc = new V4TestSyncService(
-            () => new V4TestSyncBinding(
-                "foreign-nonempty", phone.NoBackupDir, phone.LocalStore, phone.V4Store, phone.Session, server),
-            entryAvailable: true);
-        foreignSvc.SetTestModeEnabled(true);
-        var foreignSnap = await foreignSvc.StartAsync();
-        Assert.Equal(V4TestSyncPhase.Error, foreignSnap.Phase);
-        Assert.False(foreignSnap.AllowsFullSuccessBadge);
-        Assert.False(server.ContainsFile("foreign-nonempty/shiguang-sync/library.json"));
-
-        // Turning off test mode preserves recoverable local state and disables active UI badge.
-        vm.IsV4TestModeEnabled = false;
-        Assert.False(vm.IsV4TestModeEnabled);
-        Assert.False(vm.ShowV4TestFullSuccessBadge);
-        formalCoordinator.Dispose();
-        v4Service.Dispose();
-        foreignSvc.Dispose();
-        output.WriteLine("V4TestSyncService + SyncSettingsViewModel + path jail isolation verified.");
     }
 
     private static async Task<string?> ExecScalarStringAsync(string dbPath, string sql)

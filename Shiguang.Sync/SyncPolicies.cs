@@ -24,7 +24,6 @@ public enum SyncOutcome
     LibraryInconsistent,
     UpgradeRequired,
     IntegrityStopped,
-    ExpiredDevice,
     Deferred,
     Backoff,
     RateLimited,

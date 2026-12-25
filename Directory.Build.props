@@ -26,22 +26,4 @@
     <Version>1.0.0.24</Version>
     <AndroidVersionCode>25</AndroidVersionCode>
   </PropertyGroup>
-  <!-- S5: the diary line runs the V4 content-sync engine
-       exclusively, with the formal application identity and
-       data locations (no isolated candidate id or directory).
-       Default ON (user decision 2026-12-25: local and cloud are
-       empty, Rider run must exercise the new engine directly),
-       so a plain build / Rider run uses V4.
-       -p:ShiguangV4Candidate=false explicitly switches back to
-       the legacy diary route; a command-line property is
-       global and cannot be overridden by the default below.
-       The property reaches every project reference; this group
-       turns it into a compilation constant the shared
-       App/Core/Infrastructure code reads. -->
-  <PropertyGroup>
-    <ShiguangV4Candidate Condition="'$(ShiguangV4Candidate)' == ''">true</ShiguangV4Candidate>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(ShiguangV4Candidate)' == 'true'">
-    <DefineConstants>$(DefineConstants);SHIGUANG_V4_CANDIDATE</DefineConstants>
-  </PropertyGroup>
 </Project>

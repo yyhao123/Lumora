@@ -1,8 +1,24 @@
 # 时光同步引擎子系统设计
 
-状态：**S0–S2 已实施**（2026-12-25）。**S5 已把 V4 内容同步引擎接入应用并交付候选包**（2026-12-25，报告见[sync-content-v4-s5-one-pass-report.md](../sync-content-v4-s5-one-pass-report.md)）：候选构建 `-p:ShiguangV4Candidate=true` 下日记线独占走 V4（生产适配层 `V4DiarySyncService` + `SyncCoordinator` 内部分支，UI/按钮/触发点不变），普通构建保持旧引擎默认路由；真机+真实坚果云验证通过前不删旧引擎、不切默认。**S4-B 正文包存储与分层恢复快照组件已交付**，**S4-C 下一代 V4 内容同步引擎（`ContentSyncEngineV4`）已完整交付并验证**：新增 `ManifestDeltaV4.cs`（`IManifestDeltaTransport` / `ManifestDeltaTransportV4`）、`SyncV4LocalStore.cs`（`ISyncV4LocalStore`）、`ContentSyncEngineV4.cs` 与 `SqliteSyncV4Store.cs`（5 张 `ContextKey` 隔离持久化表）。现行线上格式见[线上文件格式](../protocol.md)（`schemaVersion 1..3`，仍为唯一运行协议）。下一代内容同步协议（D-Hybrid + E-BaseDelta + 分层累积快照）拟议规范见[content-sync-protocol.md](content-sync-protocol.md)与[content-sync-acceptance.md](content-sync-acceptance.md)，S4-C 交付报告见[sync-content-v4-s4c-report.md](../sync-content-v4-s4c-report.md)。本次未变更默认启动数据库结构、线上云端布局、协议版本、密钥或设备身份。
+状态：**V4 内容同步引擎已是唯一默认日记/知识库同步引擎**
+（2026-12-25 正式切换）。S5 先以候选构建接入应用
+（生产适配层 `V4DiarySyncService` + `SyncCoordinator`），用户用真实
+手机 + 电脑 + 真实坚果云按
+[sync-content-v4-s5b-checklist.md](../sync-content-v4-s5b-checklist.md)
+验证全部通过后，候选开关（`ShiguangV4Candidate`）、候选横幅、V4 测试卡
+与旧日记同步引擎专属代码（`SyncEngine` 分片/中央清单传输、自动退役、
+设备清单、清空服务端、过期设备裁决）已删除；普通构建、Rider 直接运行、
+正式包一律走 V4，无新旧选择、无失败回退、无双写。记账与保险库保持
+各自独立同步线。共用保留面：`SyncManifest.cs` 描述符/钥匙材料类型、
+`SyncMergeCore`、`SyncKeyDerivation`、`DiarySnapshot`、
+`SyncObjectPayloads`、`SyncContracts`（`SyncResult`/`SyncStatus`/
+加入评估契约）、WebDAV 客户端/请求门/凭据保管、`SqliteSyncStore`、
+加密会话与附件加密。报告见
+[sync-content-v4-s5-one-pass-report.md](../sync-content-v4-s5-one-pass-report.md)。
+S4 协议规范见 [content-sync-protocol.md](content-sync-protocol.md) 与
+[content-sync-acceptance.md](content-sync-acceptance.md)。
 
-已交付独立类库 `Shiguang.Sync`（仅依赖 .NET 10 BCL，开启 `EnableTrimAnalyzer`）和独立测试项目 `Shiguang.Sync.Tests`。生产应用通过 `UnifiedSyncCoordinator` 内的三条业务线适配器接入 `SyncRoundScheduler`；日记引擎与两种清单传输通过 `IDiaryRemoteLayout` 与具体远端目录解耦（生产默认 `CurrentDiaryRemoteLayout` 委托 `SyncLayout`）。步骤 4 的布局实验另行讨论。
+已交付独立类库 `Shiguang.Sync`（仅依赖 .NET 10 BCL，开启 `EnableTrimAnalyzer`）和独立测试项目 `Shiguang.Sync.Tests`。生产应用通过 `UnifiedSyncCoordinator` 内的三条业务线适配器接入 `SyncRoundScheduler`；日记线由 `V4DiarySyncService` 适配 `ContentSyncEngineV4`。
 
 ## 用户能观察到的行为
 
@@ -68,8 +84,8 @@
 ## S5 应用接入要点（2026-12-25）
 
 - V4 标记 `library.json` 携带口令包裹的钥匙材料（`keyMaterial`），新设备仅凭日记口令加入；明文钥匙/口令永不上传，错口令不改动数据，口令变更刷新标记并由对端对齐。
-- 异库（目录非空但不是 V4 库/损坏/更新版本）明确拒绝且不提供清空选项；候选模式禁用旧 shard housekeeping 与设备清单，清空服务端直接拒绝。
-- 一次同步命令自动多轮续跑至完成或明确阻塞（缺附件/预算/锁定/完整性），部分完成永不报全部成功；候选轮单飞，换绑代次防旧轮写入。
+- 异库（目录非空但不是 V4 库/损坏/更新版本）明确拒绝且不提供清空选项；没有清空服务端入口，程序永不自动删除云端数据。旧 shard housekeeping 与设备清单已随旧引擎删除（候选期本就停用；记账/保险库孤儿镜像不再自动收养，镜像继续参与合并、永不物理删除）。
+- 一次同步命令自动多轮续跑至完成或明确阻塞（缺附件/预算/锁定/完整性），部分完成永不报全部成功；同步轮单飞，换绑代次防旧轮写入。
 - Intent 恢复先校验已上传制品字节、一致则复用不重传，不同字节完整性停止绝不覆盖。
 - 仲裁发布序号存于描述符 `ExtensionData["seq"]`：任何同时赋 `ExtensionData` 与 `PublishSeq` 的初始化器必须先赋 `ExtensionData`，否则 seq 被抹掉、仲裁退化为 deviceId 决胜（S5 实测复现并修复）。
-- 旧引擎清理面与共用保留面清单见 S5 报告「旧引擎依赖与清理准备」；记账/保险库独立线不随日记引擎切换。
+- 旧引擎已删除，清理面与共用保留面见 S5 报告「正式切换与旧引擎清理」；记账/保险库独立线不随日记引擎切换。

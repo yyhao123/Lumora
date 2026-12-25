@@ -380,20 +380,6 @@ public interface ISyncLocalStore
     Task QueueGcBlobCandidatesAsync(
         IReadOnlyList<string> candidates, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Expired-device resolution (M10): kept objects reset to
-    /// never-synced (baseline cleared, dirty) so they re-upload
-    /// as new; discarded entries move to the local recycle bin
-    /// with sync suppression, discarded small objects are
-    /// deleted locally. Nothing is silently uploaded or
-    /// silently dropped — this runs only on explicit
-    /// confirmation (B3 UI).
-    /// </summary>
-    Task ResolveExpiredObjectsAsync(
-        IReadOnlyList<(string ObjectType, string ObjectId)> keep,
-        IReadOnlyList<(string ObjectType, string ObjectId)> discard,
-        CancellationToken cancellationToken = default);
-
     Task<IReadOnlyList<SyncMissingAttachment>> GetMissingAttachmentsAsync(
         CancellationToken cancellationToken = default);
 
@@ -407,7 +393,7 @@ public interface ISyncLocalStore
     Task<IReadOnlyList<SyncStateSnapshot>> LoadSyncStatesAsync(
         CancellationToken cancellationToken = default);
 
-    // ---- B3 join / adjudication surface ----
+    // ---- join surface ----
 
     /// <summary>Local library inventory for the join four-way decision (freeze 3).</summary>
     Task<SyncLocalInventory> GetLocalInventoryAsync(

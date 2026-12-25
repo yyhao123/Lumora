@@ -5,17 +5,17 @@ using Shiguang.Core.Sync;
 namespace Shiguang.App.Services;
 
 /// <summary>
-/// Production diary-sync adapter for the V4 content engine, used
-/// only by candidate builds (SHIGUANG_V4_CANDIDATE) where V4 is
-/// the exclusive diary engine. It speaks the exact surface
-/// <see cref="SyncCoordinator"/> already drives for the legacy
-/// engine — join assessment four-way, initialize, empty-book
+/// Production diary-sync adapter for the V4 content engine —
+/// the only diary sync engine since the 2026-12-25 formal
+/// switch (real-device dual-end verification passed). It speaks
+/// the surface <see cref="SyncCoordinator"/> drives — join
+/// assessment four-way, initialize, empty-book
 /// join by diary password, same-key merge, clear-local join,
 /// password alignment, status — so every trigger, page and
 /// button above the coordinator stays unchanged. Accounting and
 /// vault keep their own coordinators and never pass through here.
 ///
-/// Join key recovery reuses the legacy mechanism: library.json
+/// Join key recovery: library.json
 /// carries the password-wrapped diary key material
 /// (<see cref="SyncKeyMaterial"/>); a fresh device unwraps it
 /// with the diary password through
@@ -81,7 +81,7 @@ public sealed class V4DiarySyncService
     public long AdvanceBindingGeneration() =>
         Interlocked.Increment(ref _bindingGeneration);
 
-    private ContentSyncEngineV4 BuildEngine()
+    private ContentSyncEngineV4 BuildEngine(bool forcePrepareScan = false)
     {
         var generation = Interlocked.Read(ref _bindingGeneration);
         return new ContentSyncEngineV4(
@@ -89,6 +89,7 @@ public sealed class V4DiarySyncService
             new ContentSyncV4Options
             {
                 NoBackupDirectory = _noBackupDirectory,
+                ForcePrepareScan = forcePrepareScan,
                 BindingGeneration = generation,
                 GetCurrentBindingGeneration = () =>
                     Interlocked.Read(ref _bindingGeneration),
@@ -265,6 +266,19 @@ public sealed class V4DiarySyncService
         {
             return OutcomeFor(assessment);
         }
+
+        // A brand-new library has none of our objects: baselines
+        // from a previous library (forget -> initialize in a new
+        // empty directory) must not mark everything already
+        // synced, or the new library stays empty while the UI
+        // reports success. Clear transfer state BEFORE creating
+        // the marker so a crash after marker creation still
+        // resumes through merge with baselines cleared
+        // (baselineComplete absent -> full prepare scan ->
+        // republish). Business rows and device identities
+        // survive; accounting/vault publish state resets with it.
+        await _store.ClearSyncBaselinesAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         var engine = BuildEngine();
         ContentSyncV4Result init;
@@ -621,7 +635,15 @@ public sealed class V4DiarySyncService
             }
         }
 
-        var engine = BuildEngine();
+        // No completed baseline scan yet (first sync, or
+        // baselines cleared for a new library): one full local
+        // prepare scan reconciles every object against its
+        // sync state and marks unbaselined objects dirty.
+        // Steady-state rounds stay dirty-only incremental.
+        var forceScan = await _store.GetMetaAsync(
+                SyncMetaKeys.BaselineComplete, cancellationToken)
+            .ConfigureAwait(false) != "1";
+        var engine = BuildEngine(forceScan);
         var pushed = 0;
         var pulled = 0;
         var tombstones = 0;
@@ -638,6 +660,14 @@ public sealed class V4DiarySyncService
             tombstones += metrics.TombstonesApplied;
             _lastPendingApplyCount = metrics.PendingApplyCount;
             _lastMissingAttachments = metrics.MissingAttachmentFileCount;
+
+            if (forceScan)
+            {
+                // The scan ran (baselineComplete now set); later
+                // continuation rounds must not rescan everything.
+                forceScan = false;
+                engine = BuildEngine();
+            }
 
             if (last.Outcome != ContentSyncV4Outcome.PartialCompleted)
             {

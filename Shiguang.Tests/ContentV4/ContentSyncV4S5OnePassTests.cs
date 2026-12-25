@@ -16,10 +16,10 @@ namespace Shiguang.Tests.ContentV4;
 
 /// <summary>
 /// S5 one-pass acceptance: the V4 engine driven through the
-/// production application path — SyncCoordinator in candidate
-/// mode (the same routing the candidate build uses), normal
+/// production application path — SyncCoordinator on the V4
+/// engine (the only diary engine), normal
 /// business SQLite databases, real encryption, mock WebDAV.
-/// No AttachV4TestSync, no copied key metadata / database /
+/// No test-only injection, no copied key metadata / database /
 /// device id, no preset joined state: the second device joins
 /// with the diary password alone, exactly like onboarding.
 /// Entries are written through the diary repository save path
@@ -60,7 +60,7 @@ public sealed class ContentSyncV4S5OnePassTests(ITestOutputHelper output)
         }
     }
 
-    private static SyncCoordinator CandidateCoordinator(
+    private static SyncCoordinator Coordinator(
         ISyncLocalStore store,
         IDiaryEncryptionSession session,
         ISyncV4LocalStore v4Store,
@@ -70,12 +70,11 @@ public sealed class ContentSyncV4S5OnePassTests(ITestOutputHelper output)
             store, session, new MemoryCustody(), new WebDavRequestGate(),
             noBackupDir,
             (_, _) => client,
-            v4Store: v4Store,
-            useV4Candidate: true);
+            v4Store);
 
     private static SyncCoordinator CoordinatorFor(
         V4TestDevice device, IWebDavClient client) =>
-        CandidateCoordinator(
+        Coordinator(
             device.LocalStore, device.Session, device.V4Store,
             device.NoBackupDir, client);
 
@@ -143,7 +142,6 @@ public sealed class ContentSyncV4S5OnePassTests(ITestOutputHelper output)
         await InsertAttachmentAsync(pc, e3.Id, "5a110000000000000000000000000001", imageBytes);
 
         using var pcSync = CoordinatorFor(pc, pcClient);
-        Assert.True(pcSync.UsesV4Candidate);
         var configured = await pcSync.ConfigureAsync(Credentials, false);
         Assert.True(configured.Success, configured.ErrorDetail);
         Assert.Equal(SyncJoinCase.Initialize, configured.Assessment?.Case);
@@ -181,7 +179,7 @@ public sealed class ContentSyncV4S5OnePassTests(ITestOutputHelper output)
         var phoneV4Store = new SqliteSyncV4Store(phoneStorage);
         await phoneV4Store.EnsureSchemaAsync();
 
-        using var phoneSync = CandidateCoordinator(
+        using var phoneSync = Coordinator(
             phoneStore, phoneSession, phoneV4Store, phoneNoBackup, phoneClient);
         var phoneConfigured = await phoneSync.ConfigureAsync(Credentials, false);
         Assert.True(phoneConfigured.Success, phoneConfigured.ErrorDetail);
@@ -352,7 +350,7 @@ public sealed class ContentSyncV4S5OnePassTests(ITestOutputHelper output)
             EncryptionSession = reopenedSession,
         };
         var reopenedV4 = new SqliteSyncV4Store(reopenedStorage);
-        using var reopenedSync = CandidateCoordinator(
+        using var reopenedSync = Coordinator(
             reopenedStore, reopenedSession, reopenedV4, phoneNoBackup, phoneClient);
         var reconfigured = await reopenedSync.ConfigureAsync(Credentials, false);
         Assert.True(reconfigured.Success, reconfigured.ErrorDetail);
@@ -563,12 +561,8 @@ public sealed class ContentSyncV4S5OnePassTests(ITestOutputHelper output)
             await File.ReadAllTextAsync(Path.Combine(syncRoot, "keep-me.txt")));
         Assert.False(Directory.Exists(Path.Combine(syncRoot, "content")));
 
-        // Wipe is refused outright in candidate mode.
-        var wipe = await sync.WipeServerAndInitializeAsync();
-        Assert.Equal(SyncOutcome.LibraryInconsistent, wipe?.Outcome);
-        Assert.Equal(
-            "do not touch",
-            await File.ReadAllTextAsync(Path.Combine(syncRoot, "keep-me.txt")));
+        // No wipe-server path exists anymore: the foreign
+        // directory stays byte-identical (asserted above).
 
         try { Directory.Delete(serverDir, recursive: true); } catch { }
     }

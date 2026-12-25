@@ -18,13 +18,13 @@ namespace Shiguang.Tests;
 /// Attachment encryption stage 2: sync carries SGATT ciphertext
 /// under random object ids with encrypted metadata (the drive
 /// sees neither content, file name nor plaintext hash), the
-/// receiver lands ciphertext directly, legacy plaintext objects
-/// are deleted after the encrypted replacement commits, and
-/// tampering / metadata loss stops sync explicitly. External
+/// receiver lands ciphertext directly, foreign server objects
+/// are never deleted, and tampering stops sync explicitly.
+/// Runs on the V4 content engine (the only diary engine). External
 /// open serves decrypted bytes from memory on Android; desktop
 /// honestly returns false (no plaintext temp file).
 /// </summary>
-[Collection("SyncEngineB2")]
+[Collection("SyncSerial")]
 public sealed class AttachmentEncryptionStage2Tests
 {
     private const string Password = "correct horse battery staple";
@@ -40,7 +40,7 @@ public sealed class AttachmentEncryptionStage2Tests
         DiaryEncryptionSession Session,
         SqliteAttachmentRepository Attachments,
         SqliteSyncStore Store,
-        SyncEngine Engine) : IDisposable
+        V4DiarySyncService Engine) : IDisposable
     {
         public async Task<DiaryEntry> WriteEntryAsync(string title)
         {
@@ -54,7 +54,7 @@ public sealed class AttachmentEncryptionStage2Tests
             return entry;
         }
 
-        public Task<SyncResult> SyncAsync() => Engine.SyncAsync(SyncTrigger.Manual);
+        public Task<SyncResult> SyncAsync() => Engine.SyncMultiRoundAsync(SyncTrigger.Manual);
 
         public void Dispose()
         {
@@ -83,11 +83,9 @@ public sealed class AttachmentEncryptionStage2Tests
         var device = new Device(
             directory, storage, diary, session,
             new SqliteAttachmentRepository(storage), store,
-            new SyncEngine(store, session, server, new SyncEngineOptions
-            {
-                NoBackupDirectory = Path.Combine(directory, "no-backup"),
-                DelayAsync = (_, _) => Task.CompletedTask,
-            }));
+            new V4DiarySyncService(
+                server, store, new SqliteSyncV4Store(storage), session,
+                new WebDavRequestGate(), Path.Combine(directory, "no-backup")));
         if (copyKeyFrom is null)
         {
             await session.SetupAsync(Password, FastParameters());
@@ -105,12 +103,13 @@ public sealed class AttachmentEncryptionStage2Tests
     private static async Task<(Device A, Device B)> CreatePairAsync(FakeWebDavServer server)
     {
         var a = await CreateDeviceAsync(server);
-        var init = await a.Engine.InitializeLibraryAsync();
+        var init = await a.Engine.InitializeLibraryAsync(null);
         Assert.True(init.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
             $"init: {init.Outcome} {init.Detail}");
         var b = await CreateDeviceAsync(server, copyKeyFrom: a);
-        Assert.Equal(SyncOutcome.Completed,
-            (await b.Engine.AdoptLibraryBindingAsync()).Outcome);
+        var merged = await b.Engine.MergeSameKeyAsync(null);
+        Assert.True(merged.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
+            $"b merge: {merged.Outcome} {merged.Detail}");
         var sync = await b.SyncAsync();
         Assert.True(sync.Outcome is SyncOutcome.Completed or SyncOutcome.NoChange,
             $"b first sync: {sync.Outcome} {sync.Detail}");
@@ -154,7 +153,7 @@ public sealed class AttachmentEncryptionStage2Tests
 
         Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
 
-        // Ciphertext under a random object id; legacy plaintext gone.
+        // Ciphertext under a random object id.
         var objectPath = AttachmentObjectPath(server);
         Assert.DoesNotContain(plaintextHash, objectPath);
         var objectName = objectPath[(objectPath.LastIndexOf('/') + 1)..];
@@ -162,18 +161,19 @@ public sealed class AttachmentEncryptionStage2Tests
         var serverBytes = server.ReadRaw(objectPath)!;
         Assert.True(AttachmentCrypto.HasEncryptedMagic(serverBytes));
         Assert.NotEqual(bytes, serverBytes);
-        Assert.False(server.Exists(legacyPath),
-            "legacy plaintext object must be deleted after the encrypted replacement commits");
+        Assert.True(server.Exists(legacyPath),
+            "V4 never deletes foreign server objects; the pre-existing plaintext file is untouched");
 
-        // The version file leaks neither name, hash nor wrapped DEK.
-        var versionPath = server.RequestLog
-            .Where(r => r.StartsWith($"PUT {SyncLayout.EntriesDirectory}/"))
-            .Select(r => r[4..]).Last();
-        var versionText = Encoding.UTF8.GetString(server.ReadRaw(versionPath)!);
-        Assert.DoesNotContain("体检报告", versionText);
-        Assert.DoesNotContain(plaintextHash, versionText);
-        Assert.DoesNotContain(Convert.ToBase64String(aRow.WrappedDek!), versionText);
-        Assert.Contains(objectName, versionText);
+        // No uploaded file leaks the file name, plaintext hash
+        // or wrapped DEK (attachment metadata is encrypted).
+        var uploadedText = string.Concat(server.RequestLog
+            .Where(r => r.StartsWith("PUT "))
+            .Select(r => r[4..]).Distinct()
+            .Select(path => Encoding.UTF8.GetString(server.ReadRaw(path) ?? [])));
+        Assert.DoesNotContain("体检报告", uploadedText);
+        Assert.DoesNotContain(plaintextHash, uploadedText);
+        Assert.DoesNotContain(Convert.ToBase64String(aRow.WrappedDek!), uploadedText);
+        Assert.Contains(objectName, uploadedText);
 
         // Receiver lands ciphertext directly, adopting identity.
         Assert.Equal(SyncOutcome.Completed, (await b.SyncAsync()).Outcome);
@@ -273,20 +273,15 @@ public sealed class AttachmentEncryptionStage2Tests
             "application/octet-stream");
         Assert.Equal(SyncOutcome.Completed, (await a.SyncAsync()).Outcome);
 
-        var versionPath = server.RequestLog
-            .Where(r => r.StartsWith($"PUT {SyncLayout.EntriesDirectory}/"))
+        // Attachment metadata rides inside the encrypted,
+        // HMAC-signed content packs: flipping any pack byte
+        // must stop the receiver explicitly.
+        var packPath = server.RequestLog
+            .Where(r => r.StartsWith("PUT shiguang-sync/content/"))
             .Select(r => r[4..]).Last();
-        var payload = JsonSerializer.Deserialize(
-            server.ReadRaw(versionPath)!, SyncJsonContext.Default.SyncEntryPayload)!;
-        var reference = Assert.Single(payload.Attachments);
-        var enc = reference.Enc!.ToCharArray();
-        enc[10] = enc[10] == 'A' ? 'B' : 'A';
-        var tamperedPayload = payload with
-        {
-            Attachments = [reference with { Enc = new string(enc) }],
-        };
-        server.SeedFile(versionPath, JsonSerializer.SerializeToUtf8Bytes(
-            tamperedPayload, SyncJsonContext.Default.SyncEntryPayload));
+        var pack = server.ReadRaw(packPath)!;
+        pack[pack.Length / 2] ^= 0xFF;
+        server.SeedFile(packPath, pack);
 
         var result = await b.SyncAsync();
         Assert.Equal(SyncOutcome.IntegrityStopped, result.Outcome);

@@ -182,9 +182,10 @@ public static class AppBootstrapper
         services.AddSingleton<SqliteSyncStore>();
         services.AddSingleton<ISyncLocalStore>(
             provider => provider.GetRequiredService<SqliteSyncStore>());
-        // S5: V4 content-sync local store (same business
-        // database file, its own tables). Registered in every
-        // build; only candidate builds route diary sync to it.
+        // V4 content-sync local store (same business database
+        // file, its own tables). V4 is the only diary sync
+        // engine (2026-12-25 formal switch after real-device
+        // dual-end verification).
         services.AddSingleton<ISyncV4LocalStore>(
             provider => new SqliteSyncV4Store(
                 provider.GetRequiredService<StorageOptions>()));
@@ -202,13 +203,8 @@ public static class AppBootstrapper
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
                     provider.GetRequiredService<IWebDavRequestGate>()),
-                provider.GetRequiredService<DiarySearchIndexRebuildJob>(),
-                v4Store: provider.GetRequiredService<ISyncV4LocalStore>(),
-#if SHIGUANG_V4_CANDIDATE
-                useV4Candidate: true));
-#else
-                useV4Candidate: false));
-#endif
+                provider.GetRequiredService<ISyncV4LocalStore>(),
+                rebuildJob: provider.GetRequiredService<DiarySearchIndexRebuildJob>()));
         services.AddSingleton<SyncSettingsViewModel>();
 
         services.AddSingleton<IDiaryEncryptionSession>(provider => new DiaryEncryptionSession(

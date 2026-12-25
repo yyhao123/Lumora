@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Shiguang.Core.Attachments;
 using Shiguang.Core.DiaryEncryption;
 
 namespace Shiguang.Core.Sync;
@@ -429,6 +430,30 @@ public sealed class ContentSyncEngineV4
                     Diagnostic: "Key fingerprint mismatch with remote library.");
             }
 
+            // Password changed on another device: the marker's
+            // wrapped-key generation moved ahead of ours. Flag
+            // the align prompt on every round that sees it (the
+            // refresh path only runs when THIS device changed
+            // the password, so without this the other device
+            // never learns). Same diary key — sync continues.
+            if (marker.KeyMaterial is { } remoteMaterial
+                && await _localStore.GetMetaAsync(
+                    SyncMetaKeys.KeyMaterialDirty, cancellationToken)
+                    .ConfigureAwait(false) != "1"
+                && remoteMaterial.WrappedKeyGeneration
+                    > await LocalWrappedKeyGenerationAsync(cancellationToken)
+                        .ConfigureAwait(false))
+            {
+                await _localStore.SetMetaAsync(
+                    SyncMetaKeys.RemoteKeyGenerationSeen,
+                    remoteMaterial.WrappedKeyGeneration.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture),
+                    cancellationToken).ConfigureAwait(false);
+                await _localStore.SetMetaAsync(
+                    SyncMetaKeys.PasswordChangedElsewhere, "1",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             await _v4Store.EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
 
             var contextKey = SyncV4ContextKey.Compute(
@@ -482,6 +507,16 @@ public sealed class ContentSyncEngineV4
         catch (DiaryEncryptionLockedException)
         {
             return new ContentSyncV4Result(ContentSyncV4Outcome.LockedPaused, metrics, Diagnostic: "Session locked mid-round.");
+        }
+        catch (AttachmentDecryptionException ex)
+        {
+            // Tampered/plaintext attachment object on the server:
+            // explicit integrity stop, nothing landed, never a
+            // raw exception escaping the round (2026-12-25
+            // formal-switch regression test).
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.IntegrityStopped, metrics,
+                Diagnostic: ex.Message);
         }
     }
 

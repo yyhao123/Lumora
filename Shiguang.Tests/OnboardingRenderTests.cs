@@ -96,7 +96,8 @@ public sealed class OnboardingRenderTests
         var coordinator = new SyncCoordinator(
             new SqliteSyncStore(storage), session, new FakeCustody(),
             new WebDavRequestGate(), Path.Combine(directory, "no-backup"),
-            (_, _) => new FakeWebDavServer());
+            (_, _) => new FakeWebDavServer(),
+            new SqliteSyncV4Store(storage));
         var sync = new SyncSettingsViewModel(
             coordinator, session, diary,
             new SqliteDiaryTagRepository(storage),

@@ -22,7 +22,7 @@ namespace Shiguang.Tests;
 /// view-model + coordinator over the fake transport, plus a
 /// production-DI topology check.
 /// </summary>
-[Collection("SyncEngineB2")]
+[Collection("SyncSerial")]
 public sealed class SyncB3Tests
 {
     private const string PasswordA = "library password alpha";
@@ -148,6 +148,7 @@ public sealed class SyncB3Tests
             store, session, new FakeCustody(), new WebDavRequestGate(),
             Path.Combine(directory, "no-backup"),
             (_, _) => server,
+            new SqliteSyncV4Store(storage),
             rebuildJob,
             timeProvider);
         var export = new FakeExport();
@@ -219,6 +220,7 @@ public sealed class SyncB3Tests
             typeof(SyncObjectDescriptor), typeof(SyncTombstoneRecord),
             typeof(SyncConflictRecord), typeof(SyncResolvedConflictKey),
             typeof(SyncKeyMaterial), typeof(SyncLibraryMarker),
+            typeof(SyncDirectoryPayload),
         };
         var wireFields = dtoTypes
             .SelectMany(type => type
@@ -285,7 +287,8 @@ public sealed class SyncB3Tests
         await a.ViewModel.JoinInitializeCommand.ExecuteAsync(null);
         Assert.Equal(SyncPage.Status, a.ViewModel.Page);
         Assert.True(server.Exists(SyncLayout.LibraryMarkerPath));
-        Assert.True(server.Exists(SyncLayout.ManifestPath));
+        Assert.Contains(server.RequestLog,
+            r => r.StartsWith($"PUT {SyncLayout.Root}/content/v4/"));
     }
 
     [Fact]
@@ -767,37 +770,6 @@ public sealed class SyncB3Tests
         Assert.Equal("第一篇", entries[0].Title);
     }
 
-    [Fact]
-    public async Task Join_DifferentKey_WipeServerNeedsExactPhrase()
-    {
-        var server = new FakeWebDavServer();
-        using var a = await CreateInitializedAsync(server);
-
-        using var b = await CreateDeviceAsync(server, PasswordB);
-        await b.WriteEntryAsync("B 本地篇", "<p>以本地为准</p>");
-        await b.ConfigureWizardAsync();
-        Assert.Equal(SyncPage.JoinDifferent, b.ViewModel.Page);
-
-        b.ViewModel.DifferentKeyChoice = 2;
-        await b.ViewModel.DifferentKeyContinueCommand.ExecuteAsync(null);
-        Assert.Equal(SyncPage.WipeConfirm, b.ViewModel.Page);
-        Assert.False(b.ViewModel.CanConfirmWipe);
-        b.ViewModel.WipePhrase = "清空";
-        Assert.False(b.ViewModel.CanConfirmWipe);
-        b.ViewModel.WipePhrase = "清空服务端";
-        Assert.True(b.ViewModel.CanConfirmWipe);
-
-        await b.ViewModel.ConfirmWipeCommand.ExecuteAsync(null);
-        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
-        var marker = SyncManifestCodec.DeserializeLibraryMarker(
-            server.ReadRaw(SyncLayout.LibraryMarkerPath)!);
-        Assert.Equal(b.Session.SyncKeyFingerprint, marker.KeyFingerprint);
-        var manifest = SyncManifestCodec.Deserialize(
-            server.ReadRaw(SyncLayout.ManifestPath)!);
-        Assert.Single(manifest.Descriptors,
-            d => d.ObjectType == SyncObjectType.Entry);
-    }
-
     // ---- password change alignment ----
 
     [Fact]
@@ -871,9 +843,8 @@ public sealed class SyncB3Tests
         Assert.Contains("B 版本", Assert.Single(await b.Diary.ListAsync()).Content);
         Assert.Empty(await a.Store.LoadConflictsAsync());
         Assert.Empty(await b.Store.LoadConflictsAsync());
-        var manifest = SyncManifestCodec.Deserialize(
-            server.ReadRaw(SyncLayout.ManifestPath)!);
-        Assert.Empty(manifest.Conflicts);
+        // V4 keeps no conflict records anywhere: arbitration is
+        // publish-order only, the losing version is overwritten.
     }
 
     [Fact]
@@ -907,50 +878,6 @@ public sealed class SyncB3Tests
 
     // ---- expired device UI ----
 
-    [Fact]
-    public async Task Expired_SuspectedDeleted_DefaultRecycle_ConfirmContinues()
-    {
-        var server = new FakeWebDavServer();
-        using var a = await CreateInitializedAsync(server);
-        using var b = await CreateDeviceAsync(server, PasswordA, copyKeyFrom: a);
-        await b.ConfigureWizardAsync();
-        await b.ViewModel.JoinMergeCommand.ExecuteAsync(null);
-        var entry = (await a.Diary.ListAsync())[0];
-
-        await a.Diary.DeleteAsync(entry.Id);
-        await a.Diary.DeletePermanentlyAsync(entry.Id);
-        await a.Coordinator.SyncNowAsync(SyncTrigger.Manual);
-
-        // Simulate 91 days: tombstone cleared, horizon advanced.
-        var manifest = SyncManifestCodec.Deserialize(
-            server.ReadRaw(SyncLayout.ManifestPath)!);
-        var tombstone = Assert.Single(manifest.Tombstones);
-        var aged = manifest with
-        {
-            Tombstones = [],
-            TombstoneHorizon = tombstone.DeletedHlc,
-            ManifestRevision = manifest.ManifestRevision + 1,
-            PrevManifestHash = SyncKeyDerivation.Sha256Hex(
-                server.ReadRaw(SyncLayout.ManifestPath)!),
-        };
-        aged = aged with
-        {
-            Hmac = a.Session.ComputeSyncManifestHmac(
-                SyncManifestCodec.CanonicalBytesForHmac(aged)),
-        };
-        server.Corrupt(SyncLayout.ManifestPath, SyncManifestCodec.Serialize(aged));
-
-        await b.ViewModel.SyncNowCommand.ExecuteAsync(null);
-        Assert.Equal(SyncPage.Expired, b.ViewModel.Page);
-        var item = Assert.Single(b.ViewModel.ExpiredItems);
-        Assert.Equal("第一篇", item.Title);
-        Assert.True(item.ToRecycleBin); // safe default
-
-        await b.ViewModel.ConfirmExpiredCommand.ExecuteAsync(null);
-        Assert.Equal(SyncPage.Status, b.ViewModel.Page);
-        Assert.Empty(await b.Diary.ListAsync()); // in recycle bin, not live
-    }
-
     // ---- triggers / locked ----
 
     [Fact]
@@ -968,13 +895,11 @@ public sealed class SyncB3Tests
 
         Assert.Equal(DiaryUnlockResult.Success,
             await a.Session.UnlockAsync(PasswordA));
-        // Unlock-resume is fire-and-forget; poll the manifest.
+        // Unlock-resume is fire-and-forget; poll pending count
+        // (V4 has no central manifest to inspect).
         for (var i = 0; i < 50; i++)
         {
-            var manifest = SyncManifestCodec.Deserialize(
-                server.ReadRaw(SyncLayout.ManifestPath)!);
-            if (manifest.Descriptors.Count(
-                    d => d.ObjectType == SyncObjectType.Entry) == 2)
+            if (await a.Store.PendingCountAsync() == 0)
             {
                 return;
             }
@@ -989,6 +914,10 @@ public sealed class SyncB3Tests
     public async Task Configure_Unauthorized401_AppPasswordHintNoRetryStorm()
     {
         var server = new FakeWebDavServer();
+        // Wrong app password: the server rejects reads too.
+        // Configure is a read-only auth check (nothing written
+        // before disclosure), so the 401 must surface here.
+        server.ForcedStatusByMethod["GET"] = 401;
         server.ForcedStatusByMethod["PUT"] = 401;
         server.ForcedStatusByMethod["MKCOL"] = 401;
         using var a = await CreateDeviceAsync(server, PasswordA);

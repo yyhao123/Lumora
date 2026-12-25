@@ -58,7 +58,6 @@ namespace Shiguang.Core.Sync;
 [JsonSerializable(typeof(ContentBaseManifestV4))]
 [JsonSerializable(typeof(ContentDeltaManifestV4))]
 [JsonSerializable(typeof(string))]
-[JsonSerializable(typeof(List<AutoCleanupObservation>))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

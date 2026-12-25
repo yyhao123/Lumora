@@ -138,7 +138,8 @@ public sealed class UnifiedSyncTests
             var gate = new WebDavRequestGate();
             using var diary = new SyncCoordinator(
                 syncStore, diarySession, custody, gate,
-                Path.Combine(directory, "no-backup"), (_, _) => server);
+                Path.Combine(directory, "no-backup"), (_, _) => server,
+                new SqliteSyncV4Store(storage));
             var accountingService = new AccountingService(
                 new SqliteAccountingStore(storage), diarySession);
             var accounting = new AccountingSyncCoordinator(
