@@ -43,10 +43,14 @@ public sealed record RemoteManifest(
 /// mechanical half: revision must advance by exactly one from
 /// the expected predecessor and prevManifestHash must link to it.
 /// </summary>
-public sealed class CentralManifestTransport(IWebDavClient client)
+public sealed class CentralManifestTransport(
+    IWebDavClient client,
+    IDiaryRemoteLayout? layout = null)
 {
     private readonly IWebDavClient _client =
         client ?? throw new ArgumentNullException(nameof(client));
+    private readonly IDiaryRemoteLayout _layout =
+        layout ?? CurrentDiaryRemoteLayout.Instance;
 
     /// <summary>Reads the central manifest; null when none exists yet (fresh library).</summary>
     public async Task<RemoteManifest?> ReadAsync(CancellationToken cancellationToken = default)
@@ -56,7 +60,7 @@ public sealed class CentralManifestTransport(IWebDavClient client)
             WebDavGetResult result;
             using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
             {
-                result = await _client.GetAsync(SyncLayout.ManifestPath, cancellationToken)
+                result = await _client.GetAsync(_layout.ManifestPath, cancellationToken)
                     .ConfigureAwait(false);
             }
             return new RemoteManifest(
@@ -119,7 +123,7 @@ public sealed class CentralManifestTransport(IWebDavClient client)
         using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestWrite))
         {
             await _client.PutAsync(
-                SyncLayout.ManifestPath, bytes, condition, "application/json", cancellationToken)
+                _layout.ManifestPath, bytes, condition, "application/json", cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -135,7 +139,7 @@ public sealed class CentralManifestTransport(IWebDavClient client)
         {
             using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestReadBack))
             {
-                readBackRaw = await _client.GetAsync(SyncLayout.ManifestPath, cancellationToken)
+                readBackRaw = await _client.GetAsync(_layout.ManifestPath, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -190,7 +194,7 @@ public sealed class CentralManifestTransport(IWebDavClient client)
         try
         {
             var children = await _client.ListAsync(
-                SyncLayout.Root, cancellationToken).ConfigureAwait(false);
+                _layout.Root, cancellationToken).ConfigureAwait(false);
             return children.FirstOrDefault(child =>
                 string.Equals(child.Name, "manifest.json", StringComparison.Ordinal))?.ETag;
         }
@@ -209,7 +213,7 @@ public sealed class CentralManifestTransport(IWebDavClient client)
             WebDavGetResult result;
             using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Marker))
             {
-                result = await _client.GetAsync(SyncLayout.LibraryMarkerPath, cancellationToken)
+                result = await _client.GetAsync(_layout.LibraryMarkerPath, cancellationToken)
                     .ConfigureAwait(false);
             }
             return SyncManifestCodec.DeserializeLibraryMarker(result.Content);
@@ -231,10 +235,10 @@ public sealed class CentralManifestTransport(IWebDavClient client)
         SyncLibraryMarker marker, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(marker);
-        await _client.CreateCollectionAsync(SyncLayout.Root, cancellationToken)
+        await _client.CreateCollectionAsync(_layout.Root, cancellationToken)
             .ConfigureAwait(false);
         await _client.PutAsync(
-            SyncLayout.LibraryMarkerPath,
+            _layout.LibraryMarkerPath,
             SyncManifestCodec.SerializeLibraryMarker(marker),
             WebDavWriteCondition.CreateOnly,
             "application/json",

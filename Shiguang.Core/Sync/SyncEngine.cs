@@ -5,40 +5,6 @@ using Shiguang.Core.Entities;
 
 namespace Shiguang.Core.Sync;
 
-public enum SyncTrigger
-{
-    Manual,
-    AppOpen,
-    AppClose,
-    DebouncedEdit,
-    UnlockResume,
-    Foreground,
-    EditorExit,
-}
-
-public enum SyncOutcome
-{
-    Completed,
-    NoChange,
-    LockedPaused,
-    EncryptionGateBlocked,
-    NotInitialized,
-    NotJoined,
-    AlreadyInitialized,
-    KeyMismatch,
-    LibraryInconsistent,
-    UpgradeRequired,
-    IntegrityStopped,
-    ExpiredDevice,
-    Deferred,
-    Backoff,
-    RateLimited,
-    Unauthorized,
-    CertificateUnsupported,
-    WrongLibraryPassword,
-    Failed,
-}
-
 public sealed record SyncResult(
     SyncOutcome Outcome,
     int Pushed = 0,
@@ -79,6 +45,14 @@ public sealed record SyncEngineOptions
 {
     /// <summary>No-backup directory holding the DeviceId check copy (M14).</summary>
     public required string NoBackupDirectory { get; init; }
+
+    /// <summary>
+    /// Remote storage layout mapping logical diary objects to
+    /// paths. Defaults to <see cref="CurrentDiaryRemoteLayout.Instance"/>
+    /// (zero wire-format change). Tests may inject an alternate
+    /// layout to prove merge independence from storage location.
+    /// </summary>
+    public IDiaryRemoteLayout Layout { get; init; } = CurrentDiaryRemoteLayout.Instance;
 
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
@@ -151,89 +125,6 @@ public sealed record SyncEngineOptions
     public TimeSpan GcReferenceRecheckInterval { get; init; } = TimeSpan.FromDays(1);
 }
 
-/// <summary>
-/// Debounce double-parameter policy: push after 5 s without
-/// edits, and at most one debounced push round per 30 s
-/// (retuned 2026-12-19 — the old 60 s / 2 min pair made a
-/// phone edit invisible on the desktop for minutes, which
-/// read as "sync is broken"). Manual, app-open, app-close,
-/// unlock-resume and foreground rounds cross the interval;
-/// nothing crosses a persisted rate-limit backoff.
-/// </summary>
-public static class SyncDebouncePolicy
-{
-    public static readonly TimeSpan EditQuietPeriod = TimeSpan.FromSeconds(5);
-    public static readonly TimeSpan MinimumPushInterval = TimeSpan.FromSeconds(30);
-
-    public static (bool Allowed, DateTimeOffset? NextEligibleAt) Evaluate(
-        SyncTrigger trigger, DateTimeOffset now,
-        DateTimeOffset? lastEditAt, DateTimeOffset? lastPushAt,
-        DateTimeOffset? backoffUntil)
-    {
-        if (backoffUntil is { } backoff && now < backoff)
-        {
-            return (false, backoff);
-        }
-
-        var next = now;
-        if (trigger == SyncTrigger.DebouncedEdit && lastEditAt is { } edit)
-        {
-            var eligible = edit + EditQuietPeriod;
-            if (eligible > next)
-            {
-                next = eligible;
-            }
-        }
-
-        // Manual, app-open, app-close, unlock-resume (M14:
-        // 解锁后自动补一轮）, and foreground (the user just came
-        // back to this device; the coordinator throttles it)
-        // cross the interval; backoff binds everyone. The
-        // interval exists to coalesce debounced pushes, and
-        // applying it to an app-open/foreground pull meant a
-        // phone edit made just after this device's last push
-        // stayed invisible until a manual sync (2026-12-19
-        // user report) — opening the app must always pull.
-        if (trigger is not (SyncTrigger.Manual or SyncTrigger.AppOpen
-                or SyncTrigger.AppClose or SyncTrigger.UnlockResume
-                or SyncTrigger.Foreground or SyncTrigger.EditorExit)
-            && lastPushAt is { } push)
-        {
-            var eligible = push + MinimumPushInterval;
-            if (eligible > next)
-            {
-                next = eligible;
-            }
-        }
-
-        return next <= now ? (true, null) : (false, next);
-    }
-}
-
-/// <summary>429/403 backoff: Retry-After wins, else exponential 1 min → 30 min cap + jitter (M12).</summary>
-public static class SyncBackoffPolicy
-{
-    public static readonly TimeSpan BaseDelay = TimeSpan.FromMinutes(1);
-    public static readonly TimeSpan MaxDelay = TimeSpan.FromMinutes(30);
-
-    public static TimeSpan Compute(int attempt, TimeSpan? retryAfter, double jitterFraction = 0)
-    {
-        if (retryAfter is { } hint && hint > TimeSpan.Zero)
-        {
-            return hint > MaxDelay ? MaxDelay : hint;
-        }
-
-        var exponential = BaseDelay * Math.Pow(2, Math.Min(attempt, 5));
-        if (exponential > MaxDelay)
-        {
-            exponential = MaxDelay;
-        }
-
-        var jitter = TimeSpan.FromTicks((long)(exponential.Ticks * 0.25 * jitterFraction));
-        return exponential + jitter;
-    }
-}
-
 /// <summary>Thrown internally when remote data fails integrity checks; sync stops, local data untouched.</summary>
 public sealed class SyncIntegrityException : Exception
 {
@@ -268,6 +159,7 @@ public sealed partial class SyncEngine
     private readonly ISyncLocalStore _store;
     private readonly IDiaryEncryptionSession _session;
     private readonly IWebDavClient _client;
+    private readonly IDiaryRemoteLayout _layout;
     private readonly CentralManifestTransport _transport;
     private readonly ShardedManifestTransport _shardedTransport;
     private readonly SyncEngineOptions _options;
@@ -331,8 +223,9 @@ public sealed partial class SyncEngine
             ? new GatedWebDavClient(client, gate)
             : client;
         _client = new RoundCountingWebDavClient(baseClient);
-        _transport = new CentralManifestTransport(_client);
-        _shardedTransport = new ShardedManifestTransport(_client, EnsureCollectionAsync);
+        _layout = options.Layout ?? CurrentDiaryRemoteLayout.Instance;
+        _transport = new CentralManifestTransport(_client, _layout);
+        _shardedTransport = new ShardedManifestTransport(_client, EnsureCollectionAsync, _layout);
         if (_gate is not null)
         {
             // Persist the rolling window on every spend (韩峻定：
@@ -506,7 +399,7 @@ public sealed partial class SyncEngine
         // Write-back verification (always; load-bearing when
         // If-None-Match is unenforced): what is on the server
         // must be exactly the marker we wrote.
-        var readBack = await _client.GetAsync(SyncLayout.LibraryMarkerPath, cancellationToken)
+        var readBack = await _client.GetAsync(_layout.LibraryMarkerPath, cancellationToken)
             .ConfigureAwait(false);
         var expectedBytes = SyncManifestCodec.SerializeLibraryMarker(marker);
         if (!string.Equals(
@@ -2306,13 +2199,13 @@ public sealed partial class SyncEngine
                     "本地附件密文在上传前丢失或损坏，已停止同步（不会以明文上传）。");
             }
 
-            await EnsureCollectionAsync(SyncLayout.AttachmentsDirectory, cancellationToken)
+            await EnsureCollectionAsync(_layout.AttachmentsDirectory, cancellationToken)
                 .ConfigureAwait(false);
             try
             {
                 using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Attachment))
                 {
-                    await _client.PutAsync(SyncLayout.AttachmentPath(objectId), blob,
+                    await _client.PutAsync(_layout.AttachmentPath(objectId), blob,
                         WebDavWriteCondition.CreateOnly, "application/octet-stream",
                         cancellationToken).ConfigureAwait(false);
                 }
@@ -2347,15 +2240,9 @@ public sealed partial class SyncEngine
             // be aes-256-gcm; alg:"none" is refused on push.
             AssertPayloadEncrypted(obj.ObjectType, bytes);
             var id = Guid.Parse(obj.ObjectId);
-            var directory = obj.ObjectType == SyncObjectType.Entry
-                ? $"{SyncLayout.EntriesDirectory}/{id:D}"
-                : $"{SyncLayout.TemplatesDirectory}/{id:D}";
-            var parentDirectory = obj.ObjectType == SyncObjectType.Entry
-                ? SyncLayout.EntriesDirectory
-                : SyncLayout.TemplatesDirectory;
-            var path = obj.ObjectType == SyncObjectType.Entry
-                ? SyncLayout.EntryVersionPath(id, obj.SemanticHash)
-                : SyncLayout.TemplateVersionPath(id, obj.SemanticHash);
+            var directory = _layout.ObjectDirectory(obj.ObjectType, id);
+            var parentDirectory = _layout.ObjectParentDirectory(obj.ObjectType);
+            var path = _layout.ObjectVersionPath(obj.ObjectType, id, obj.SemanticHash);
             // Editing an already-synced object: its remote
             // directory almost certainly exists, so try PUT
             // directly and only run MKCOLs on 404 (saves up to
@@ -2363,7 +2250,7 @@ public sealed partial class SyncEngine
             var ensuredFirst = obj.LastSyncedHash is null;
             if (ensuredFirst)
             {
-                await EnsureCollectionAsync(SyncLayout.Root, cancellationToken)
+                await EnsureCollectionAsync(_layout.Root, cancellationToken)
                     .ConfigureAwait(false);
                 await EnsureCollectionAsync(parentDirectory, cancellationToken)
                     .ConfigureAwait(false);
@@ -2383,7 +2270,7 @@ public sealed partial class SyncEngine
             catch (WebDavSyncException ex) when (
                 ex.Kind == WebDavErrorKind.NotFound && !ensuredFirst)
             {
-                await EnsureCollectionAsync(SyncLayout.Root, cancellationToken)
+                await EnsureCollectionAsync(_layout.Root, cancellationToken)
                     .ConfigureAwait(false);
                 await EnsureCollectionAsync(parentDirectory, cancellationToken)
                     .ConfigureAwait(false);
@@ -2558,9 +2445,7 @@ public sealed partial class SyncEngine
         if (descriptor.ObjectType is SyncObjectType.Entry or SyncObjectType.Template)
         {
             var id = Guid.Parse(descriptor.ObjectId);
-            var path = descriptor.ObjectType == SyncObjectType.Entry
-                ? SyncLayout.EntryVersionPath(id, descriptor.SemanticHash)
-                : SyncLayout.TemplateVersionPath(id, descriptor.SemanticHash);
+            var path = _layout.ObjectVersionPath(descriptor.ObjectType, id, descriptor.SemanticHash);
             List<(string ObjectId, SyncAttachmentMetadata Metadata)>? attachmentObjects = null;
             if (snapshotCache.TryGetValue(
                     (descriptor.ObjectType, descriptor.ObjectId), out var cached)
@@ -2632,7 +2517,7 @@ public sealed partial class SyncEngine
                         using (RoundCountingWebDavClient.Scope(SyncRequestCategory.Attachment))
                         {
                             blob = await _client.GetAsync(
-                                SyncLayout.AttachmentPath(objectId), token)
+                                _layout.AttachmentPath(objectId), token)
                                 .ConfigureAwait(false);
                         }
                         // Ciphertext is verified against the
@@ -3047,7 +2932,7 @@ public sealed partial class SyncEngine
             var referencedHashes = new HashSet<string>(StringComparer.Ordinal);
             if (marker.Mode == SyncMode.Sharded)
             {
-                var shardSet = await new ShardedManifestTransport(gcClient).ReadAllAsync(
+                var shardSet = await new ShardedManifestTransport(gcClient, layout: _layout).ReadAllAsync(
                     deviceId, cancellationToken).ConfigureAwait(false);
                 if (shardSet.Merged is null)
                 {
@@ -3088,7 +2973,7 @@ public sealed partial class SyncEngine
             }
             else
             {
-                var reread = await new CentralManifestTransport(gcClient)
+                var reread = await new CentralManifestTransport(gcClient, _layout)
                     .ReadAsync(cancellationToken).ConfigureAwait(false);
                 if (reread is null)
                 {
@@ -3130,9 +3015,7 @@ public sealed partial class SyncEngine
                     continue;
                 }
 
-                var directory = objectType == SyncObjectType.Entry
-                    ? $"{SyncLayout.EntriesDirectory}/{id:D}"
-                    : $"{SyncLayout.TemplatesDirectory}/{id:D}";
+                var directory = _layout.ObjectDirectory(objectType, id);
                 IReadOnlyList<WebDavResourceEntry> children;
                 try
                 {
@@ -3214,9 +3097,7 @@ public sealed partial class SyncEngine
                         continue; // still referenced / budget spent; retry later
                     }
 
-                    var path = key.Item1 == SyncObjectType.Entry
-                        ? SyncLayout.EntryVersionPath(loserId, hash)
-                        : SyncLayout.TemplateVersionPath(loserId, hash);
+                    var path = _layout.ObjectVersionPath(key.Item1, loserId, hash);
                     try
                     {
                         await gcClient.DeleteAsync(path, cancellationToken)
@@ -3310,7 +3191,7 @@ public sealed partial class SyncEngine
                         try
                         {
                             await gcClient.DeleteAsync(
-                                SyncLayout.AttachmentPath(legacyHash ?? objectId!),
+                                _layout.AttachmentPath(legacyHash ?? objectId!),
                                 cancellationToken).ConfigureAwait(false);
                             deleted++;
                         }

@@ -3,6 +3,7 @@ using Shiguang.App.Diagnostics;
 using Shiguang.Core;
 using Shiguang.Core.Sync;
 using Shiguang.Core.VaultSync;
+using Shiguang.Sync;
 
 namespace Shiguang.App.Services;
 
@@ -101,6 +102,7 @@ public sealed class UnifiedSyncCoordinator
     private readonly SyncCoordinator _diary;
     private readonly AccountingSyncCoordinator _accounting;
     private readonly VaultSyncCoordinator _vault;
+    private readonly SyncRoundScheduler _scheduler;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private UnifiedSyncState? _state;
 
@@ -114,10 +116,28 @@ public sealed class UnifiedSyncCoordinator
         _diary = diary ?? throw new ArgumentNullException(nameof(diary));
         _accounting = accounting ?? throw new ArgumentNullException(nameof(accounting));
         _vault = vault ?? throw new ArgumentNullException(nameof(vault));
+        _scheduler = new SyncRoundScheduler(
+            new DiaryLineAdapter(this),
+            new AccountingLineAdapter(this),
+            new VaultLineAdapter(this));
+        _scheduler.ProgressChanged += (_, e) => ProgressChanged?.Invoke(this, e);
     }
 
     /// <summary>Raised when master/disclosure state may have changed.</summary>
     public event EventHandler? StateChanged;
+
+    /// <summary>Raised with log-/UI-safe round progress emitted outside the scheduler lock.</summary>
+    public event EventHandler<SyncProgressEvent>? ProgressChanged;
+
+    /// <summary>Latest round summary produced by <see cref="SyncRoundScheduler"/>.</summary>
+    public SyncRoundSummary? LastRoundSummary => _scheduler.LastSummary;
+
+    /// <summary>Advances the binding generation and cancels any active round.</summary>
+    public long AdvanceBindingGeneration() => _scheduler.AdvanceBindingGeneration();
+
+    /// <summary>Cancels any active round and waits for all tasks to drain cleanly.</summary>
+    public Task CancelActiveRoundAsync(CancellationToken cancellationToken = default) =>
+        _scheduler.CancelAndWaitAsync(cancellationToken);
 
     public bool MasterEnabled => _state?.MasterEnabled == true;
 
@@ -262,6 +282,9 @@ public sealed class UnifiedSyncCoordinator
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // Immediately revoke the current binding generation so any in-flight
+            // round stops before applying or publishing further changes.
+            _scheduler.AdvanceBindingGeneration();
             var current = _state ?? await LoadStateAsync(cancellationToken)
                 .ConfigureAwait(false);
             _state = current with
@@ -315,52 +338,77 @@ public sealed class UnifiedSyncCoordinator
     private async Task<JoinDiscovery> RunLinesAsync(
         bool diaryDone, bool discover, CancellationToken token)
     {
-        // At most two speculative reads: one manifest and one listing.
-        // Neither can fan out or write until all predecessors have finished.
-        // The clock hint runs alongside the other lines. Observe it before
-        // returning, including when cancellation stops a sibling request.
-        var clock = diaryDone ? _diary.MeasureJoinClockSkewAsync(token) : Task.CompletedTask;
-        // Let the two read-only probes open their local state before the
-        // diary reconciliation transaction contends for the same SQLite DB.
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var diary = !diaryDone && IsLineAllowed(SyncLine.Diary) && _diary.IsEnabled
-            ? RunDiaryAsync()
-            : Task.CompletedTask;
-        var accounting = IsLineAllowed(SyncLine.Accounting)
-            ? RunAccountingRoundAsync(token, diary)
-            : Task.FromResult(true);
-        var predecessors = Task.WhenAll(diary, accounting);
-        var vault = RunVaultAsync();
-        start.SetResult();
-        try
+        var allowed = new HashSet<SyncLine>();
+        if (IsLineAllowed(SyncLine.Diary) && _diary.IsEnabled)
         {
-            await Task.WhenAll(predecessors, vault).ConfigureAwait(false);
+            allowed.Add(SyncLine.Diary);
         }
-        finally
+
+        if (IsLineAllowed(SyncLine.Accounting))
         {
-            await clock.ConfigureAwait(false);
+            allowed.Add(SyncLine.Accounting);
         }
-        var discovery = await vault.ConfigureAwait(false);
-        var accountingRan = await accounting.ConfigureAwait(false);
-        var accountingOk = IsLineAllowed(SyncLine.Accounting)
+
+        if (IsLineAllowed(SyncLine.Vault))
+        {
+            allowed.Add(SyncLine.Vault);
+        }
+
+        var completed = diaryDone
+            ? new HashSet<SyncLine> { SyncLine.Diary }
+            : null;
+        var clockTask = Task.CompletedTask;
+        if (diaryDone)
+        {
+            clockTask = _diary.MeasureJoinClockSkewAsync(token);
+        }
+
+        _pendingClockTask = clockTask;
+        var summary = await _scheduler.RunRoundAsync(
+            new SyncRoundRequest(
+                discover ? SyncRoundTrigger.Join : SyncRoundTrigger.Manual,
+                allowed,
+                completed,
+                DiscoverVault: discover,
+                StillAuthorized: IsLineAllowed,
+                SideTask: async sideToken =>
+                {
+                    var task = Volatile.Read(ref _pendingClockTask);
+                    if (task is not null)
+                    {
+                        await task.ConfigureAwait(false);
+                    }
+                }),
+            token).ConfigureAwait(false);
+        _pendingClockTask = null;
+
+        var diaryResult = summary.GetLineResult(SyncLine.Diary);
+        var accountingResult = summary.GetLineResult(SyncLine.Accounting);
+        var vaultResult = summary.GetLineResult(SyncLine.Vault);
+        var discovery = vaultResult.Metadata as JoinDiscovery
+            ?? new JoinDiscovery(null, vaultResult.Status == SyncLineStatus.Failed,
+                vaultResult.Status == SyncLineStatus.PendingUnlock ? VaultSyncErrorKind.Locked : null);
+        var accountingRan = accountingResult.Status is SyncLineStatus.Completed or SyncLineStatus.NoChange;
+        var accountingOk = allowed.Contains(SyncLine.Accounting)
             && accountingRan
             && LastAccountingResult is { SkippedRemoteRecords: 0 };
+
         var issues = new List<UnifiedSyncIssue>();
-        if (_diary.IsEnabled && _diary.LastResult?.Outcome is { } diaryOutcome
-            and not (SyncOutcome.Completed or SyncOutcome.NoChange
-                or SyncOutcome.LockedPaused or SyncOutcome.Deferred
-                or SyncOutcome.Backoff or SyncOutcome.RateLimited))
+        if (diaryResult.Status == SyncLineStatus.Failed)
         {
-            // Locked/deferred/backoff/rate-limited have their own
-            // status lines; only real diary failures are partial.
             issues.Add(UnifiedSyncIssue.DiaryFailed);
         }
 
-        if (IsLineAllowed(SyncLine.Accounting) && !accountingRan)
+        if (allowed.Contains(SyncLine.Accounting) && !accountingRan)
         {
-            issues.Add(_accounting.IsUnlocked
-                ? UnifiedSyncIssue.AccountingFailed
-                : UnifiedSyncIssue.AccountingLocked);
+            if (accountingResult.Status == SyncLineStatus.PendingUnlock || !_accounting.IsUnlocked)
+            {
+                issues.Add(UnifiedSyncIssue.AccountingLocked);
+            }
+            else if (accountingResult.Status is not (SyncLineStatus.NotAllowed or SyncLineStatus.Cancelled))
+            {
+                issues.Add(UnifiedSyncIssue.AccountingFailed);
+            }
         }
         else if (accountingRan && LastAccountingResult is { SkippedRemoteRecords: > 0 })
         {
@@ -385,37 +433,138 @@ public sealed class UnifiedSyncCoordinator
         LastRoundIncomplete = issues.Any(issue => issue
             is not (UnifiedSyncIssue.VaultLocked or UnifiedSyncIssue.AccountingLocked));
         Notify();
-        // Background housekeeping after a successful round:
-        // diary shard retirement (already fired by the diary
-        // round; joined here) plus accounting/vault orphan
-        // mirrors. Never on a joining round, never surfaced to
-        // the user; failures log and back off.
+
         if (!discover && (accountingOk || !discovery.Failed))
         {
             _ = RunHousekeepingAsync(accountingOk, discovery.Failed);
         }
 
         return discovery;
+    }
 
-        async Task RunDiaryAsync()
+    private Task? _pendingClockTask;
+
+    private sealed class DiaryLineAdapter(UnifiedSyncCoordinator owner) : ISyncLineAdapter
+    {
+        public SyncLine Line => SyncLine.Diary;
+
+        public async Task<SyncLineResult> ExecuteAsync(SyncRoundContext context)
         {
-            await start.Task.ConfigureAwait(false);
-            await _diary.SyncCoreAsync(SyncTrigger.Manual, token, hint => clock = hint)
+            var result = await owner._diary.SyncCoreAsync(
+                SyncTrigger.Manual,
+                context.CancellationToken,
+                hint => Volatile.Write(ref owner._pendingClockTask, hint))
                 .ConfigureAwait(false);
-        }
+            if (result is null)
+            {
+                return new SyncLineResult(SyncLine.Diary, SyncLineStatus.Skipped);
+            }
 
-        async Task<JoinDiscovery> RunVaultAsync()
+            var status = result.Outcome switch
+            {
+                SyncOutcome.Completed => SyncLineStatus.Completed,
+                SyncOutcome.NoChange => SyncLineStatus.NoChange,
+                SyncOutcome.LockedPaused => SyncLineStatus.PendingUnlock,
+                SyncOutcome.Deferred => SyncLineStatus.Deferred,
+                SyncOutcome.Backoff => SyncLineStatus.Backoff,
+                SyncOutcome.RateLimited => SyncLineStatus.RateLimited,
+                _ => SyncLineStatus.Failed,
+            };
+            return new SyncLineResult(
+                SyncLine.Diary,
+                status,
+                ConfirmedCount: result.Pushed + result.Pulled,
+                PendingCount: result.PendingCount,
+                RetryAfterUtc: result.NextEligibleAt,
+                ErrorCategory: status == SyncLineStatus.Failed ? result.Outcome.ToString() : null,
+                Detail: result.Detail);
+        }
+    }
+
+    private sealed class AccountingLineAdapter(UnifiedSyncCoordinator owner) : ISyncLineAdapter
+    {
+        public SyncLine Line => SyncLine.Accounting;
+
+        public async Task<SyncLineResult> ExecuteAsync(SyncRoundContext context)
+        {
+            CrashLog.Step("join-diag accounting-line-start");
+            try
+            {
+                var result = await owner._accounting.SyncAfterAsync(
+                        context.WaitForPredecessorsAsync,
+                        context.CancellationToken,
+                        stillAllowed: () => Task.FromResult(context.CanApply(SyncLine.Accounting)))
+                    .ConfigureAwait(false);
+                if (result is not null)
+                {
+                    owner.LastAccountingResult = result;
+                    CrashLog.Step(
+                        $"sync-round: line=accounting downloadedMirrors={result.DownloadedMirrors} "
+                        + $"uploadedMirrors={result.UploadedMirrors} "
+                        + $"skippedRemote={result.SkippedRemoteRecords} "
+                        + $"scanBackoffUntil={result.ScanBackoffUntil?.ToString("HH:mm") ?? "-"}");
+                    CrashLog.Step("join-diag accounting-line-end ran=True");
+                    return new SyncLineResult(
+                        SyncLine.Accounting,
+                        result.DownloadedMirrors == 0 && result.UploadedMirrors == 0
+                            ? SyncLineStatus.NoChange
+                            : SyncLineStatus.Completed,
+                        ConfirmedCount: result.DownloadedMirrors + result.UploadedMirrors,
+                        SkippedCount: result.SkippedRemoteRecords,
+                        RetryAfterUtc: result.ScanBackoffUntil);
+                }
+
+                CrashLog.Step("join-diag accounting-line-end ran=False");
+                return new SyncLineResult(
+                    SyncLine.Accounting,
+                    owner._accounting.IsUnlocked
+                        ? SyncLineStatus.Skipped
+                        : SyncLineStatus.PendingUnlock);
+            }
+            catch (Exception ex) when (
+                ex is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
+            {
+                CrashLog.Step(
+                    $"unified-sync: accounting round skipped ({ex.GetType().Name})");
+                return new SyncLineResult(
+                    SyncLine.Accounting,
+                    SyncLineStatus.Failed,
+                    ErrorCategory: ex.GetType().Name);
+            }
+        }
+    }
+
+    private sealed class VaultLineAdapter(UnifiedSyncCoordinator owner) : ISyncLineAdapter
+    {
+        public SyncLine Line => SyncLine.Vault;
+
+        public async Task<SyncLineResult> ExecuteAsync(SyncRoundContext context)
         {
             try
             {
-                var assessment = await _vault.RunAfterAsync(predecessors, discover,
-                    () => IsLineAllowed(SyncLine.Vault), token).ConfigureAwait(false);
-                return new JoinDiscovery(assessment?.HasServerVault, false);
+                var assessment = await owner._vault.RunAfterAsync(
+                        context.WaitForPredecessorsAsync,
+                        context.DiscoverVault,
+                        () => context.CanApply(SyncLine.Vault),
+                        context.CancellationToken)
+                    .ConfigureAwait(false);
+                var discovery = new JoinDiscovery(assessment?.HasServerVault, false);
+                return new SyncLineResult(
+                    SyncLine.Vault,
+                    SyncLineStatus.Completed,
+                    Metadata: discovery);
             }
             catch (VaultSyncException ex)
             {
                 CrashLog.Step($"unified-sync: vault round skipped ({ex.Kind})");
-                return new JoinDiscovery(null, true, ex.Kind);
+                var discovery = new JoinDiscovery(null, true, ex.Kind);
+                return new SyncLineResult(
+                    SyncLine.Vault,
+                    ex.Kind == VaultSyncErrorKind.Locked
+                        ? SyncLineStatus.PendingUnlock
+                        : SyncLineStatus.Failed,
+                    ErrorCategory: ex.Kind.ToString(),
+                    Metadata: discovery);
             }
         }
     }
@@ -622,51 +771,14 @@ public sealed class UnifiedSyncCoordinator
                 return;
             }
 
-            await RunAccountingRoundAsync().ConfigureAwait(false);
+            await _scheduler.RunSingleLineAsync(
+                SyncLine.Accounting,
+                SyncRoundTrigger.Startup,
+                stillAuthorized: IsLineAllowed).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("UnifiedSyncCoordinator.StartupAccounting", ex);
-        }
-    }
-
-    private async Task<bool> RunAccountingRoundAsync(
-        CancellationToken cancellationToken = default, Task? diary = null)
-    {
-        CrashLog.Step("join-diag accounting-line-start");
-        try
-        {
-            // The coordinator holds no per-line switch state:
-            // authorize here and re-check the unified gate at
-            // the moment the round applies, so closing the
-            // master switch (or disclosure still being owed)
-            // mid-wait stops the round before it writes.
-            var result = await _accounting.SyncAfterAsync(
-                    diary ?? Task.CompletedTask, cancellationToken,
-                    stillAllowed: () => Task.FromResult(
-                        IsLineAllowed(SyncLine.Accounting)))
-                .ConfigureAwait(false);
-            if (result is not null)
-            {
-                LastAccountingResult = result;
-                CrashLog.Step(
-                    $"sync-round: line=accounting downloadedMirrors={result.DownloadedMirrors} "
-                    + $"uploadedMirrors={result.UploadedMirrors} "
-                    + $"skippedRemote={result.SkippedRemoteRecords} "
-                    + $"scanBackoffUntil={result.ScanBackoffUntil?.ToString("HH:mm") ?? "-"}");
-            }
-
-            CrashLog.Step(
-                $"join-diag accounting-line-end ran={result is not null}");
-            return result is not null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            // Schema/fingerprint gates stop the accounting line
-            // alone and surface in the accounting panel.
-            CrashLog.Step(
-                $"unified-sync: accounting round skipped ({ex.GetType().Name})");
-            return false;
         }
     }
 

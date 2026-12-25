@@ -571,6 +571,7 @@ public partial class App : Application
         var diarySync = current?.GetService<SyncCoordinator>();
         var accountingSync = current?.GetService<AccountingSyncCoordinator>();
         var vaultSync = current?.GetService<VaultSyncCoordinator>();
+        var unifiedSync = current?.GetService<UnifiedSyncCoordinator>();
         ServiceProvider? next = null;
         try
         {
@@ -582,7 +583,9 @@ public partial class App : Application
             var packages = new DataPackageService(oldStorage);
             await Task.Run(() => packages.ValidateFile(path));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            unifiedSync?.AdvanceBindingGeneration();
             await Task.WhenAll(
+                unifiedSync?.CancelActiveRoundAsync(timeout.Token) ?? Task.CompletedTask,
                 diarySync?.PauseForPackageSwitchAsync(timeout.Token) ?? Task.CompletedTask,
                 accountingSync?.PauseForPackageSwitchAsync(timeout.Token) ?? Task.CompletedTask,
                 vaultSync?.PauseForPackageSwitchAsync(timeout.Token) ?? Task.CompletedTask);
@@ -1048,7 +1051,10 @@ public partial class App : Application
 
             try
             {
+                var unified = provider.GetService<UnifiedSyncCoordinator>();
+                unified?.AdvanceBindingGeneration();
                 await Task.WhenAll(
+                    unified?.CancelActiveRoundAsync(CancellationToken.None) ?? Task.CompletedTask,
                     diary?.PauseForPackageSwitchAsync(CancellationToken.None) ?? Task.CompletedTask,
                     provider.GetService<AccountingSyncCoordinator>()?.PauseForPackageSwitchAsync(CancellationToken.None) ?? Task.CompletedTask,
                     provider.GetService<VaultSyncCoordinator>()?.PauseForPackageSwitchAsync(CancellationToken.None) ?? Task.CompletedTask);

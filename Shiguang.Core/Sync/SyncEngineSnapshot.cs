@@ -61,7 +61,7 @@ public sealed partial class SyncEngine
             try
             {
                 children = await _client.ListAsync(
-                    SyncLayout.BootstrapDirectory, cancellationToken)
+                    _layout.BootstrapDirectory, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
@@ -84,7 +84,7 @@ public sealed partial class SyncEngine
                 try
                 {
                     var got = await _client.GetBoundedAsync(
-                        SyncLayout.BootstrapHeadPath(child.Name), DiarySnapshot.MaxHeadBytes, cancellationToken).ConfigureAwait(false);
+                        _layout.BootstrapHeadPath(child.Name), DiarySnapshot.MaxHeadBytes, cancellationToken).ConfigureAwait(false);
                     head = DiarySnapshot.TryDeserializeHead(got.Content);
                 }
                 catch (WebDavSyncException ex) when (
@@ -123,7 +123,7 @@ public sealed partial class SyncEngine
             }
 
             var pack = await _client.GetBoundedAsync(
-                SyncLayout.BootstrapPackPath(best.DeviceId, best.PackFile),
+                _layout.BootstrapPackPath(best.DeviceId, best.PackFile),
                 (int)best.PackBytes, cancellationToken).ConfigureAwait(false);
             if (pack.Content.LongLength != best.PackBytes
                 || !string.Equals(
@@ -352,14 +352,14 @@ public sealed partial class SyncEngine
                 SnapshotPackFileKey, cancellationToken).ConfigureAwait(false);
 
             await EnsureCollectionAsync(
-                SyncLayout.BootstrapDirectory, cancellationToken).ConfigureAwait(false);
+                _layout.BootstrapDirectory, cancellationToken).ConfigureAwait(false);
             await EnsureCollectionAsync(
-                SyncLayout.BootstrapDeviceDirectory(deviceId), cancellationToken)
+                _layout.BootstrapDeviceDirectory(deviceId), cancellationToken)
                 .ConfigureAwait(false);
             try
             {
                 await _client.PutAsync(
-                    SyncLayout.BootstrapPackPath(deviceId, packFile), packBytes,
+                    _layout.BootstrapPackPath(deviceId, packFile), packBytes,
                     WebDavWriteCondition.CreateOnly, "application/octet-stream",
                     cancellationToken).ConfigureAwait(false);
                 AddUploadedBytes(packBytes.Length);
@@ -373,7 +373,7 @@ public sealed partial class SyncEngine
             // Confirm the pack is complete before publishing
             // the head that points at it.
             var head = await _client.HeadAsync(
-                SyncLayout.BootstrapPackPath(deviceId, packFile), cancellationToken)
+                _layout.BootstrapPackPath(deviceId, packFile), cancellationToken)
                 .ConfigureAwait(false);
             if (head.ContentLength is { } length && length != packBytes.Length)
             {
@@ -383,7 +383,7 @@ public sealed partial class SyncEngine
             if (head.ContentLength is null)
             {
                 var readBack = await _client.GetBoundedAsync(
-                    SyncLayout.BootstrapPackPath(deviceId, packFile), packBytes.Length, cancellationToken)
+                    _layout.BootstrapPackPath(deviceId, packFile), packBytes.Length, cancellationToken)
                     .ConfigureAwait(false);
                 if (!string.Equals(
                         SyncKeyDerivation.Sha256Hex(readBack.Content), packSha,
@@ -412,12 +412,12 @@ public sealed partial class SyncEngine
             var headBytes = DiarySnapshot.SerializeHead(snapshotHead);
             if (headBytes.Length > DiarySnapshot.MaxHeadBytes) return;
             await _client.PutAsync(
-                SyncLayout.BootstrapHeadPath(deviceId), headBytes,
+                _layout.BootstrapHeadPath(deviceId), headBytes,
                 WebDavWriteCondition.None, "application/json", cancellationToken)
                 .ConfigureAwait(false);
             AddUploadedBytes(headBytes.Length);
             var headReadBack = await _client.GetBoundedAsync(
-                SyncLayout.BootstrapHeadPath(deviceId), DiarySnapshot.MaxHeadBytes, cancellationToken).ConfigureAwait(false);
+                _layout.BootstrapHeadPath(deviceId), DiarySnapshot.MaxHeadBytes, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(
                     SyncKeyDerivation.Sha256Hex(headReadBack.Content),
                     SyncKeyDerivation.Sha256Hex(headBytes), StringComparison.Ordinal))
@@ -477,7 +477,7 @@ public sealed partial class SyncEngine
         try
         {
             var children = await _client.ListAsync(
-                SyncLayout.BootstrapDeviceDirectory(deviceId), cancellationToken)
+                _layout.BootstrapDeviceDirectory(deviceId), cancellationToken)
                 .ConfigureAwait(false);
             foreach (var child in children)
             {
@@ -492,7 +492,7 @@ public sealed partial class SyncEngine
                 try
                 {
                     await _client.DeleteAsync(
-                        SyncLayout.BootstrapPackPath(deviceId, child.Name),
+                        _layout.BootstrapPackPath(deviceId, child.Name),
                         cancellationToken).ConfigureAwait(false);
                 }
                 catch (WebDavSyncException ex) when (

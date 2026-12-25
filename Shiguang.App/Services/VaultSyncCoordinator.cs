@@ -180,8 +180,12 @@ public sealed class VaultSyncCoordinator : IDisposable
 
     // Borrow one request slot for the listing only. Keep the operation
     // lock so another local round cannot publish against this snapshot.
+    internal Task<VaultSyncServerAssessment?> RunAfterAsync(
+        Task predecessors, bool discover, Func<bool> allowed, CancellationToken token) =>
+        RunAfterAsync(() => predecessors, discover, allowed, token);
+
     internal async Task<VaultSyncServerAssessment?> RunAfterAsync(
-        Task predecessors, bool discover, Func<bool> allowed, CancellationToken token)
+        Func<Task> waitForPredecessors, bool discover, Func<bool> allowed, CancellationToken token)
     {
         await _operationLock.WaitAsync(token).ConfigureAwait(false);
         try
@@ -192,7 +196,7 @@ public sealed class VaultSyncCoordinator : IDisposable
             var engine = await RequireEngineAsync(token).ConfigureAwait(false);
             async Task ResumeAsync()
             {
-                await predecessors.ConfigureAwait(false);
+                await waitForPredecessors().ConfigureAwait(false);
                 if (!allowed() || engine != await EnsureEngineAsync(token).ConfigureAwait(false)
                     || enabled != await IsEnabledAsync(token).ConfigureAwait(false))
                 {

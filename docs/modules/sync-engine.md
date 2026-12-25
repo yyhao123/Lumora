@@ -1,8 +1,8 @@
 # 时光同步引擎子系统设计
 
-状态为设计提案。现行实现见[项目架构](../architecture.md)和[线上文件格式](../protocol.md)。本次只确定职责、接口和验证顺序，尚未改变代码、数据库或云端格式。
+状态：**S0–S2 已实施**（2026-12-25）。现行线上格式见[线上文件格式](../protocol.md)。S3/S4、P3 月份/容量分包及协议简化仍为后续候选设计，本次未变更数据库结构、云端布局、协议版本、密钥或设备身份。
 
-本阶段使用 [S0–S2 独立子系统实施提示词](../sync-prompts/S0-S2-sync-subsystem.md)。对应下文迁移步骤 1 至 3，将独立类库与无界面测试项目列为交付物。步骤 4 的布局实验另行讨论。
+已交付独立类库 `Shiguang.Sync`（仅依赖 .NET 10 BCL，开启 `EnableTrimAnalyzer`）和独立测试项目 `Shiguang.Sync.Tests`。生产应用通过 `UnifiedSyncCoordinator` 内的三条业务线适配器接入 `SyncRoundScheduler`；日记引擎与两种清单传输通过 `IDiaryRemoteLayout` 与具体远端目录解耦（生产默认 `CurrentDiaryRemoteLayout` 委托 `SyncLayout`）。步骤 4 的布局实验另行讨论。
 
 ## 用户能观察到的行为
 

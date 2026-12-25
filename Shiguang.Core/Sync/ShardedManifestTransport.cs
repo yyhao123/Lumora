@@ -58,7 +58,8 @@ public sealed record ShardSet(
 /// </summary>
 public sealed class ShardedManifestTransport(
     IWebDavClient client,
-    Func<string, CancellationToken, Task>? ensureCollection = null)
+    Func<string, CancellationToken, Task>? ensureCollection = null,
+    IDiaryRemoteLayout? layout = null)
 {
     private sealed record CachedShard(string ETag, long Length, RemoteManifest Manifest);
 
@@ -66,6 +67,8 @@ public sealed class ShardedManifestTransport(
         client ?? throw new ArgumentNullException(nameof(client));
     private readonly Func<string, CancellationToken, Task>? _ensureCollection =
         ensureCollection;
+    private readonly IDiaryRemoteLayout _layout =
+        layout ?? CurrentDiaryRemoteLayout.Instance;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CachedShard>
         _shardCache = new(StringComparer.Ordinal);
 
@@ -108,7 +111,7 @@ public sealed class ShardedManifestTransport(
             using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
             {
                 children = await _client.ListAsync(
-                    SyncLayout.ShardsDirectory, cancellationToken).ConfigureAwait(false);
+                    _layout.ShardsDirectory, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
@@ -165,7 +168,7 @@ public sealed class ShardedManifestTransport(
                 using (RoundCountingWebDavClient.Scope(SyncRequestCategory.ManifestRead))
                 {
                     result = await _client.GetAsync(
-                        $"{SyncLayout.ShardsDirectory}/{child.Name}", token)
+                        $"{_layout.ShardsDirectory}/{child.Name}", token)
                         .ConfigureAwait(false);
                 }
 
@@ -430,7 +433,7 @@ public sealed class ShardedManifestTransport(
             await EnsureCollectionsAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var path = SyncLayout.ShardPath(ownDeviceId);
+        var path = _layout.ShardPath(ownDeviceId);
         var fileName = $"{ownDeviceId}.json";
 
         // Direct-read predecessor verification: ALWAYS re-read
@@ -561,9 +564,9 @@ public sealed class ShardedManifestTransport(
     {
         if (_ensureCollection is not null && !force)
         {
-            await _ensureCollection(SyncLayout.Root, cancellationToken)
+            await _ensureCollection(_layout.Root, cancellationToken)
                 .ConfigureAwait(false);
-            await _ensureCollection(SyncLayout.ShardsDirectory, cancellationToken)
+            await _ensureCollection(_layout.ShardsDirectory, cancellationToken)
                 .ConfigureAwait(false);
             return;
         }
@@ -573,9 +576,9 @@ public sealed class ShardedManifestTransport(
             return;
         }
 
-        await _client.CreateCollectionAsync(SyncLayout.Root, cancellationToken)
+        await _client.CreateCollectionAsync(_layout.Root, cancellationToken)
             .ConfigureAwait(false);
-        await _client.CreateCollectionAsync(SyncLayout.ShardsDirectory, cancellationToken)
+        await _client.CreateCollectionAsync(_layout.ShardsDirectory, cancellationToken)
             .ConfigureAwait(false);
         _collectionsEnsured = true;
     }

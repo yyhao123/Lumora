@@ -67,10 +67,15 @@ public sealed class AccountingSyncCoordinator
     /// callers surface the reason separately.
     /// </summary>
     public Task<AccountingSyncResult?> SyncNowAsync(CancellationToken cancellationToken = default) =>
-        SyncAfterAsync(Task.CompletedTask, cancellationToken);
+        SyncAfterAsync(() => Task.CompletedTask, cancellationToken);
+
+    internal Task<AccountingSyncResult?> SyncAfterAsync(
+        Task diary, CancellationToken cancellationToken,
+        Func<Task<bool>>? stillAllowed = null) =>
+        SyncAfterAsync(() => diary, cancellationToken, stillAllowed);
 
     internal async Task<AccountingSyncResult?> SyncAfterAsync(
-        Task diary, CancellationToken cancellationToken,
+        Func<Task> waitForPredecessors, CancellationToken cancellationToken,
         Func<Task<bool>>? stillAllowed = null)
     {
         if (_packagePaused || !_service.IsUnlocked
@@ -101,21 +106,10 @@ public sealed class AccountingSyncCoordinator
             try
             {
                 var engine = new AccountingSyncEngine(client, _service);
-                if (diary.IsCompletedSuccessfully)
-                {
-                    if (stillAllowed is not null
-                        && !await stillAllowed().ConfigureAwait(false))
-                    {
-                        return null;
-                    }
-
-                    return await engine.SyncAsync(cancellationToken).ConfigureAwait(false);
-                }
-
                 var fingerprint = _service.Fingerprint();
                 return await engine.SyncAfterAsync(async () =>
                 {
-                    await diary.ConfigureAwait(false);
+                    await waitForPredecessors().ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!_service.IsUnlocked
                         || (stillAllowed is not null

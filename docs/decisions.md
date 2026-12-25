@@ -4,7 +4,9 @@
 
 ## 2026-12-25　同步子系统先分离职责，再调整远端布局
 
-将轮次调度、业务合并规则和远端文件布局分开设计。按月份或容量分包都不能改变逐篇合并结果。S0–S2 计划交付独立调度类库和无界面测试项目，保留现行协议，避免将代码重构和用户数据迁移绑在一次发布中。分包策略仍待对照测量，详见[子系统设计](modules/sync-engine.md)。
+S0–S2 已落地：建立仅依赖 .NET 基础库的 `Shiguang.Sync` 核心类库与独立 `Shiguang.Sync.Tests` 测试项目，将统一轮次调度（`SyncRoundScheduler`）、`UnifiedSyncState`、`WebDavRequestGate`、`SyncDebouncePolicy`/`SyncBackoffPolicy` 迁入新核心，并由 `UnifiedSyncCoordinator` 通过三条窄适配器直接接入生产；同时以 `IDiaryRemoteLayout` 将日记合并/传输/GC/快照逻辑与具体远端目录解耦（默认 `CurrentDiaryRemoteLayout` 保持现行线上格式不变）。
+
+按月份或容量分包、协议简化及取消设备分片等 S3/S4 候选继续延后，避免将代码重构和用户数据迁移绑在一次发布中，详见[子系统设计](modules/sync-engine.md)。
 
 ## 2026-12-22　首次同步的请求调度
 
