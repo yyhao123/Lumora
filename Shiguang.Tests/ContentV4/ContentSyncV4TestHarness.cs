@@ -21,7 +21,7 @@ internal sealed class V4TestDevice : IDisposable
     public string DbPath { get; }
     public string NoBackupDir { get; }
     public string Password { get; }
-    public FakeV4WebDavClient Server { get; }
+    public IWebDavClient Server { get; }
 
     public StorageOptions Storage { get; private set; }
     public SqliteDiaryRepository DiaryRepo { get; private set; }
@@ -31,7 +31,7 @@ internal sealed class V4TestDevice : IDisposable
     public DiaryEncryptionSession Session { get; private set; }
 
     public static async Task<V4TestDevice> CreateAsync(
-        FakeV4WebDavClient server,
+        IWebDavClient server,
         string? password = null,
         string? sharedTempRoot = null,
         V4TestDevice? joinFrom = null)
@@ -79,7 +79,7 @@ internal sealed class V4TestDevice : IDisposable
 
     private V4TestDevice(
         string root, string dbPath, string noBackup, string pwd,
-        FakeV4WebDavClient server, StorageOptions storage, SqliteDiaryRepository diary,
+        IWebDavClient server, StorageOptions storage, SqliteDiaryRepository diary,
         SqliteDiaryCategoryRepository categoryRepo, SqliteSyncStore localStore,
         SqliteSyncV4Store v4Store, DiaryEncryptionSession session)
     {

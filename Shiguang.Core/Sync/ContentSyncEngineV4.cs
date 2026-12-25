@@ -33,6 +33,22 @@ public sealed record ContentSyncV4Metrics
     public int BaseRefreshes { get; set; }
     public int IntentsReconciled { get; set; }
     public bool NeedsDeferredBaseRefresh { get; set; }
+
+    // S4-D detailed instrumentation counters.
+    public int FullScanObjectsVisited { get; set; }
+    public int DirtyPreparedObjects { get; set; }
+    public int DeltaBatchesPublished { get; set; }
+    public int PacksUploaded { get; set; }
+    public int StandaloneUploaded { get; set; }
+    public int SkippedOversizedObjects { get; set; }
+    public int SkippedMissingAttachmentObjects { get; set; }
+    public int SnapshotUncoveredCount { get; set; }
+    public int SnapshotPublishesSucceeded { get; set; }
+    public int SnapshotPublishesFailed { get; set; }
+    public int SnapshotCompactionRounds { get; set; }
+    public int AttachmentUploadCount { get; set; }
+    public int AttachmentDownloadCount { get; set; }
+    public int AttachmentVerifiedRemoteCount { get; set; }
 }
 
 public sealed record ContentSyncV4Result(
@@ -50,6 +66,8 @@ public sealed record ContentSyncV4Options
     public bool AllowAutoBaseRefresh { get; init; } = true;
     public bool ForcePrepareScan { get; init; }
     public int PendingBatchSize { get; init; } = 256;
+    public int PrepareBatchSize { get; init; } = 500;
+    public int PackAppendThreshold { get; init; } = 4;
     public int ReadConcurrency { get; init; } = 4;
     public int MaxCachedPacks { get; init; } = 2;
     public long BindingGeneration { get; init; } = 1;
@@ -334,11 +352,18 @@ public sealed class ContentSyncEngineV4
         var hasPendingApplies = await _v4Store.HasPendingAppliesAsync(contextKey, cancellationToken)
             .ConfigureAwait(false);
         var pendingLocalCount = await _localStore.PendingCountAsync(cancellationToken).ConfigureAwait(false);
+        var uncoveredSnapCount = _options.EnableSnapshots
+            ? await _v4Store.CountSnapshotUncoveredAsync(contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false)
+            : 0;
+        metrics.SnapshotUncoveredCount = uncoveredSnapCount;
+        var needsSnapshotMaintenance = _options.EnableSnapshots
+            && uncoveredSnapCount >= _options.SnapshotPolicy.DeltaThreshold;
 
         if (changedDevices.Count == 0
             && !hasPendingApplies
             && pendingLocalCount == 0
             && pendingIntent is null
+            && !needsSnapshotMaintenance
             && !_options.ForcePrepareScan)
         {
             return new ContentSyncV4Result(ContentSyncV4Outcome.NoChange, metrics, marker.LibraryId);
@@ -362,53 +387,124 @@ public sealed class ContentSyncEngineV4
             contextKey, marker.LibraryId, ownDeviceId, metrics, cancellationToken)
             .ConfigureAwait(false);
 
-        // 6. Prepare & publish dirty local changes.
-        var dirtyPrepareNeeded = _options.ForcePrepareScan || await _localStore.PendingCountAsync(cancellationToken)
-            .ConfigureAwait(false) > 0;
+        // 6. Prepare & publish dirty local changes in bounded incremental batches (never full-scans on 1 edit!).
         var pushedAny = false;
-        var newlyUploadedStandalone = new List<ContentSnapshotCandidate>();
+        var blockedKeys = new HashSet<(string ObjectType, string ObjectId)>();
+        var currentOwnRoot = ownRemoteRoot;
+        var currentMaxPubSeq = maxObservedPublishSeq;
+        var forceScanDone = false;
 
-        if (dirtyPrepareNeeded)
+        while (true)
         {
+            var needScan = _options.ForcePrepareScan && !forceScanDone;
+            var remainingDirty = await _localStore.PendingCountAsync(cancellationToken).ConfigureAwait(false);
+            if (!needScan && remainingDirty == 0)
+            {
+                break;
+            }
+
             if (CheckAborted(cancellationToken) is { } abortPrep)
             {
                 return new ContentSyncV4Result(abortPrep, metrics, marker.LibraryId);
             }
 
-            var prepare = await _localStore.PrepareAsync(_session, ownDeviceId, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-            var dirtyObjects = prepare.Objects.Where(o => o.Dirty).ToList();
-            var localTombstones = await _localStore.LoadTombstonesAsync(cancellationToken).ConfigureAwait(false);
-            var dirtyTombstones = await FindDirtyTombstonesAsync(localTombstones, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (dirtyObjects.Count > 0 || dirtyTombstones.Count > 0)
+            SyncPrepareResult prepare;
+            if (needScan)
             {
-                var publishOutcome = await PublishLocalBatchAsync(
-                    contextKey, marker.LibraryId, ownDeviceId, ownRemoteRoot, maxObservedPublishSeq,
-                    dirtyObjects, dirtyTombstones, newlyUploadedStandalone, metrics, cancellationToken)
+                prepare = await _localStore.PrepareAsync(_session, ownDeviceId, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                metrics.FullScanObjectsVisited += prepare.Objects.Count;
+                metrics.FullMergesExecuted++;
+                forceScanDone = true;
+            }
+            else
+            {
+                prepare = await _localStore.PrepareDirtyAsync(
+                    _session, ownDeviceId, Math.Max(1, _options.PrepareBatchSize), cancellationToken)
+                    .ConfigureAwait(false);
+                metrics.DirtyPreparedObjects += prepare.Objects.Count;
+            }
+
+            // Exclude any entries flagged with missing attachments by PrepareAsync/PrepareDirtyAsync
+            // unless remote verification in PublishLocalBatchAsync succeeds.
+            var missingByEntryId = new HashSet<Guid>(prepare.MissingAttachments.Select(m => m.EntryId));
+
+            var dirtyObjects = prepare.Objects
+                .Where(o => o.Dirty && !blockedKeys.Contains((o.ObjectType, o.ObjectId)))
+                .ToList();
+            var localTombstones = await _localStore.LoadTombstonesAsync(cancellationToken).ConfigureAwait(false);
+            var dirtyTombstones = (await FindDirtyTombstonesAsync(localTombstones, cancellationToken)
+                .ConfigureAwait(false))
+                .Where(t => !blockedKeys.Contains((t.ObjectType, t.ObjectId)))
+                .ToList();
+
+            if (dirtyObjects.Count == 0 && dirtyTombstones.Count == 0)
+            {
+                break;
+            }
+
+            var (publishOutcome, updatedRoot, updatedMaxPubSeq, newlyBlocked, needsReArbitration) =
+                await PublishLocalBatchesAsync(
+                    contextKey, marker.LibraryId, ownDeviceId, currentOwnRoot, currentMaxPubSeq,
+                    dirtyObjects, dirtyTombstones, missingByEntryId, metrics, cancellationToken)
                     .ConfigureAwait(false);
 
-                if (publishOutcome != ContentSyncV4Outcome.Completed)
-                {
-                    return new ContentSyncV4Result(publishOutcome, metrics, marker.LibraryId);
-                }
+            currentOwnRoot = updatedRoot;
+            currentMaxPubSeq = Math.Max(currentMaxPubSeq, updatedMaxPubSeq);
+            foreach (var bk in newlyBlocked)
+            {
+                blockedKeys.Add(bk);
+            }
 
+            if (publishOutcome == ContentSyncV4Outcome.Completed)
+            {
                 pushedAny = true;
+            }
+            else if (publishOutcome != ContentSyncV4Outcome.NoChange)
+            {
+                return new ContentSyncV4Result(publishOutcome, metrics, marker.LibraryId);
+            }
+
+            // Re-arbitrate any published keys where other devices also have authored candidates.
+            if (needsReArbitration)
+            {
+                await ApplyPendingQueueAsync(
+                    contextKey, marker.LibraryId, ownDeviceId, metrics, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            // If a full batch made no progress (all remaining dirty items are blocked), stop loop cleanly.
+            if (publishOutcome == ContentSyncV4Outcome.NoChange)
+            {
+                break;
+            }
+
+            // Stop looping unless this was a full bulk-drain batch that actually made progress.
+            // This prevents infinite loops on stubborn tombstones and preserves F-07 semantics
+            // (a mid-commit edit v2 stays Dirty=1 for the next round instead of being swept up).
+            var remainingAfter = await _localStore.PendingCountAsync(cancellationToken).ConfigureAwait(false);
+            var shouldContinueDrain = !needScan
+                                      && remainingDirty > Math.Max(1, _options.PrepareBatchSize)
+                                      && remainingAfter < remainingDirty
+                                      && remainingAfter > 0;
+            if (!shouldContinueDrain)
+            {
+                break;
             }
         }
 
-        // 7. Best-effort deferred snapshot maintenance (always winnersAreComplete: false for incremental).
-        if (_options.EnableSnapshots && newlyUploadedStandalone.Count >= _options.SnapshotPolicy.DeltaThreshold)
+        // 7. Cross-round persistent cumulative snapshot maintenance (runs even with no new edits!).
+        if (_options.EnableSnapshots)
         {
-            await TryMaintainSnapshotAsync(
-                contextKey, marker.LibraryId, ownDeviceId, newlyUploadedStandalone, cancellationToken)
+            await TryMaintainPersistentSnapshotAsync(
+                contextKey, marker.LibraryId, ownDeviceId, metrics, cancellationToken)
                 .ConfigureAwait(false);
         }
 
         var finalOutcome = (pushedAny || metrics.PulledCount > 0 || metrics.TombstonesApplied > 0
                             || metrics.EmptyBatchesCompleted > 0 || metrics.IntentsReconciled > 0
-                            || metrics.BaseRefreshes > 0 || metrics.ProcessedIdCount > 0)
+                            || metrics.BaseRefreshes > 0 || metrics.ProcessedIdCount > 0
+                            || metrics.SnapshotPublishesSucceeded > 0)
             ? ContentSyncV4Outcome.Completed
             : ContentSyncV4Outcome.NoChange;
 
@@ -587,7 +683,8 @@ public sealed class ContentSyncEngineV4
         var tombstones = versions.Where(v => v.IsTombstone).ToList();
         if (tombstones.Count > 0)
         {
-            var states = await _localStore.LoadSyncStatesAsync(cancellationToken).ConfigureAwait(false);
+            var tombKeys = tombstones.Select(t => (t.ObjectType, t.ObjectId)).ToList();
+            var states = await _localStore.LoadSyncStatesForKeysAsync(tombKeys, cancellationToken).ConfigureAwait(false);
             var cleanList = new List<SyncObjectDescriptor>();
             foreach (var t in tombstones)
             {
@@ -788,8 +885,8 @@ public sealed class ContentSyncEngineV4
             .GroupBy(c => (c.ObjectType, c.ObjectId))
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var localTombstones = await _localStore.LoadTombstonesAsync(cancellationToken).ConfigureAwait(false);
-        var localStates = (await _localStore.LoadSyncStatesAsync(cancellationToken).ConfigureAwait(false))
+        var localTombstones = await _localStore.LoadTombstonesForKeysAsync(distinctKeys, cancellationToken).ConfigureAwait(false);
+        var localStates = (await _localStore.LoadSyncStatesForKeysAsync(distinctKeys, cancellationToken).ConfigureAwait(false))
             .ToDictionary(s => (s.ObjectType, s.ObjectId));
 
         var pendingByKey = realPending
@@ -1065,7 +1162,8 @@ public sealed class ContentSyncEngineV4
         }
 
         // Re-read local version right before write to prevent a late download from overwriting a newer local edit.
-        var latestStates = await _localStore.LoadSyncStatesAsync(cancellationToken).ConfigureAwait(false);
+        var latestStates = await _localStore.LoadSyncStatesForKeysAsync(
+            [(descriptor.ObjectType, descriptor.ObjectId)], cancellationToken).ConfigureAwait(false);
         var current = latestStates.FirstOrDefault(s =>
             string.Equals(s.ObjectType, descriptor.ObjectType, StringComparison.Ordinal)
             && string.Equals(s.ObjectId, descriptor.ObjectId, StringComparison.Ordinal));
@@ -1099,9 +1197,15 @@ public sealed class ContentSyncEngineV4
         }
     }
 
-    // ---- Step 6: Publish dirty local batch ----
+    // ---- Step 6: Publish dirty local batches (auto-sliced, packed, attachment-safe, re-arbitrated) ----
 
-    private async Task<ContentSyncV4Outcome> PublishLocalBatchAsync(
+    private async Task<(
+        ContentSyncV4Outcome Outcome,
+        ContentRootReadResultV4? UpdatedRoot,
+        long UpdatedMaxPublishSeq,
+        HashSet<(string ObjectType, string ObjectId)> BlockedKeys,
+        bool NeedsReArbitration)>
+    PublishLocalBatchesAsync(
         string contextKey,
         string libraryId,
         string ownDeviceId,
@@ -1109,101 +1213,173 @@ public sealed class ContentSyncEngineV4
         long maxObservedPublishSeq,
         IReadOnlyList<LocalSyncObject> dirtyObjects,
         IReadOnlyList<SyncTombstoneRecord> dirtyTombstones,
-        List<ContentSnapshotCandidate> newlyUploadedStandalone,
+        HashSet<Guid> missingByEntryId,
         ContentSyncV4Metrics metrics,
         CancellationToken cancellationToken)
     {
-        // Re-check remote root if we didn't fetch it earlier.
-        var prevRootRev = ownRemoteRoot?.Root.RootRevision ?? 0;
-        var prevRootSha = ownRemoteRoot?.Sha256;
-        var prevDeltas = ownRemoteRoot?.Root.Deltas ?? [];
-        var prevBaseGen = ownRemoteRoot?.Root.BaseRef?.Generation ?? 0;
-        var prevLastSeq = ownRemoteRoot?.Root.LastDeltaSeq ?? 0;
-        var prevMaxPubSeq = Math.Max(ownRemoteRoot?.Root.MaxPublishSeq ?? 0, maxObservedPublishSeq);
-        var nextPubSeq = prevMaxPubSeq;
-
-        // Upload referenced encrypted attachment objects first.
+        var currentRoot = ownRemoteRoot;
+        var nextPubSeq = Math.Max(currentRoot?.Root.MaxPublishSeq ?? 0, maxObservedPublishSeq);
+        var blockedKeys = new HashSet<(string ObjectType, string ObjectId)>();
         var ensuredAttDirs = new HashSet<string>(StringComparer.Ordinal);
+        var verifiedObjects = new List<LocalSyncObject>(dirtyObjects.Count);
+
+        // 1. Verify / upload referenced encrypted attachments FIRST.
+        //    Never silently skip a missing attachment (Risk E); exclude only the broken entry so others proceed.
         foreach (var obj in dirtyObjects)
         {
+            if (obj.ObjectType == SyncObjectType.Entry
+                && Guid.TryParse(obj.ObjectId, out var entryGuid)
+                && missingByEntryId.Contains(entryGuid)
+                && obj.AttachmentObjects.Count == 0)
+            {
+                blockedKeys.Add((obj.ObjectType, obj.ObjectId));
+                metrics.SkippedMissingAttachmentObjects++;
+                continue;
+            }
+
+            var attachmentOk = true;
             foreach (var att in obj.AttachmentObjects)
             {
-                var blob = await _localStore.ReadAttachmentBlobAsync(att.ObjectId, cancellationToken)
-                    .ConfigureAwait(false);
-                if (blob is null)
+                if (string.IsNullOrWhiteSpace(att.ObjectId))
                 {
-                    continue;
+                    attachmentOk = false;
+                    break;
                 }
 
+                var attPath = $"shiguang-sync/attachments/{att.ObjectId}";
+                var blob = await _localStore.ReadAttachmentBlobAsync(att.ObjectId, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (blob is null)
+                {
+                    // Local blob missing: check if remote already holds a valid ciphertext object.
+                    var remoteValid = await VerifyRemoteAttachmentExistsAsync(attPath, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (remoteValid)
+                    {
+                        metrics.AttachmentVerifiedRemoteCount++;
+                        continue;
+                    }
+
+                    // Neither local nor remote has a verified attachment -> do NOT publish or clear Dirty!
+                    attachmentOk = false;
+                    break;
+                }
+
+                var expectedSha = SyncKeyDerivation.Sha256Hex(blob);
                 await ContentV4DavHelpers.EnsureCollectionChainAsync(
                     _webDavClient, "shiguang-sync/attachments", ensuredAttDirs, cancellationToken)
                     .ConfigureAwait(false);
+
                 try
                 {
                     await _webDavClient.PutAsync(
-                        $"shiguang-sync/attachments/{att.ObjectId}",
+                        attPath,
                         blob,
                         WebDavWriteCondition.CreateOnly,
                         "application/octet-stream",
                         cancellationToken).ConfigureAwait(false);
+                    metrics.AttachmentUploadCount++;
                 }
-                catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.PreconditionFailed)
+                catch (WebDavSyncException ex) when (ex.Kind is WebDavErrorKind.PreconditionFailed or WebDavErrorKind.NetworkError)
                 {
-                    // Content-addressed immutable attachment already exists.
+                    // 412 or lost response: MUST verify remote bytes actually exist and match SHA-256.
+                    var verified = await VerifyRemoteAttachmentHashAsync(
+                        attPath, blob.Length, expectedSha, cancellationToken).ConfigureAwait(false);
+                    if (!verified)
+                    {
+                        attachmentOk = false;
+                        break;
+                    }
+
+                    metrics.AttachmentVerifiedRemoteCount++;
                 }
             }
+
+            if (!attachmentOk)
+            {
+                blockedKeys.Add((obj.ObjectType, obj.ObjectId));
+                metrics.SkippedMissingAttachmentObjects++;
+                continue;
+            }
+
+            verifiedObjects.Add(obj);
         }
 
-        // Prepare body artifacts (batch SGPACK01 on initial multi-object upload, standalone for daily edits).
-        var bodyInputs = new List<ContentPackInput>();
-        var bodyObjects = new List<LocalSyncObject>();
-        foreach (var obj in dirtyObjects)
+        if (verifiedObjects.Count == 0 && dirtyTombstones.Count == 0)
         {
-            if (ContentPackV4Paths.IsSupportedBodyType(obj.ObjectType) && obj.VersionFileBytes is { Length: > 0 })
-            {
-                bodyInputs.Add(new ContentPackInput(obj.ObjectType, obj.ObjectId, obj.SemanticHash, obj.VersionFileBytes));
-                bodyObjects.Add(obj);
-            }
+            return (ContentSyncV4Outcome.NoChange, currentRoot, nextPubSeq, blockedKeys, false);
         }
+
+        // 2. Assign immutable publishSeq to objects before slicing & packing.
+        var assignedObjs = new List<(LocalSyncObject Obj, long PubSeq)>(verifiedObjects.Count);
+        foreach (var obj in verifiedObjects)
+        {
+            var pubSeq = obj.PublishSeq > 0 ? obj.PublishSeq : ++nextPubSeq;
+            assignedObjs.Add((obj, pubSeq));
+        }
+
+        // 3. Slice body objects into SGPACK01 pack batches (initial OR large append >= PackAppendThreshold)
+        //    or standalone entries (small daily edits).
+        var bodyItems = assignedObjs
+            .Where(x => ContentPackV4Paths.IsSupportedBodyType(x.Obj.ObjectType) && x.Obj.VersionFileBytes is { Length: > 0 })
+            .ToList();
+        var useBatchPacking = bodyItems.Count >= _options.PackAppendThreshold
+                              || (currentRoot is null && bodyItems.Count > 1);
 
         var confirmedLocs = new Dictionary<(string Type, string Id), ContentPackV4Loc>();
-        if (bodyInputs.Count > 0)
+        var standalonePublishedKeys = new HashSet<(string Type, string Id)>();
+
+        if (bodyItems.Count > 0)
         {
-            ContentPackPreparedBatch preparedBatch;
-            if (ownRemoteRoot is null && bodyInputs.Count > 1)
+            var bodyInputs = bodyItems
+                .Select(x => new ContentPackInput(x.Obj.ObjectType, x.Obj.ObjectId, x.Obj.SemanticHash, x.Obj.VersionFileBytes!))
+                .ToList();
+
+            if (useBatchPacking)
             {
-                preparedBatch = _packStore.PrepareBatch(bodyInputs);
+                var preparedBatch = _packStore.PrepareBatch(bodyInputs);
+                var confirmed = await _packStore.UploadAndConfirmAsync(preparedBatch, cancellationToken)
+                    .ConfigureAwait(false);
+                metrics.PacksUploaded += preparedBatch.Artifacts.Count(a => a.IsPack);
+                metrics.StandaloneUploaded += preparedBatch.Artifacts.Count(a => !a.IsPack);
+                foreach (var item in confirmed)
+                {
+                    confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
+                    if (item.Location.Kind == ContentPackV4Loc.KindEntry)
+                    {
+                        standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
+                    }
+                }
             }
             else
             {
-                var allArtifacts = new List<ContentPackUploadArtifact>();
-                var allItems = new List<ContentPackPreparedItem>();
+                var allArtifacts = new List<ContentPackUploadArtifact>(bodyInputs.Count);
+                var allItems = new List<ContentPackPreparedItem>(bodyInputs.Count);
                 foreach (var bi in bodyInputs)
                 {
                     var single = _packStore.PrepareStandalone(bi);
                     allArtifacts.AddRange(single.Artifacts);
                     allItems.AddRange(single.Items);
-                    newlyUploadedStandalone.Add(new ContentSnapshotCandidate(
-                        bi.ObjectType, bi.ObjectId, bi.SemanticHash, bi.Payload));
                 }
 
-                preparedBatch = new ContentPackPreparedBatch(allArtifacts, allItems);
-            }
-
-            var confirmed = await _packStore.UploadAndConfirmAsync(preparedBatch, cancellationToken)
-                .ConfigureAwait(false);
-            foreach (var item in confirmed)
-            {
-                confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
+                var confirmed = await _packStore.UploadAndConfirmAsync(
+                    new ContentPackPreparedBatch(allArtifacts, allItems), cancellationToken)
+                    .ConfigureAwait(false);
+                metrics.StandaloneUploaded += allArtifacts.Count;
+                foreach (var item in confirmed)
+                {
+                    confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
+                    standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
+                }
             }
         }
 
-        // Build V4 descriptors & assign immutable publishSeq.
-        var upserts = new List<ContentV4Descriptor>(dirtyObjects.Count);
-        var committedVersions = new List<SyncV4CommittedVersion>(dirtyObjects.Count + dirtyTombstones.Count);
-        foreach (var obj in dirtyObjects)
+        // 4. Build V4 descriptors & committed versions.
+        var allUpserts = new List<ContentV4Descriptor>(assignedObjs.Count);
+        var versionByKey = new Dictionary<(string, string), SyncV4CommittedVersion>(assignedObjs.Count + dirtyTombstones.Count);
+        foreach (var (obj, pubSeq) in assignedObjs)
         {
-            var pubSeq = obj.PublishSeq > 0 ? obj.PublishSeq : ++nextPubSeq;
             var desc = obj.ToDescriptor() with { PublishSeq = pubSeq, DeviceId = ownDeviceId };
             ContentPackV4Loc? loc = null;
             if (ContentPackV4Paths.IsSupportedBodyType(obj.ObjectType))
@@ -1214,8 +1390,8 @@ public sealed class ContentSyncEngineV4
                 }
             }
 
-            upserts.Add(ContentV4Descriptor.FromSyncDescriptor(desc, loc));
-            committedVersions.Add(new SyncV4CommittedVersion
+            allUpserts.Add(ContentV4Descriptor.FromSyncDescriptor(desc, loc));
+            versionByKey[(obj.ObjectType, obj.ObjectId)] = new SyncV4CommittedVersion
             {
                 ObjectType = obj.ObjectType,
                 ObjectId = obj.ObjectId,
@@ -1225,12 +1401,13 @@ public sealed class ContentSyncEngineV4
                 PublishSeq = pubSeq,
                 DeviceId = ownDeviceId,
                 IsTombstone = false,
-            });
+            };
         }
 
+        var tombVersions = new List<SyncV4CommittedVersion>(dirtyTombstones.Count);
         foreach (var t in dirtyTombstones)
         {
-            committedVersions.Add(new SyncV4CommittedVersion
+            var tv = new SyncV4CommittedVersion
             {
                 ObjectType = t.ObjectType,
                 ObjectId = t.ObjectId,
@@ -1238,166 +1415,413 @@ public sealed class ContentSyncEngineV4
                 EditHlc = t.DeletedHlc,
                 DeviceId = ownDeviceId,
                 IsTombstone = true,
-            });
+            };
+            tombVersions.Add(tv);
+            versionByKey[(t.ObjectType, t.ObjectId)] = tv;
         }
 
-        if (upserts.Count == 0 && dirtyTombstones.Count == 0)
+        if (allUpserts.Count == 0 && dirtyTombstones.Count == 0)
         {
-            return ContentSyncV4Outcome.NoChange;
+            return (ContentSyncV4Outcome.NoChange, currentRoot, nextPubSeq, blockedKeys, false);
         }
 
-        // Build delta to measure exact byte size against soft/hard thresholds (§8.1).
-        var targetDeltaSeq = prevLastSeq + 1;
-        var unsignedDelta = new ContentDeltaManifestV4
-        {
-            LibraryId = libraryId,
-            DeviceId = ownDeviceId,
-            KeyFingerprint = _session.SyncKeyFingerprint,
-            DeltaSeq = targetDeltaSeq,
-            BaseGeneration = prevBaseGen,
-            MaxPublishSeq = nextPubSeq,
-            Upserts = upserts,
-            Tombstones = [.. dirtyTombstones],
-            Hmac = "",
-        };
-        var signedDelta = ContentManifestV4.SignDelta(unsignedDelta, _session);
-        var (deltaBytes, deltaSha) = ContentManifestV4.EncodeDelta(signedDelta, _options.ManifestLimits);
+        // 5. Auto-slice descriptors & tombstones into delta batches strictly <= MaxDeltaBytes (Risk B).
+        var batches = SliceIntoCompliantDeltaBatches(
+            libraryId, ownDeviceId, _session.SyncKeyFingerprint,
+            currentRoot?.Root.BaseRef?.Generation ?? 0,
+            (currentRoot?.Root.LastDeltaSeq ?? 0) + 1,
+            nextPubSeq, allUpserts, dirtyTombstones, _options.ManifestLimits,
+            out var oversizedKeys);
 
-        var nextDeltaCount = prevDeltas.Count + 1;
-        var nextDeltaBytes = (ownRemoteRoot?.Root.TotalDeltaBytes ?? 0) + deltaBytes.Length;
-        var exceedsHard = nextDeltaCount > _options.ManifestLimits.HardDeltaCount
-                          || nextDeltaBytes > _options.ManifestLimits.HardDeltaBytes;
-        var exceedsSoft = nextDeltaCount >= _options.ManifestLimits.SoftDeltaCount
-                          || nextDeltaBytes >= _options.ManifestLimits.SoftDeltaBytes;
+        foreach (var ok in oversizedKeys)
+        {
+            blockedKeys.Add(ok);
+            metrics.SkippedOversizedObjects++;
+        }
+
+        if (batches.Count == 0)
+        {
+            return (ContentSyncV4Outcome.NoChange, currentRoot, nextPubSeq, blockedKeys, false);
+        }
 
         var stagingDir = Path.Combine(_options.NoBackupDirectory, "sync-staging", contextKey);
         Directory.CreateDirectory(stagingDir);
-        var intentId = Guid.NewGuid().ToString("D");
+        var publishedAnyBatch = false;
+        var needsReArbitration = false;
 
-        if (exceedsHard)
+        foreach (var batch in batches)
         {
-            if (!_options.AllowAutoBaseRefresh)
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var batchVersions = new List<SyncV4CommittedVersion>(batch.Upserts.Count + batch.Tombstones.Count);
+            foreach (var u in batch.Upserts)
             {
-                // Preserve local edits & Dirty=1, explicitly report NeedsBaseRefresh (F-20).
-                return ContentSyncV4Outcome.NeedsBaseRefresh;
+                batchVersions.Add(versionByKey[(u.ObjectType, u.ObjectId)]);
             }
 
-            return await PublishBaseRefreshAsync(
-                contextKey, libraryId, ownDeviceId, ownRemoteRoot,
-                upserts, dirtyTombstones, committedVersions, nextPubSeq,
-                stagingDir, intentId, metrics, cancellationToken).ConfigureAwait(false);
+            foreach (var t in batch.Tombstones)
+            {
+                batchVersions.Add(versionByKey[(t.ObjectType, t.ObjectId)]);
+            }
+
+            var prevRootRev = currentRoot?.Root.RootRevision ?? 0;
+            var prevRootSha = currentRoot?.Sha256;
+            var prevDeltas = currentRoot?.Root.Deltas ?? [];
+            var prevBaseGen = currentRoot?.Root.BaseRef?.Generation ?? 0;
+            var targetDeltaSeq = (currentRoot?.Root.LastDeltaSeq ?? 0) + 1;
+
+            var unsignedDelta = new ContentDeltaManifestV4
+            {
+                LibraryId = libraryId,
+                DeviceId = ownDeviceId,
+                KeyFingerprint = _session.SyncKeyFingerprint,
+                DeltaSeq = targetDeltaSeq,
+                BaseGeneration = prevBaseGen,
+                MaxPublishSeq = nextPubSeq,
+                Upserts = batch.Upserts,
+                Tombstones = batch.Tombstones,
+                Hmac = "",
+            };
+            var signedDelta = ContentManifestV4.SignDelta(unsignedDelta, _session);
+            var (deltaBytes, deltaSha) = ContentManifestV4.EncodeDelta(signedDelta, _options.ManifestLimits);
+
+            var nextDeltaCount = prevDeltas.Count + 1;
+            var nextDeltaBytes = (currentRoot?.Root.TotalDeltaBytes ?? 0) + deltaBytes.Length;
+            var exceedsHard = nextDeltaCount > _options.ManifestLimits.HardDeltaCount
+                              || nextDeltaBytes > _options.ManifestLimits.HardDeltaBytes;
+            var exceedsSoft = nextDeltaCount >= _options.ManifestLimits.SoftDeltaCount
+                              || nextDeltaBytes >= _options.ManifestLimits.SoftDeltaBytes;
+
+            var intentId = Guid.NewGuid().ToString("D");
+
+            if (exceedsHard)
+            {
+                if (!_options.AllowAutoBaseRefresh)
+                {
+                    return (ContentSyncV4Outcome.NeedsBaseRefresh, currentRoot, nextPubSeq, blockedKeys, needsReArbitration);
+                }
+
+                var (refreshOutcome, refreshedRoot) = await PublishBaseRefreshAsync(
+                    contextKey, libraryId, ownDeviceId, currentRoot,
+                    batch.Upserts, batch.Tombstones, batchVersions, nextPubSeq,
+                    stagingDir, intentId, metrics, cancellationToken).ConfigureAwait(false);
+                if (refreshOutcome != ContentSyncV4Outcome.Completed)
+                {
+                    return (refreshOutcome, currentRoot, nextPubSeq, blockedKeys, needsReArbitration);
+                }
+
+                currentRoot = refreshedRoot;
+                publishedAnyBatch = true;
+            }
+            else
+            {
+                if (exceedsSoft)
+                {
+                    metrics.NeedsDeferredBaseRefresh = true;
+                }
+
+                var deltaRef = new ContentV4DeltaRef
+                {
+                    Seq = targetDeltaSeq,
+                    Path = ContentManifestV4Paths.DeltaPath(ownDeviceId, targetDeltaSeq, deltaSha),
+                    Bytes = deltaBytes.Length,
+                    Sha256 = deltaSha,
+                    UpsertCount = batch.Upserts.Count,
+                    TombstoneCount = batch.Tombstones.Count,
+                };
+
+                var nextDeltas = new List<ContentV4DeltaRef>(prevDeltas) { deltaRef };
+                var unsignedRoot = new ContentRootV4
+                {
+                    LibraryId = libraryId,
+                    DeviceId = ownDeviceId,
+                    KeyFingerprint = _session.SyncKeyFingerprint,
+                    RootRevision = prevRootRev + 1,
+                    PrevRootSha256 = prevRootSha,
+                    Retired = false,
+                    MaxPublishSeq = nextPubSeq,
+                    BaseRef = currentRoot?.Root.BaseRef,
+                    Deltas = nextDeltas,
+                    Hmac = "",
+                };
+                var signedRoot = ContentManifestV4.SignRoot(unsignedRoot, _session);
+                var rootBytes = ContentManifestV4.SerializeRoot(signedRoot, _options.ManifestLimits);
+                var rootSha = SyncKeyDerivation.Sha256Hex(rootBytes);
+
+                // Persist EXACT staged bytes + intent BEFORE any manifest PUT (F-05).
+                var stagedDeltaPath = Path.Combine(stagingDir, $"{intentId}.delta.json");
+                var stagedRootPath = Path.Combine(stagingDir, $"{intentId}.root.json");
+                await File.WriteAllBytesAsync(stagedDeltaPath, deltaBytes, cancellationToken).ConfigureAwait(false);
+                await File.WriteAllBytesAsync(stagedRootPath, rootBytes, cancellationToken).ConfigureAwait(false);
+
+                var now = DateTimeOffset.UtcNow.ToString("O");
+                var intent = new SyncV4CommitIntentRow(
+                    contextKey, intentId, ownDeviceId,
+                    prevRootRev, prevRootSha,
+                    signedRoot.RootRevision, targetDeltaSeq, prevBaseGen,
+                    JsonSerializer.Serialize(batchVersions, SyncJsonContext.Default.ListSyncV4CommittedVersion),
+                    stagedDeltaPath, stagedRootPath, StagedBasePath: null,
+                    deltaSha, rootSha, BaseSha256: null,
+                    SyncV4IntentStatus.Prepared, now, now);
+                await _v4Store.SaveCommitIntentAsync(intent, cancellationToken).ConfigureAwait(false);
+
+                _options.FaultHook?.Invoke("after_intent_prepared");
+
+                await _manifestTransport.UploadImmutableDeltaAndVerifyAsync(
+                    ownDeviceId, deltaRef, deltaBytes, cancellationToken).ConfigureAwait(false);
+                await _v4Store.UpdateCommitIntentStatusAsync(
+                    contextKey, intentId, SyncV4IntentStatus.DeltaUploaded, cancellationToken).ConfigureAwait(false);
+
+                _options.FaultHook?.Invoke("after_delta_uploaded");
+
+                if (CheckAborted(cancellationToken) is { } abortPrePut)
+                {
+                    return (abortPrePut, currentRoot, nextPubSeq, blockedKeys, needsReArbitration);
+                }
+
+                var recheck = await _manifestTransport.ReadRootAsync(ownDeviceId, libraryId, _session, cancellationToken)
+                    .ConfigureAwait(false);
+                if (prevRootRev == 0 ? recheck is not null
+                    : recheck is null || !string.Equals(recheck.Sha256, prevRootSha, StringComparison.Ordinal))
+                {
+                    return (ContentSyncV4Outcome.IntegrityStopped, currentRoot, nextPubSeq, blockedKeys, needsReArbitration);
+                }
+
+                await _manifestTransport.UploadRootAndVerifyAsync(ownDeviceId, rootBytes, rootSha, cancellationToken)
+                    .ConfigureAwait(false);
+                await _v4Store.UpdateCommitIntentStatusAsync(
+                    contextKey, intentId, SyncV4IntentStatus.RootPublished, cancellationToken).ConfigureAwait(false);
+
+                _options.FaultHook?.Invoke("after_root_published_before_ack");
+
+                var ownCandidates = new List<SyncV4CandidateRow>(batch.Upserts.Count + batch.Tombstones.Count);
+                foreach (var u in batch.Upserts)
+                {
+                    ownCandidates.Add(SyncV4CandidateRow.FromDescriptor(contextKey, ownDeviceId, prevBaseGen, targetDeltaSeq, u));
+                }
+
+                foreach (var t in batch.Tombstones)
+                {
+                    ownCandidates.Add(SyncV4CandidateRow.FromTombstone(contextKey, ownDeviceId, prevBaseGen, targetDeltaSeq, t));
+                }
+
+                await _v4Store.ApplyDeltaBatchAndEnqueueAsync(
+                    contextKey, ownDeviceId, prevBaseGen, targetDeltaSeq,
+                    signedRoot.RootRevision, rootSha, retired: false, ownCandidates, cancellationToken)
+                    .ConfigureAwait(false);
+                var ownPending = (await _v4Store.LoadPendingAppliesAsync(contextKey, ownCandidates.Count + 16, cancellationToken)
+                    .ConfigureAwait(false))
+                    .Where(p => string.Equals(p.DeviceId, ownDeviceId, StringComparison.Ordinal) && p.SourceDeltaSeq == targetDeltaSeq)
+                    .ToList();
+                await CompleteRowsAsync(ownPending, cancellationToken).ConfigureAwait(false);
+
+                await ConfirmIntentLocallyAsync(contextKey, ownDeviceId, intent, cancellationToken).ConfigureAwait(false);
+                currentRoot = new ContentRootReadResultV4(ownDeviceId, signedRoot, rootBytes, rootSha);
+                metrics.PushedCount += batchVersions.Count;
+                metrics.DeltaBatchesPublished++;
+                publishedAnyBatch = true;
+            }
+
+            // Record standalone body objects into persistent uncovered queue (Risk A)
+            // and remove tombstoned / newly packed keys.
+            if (_options.EnableSnapshots)
+            {
+                var snapNow = DateTimeOffset.UtcNow.ToString("O");
+                var snapUpserts = new List<SyncV4SnapshotUncoveredRow>();
+                var snapRemovals = new List<(string, string)>();
+                foreach (var u in batch.Upserts)
+                {
+                    if (!ContentPackV4Paths.IsSupportedBodyType(u.ObjectType))
+                    {
+                        continue;
+                    }
+
+                    if (standalonePublishedKeys.Contains((u.ObjectType, u.ObjectId))
+                        && u.Location?.Kind == ContentPackV4Loc.KindEntry)
+                    {
+                        snapUpserts.Add(new SyncV4SnapshotUncoveredRow(
+                            contextKey, ownDeviceId, u.ObjectType, u.ObjectId, u.SemanticHash,
+                            JsonSerializer.Serialize(u.Location, SyncJsonContext.Default.ContentPackV4Loc),
+                            snapNow));
+                    }
+                    else
+                    {
+                        snapRemovals.Add((u.ObjectType, u.ObjectId));
+                    }
+                }
+
+                foreach (var t in batch.Tombstones)
+                {
+                    snapRemovals.Add((t.ObjectType, t.ObjectId));
+                }
+
+                await _v4Store.RecordSnapshotUncoveredAsync(
+                    contextKey, ownDeviceId, snapUpserts, snapRemovals, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            // Post-publish conflict re-arbitration (fixes ConcurrentEditSameId permanent split-brain!):
+            // For each key we just published, if any other device also authored a candidate,
+            // verify who wins under SyncMergeCore. If we lost, enqueue the remote winner to pull!
+            var touchedKeys = batch.Upserts.Select(u => (u.ObjectType, u.ObjectId)).ToList();
+            if (touchedKeys.Count > 0)
+            {
+                var allCandidates = await _v4Store.LoadCandidatesForKeysAsync(contextKey, touchedKeys, cancellationToken)
+                    .ConfigureAwait(false);
+                foreach (var group in allCandidates.GroupBy(c => (c.ObjectType, c.ObjectId)))
+                {
+                    var groupList = group.ToList();
+                    if (groupList.Select(c => c.DeviceId).Distinct(StringComparer.Ordinal).Count() < 2)
+                    {
+                        continue;
+                    }
+
+                    var tomb = groupList.FirstOrDefault(c => c.IsTombstone);
+                    if (tomb is not null && !string.Equals(tomb.DeviceId, ownDeviceId, StringComparison.Ordinal))
+                    {
+                        await _v4Store.EnqueuePendingKeyAsync(
+                            contextKey, tomb.DeviceId, tomb.ObjectType, tomb.ObjectId,
+                            tomb.SourceDeltaSeq, tomb.SemanticHash, isTombstone: true, cancellationToken)
+                            .ConfigureAwait(false);
+                        needsReArbitration = true;
+                        continue;
+                    }
+
+                    var descs = groupList.Where(c => !c.IsTombstone).Select(c => c.ToSyncDescriptor()).ToList();
+                    var reduced = SyncMergeCore.ReduceCandidates(descs, null);
+                    var winner = reduced.Remote;
+                    if (winner is not null && !string.Equals(winner.DeviceId, ownDeviceId, StringComparison.Ordinal))
+                    {
+                        var winRow = groupList.First(c =>
+                            !c.IsTombstone
+                            && string.Equals(c.DeviceId, winner.DeviceId, StringComparison.Ordinal)
+                            && string.Equals(c.SemanticHash, winner.SemanticHash, StringComparison.Ordinal));
+                        await _v4Store.EnqueuePendingKeyAsync(
+                            contextKey, winRow.DeviceId, winRow.ObjectType, winRow.ObjectId,
+                            winRow.SourceDeltaSeq, winRow.SemanticHash, isTombstone: false, cancellationToken)
+                            .ConfigureAwait(false);
+                        needsReArbitration = true;
+                    }
+                }
+            }
         }
 
-        if (exceedsSoft)
-        {
-            metrics.NeedsDeferredBaseRefresh = true;
-        }
-
-        var deltaRef = new ContentV4DeltaRef
-        {
-            Seq = targetDeltaSeq,
-            Path = ContentManifestV4Paths.DeltaPath(ownDeviceId, targetDeltaSeq, deltaSha),
-            Bytes = deltaBytes.Length,
-            Sha256 = deltaSha,
-            UpsertCount = upserts.Count,
-            TombstoneCount = dirtyTombstones.Count,
-        };
-
-        var nextDeltas = new List<ContentV4DeltaRef>(prevDeltas) { deltaRef };
-        var unsignedRoot = new ContentRootV4
-        {
-            LibraryId = libraryId,
-            DeviceId = ownDeviceId,
-            KeyFingerprint = _session.SyncKeyFingerprint,
-            RootRevision = prevRootRev + 1,
-            PrevRootSha256 = prevRootSha,
-            Retired = false,
-            MaxPublishSeq = nextPubSeq,
-            BaseRef = ownRemoteRoot?.Root.BaseRef,
-            Deltas = nextDeltas,
-            Hmac = "",
-        };
-        var signedRoot = ContentManifestV4.SignRoot(unsignedRoot, _session);
-        var rootBytes = ContentManifestV4.SerializeRoot(signedRoot, _options.ManifestLimits);
-        var rootSha = SyncKeyDerivation.Sha256Hex(rootBytes);
-
-        // Persist EXACT staged bytes + intent BEFORE any manifest PUT (F-05).
-        var stagedDeltaPath = Path.Combine(stagingDir, $"{intentId}.delta.json");
-        var stagedRootPath = Path.Combine(stagingDir, $"{intentId}.root.json");
-        await File.WriteAllBytesAsync(stagedDeltaPath, deltaBytes, cancellationToken).ConfigureAwait(false);
-        await File.WriteAllBytesAsync(stagedRootPath, rootBytes, cancellationToken).ConfigureAwait(false);
-
-        var now = DateTimeOffset.UtcNow.ToString("O");
-        var intent = new SyncV4CommitIntentRow(
-            contextKey, intentId, ownDeviceId,
-            prevRootRev, prevRootSha,
-            signedRoot.RootRevision, targetDeltaSeq, prevBaseGen,
-            JsonSerializer.Serialize(committedVersions, SyncJsonContext.Default.ListSyncV4CommittedVersion),
-            stagedDeltaPath, stagedRootPath, StagedBasePath: null,
-            deltaSha, rootSha, BaseSha256: null,
-            SyncV4IntentStatus.Prepared, now, now);
-        await _v4Store.SaveCommitIntentAsync(intent, cancellationToken).ConfigureAwait(false);
-
-        _options.FaultHook?.Invoke("after_intent_prepared");
-
-        // Upload immutable delta & verify.
-        await _manifestTransport.UploadImmutableDeltaAndVerifyAsync(
-            ownDeviceId, deltaRef, deltaBytes, cancellationToken).ConfigureAwait(false);
-        await _v4Store.UpdateCommitIntentStatusAsync(
-            contextKey, intentId, SyncV4IntentStatus.DeltaUploaded, cancellationToken).ConfigureAwait(false);
-
-        _options.FaultHook?.Invoke("after_delta_uploaded");
-
-        // Final predecessor check before root PUT.
-        if (CheckAborted(cancellationToken) is { } abortPrePut)
-        {
-            return abortPrePut;
-        }
-
-        var recheck = await _manifestTransport.ReadRootAsync(ownDeviceId, libraryId, _session, cancellationToken)
-            .ConfigureAwait(false);
-        if (prevRootRev == 0 ? recheck is not null
-            : recheck is null || !string.Equals(recheck.Sha256, prevRootSha, StringComparison.Ordinal))
-        {
-            return ContentSyncV4Outcome.IntegrityStopped;
-        }
-
-        await _manifestTransport.UploadRootAndVerifyAsync(ownDeviceId, rootBytes, rootSha, cancellationToken)
-            .ConfigureAwait(false);
-        await _v4Store.UpdateCommitIntentStatusAsync(
-            contextKey, intentId, SyncV4IntentStatus.RootPublished, cancellationToken).ConfigureAwait(false);
-
-        _options.FaultHook?.Invoke("after_root_published_before_ack");
-
-        // Record own delta into local candidates table for future base refresh.
-        var ownCandidates = new List<SyncV4CandidateRow>(upserts.Count + dirtyTombstones.Count);
-        foreach (var u in upserts)
-        {
-            ownCandidates.Add(SyncV4CandidateRow.FromDescriptor(contextKey, ownDeviceId, prevBaseGen, targetDeltaSeq, u));
-        }
-
-        foreach (var t in dirtyTombstones)
-        {
-            ownCandidates.Add(SyncV4CandidateRow.FromTombstone(contextKey, ownDeviceId, prevBaseGen, targetDeltaSeq, t));
-        }
-
-        await _v4Store.ApplyDeltaBatchAndEnqueueAsync(
-            contextKey, ownDeviceId, prevBaseGen, targetDeltaSeq,
-            signedRoot.RootRevision, rootSha, retired: false, ownCandidates, cancellationToken)
-            .ConfigureAwait(false);
-        // Own published deltas are already applied locally; mark their pending entries done immediately.
-        var ownPending = (await _v4Store.LoadPendingAppliesAsync(contextKey, ownCandidates.Count + 16, cancellationToken)
-            .ConfigureAwait(false))
-            .Where(p => string.Equals(p.DeviceId, ownDeviceId, StringComparison.Ordinal) && p.SourceDeltaSeq == targetDeltaSeq)
-            .ToList();
-        await CompleteRowsAsync(ownPending, cancellationToken).ConfigureAwait(false);
-
-        await ConfirmIntentLocallyAsync(contextKey, ownDeviceId, intent, cancellationToken).ConfigureAwait(false);
-        metrics.PushedCount += committedVersions.Count;
-        return ContentSyncV4Outcome.Completed;
+        return (publishedAnyBatch ? ContentSyncV4Outcome.Completed : ContentSyncV4Outcome.NoChange,
+            currentRoot, nextPubSeq, blockedKeys, needsReArbitration);
     }
 
-    private async Task<ContentSyncV4Outcome> PublishBaseRefreshAsync(
+    private sealed record DeltaBatchSlice(
+        List<ContentV4Descriptor> Upserts,
+        List<SyncTombstoneRecord> Tombstones);
+
+    private static List<DeltaBatchSlice> SliceIntoCompliantDeltaBatches(
+        string libraryId,
+        string deviceId,
+        string keyFingerprint,
+        int baseGen,
+        long sampleSeq,
+        long maxPubSeq,
+        IReadOnlyList<ContentV4Descriptor> allUpserts,
+        IReadOnlyList<SyncTombstoneRecord> allTombstones,
+        ContentManifestV4Limits limits,
+        out List<(string ObjectType, string ObjectId)> oversizedKeys)
+    {
+        oversizedKeys = [];
+        var maxBytes = limits.MaxDeltaBytes;
+        // Reserve modest headroom for HMAC (43 chars) + envelope JSON fields.
+        const int envelopeReserve = 1024;
+        var effectiveMax = Math.Max(1024, maxBytes - envelopeReserve);
+
+        var slices = new List<DeltaBatchSlice>();
+        var curUpserts = new List<ContentV4Descriptor>();
+        var curTombs = new List<SyncTombstoneRecord>();
+        var curEstimate = 0;
+
+        void Flush()
+        {
+            if (curUpserts.Count > 0 || curTombs.Count > 0)
+            {
+                slices.Add(new DeltaBatchSlice(curUpserts, curTombs));
+                curUpserts = [];
+                curTombs = [];
+                curEstimate = 0;
+            }
+        }
+
+        foreach (var u in allUpserts)
+        {
+            var singleSize = JsonSerializer.SerializeToUtf8Bytes(u, SyncJsonContext.Default.ContentV4Descriptor).Length + 2;
+            if (singleSize > effectiveMax)
+            {
+                // Verify exact single-item delta size before giving up.
+                var singleDelta = new ContentDeltaManifestV4
+                {
+                    LibraryId = libraryId, DeviceId = deviceId, KeyFingerprint = keyFingerprint,
+                    DeltaSeq = sampleSeq, BaseGeneration = baseGen, MaxPublishSeq = maxPubSeq,
+                    Upserts = [u], Tombstones = [], Hmac = new string('A', 43),
+                };
+                var exactSingle = JsonSerializer.SerializeToUtf8Bytes(singleDelta, SyncJsonContext.Default.ContentDeltaManifestV4).Length;
+                if (exactSingle > maxBytes)
+                {
+                    oversizedKeys.Add((u.ObjectType, u.ObjectId));
+                    continue;
+                }
+            }
+
+            if (curEstimate + singleSize > effectiveMax && (curUpserts.Count > 0 || curTombs.Count > 0))
+            {
+                Flush();
+            }
+
+            curUpserts.Add(u);
+            curEstimate += singleSize;
+        }
+
+        foreach (var t in allTombstones)
+        {
+            var singleSize = JsonSerializer.SerializeToUtf8Bytes(t, SyncJsonContext.Default.SyncTombstoneRecord).Length + 2;
+            if (curEstimate + singleSize > effectiveMax && (curUpserts.Count > 0 || curTombs.Count > 0))
+            {
+                Flush();
+            }
+
+            curTombs.Add(t);
+            curEstimate += singleSize;
+        }
+
+        Flush();
+        return slices;
+    }
+
+    private async Task<bool> VerifyRemoteAttachmentExistsAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var got = await _webDavClient.GetAsync(path, cancellationToken).ConfigureAwait(false);
+            return got.Content.Length > 0 && Shiguang.Core.Attachments.AttachmentCrypto.HasEncryptedMagic(got.Content);
+        }
+        catch (WebDavSyncException ex) when (ex.Kind is WebDavErrorKind.NotFound)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> VerifyRemoteAttachmentHashAsync(
+        string path, int expectedLength, string expectedSha256, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var got = await _webDavClient.GetAsync(path, cancellationToken).ConfigureAwait(false);
+            return got.Content.Length == expectedLength
+                   && string.Equals(SyncKeyDerivation.Sha256Hex(got.Content), expectedSha256, StringComparison.Ordinal);
+        }
+        catch (WebDavSyncException ex) when (ex.Kind is WebDavErrorKind.NotFound)
+        {
+            return false;
+        }
+    }
+
+    private async Task<(ContentSyncV4Outcome Outcome, ContentRootReadResultV4? RefreshedRoot)> PublishBaseRefreshAsync(
         string contextKey,
         string libraryId,
         string ownDeviceId,
@@ -1513,7 +1937,7 @@ public sealed class ContentSyncEngineV4
         if (prevRootRev == 0 ? recheck is not null
             : recheck is null || !string.Equals(recheck.Sha256, prevRootSha, StringComparison.Ordinal))
         {
-            return ContentSyncV4Outcome.IntegrityStopped;
+            return (ContentSyncV4Outcome.IntegrityStopped, null);
         }
 
         await _manifestTransport.UploadRootAndVerifyAsync(ownDeviceId, rootBytes, rootSha, cancellationToken)
@@ -1546,7 +1970,7 @@ public sealed class ContentSyncEngineV4
         await ConfirmIntentLocallyAsync(contextKey, ownDeviceId, intent, cancellationToken).ConfigureAwait(false);
         metrics.PushedCount += committedVersions.Count;
         metrics.BaseRefreshes++;
-        return ContentSyncV4Outcome.Completed;
+        return (ContentSyncV4Outcome.Completed, new ContentRootReadResultV4(ownDeviceId, signedRoot, rootBytes, rootSha));
     }
 
     private async Task<List<SyncTombstoneRecord>> FindDirtyTombstonesAsync(
@@ -1558,7 +1982,8 @@ public sealed class ContentSyncEngineV4
             return [];
         }
 
-        var states = await _localStore.LoadSyncStatesAsync(cancellationToken).ConfigureAwait(false);
+        var keys = tombstones.Select(t => (t.ObjectType, t.ObjectId)).ToList();
+        var states = await _localStore.LoadSyncStatesForKeysAsync(keys, cancellationToken).ConfigureAwait(false);
         var dirtyKeys = states
             .Where(s => s.Dirty && string.Equals(s.ChangeKind, "tombstone", StringComparison.Ordinal))
             .Select(s => (s.ObjectType, s.ObjectId))
@@ -1569,15 +1994,71 @@ public sealed class ContentSyncEngineV4
             .ToList();
     }
 
-    private async Task TryMaintainSnapshotAsync(
+    private async Task TryMaintainPersistentSnapshotAsync(
         string contextKey,
         string libraryId,
         string ownDeviceId,
-        List<ContentSnapshotCandidate> candidates,
+        ContentSyncV4Metrics metrics,
         CancellationToken cancellationToken)
     {
         try
         {
+            var count = await _v4Store.CountSnapshotUncoveredAsync(contextKey, ownDeviceId, cancellationToken)
+                .ConfigureAwait(false);
+            metrics.SnapshotUncoveredCount = count;
+            if (count < _options.SnapshotPolicy.DeltaThreshold)
+            {
+                return;
+            }
+
+            var batchLimit = Math.Max(_options.SnapshotPolicy.DeltaThreshold, 2000);
+            var uncoveredRows = await _v4Store.LoadSnapshotUncoveredAsync(
+                contextKey, ownDeviceId, batchLimit, cancellationToken).ConfigureAwait(false);
+            if (uncoveredRows.Count < _options.SnapshotPolicy.DeltaThreshold)
+            {
+                return;
+            }
+
+            var descriptors = uncoveredRows
+                .Select(r => new SyncObjectDescriptor
+                {
+                    ObjectType = r.ObjectType,
+                    ObjectId = r.ObjectId,
+                    SemanticHash = r.SemanticHash,
+                    DeviceId = ownDeviceId,
+                })
+                .ToList();
+
+            var exportedBytes = await _localStore.ExportVersionFileBytesAsync(
+                descriptors, _session, ownDeviceId, cancellationToken).ConfigureAwait(false);
+
+            var candidates = new List<ContentSnapshotCandidate>(exportedBytes.Count);
+            var staleToRemove = new List<(string ObjectType, string ObjectId, string SemanticHash)>();
+            foreach (var row in uncoveredRows)
+            {
+                if (exportedBytes.TryGetValue((row.ObjectType, row.ObjectId), out var bytes))
+                {
+                    candidates.Add(new ContentSnapshotCandidate(
+                        row.ObjectType, row.ObjectId, row.SemanticHash, bytes));
+                }
+                else
+                {
+                    // Local version moved on or was deleted since publish: drop stale queued row.
+                    staleToRemove.Add((row.ObjectType, row.ObjectId, row.SemanticHash));
+                }
+            }
+
+            if (staleToRemove.Count > 0)
+            {
+                await _v4Store.ClearSnapshotUncoveredAsync(
+                    contextKey, ownDeviceId, staleToRemove, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (candidates.Count < _options.SnapshotPolicy.DeltaThreshold)
+            {
+                return;
+            }
+
             var snapStateStore = _v4Store.CreateSnapshotStateStore(
                 contextKey, _webDavClient.ServerBindingFingerprint, _session.SyncKeyFingerprint);
             var snapStore = new ContentSnapshotV4Store(
@@ -1585,11 +2066,29 @@ public sealed class ContentSyncEngineV4
             var winners = candidates
                 .Select(c => new ContentSnapshotWinnerKey(c.ObjectType, c.ObjectId, c.SemanticHash))
                 .ToHashSet();
+
             // Incremental input MUST pass winnersAreComplete: false so historical coverage is never cleared.
-            await snapStore.PublishSnapshotAsync(
+            var pubResult = await snapStore.PublishSnapshotAsync(
                 candidates, winners, forceEvenBelowThreshold: false,
                 cancellationToken: cancellationToken, winnersAreComplete: false)
                 .ConfigureAwait(false);
+
+            if (pubResult.Published)
+            {
+                metrics.SnapshotPublishesSucceeded++;
+                var covered = candidates
+                    .Select(c => (c.ObjectType, c.ObjectId, c.SemanticHash))
+                    .ToList();
+                await _v4Store.ClearSnapshotUncoveredAsync(
+                    contextKey, ownDeviceId, covered, cancellationToken).ConfigureAwait(false);
+                metrics.SnapshotUncoveredCount = await _v4Store.CountSnapshotUncoveredAsync(
+                    contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false);
+            }
+            else if (pubResult.Diagnostic is not null
+                     && pubResult.Diagnostic.Contains("corrupt", StringComparison.OrdinalIgnoreCase))
+            {
+                metrics.SnapshotPublishesFailed++;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1597,7 +2096,9 @@ public sealed class ContentSyncEngineV4
         }
         catch
         {
+            metrics.SnapshotPublishesFailed++;
             // Snapshot maintenance failure must never fail an authoritative sync commit.
+            // Uncovered rows remain in SyncSnapshotUncovered for retry on the next round.
         }
     }
 

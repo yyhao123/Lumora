@@ -139,9 +139,37 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
                 UpdatedAtUtc TEXT NOT NULL,
                 PRIMARY KEY (ContextKey, DeviceId)
             );
+
+            CREATE TABLE IF NOT EXISTS SyncSnapshotUncovered (
+                ContextKey TEXT NOT NULL,
+                DeviceId TEXT NOT NULL,
+                ObjectType TEXT NOT NULL,
+                ObjectId TEXT NOT NULL,
+                SemanticHash TEXT NOT NULL,
+                LocJson TEXT NULL,
+                UpdatedAtUtc TEXT NOT NULL,
+                PRIMARY KEY (ContextKey, DeviceId, ObjectType, ObjectId)
+            );
             """;
         Interlocked.Increment(ref _queryCount);
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        // S4-D independent code review optimization: ensure a partial index on SyncState(Dirty = 1)
+        // when the host database already has SyncState, turning O(N) idle/single-edit dirty checks
+        // into O(dirty) lookups without touching V1–V3 schema code.
+        await using var checkCmd = connection.CreateCommand();
+        checkCmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'SyncState' LIMIT 1;";
+        if (await checkCmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null)
+        {
+            await using var idxCmd = connection.CreateCommand();
+            idxCmd.CommandText = """
+                CREATE INDEX IF NOT EXISTS IX_SyncState_Dirty
+                    ON SyncState (ObjectType, ObjectId)
+                    WHERE Dirty = 1;
+                """;
+            Interlocked.Increment(ref _queryCount);
+            await idxCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task<int> RecoverStuckDownloadingAsync(
@@ -842,6 +870,182 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
     public IContentSnapshotV4StateStore CreateSnapshotStateStore(
         string contextKey, string bindingFingerprint, string keyFingerprint) =>
         new SqliteContentSnapshotV4StateStore(_connectionString, contextKey, bindingFingerprint, keyFingerprint);
+
+    public async Task EnqueuePendingKeyAsync(
+        string contextKey,
+        string deviceId,
+        string objectType,
+        string objectId,
+        long sourceDeltaSeq,
+        string? targetHash,
+        bool isTombstone,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = CreateUpsertPendingCommand(connection, tx);
+        BindPendingParameters(cmd, contextKey, deviceId, objectType, objectId, sourceDeltaSeq, targetHash, isTombstone);
+        Interlocked.Increment(ref _queryCount);
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RecordSnapshotUncoveredAsync(
+        string contextKey,
+        string deviceId,
+        IReadOnlyList<SyncV4SnapshotUncoveredRow> upserts,
+        IReadOnlyList<(string ObjectType, string ObjectId)> removals,
+        CancellationToken cancellationToken = default)
+    {
+        if (upserts.Count == 0 && removals.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        if (removals.Count > 0)
+        {
+            await using var delCmd = connection.CreateCommand();
+            delCmd.Transaction = tx;
+            delCmd.CommandText = """
+                DELETE FROM SyncSnapshotUncovered
+                WHERE ContextKey = $ctx AND DeviceId = $dev AND ObjectType = $t AND ObjectId = $id;
+                """;
+            delCmd.Parameters.AddWithValue("$ctx", contextKey);
+            delCmd.Parameters.AddWithValue("$dev", deviceId);
+            var pT = delCmd.Parameters.Add("$t", SqliteType.Text);
+            var pId = delCmd.Parameters.Add("$id", SqliteType.Text);
+            foreach (var (t, id) in removals)
+            {
+                pT.Value = t;
+                pId.Value = id;
+                Interlocked.Increment(ref _queryCount);
+                await delCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (upserts.Count > 0)
+        {
+            await using var upCmd = connection.CreateCommand();
+            upCmd.Transaction = tx;
+            upCmd.CommandText = """
+                INSERT INTO SyncSnapshotUncovered
+                    (ContextKey, DeviceId, ObjectType, ObjectId, SemanticHash, LocJson, UpdatedAtUtc)
+                VALUES ($ctx, $dev, $t, $id, $h, $loc, $now)
+                ON CONFLICT(ContextKey, DeviceId, ObjectType, ObjectId) DO UPDATE SET
+                    SemanticHash = $h,
+                    LocJson = $loc,
+                    UpdatedAtUtc = $now;
+                """;
+            upCmd.Parameters.AddWithValue("$ctx", contextKey);
+            upCmd.Parameters.AddWithValue("$dev", deviceId);
+            var pT = upCmd.Parameters.Add("$t", SqliteType.Text);
+            var pId = upCmd.Parameters.Add("$id", SqliteType.Text);
+            var pH = upCmd.Parameters.Add("$h", SqliteType.Text);
+            var pLoc = upCmd.Parameters.Add("$loc", SqliteType.Text);
+            var pNow = upCmd.Parameters.Add("$now", SqliteType.Text);
+            foreach (var item in upserts)
+            {
+                pT.Value = item.ObjectType;
+                pId.Value = item.ObjectId;
+                pH.Value = item.SemanticHash;
+                pLoc.Value = (object?)item.LocJson ?? DBNull.Value;
+                pNow.Value = item.UpdatedAtUtc;
+                Interlocked.Increment(ref _queryCount);
+                await upCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<int> CountSnapshotUncoveredAsync(
+        string contextKey, string deviceId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT COUNT(*) FROM SyncSnapshotUncovered
+            WHERE ContextKey = $ctx AND DeviceId = $dev;
+            """;
+        cmd.Parameters.AddWithValue("$ctx", contextKey);
+        cmd.Parameters.AddWithValue("$dev", deviceId);
+        Interlocked.Increment(ref _queryCount);
+        var scalar = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return Convert.ToInt32(scalar);
+    }
+
+    public async Task<IReadOnlyList<SyncV4SnapshotUncoveredRow>> LoadSnapshotUncoveredAsync(
+        string contextKey, string deviceId, int limit, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT ContextKey, DeviceId, ObjectType, ObjectId, SemanticHash, LocJson, UpdatedAtUtc
+            FROM SyncSnapshotUncovered
+            WHERE ContextKey = $ctx AND DeviceId = $dev
+            ORDER BY UpdatedAtUtc ASC, ObjectType ASC, ObjectId ASC
+            LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$ctx", contextKey);
+        cmd.Parameters.AddWithValue("$dev", deviceId);
+        cmd.Parameters.AddWithValue("$limit", Math.Max(1, limit));
+        Interlocked.Increment(ref _queryCount);
+        var list = new List<SyncV4SnapshotUncoveredRow>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            list.Add(new SyncV4SnapshotUncoveredRow(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.GetString(6)));
+        }
+
+        return list;
+    }
+
+    public async Task ClearSnapshotUncoveredAsync(
+        string contextKey,
+        string deviceId,
+        IReadOnlyList<(string ObjectType, string ObjectId, string SemanticHash)> covered,
+        CancellationToken cancellationToken = default)
+    {
+        if (covered.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            DELETE FROM SyncSnapshotUncovered
+            WHERE ContextKey = $ctx AND DeviceId = $dev
+              AND ObjectType = $t AND ObjectId = $id AND SemanticHash = $h;
+            """;
+        cmd.Parameters.AddWithValue("$ctx", contextKey);
+        cmd.Parameters.AddWithValue("$dev", deviceId);
+        var pT = cmd.Parameters.Add("$t", SqliteType.Text);
+        var pId = cmd.Parameters.Add("$id", SqliteType.Text);
+        var pH = cmd.Parameters.Add("$h", SqliteType.Text);
+        foreach (var (t, id, h) in covered)
+        {
+            pT.Value = t;
+            pId.Value = id;
+            pH.Value = h;
+            Interlocked.Increment(ref _queryCount);
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private sealed class SqliteContentSnapshotV4StateStore(
         string connectionString,

@@ -248,6 +248,16 @@ public sealed record SyncV4CommitIntentRow(
                 CommittedVersionsJson, SyncJsonContext.Default.ListSyncV4CommittedVersion) ?? [];
 }
 
+/// <summary>One pending standalone entry/template waiting to be packed into a cumulative snapshot.</summary>
+public sealed record SyncV4SnapshotUncoveredRow(
+    string ContextKey,
+    string DeviceId,
+    string ObjectType,
+    string ObjectId,
+    string SemanticHash,
+    string? LocJson,
+    string UpdatedAtUtc);
+
 /// <summary>
 /// Narrow persistence contract for V4 content sync engine state (§9.1).
 /// Implementations isolate all records strictly by <c>ContextKey</c>.
@@ -351,4 +361,38 @@ public interface ISyncV4LocalStore
     /// <summary>Creates a SQLite-backed <see cref="IContentSnapshotV4StateStore"/> scoped to the given context.</summary>
     IContentSnapshotV4StateStore CreateSnapshotStateStore(
         string contextKey, string bindingFingerprint, string keyFingerprint);
+
+    /// <summary>Re-enqueues a specific remote candidate key into <c>SyncPendingApplies</c> after conflict re-arbitration.</summary>
+    Task EnqueuePendingKeyAsync(
+        string contextKey,
+        string deviceId,
+        string objectType,
+        string objectId,
+        long sourceDeltaSeq,
+        string? targetHash,
+        bool isTombstone,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Records newly published standalone body objects waiting for cumulative snapshot packing (and removes invalidated/tombstoned keys).</summary>
+    Task RecordSnapshotUncoveredAsync(
+        string contextKey,
+        string deviceId,
+        IReadOnlyList<SyncV4SnapshotUncoveredRow> upserts,
+        IReadOnlyList<(string ObjectType, string ObjectId)> removals,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Counts currently uncovered standalone versions queued for snapshot packing.</summary>
+    Task<int> CountSnapshotUncoveredAsync(
+        string contextKey, string deviceId, CancellationToken cancellationToken = default);
+
+    /// <summary>Loads a bounded batch of uncovered standalone versions queued for snapshot packing.</summary>
+    Task<IReadOnlyList<SyncV4SnapshotUncoveredRow>> LoadSnapshotUncoveredAsync(
+        string contextKey, string deviceId, int limit, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes covered items ONLY if their recorded <c>SemanticHash</c> still matches (preserves concurrent newer edits).</summary>
+    Task ClearSnapshotUncoveredAsync(
+        string contextKey,
+        string deviceId,
+        IReadOnlyList<(string ObjectType, string ObjectId, string SemanticHash)> covered,
+        CancellationToken cancellationToken = default);
 }

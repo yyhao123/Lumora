@@ -341,6 +341,296 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
     }
 
     /// <summary>
+    /// Incremental dirty-only prepare: reads ONLY rows flagged <c>Dirty = 1</c>
+    /// in <c>SyncState</c> (plus their own tags/attachments), bounded by
+    /// <paramref name="maxCount"/>, so a single edit in a 100k library never
+    /// performs a full-table scan.
+    /// </summary>
+    public async Task<SyncPrepareResult> PrepareDirtyAsync(
+        IDiaryEncryptionSession session,
+        string deviceId,
+        int maxCount = 500,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.IsUnlocked)
+        {
+            throw new DiaryEncryptionLockedException(
+                "Sync preparation requires an unlocked diary session.");
+        }
+
+        var limit = Math.Max(1, maxCount);
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        var dirtyKeys = new List<(string ObjectType, string ObjectId, string? ChangeKind)>();
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT ObjectType, ObjectId, ChangeKind
+                FROM SyncState
+                WHERE Dirty = 1
+                ORDER BY ObjectType, ObjectId
+                LIMIT $limit;
+                """;
+            cmd.Parameters.AddWithValue("$limit", limit);
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                dirtyKeys.Add((
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2)));
+            }
+        }
+
+        if (dirtyKeys.Count == 0)
+        {
+            return new SyncPrepareResult([], [], 0);
+        }
+
+        // Load only the targeted SyncState and SyncTombstone rows for these dirty keys.
+        var keyPairs = dirtyKeys.Select(k => (k.ObjectType, k.ObjectId)).ToList();
+        var states = await LoadStatesForKeysInternalAsync(connection, keyPairs, cancellationToken)
+            .ConfigureAwait(false);
+        var tombstoned = (await LoadTombstonesForKeysInternalAsync(connection, keyPairs, cancellationToken)
+            .ConfigureAwait(false))
+            .Select(t => (t.ObjectType, t.ObjectId)).ToHashSet();
+
+        // Encrypt any plaintext attachments belonging to dirty entries before opening transaction.
+        var dirtyEntryIds = dirtyKeys
+            .Where(k => k.ObjectType == SyncObjectType.Entry && Guid.TryParse(k.ObjectId, out _))
+            .Select(k => Guid.Parse(k.ObjectId))
+            .ToList();
+        if (dirtyEntryIds.Count > 0)
+        {
+            await EncryptPlaintextAttachmentsForEntriesAsync(connection, dirtyEntryIds, session, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var missing = new List<SyncMissingAttachment>();
+        var objects = new List<LocalSyncObject>(dirtyKeys.Count);
+        var reconciled = 0;
+
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var (objType, objId, changeKind) in dirtyKeys)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(changeKind, "tombstone", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            LocalSyncObject? obj = null;
+            var wasReconciled = false;
+            switch (objType)
+            {
+                case SyncObjectType.Entry when Guid.TryParse(objId, out var eid):
+                    (obj, wasReconciled) = await PrepareEntryAsync(
+                        connection, session, deviceId, eid, states, tombstoned,
+                        missing, cancellationToken).ConfigureAwait(false);
+                    break;
+                case SyncObjectType.Category when Guid.TryParse(objId, out var cid):
+                    (obj, wasReconciled) = await PrepareCategoryAsync(
+                        connection, session, deviceId, cid, states, tombstoned,
+                        cancellationToken).ConfigureAwait(false);
+                    break;
+                case SyncObjectType.Directory when Guid.TryParse(objId, out var did):
+                    (obj, wasReconciled) = await PrepareDirectoryAsync(
+                        connection, session, deviceId, did, states, tombstoned,
+                        cancellationToken).ConfigureAwait(false);
+                    break;
+                case SyncObjectType.Book when Guid.TryParse(objId, out var bid):
+                    (obj, wasReconciled) = await PrepareBookAsync(
+                        connection, session, deviceId, bid, states, tombstoned,
+                        cancellationToken).ConfigureAwait(false);
+                    break;
+                case SyncObjectType.Template when Guid.TryParse(objId, out var tid):
+                    (obj, wasReconciled) = await PrepareTemplateAsync(
+                        connection, session, deviceId, tid, states, tombstoned,
+                        cancellationToken).ConfigureAwait(false);
+                    break;
+                case SyncObjectType.Setting when objId == SyncSettingWhitelist.DefaultTemplateObjectId:
+                    (obj, wasReconciled) = await PrepareDefaultTemplateAsync(
+                        connection, session, deviceId, states, cancellationToken).ConfigureAwait(false);
+                    break;
+                case SyncObjectType.Setting when SyncSettingWhitelist.Keys.ContainsKey(objId):
+                    (obj, wasReconciled) = await PrepareSettingAsync(
+                        connection, session, deviceId, objId, states, cancellationToken).ConfigureAwait(false);
+                    break;
+            }
+
+            if (wasReconciled)
+            {
+                reconciled++;
+            }
+
+            if (obj is not null)
+            {
+                objects.Add(obj);
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return new SyncPrepareResult(objects, missing, reconciled);
+    }
+
+    public async Task<IReadOnlyList<SyncStateSnapshot>> LoadSyncStatesForKeysAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> keys,
+        CancellationToken cancellationToken = default)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        var states = await LoadStatesForKeysInternalAsync(connection, keys, cancellationToken)
+            .ConfigureAwait(false);
+        return states.Select(pair => new SyncStateSnapshot(
+            pair.Key.Item1, pair.Key.Item2, pair.Value.SemanticHash,
+            pair.Value.LastSyncedHash, pair.Value.Dirty, pair.Value.ChangeKind)).ToList();
+    }
+
+    public async Task<IReadOnlyList<SyncTombstoneRecord>> LoadTombstonesForKeysAsync(
+        IReadOnlyList<(string ObjectType, string ObjectId)> keys,
+        CancellationToken cancellationToken = default)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await LoadTombstonesForKeysInternalAsync(connection, keys, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<Dictionary<(string, string), StateRow>> LoadStatesForKeysInternalAsync(
+        SqliteConnection connection,
+        IReadOnlyList<(string ObjectType, string ObjectId)> keys,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<(string, string), StateRow>(keys.Count);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT SemanticHash, LastSyncedHash, ParentHash, EditHlc, DeviceId, Dirty, ChangeKind
+            FROM SyncState
+            WHERE ObjectType = $t AND ObjectId = $id;
+            """;
+        var pT = cmd.Parameters.Add("$t", SqliteType.Text);
+        var pId = cmd.Parameters.Add("$id", SqliteType.Text);
+        foreach (var (t, id) in keys.Distinct())
+        {
+            pT.Value = t;
+            pId.Value = id;
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                result[(t, id)] = new StateRow(
+                    reader.IsDBNull(0) ? null : reader.GetString(0),
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2),
+                    reader.GetInt64(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.GetInt32(5) != 0,
+                    reader.IsDBNull(6) ? null : reader.GetString(6));
+            }
+        }
+
+        return result;
+    }
+
+    private static async Task<List<SyncTombstoneRecord>> LoadTombstonesForKeysInternalAsync(
+        SqliteConnection connection,
+        IReadOnlyList<(string ObjectType, string ObjectId)> keys,
+        CancellationToken cancellationToken)
+    {
+        var result = new List<SyncTombstoneRecord>();
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT ObjectType, ObjectId, LastSemanticHash, DeletedHlc, DeviceId
+            FROM SyncTombstones
+            WHERE ObjectType = $t AND ObjectId = $id;
+            """;
+        var pT = cmd.Parameters.Add("$t", SqliteType.Text);
+        var pId = cmd.Parameters.Add("$id", SqliteType.Text);
+        foreach (var (t, id) in keys.Distinct())
+        {
+            pT.Value = t;
+            pId.Value = id;
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                result.Add(new SyncTombstoneRecord
+                {
+                    ObjectType = reader.GetString(0),
+                    ObjectId = reader.GetString(1),
+                    LastHash = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    DeletedHlc = reader.GetInt64(3),
+                    DeviceId = reader.GetString(4),
+                });
+            }
+        }
+
+        return result;
+    }
+
+    private async Task EncryptPlaintextAttachmentsForEntriesAsync(
+        SqliteConnection connection,
+        IReadOnlyList<Guid> entryIds,
+        IDiaryEncryptionSession session,
+        CancellationToken cancellationToken)
+    {
+        var pending = new List<Guid>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT Id, LocalPath FROM DiaryAttachments
+                WHERE DiaryEntryId = $entryId AND EncryptionVersion = 0;
+                """;
+            var pEntry = command.Parameters.Add("$entryId", SqliteType.Text);
+            foreach (var entryId in entryIds)
+            {
+                pEntry.Value = entryId.ToString();
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var attId = Guid.Parse(reader.GetString(0));
+                    var path = reader.GetString(1);
+                    if (AttachmentFileReader.Exists(connection, attId, path, _options.IsPackage))
+                    {
+                        pending.Add(attId);
+                    }
+                }
+            }
+        }
+
+        foreach (var attachmentId in pending)
+        {
+            bool migrated;
+            try
+            {
+                migrated = await new AttachmentEncryptionMigrationJob(
+                        _options, session, subscribe: false)
+                    .MigrateOneAsync(attachmentId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new InvalidOperationException(
+                    "附件加密失败，已停止同步（不会以明文上传）。请检查该附件文件是否损坏。", ex);
+            }
+
+            if (!migrated)
+            {
+                throw new InvalidOperationException(
+                    "附件尚未加密，已停止同步（不会以明文上传）。请解锁后重试。");
+            }
+        }
+    }
+
+    /// <summary>
     /// P2-C snapshot export: rebuilds version-file bytes for
     /// exactly the requested descriptors. An object is only
     /// returned when its freshly resolved local semantic hash
@@ -364,8 +654,10 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         }
 
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
-        var states = await LoadStatesAsync(connection, cancellationToken).ConfigureAwait(false);
-        var tombstoned = (await LoadTombstonesAsync(connection, cancellationToken)
+        var keyPairs = descriptors.Select(d => (d.ObjectType, d.ObjectId)).ToList();
+        var states = await LoadStatesForKeysInternalAsync(connection, keyPairs, cancellationToken)
+            .ConfigureAwait(false);
+        var tombstoned = (await LoadTombstonesForKeysInternalAsync(connection, keyPairs, cancellationToken)
             .ConfigureAwait(false))
             .Select(t => (t.ObjectType, t.ObjectId)).ToHashSet();
         var missing = new List<SyncMissingAttachment>();
