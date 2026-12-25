@@ -5794,7 +5794,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>＋ 新建目录</value>
   </data>
   <data name="Dir.NewEntry" xml:space="preserve">
-    <value>＋ 在此目录新建</value>
+    <value>在此目录新建</value>
   </data>
   <data name="Dir.EntryCount" xml:space="preserve">
     <value>{0} 篇</value>
@@ -5893,7 +5893,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>允许外部 AI 接入</value>
   </data>
   <data name="AiAccess.MasterDesc" xml:space="preserve">
-    <value>打开后，配对过的接入方（如电脑上的 Codex）才能按下面每个目录的授权读写。关掉后全部立即拒绝，授权设置保留。</value>
+    <value>打开后，配对过的接入方（如电脑上的 Codex）才能按每个目录的授权读写。关掉后全部立即拒绝，授权设置保留。</value>
   </data>
   <data name="AiAccess.Clients" xml:space="preserve">
     <value>接入方</value>
@@ -6004,5 +6004,86 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="Sync.Guarantee.V4Line" xml:space="preserve">
     <value>日记正文与附件以密文同步；标题、日期、分类、标签、目录名等信息为明文。</value>
+  </data>
+  <data name="Dir.Icon" xml:space="preserve">
+    <value>图标</value>
+  </data>
+  <data name="Dir.Color" xml:space="preserve">
+    <value>颜色</value>
+  </data>
+  <data name="Dir.AiPermission" xml:space="preserve">
+    <value>AI 权限</value>
+  </data>
+  <data name="Dir.NotCounted" xml:space="preserve">
+    <value>不计入日记统计</value>
+  </data>
+  <data name="Dir.ArchiveFootnote" xml:space="preserve">
+    <value>只统计计入日记的目录</value>
+  </data>
+  <data name="Dir.Level.WriteOnlyShort" xml:space="preserve">
+    <value>只写</value>
+  </data>
+  <data name="Dir.SaveFirstForAi" xml:space="preserve">
+    <value>保存后设置</value>
+  </data>
+  <data name="Dir.DeleteTitle" xml:space="preserve">
+    <value>删除目录</value>
+  </data>
+  <data name="Dir.OnlyLifeHint" xml:space="preserve">
+    <value>还没有自建目录。新建一个，把技术方案、工作笔记这类内容分开存；AI 能不能进，也按目录单独开。</value>
+  </data>
+  <data name="AiAccess.BuiltinAi" xml:space="preserve">
+    <value>时光 AI</value>
+  </data>
+  <data name="AiAccess.BuiltinAiDesc" xml:space="preserve">
+    <value>App 内自配模型 · 未接入</value>
+  </data>
+  <data name="AiAccess.SystemAi" xml:space="preserve">
+    <value>系统 AI</value>
+  </data>
+  <data name="AiAccess.SystemAiDesc" xml:space="preserve">
+    <value>Gemini / Siri · 未接入</value>
+  </data>
+  <data name="AiAccess.NotConnected" xml:space="preserve">
+    <value>未接入</value>
+  </data>
+  <data name="AiAccess.DisclosureShort" xml:space="preserve">
+    <value>开启后，接入方读到的内容会发送给它背后的模型服务商处理；没开启的目录不会被读取，连名字和篇数都看不到。
+授权只在这台设备上生效，不同步；关掉总开关、改授权或撤销令牌都立即失效。
+AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也不能移动条目。时光锁定时，AI 读不到也写不进。
+目录名和条目标题在同步空间里是明文，正文和附件是密文。</value>
+  </data>
+  <data name="Dir.AllEntries" xml:space="preserve">
+    <value>全部条目</value>
+  </data>
+  <data name="Dir.SortRecent" xml:space="preserve">
+    <value>最近在前</value>
+  </data>
+  <data name="Dir.MoveTo" xml:space="preserve">
+    <value>移动到…</value>
+  </data>
+  <data name="Dir.FewEntriesHint" xml:space="preserve">
+    <value>这个目录还只有 {0} 篇</value>
+  </data>
+  <data name="Dir.FewEntriesHintSub" xml:space="preserve">
+    <value>新内容写入后会出现在这里</value>
+  </data>
+  <data name="Dir.EmptyEntriesSub" xml:space="preserve">
+    <value>点上面的按钮，在这个目录里写第一篇</value>
+  </data>
+  <data name="Dir.ArchiveYearTotal" xml:space="preserve">
+    <value>共 {0} 篇</value>
+  </data>
+  <data name="Dir.ArchiveSingleMonthHint" xml:space="preserve">
+    <value>其余月份还没有日记</value>
+  </data>
+  <data name="Dir.ArchiveEarlierOpen" xml:space="preserve">
+    <value>更早年份 ›</value>
+  </data>
+  <data name="Dir.ArchiveEarlierClose" xml:space="preserve">
+    <value>收起更早年份</value>
+  </data>
+  <data name="Dir.ArchiveTapHint" xml:space="preserve">
+    <value>点月份看当月日记</value>
   </data>
 </root>

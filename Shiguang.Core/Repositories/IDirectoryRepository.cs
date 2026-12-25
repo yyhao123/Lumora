@@ -20,6 +20,7 @@ public interface IDirectoryRepository
 
     Task<DiaryDirectory> CreateAsync(
         string name, DirectoryKind kind, string? purpose = null,
+        string? icon = null, string? color = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Renames / re-kinds / re-purposes a directory. No-op for a missing directory.</summary>
@@ -38,6 +39,30 @@ public interface IDirectoryRepository
     /// <summary>Live entries of one directory, newest diary date first. Bodies decrypted when unlocked.</summary>
     Task<IReadOnlyList<DiaryEntry>> ListEntriesAsync(
         Guid directoryId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One live entry with its body decrypted (when unlocked), for
+    /// hydrating a single list card's summary without decrypting the
+    /// whole directory. Null when missing/deleted.
+    /// </summary>
+    async Task<DiaryEntry?> GetEntryAsync(
+        Guid entryId, CancellationToken cancellationToken = default)
+    {
+        // Fallback for in-memory fakes; the SQLite implementation
+        // reads just this row.
+        foreach (var directory in await ListAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var entries = await ListEntriesAsync(directory.Id, cancellationToken)
+                .ConfigureAwait(false);
+            var match = entries.FirstOrDefault(e => e.Id == entryId);
+            if (match is not null)
+            {
+                return match;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Metadata twin of <see cref="ListEntriesAsync"/>: bodies are

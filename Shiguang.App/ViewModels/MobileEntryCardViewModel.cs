@@ -152,6 +152,14 @@ public sealed class MobileEntryCardViewModel : ViewModelBase
         Title = ResolveTitle(_rawTitle, Snippet);
     }
 
+    /// <summary>Summary text for a hydrated entry, identical to the card snippet rules.</summary>
+    internal static string SnippetFor(DiaryEntry entry) =>
+        entry.DecryptionFailed
+            ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet
+            : entry.IsEncrypted && string.IsNullOrEmpty(entry.Content)
+                ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
+                : BuildSnippet(entry.Content);
+
     internal void MarkSnippetUnavailable()
     {
         NeedsSnippet = false;
@@ -335,7 +343,7 @@ public sealed class MobileTimelineMonthViewModel
     public ObservableCollection<MobileTimelineDayViewModel> Days { get; }
 }
 
-/// <summary>One month row on the mobile 目录 (archive) page.</summary>
+/// <summary>One month cell on the mobile 目录 (archive) page.</summary>
 public sealed class MobileArchiveMonthViewModel
 {
     public MobileArchiveMonthViewModel(int year, int month, int count)
@@ -351,26 +359,66 @@ public sealed class MobileArchiveMonthViewModel
 
     public int Count { get; }
 
+    public bool IsEmpty => Count == 0;
+
     public string MonthText => MobileDiaryText.MonthNumber(LocalizationService.Instance, Year, Month);
 
     public string CountText => MobileDiaryText.PieceCount(LocalizationService.Instance, Count);
+
+    /// <summary>Cell second line: piece count, or a dash for a month with no diary.</summary>
+    public string CellCountText => IsEmpty ? "—" : CountText;
+
+    /// <summary>Single-month capsule label ("12月 · 1篇").</summary>
+    public string CapsuleText => $"{MonthText} · {CountText}";
 
     /// <summary>First day of the month, used as the stream scroll target.</summary>
     public DateOnly MonthStart => new(Year, Month, 1);
 }
 
-/// <summary>One year group on the mobile 目录 (archive) page: year header + its month rows.</summary>
+/// <summary>
+/// One year group on the mobile 目录 (archive) page: year header with
+/// the year's total, then either a 4-column month grid (all twelve
+/// months, empty ones dimmed) or — when only one month has entries —
+/// a single amber capsule instead of a mostly-empty grid.
+/// </summary>
 public sealed class MobileArchiveYearViewModel
 {
     public MobileArchiveYearViewModel(int year, IEnumerable<MobileArchiveMonthViewModel> months)
     {
         Year = year;
-        Months = new ObservableCollection<MobileArchiveMonthViewModel>(months);
+        var withEntries = months.Where(m => m.Count > 0).ToList();
+        TotalCount = withEntries.Sum(m => m.Count);
+        // Calendar order 1→12 with empty months kept as dimmed cells,
+        // so the grid keeps its calendar position sense.
+        Cells = new ObservableCollection<MobileArchiveMonthViewModel>(
+            Enumerable.Range(1, 12).Select(month =>
+                withEntries.FirstOrDefault(m => m.Month == month)
+                ?? new MobileArchiveMonthViewModel(year, month, 0)));
+        SingleMonth = withEntries.Count == 1 ? withEntries[0] : null;
+        Months = new ObservableCollection<MobileArchiveMonthViewModel>(
+            withEntries.OrderByDescending(m => m.Month));
     }
+
+    /// <summary>Months with entries, newest first (pre-grid consumers/tests).</summary>
+    public ObservableCollection<MobileArchiveMonthViewModel> Months { get; }
 
     public int Year { get; }
 
+    public int TotalCount { get; }
+
     public string YearText => MobileDiaryText.Year(LocalizationService.Instance, Year);
 
-    public ObservableCollection<MobileArchiveMonthViewModel> Months { get; }
+    public string TotalText => string.Format(
+        System.Globalization.CultureInfo.CurrentCulture,
+        LocalizationService.Instance.GetString("Dir.ArchiveYearTotal"), TotalCount);
+
+    /// <summary>All twelve month cells, January first.</summary>
+    public ObservableCollection<MobileArchiveMonthViewModel> Cells { get; }
+
+    /// <summary>The only month with entries, when the year has just one.</summary>
+    public MobileArchiveMonthViewModel? SingleMonth { get; }
+
+    public bool IsSingleMonth => SingleMonth is not null;
+
+    public bool ShowGrid => !IsSingleMonth;
 }

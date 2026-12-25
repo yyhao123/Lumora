@@ -5794,7 +5794,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>+ New directory</value>
   </data>
   <data name="Dir.NewEntry" xml:space="preserve">
-    <value>+ New entry here</value>
+    <value>New entry here</value>
   </data>
   <data name="Dir.EntryCount" xml:space="preserve">
     <value>{0} entries</value>
@@ -6004,5 +6004,86 @@ On a computer: scan the code on screen with WeChat.</value>
   </data>
   <data name="Sync.Guarantee.V4Line" xml:space="preserve">
     <value>Diary bodies and attachments sync as ciphertext; titles, dates, categories, tags and directory names are plaintext metadata.</value>
+  </data>
+  <data name="Dir.Icon" xml:space="preserve">
+    <value>Icon</value>
+  </data>
+  <data name="Dir.Color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="Dir.AiPermission" xml:space="preserve">
+    <value>AI permission</value>
+  </data>
+  <data name="Dir.NotCounted" xml:space="preserve">
+    <value>Not counted in diary stats</value>
+  </data>
+  <data name="Dir.ArchiveFootnote" xml:space="preserve">
+    <value>Only directories counted as diary</value>
+  </data>
+  <data name="Dir.Level.WriteOnlyShort" xml:space="preserve">
+    <value>Write</value>
+  </data>
+  <data name="Dir.SaveFirstForAi" xml:space="preserve">
+    <value>Set after saving</value>
+  </data>
+  <data name="Dir.DeleteTitle" xml:space="preserve">
+    <value>Delete directory</value>
+  </data>
+  <data name="Dir.OnlyLifeHint" xml:space="preserve">
+    <value>No custom directories yet. Create one to keep technical notes and work notes apart; AI access is granted per directory.</value>
+  </data>
+  <data name="AiAccess.BuiltinAi" xml:space="preserve">
+    <value>Shiguang AI</value>
+  </data>
+  <data name="AiAccess.BuiltinAiDesc" xml:space="preserve">
+    <value>In-app model · not connected</value>
+  </data>
+  <data name="AiAccess.SystemAi" xml:space="preserve">
+    <value>System AI</value>
+  </data>
+  <data name="AiAccess.SystemAiDesc" xml:space="preserve">
+    <value>Gemini / Siri · not connected</value>
+  </data>
+  <data name="AiAccess.NotConnected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
+  <data name="AiAccess.DisclosureShort" xml:space="preserve">
+    <value>When on, content a client reads is sent to the model provider behind it; directories that are off are never read, not even their names or counts.
+Grants apply on this device only and never sync; turning off the master switch, changing a grant, or revoking a token takes effect at once.
+Every AI read and write is kept in the activity log; AI cannot permanently delete entries or move them. While Shiguang is locked, AI can neither read nor write.
+Directory names and entry titles are plaintext in the sync space; bodies and attachments are ciphertext.</value>
+  </data>
+  <data name="Dir.AllEntries" xml:space="preserve">
+    <value>All entries</value>
+  </data>
+  <data name="Dir.SortRecent" xml:space="preserve">
+    <value>Newest first</value>
+  </data>
+  <data name="Dir.MoveTo" xml:space="preserve">
+    <value>Move to…</value>
+  </data>
+  <data name="Dir.FewEntriesHint" xml:space="preserve">
+    <value>This directory has only {0} so far</value>
+  </data>
+  <data name="Dir.FewEntriesHintSub" xml:space="preserve">
+    <value>New entries will show up here</value>
+  </data>
+  <data name="Dir.EmptyEntriesSub" xml:space="preserve">
+    <value>Use the button above to write the first one here</value>
+  </data>
+  <data name="Dir.ArchiveYearTotal" xml:space="preserve">
+    <value>{0} in total</value>
+  </data>
+  <data name="Dir.ArchiveSingleMonthHint" xml:space="preserve">
+    <value>No diary in the other months yet</value>
+  </data>
+  <data name="Dir.ArchiveEarlierOpen" xml:space="preserve">
+    <value>Earlier years ›</value>
+  </data>
+  <data name="Dir.ArchiveEarlierClose" xml:space="preserve">
+    <value>Hide earlier years</value>
+  </data>
+  <data name="Dir.ArchiveTapHint" xml:space="preserve">
+    <value>Tap a month to see that month</value>
   </data>
 </root>

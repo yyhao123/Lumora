@@ -68,7 +68,19 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         _readerRepository = readerRepository;
         _attachmentStorageService = attachmentStorageService;
         Directories = directories;
+        if (Directories is not null)
+        {
+            Directories.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DirectoriesViewModel.IsListPage))
+                {
+                    OnPropertyChanged(nameof(ShowArchiveSection));
+                }
+            };
+        }
+
         ExcerptActions = new MobileExcerptActionsViewModel(readerRepository, clipboardService);
+        ArchiveYears.CollectionChanged += (_, _) => NotifyArchiveYears();
     }
 
     /// <summary>
@@ -91,6 +103,13 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     public bool HasDirectories => Directories is not null;
 
+    /// <summary>
+    /// The year/month archive sits under 我的目录 on the list page
+    /// only; entries/editor/AI-permission sub-pages replace the
+    /// whole segment (mockup screens 1-3 are separate pages).
+    /// </summary>
+    public bool ShowArchiveSection => Directories is null || Directories.IsListPage;
+
     /// <summary>目录 segment: year groups with month rows (count per month).</summary>
     public ObservableCollection<MobileArchiveYearViewModel> ArchiveYears { get; } = [];
 
@@ -107,6 +126,38 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     public bool HasNoArchiveYears => ArchiveYears.Count == 0;
 
+    /// <summary>Archive years shown before the 更早年份 fold: the two most recent.</summary>
+    private const int ArchiveVisibleYearCount = 2;
+
+    [ObservableProperty]
+    private bool _isEarlierYearsOpen;
+
+    public bool HasEarlierYears => ArchiveYears.Count > ArchiveVisibleYearCount;
+
+    public IReadOnlyList<MobileArchiveYearViewModel> VisibleArchiveYears =>
+        IsEarlierYearsOpen
+            ? ArchiveYears
+            : ArchiveYears.Take(ArchiveVisibleYearCount).ToList();
+
+    public string EarlierYearsText => LocalizationService.Instance.GetString(
+        IsEarlierYearsOpen ? "Dir.ArchiveEarlierClose" : "Dir.ArchiveEarlierOpen");
+
+    partial void OnIsEarlierYearsOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(VisibleArchiveYears));
+        OnPropertyChanged(nameof(EarlierYearsText));
+    }
+
+    [RelayCommand]
+    private void ToggleEarlierYears() => IsEarlierYearsOpen = !IsEarlierYearsOpen;
+
+    private void NotifyArchiveYears()
+    {
+        OnPropertyChanged(nameof(HasNoArchiveYears));
+        OnPropertyChanged(nameof(HasEarlierYears));
+        OnPropertyChanged(nameof(VisibleArchiveYears));
+    }
+
     public bool HasNoReviewCards => ReviewCards.Count == 0;
 
     /// <summary>
@@ -122,18 +173,15 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         previous.Dispose();
         DiaryMonths.Clear();
         ArchiveYears.Clear();
-        if (Directories is not null)
-        {
-            Directories.Entries.Clear();
-            Directories.BackToDirectoriesCommand.Execute(null);
-        }
+        IsEarlierYearsOpen = false;
+        Directories?.ResetToListPage();
         ReviewCards.Clear();
         TagOptions.Clear();
         IsTagSheetOpen = false;
         _timeline.ClearForLock();
         _diaryList.ClearForLock();
         OnPropertyChanged(nameof(HasNoDiaryMonths));
-        OnPropertyChanged(nameof(HasNoArchiveYears));
+        NotifyArchiveYears();
         OnPropertyChanged(nameof(HasNoReviewCards));
     }
 
@@ -401,7 +449,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
                 ArchiveYears.Add(new MobileArchiveYearViewModel(yearGroup.Key, months));
             }
 
-            OnPropertyChanged(nameof(HasNoArchiveYears));
+            NotifyArchiveYears();
         }
         catch (Exception ex)
         {
