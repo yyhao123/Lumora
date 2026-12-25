@@ -1012,23 +1012,16 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
 
     private readonly IWebDavClient _client;
     private readonly ContentManifestV4Limits _limits;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _ensuredDirs =
-        new(StringComparer.Ordinal);
+    private readonly WebDavCollectionCache _collectionCache;
 
-    private HashSet<string> SnapshotEnsuredDirs() => new(_ensuredDirs.Keys, StringComparer.Ordinal);
-
-    private void RecordEnsuredDirs(HashSet<string> ensured)
-    {
-        foreach (var d in ensured)
-        {
-            _ensuredDirs[d] = 1;
-        }
-    }
-
-    public ManifestDeltaTransportV4(IWebDavClient client, ContentManifestV4Limits? limits = null)
+    public ManifestDeltaTransportV4(
+        IWebDavClient client,
+        ContentManifestV4Limits? limits = null,
+        WebDavCollectionCache? collectionCache = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _limits = limits ?? ContentManifestV4Limits.Default;
+        _collectionCache = collectionCache ?? new WebDavCollectionCache(client.ServerBindingFingerprint);
     }
 
     public async Task<ContentV4LibraryMarker?> ReadLibraryMarkerAsync(CancellationToken cancellationToken = default)
@@ -1055,13 +1048,10 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
         CancellationToken cancellationToken = default)
     {
         var bytes = ContentManifestV4.SerializeLibraryMarker(marker);
-        var ensured = SnapshotEnsuredDirs();
-        await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, SyncLayout.Root, ensured, cancellationToken)
-            .ConfigureAwait(false);
-        RecordEnsuredDirs(ensured);
         try
         {
-            await _client.PutAsync(
+            await ContentV4DavHelpers.PutWithCollectionRecoveryAsync(
+                _client, _collectionCache, SyncLayout.Root,
                 ContentManifestV4Paths.LibraryMarkerPath, bytes, WebDavWriteCondition.CreateOnly, JsonContentType, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -1190,12 +1180,10 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
         CancellationToken cancellationToken = default)
     {
         var dir = ContentManifestV4Paths.BaseDeviceDirectory(deviceId);
-        var ensured = SnapshotEnsuredDirs();
-        await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, dir, ensured, cancellationToken)
+        await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, dir, _collectionCache, cancellationToken)
             .ConfigureAwait(false);
-        RecordEnsuredDirs(ensured);
         await UploadImmutableWithReadBackAsync(
-            baseRef.Path, compressedBytes, baseRef.Sha256, _limits.MaxBaseCompressedBytes, GzipContentType, cancellationToken)
+            baseRef.Path, compressedBytes, baseRef.Sha256, _limits.MaxBaseCompressedBytes, GzipContentType, dir, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -1206,12 +1194,10 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
         CancellationToken cancellationToken = default)
     {
         var dir = ContentManifestV4Paths.DeltaDeviceDirectory(deviceId);
-        var ensured = SnapshotEnsuredDirs();
-        await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, dir, ensured, cancellationToken)
+        await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, dir, _collectionCache, cancellationToken)
             .ConfigureAwait(false);
-        RecordEnsuredDirs(ensured);
         await UploadImmutableWithReadBackAsync(
-            deltaRef.Path, bytes, deltaRef.Sha256, _limits.MaxDeltaBytes, JsonContentType, cancellationToken)
+            deltaRef.Path, bytes, deltaRef.Sha256, _limits.MaxDeltaBytes, JsonContentType, dir, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -1222,14 +1208,10 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
         CancellationToken cancellationToken = default)
     {
         var path = ContentManifestV4Paths.RootPath(deviceId);
-        var ensured = SnapshotEnsuredDirs();
-        await ContentV4DavHelpers.EnsureCollectionChainAsync(
-            _client, ContentManifestV4Paths.RootsDirectory, ensured, cancellationToken)
-            .ConfigureAwait(false);
-        RecordEnsuredDirs(ensured);
         try
         {
-            await _client.PutAsync(
+            await ContentV4DavHelpers.PutWithCollectionRecoveryAsync(
+                _client, _collectionCache, ContentManifestV4Paths.RootsDirectory,
                 path, rootBytes, WebDavWriteCondition.None, JsonContentType, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -1257,11 +1239,14 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
         string expectedSha256,
         int maxBytes,
         string contentType,
+        string directoryPath,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _client.PutAsync(path, bytes, WebDavWriteCondition.CreateOnly, contentType, cancellationToken)
+            await ContentV4DavHelpers.PutWithCollectionRecoveryAsync(
+                _client, _collectionCache, directoryPath,
+                path, bytes, WebDavWriteCondition.CreateOnly, contentType, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.PreconditionFailed)

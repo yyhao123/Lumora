@@ -92,7 +92,8 @@ public sealed class ContentSyncV4S4DFaultAndBudgetTests(ITestOutputHelper output
         File.Delete(attPath);
         await phone.SaveEntryAsync("Att Test Edited", "Updated body while local attachment missing.", id: entry.Id);
         var r3 = await phone.CreateEngine(opts).SyncRoundAsync();
-        Assert.Equal(ContentSyncV4Outcome.NoChange, r3.Outcome);
+        Assert.Equal(ContentSyncV4Outcome.PartialCompleted, r3.Outcome);
+        Assert.False(r3.IsFullSuccess);
         Assert.Equal(1, await phone.ExecuteScalarLongAsync($"SELECT Dirty FROM SyncState WHERE ObjectType='entry' AND ObjectId='{entry.Id:D}';"));
         Assert.True(r3.Metrics.SkippedMissingAttachmentObjects >= 1);
     }

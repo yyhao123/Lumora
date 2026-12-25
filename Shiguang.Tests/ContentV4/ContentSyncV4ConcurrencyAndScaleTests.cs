@@ -367,7 +367,7 @@ public sealed class ContentSyncV4ConcurrencyAndScaleTests(ITestOutputHelper outp
             pullRes = await pcEng.SyncRoundAsync();
             rounds++;
             output.WriteLine($"[1k] PC pull round {rounds}: {pullRes.Outcome}, pulled={pullRes.Metrics.PulledCount}");
-        } while (pullRes.Outcome == ContentSyncV4Outcome.Completed && rounds < 10);
+        } while (pullRes.Outcome is ContentSyncV4Outcome.Completed or ContentSyncV4Outcome.PartialCompleted && rounds < 10);
 
         pullSw.Stop();
         var pullGets = server.GetCount;

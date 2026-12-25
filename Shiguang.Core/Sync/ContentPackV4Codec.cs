@@ -878,12 +878,106 @@ public sealed record ContentPackReadResult(
     string? DiagnosticDetail = null);
 
 /// <summary>
+/// Thread-safe per-binding cache of confirmed remote WebDAV collections.
+/// Coalesces concurrent first-time MKCOL calls and supports targeted
+/// invalidation when a server reports 404/409 (directory vanished) or on rebind.
+/// </summary>
+public sealed class WebDavCollectionCache
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _confirmed =
+        new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _inflight =
+        new(StringComparer.Ordinal);
+
+    public string BindingKey { get; }
+
+    public WebDavCollectionCache(string bindingKey = "")
+    {
+        BindingKey = bindingKey ?? "";
+    }
+
+    public bool IsConfirmed(string path) => _confirmed.ContainsKey(path);
+
+    public async Task EnsureDirectoryAsync(
+        IWebDavClient client,
+        string directoryPath,
+        CancellationToken cancellationToken)
+    {
+        var parts = directoryPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var current = "";
+        foreach (var part in parts)
+        {
+            current = current.Length == 0 ? part : $"{current}/{part}";
+            if (_confirmed.ContainsKey(current))
+            {
+                continue;
+            }
+
+            var gate = _inflight.GetOrAdd(current, static _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_confirmed.ContainsKey(current))
+                {
+                    continue;
+                }
+
+                await client.CreateCollectionAsync(current, cancellationToken).ConfigureAwait(false);
+                _confirmed[current] = 1;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+    }
+
+    /// <summary>Invalidates a directory and all its descendants (e.g. after 404/409 on PUT).</summary>
+    public void InvalidatePrefix(string directoryPath)
+    {
+        var normalized = directoryPath.Trim('/');
+        if (normalized.Length == 0)
+        {
+            _confirmed.Clear();
+            return;
+        }
+
+        // Remove the directory itself and any nested paths or parents that could be gone.
+        var parts = normalized.Split('/');
+        var cur = "";
+        foreach (var p in parts)
+        {
+            cur = cur.Length == 0 ? p : $"{cur}/{p}";
+            _confirmed.TryRemove(cur, out _);
+        }
+
+        var prefix = normalized + "/";
+        foreach (var key in _confirmed.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                _confirmed.TryRemove(key, out _);
+            }
+        }
+    }
+
+    public void Clear() => _confirmed.Clear();
+}
+
+/// <summary>
 /// Shared V4 WebDAV helpers. Relies on <see cref="IWebDavClient.CreateCollectionAsync"/>
 /// semantics (2xx and 405 already-exists succeed); never blindly swallows
 /// 400, 401, 403, 404, 409, 412, 423, 429, 5xx, network or cancel errors.
 /// </summary>
 internal static class ContentV4DavHelpers
 {
+    public static Task EnsureCollectionChainAsync(
+        IWebDavClient client,
+        string directoryPath,
+        WebDavCollectionCache cache,
+        CancellationToken cancellationToken) =>
+        cache.EnsureDirectoryAsync(client, directoryPath, cancellationToken);
+
     public static async Task EnsureCollectionChainAsync(
         IWebDavClient client,
         string directoryPath,
@@ -901,6 +995,36 @@ internal static class ContentV4DavHelpers
             }
 
             await client.CreateCollectionAsync(current, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Runs a PUT; if the server rejects with 404/409 indicating a missing
+    /// parent collection, invalidates that prefix in the cache, re-ensures
+    /// the collection chain once, and retries the PUT.
+    /// </summary>
+    public static async Task<WebDavPutResult> PutWithCollectionRecoveryAsync(
+        IWebDavClient client,
+        WebDavCollectionCache cache,
+        string directoryPath,
+        string remotePath,
+        ReadOnlyMemory<byte> content,
+        WebDavWriteCondition condition,
+        string contentType,
+        CancellationToken cancellationToken)
+    {
+        await cache.EnsureDirectoryAsync(client, directoryPath, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await client.PutAsync(remotePath, content, condition, contentType, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (WebDavSyncException ex) when (ex.StatusCode is 404 or 409)
+        {
+            cache.InvalidatePrefix(directoryPath);
+            await cache.EnsureDirectoryAsync(client, directoryPath, cancellationToken).ConfigureAwait(false);
+            return await client.PutAsync(remotePath, content, condition, contentType, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 }
@@ -991,10 +1115,12 @@ public sealed class ContentPackStoreV4 : IContentPackStore
 
     private const string BinaryContentType = "application/octet-stream";
     private readonly IWebDavClient _client;
+    private readonly WebDavCollectionCache _collectionCache;
 
-    public ContentPackStoreV4(IWebDavClient client)
+    public ContentPackStoreV4(IWebDavClient client, WebDavCollectionCache? collectionCache = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _collectionCache = collectionCache ?? new WebDavCollectionCache(client.ServerBindingFingerprint);
     }
 
     public ContentPackPreparedBatch PrepareBatch(
@@ -1366,14 +1492,13 @@ public sealed class ContentPackStoreV4 : IContentPackStore
             }
         }
 
-        var ensuredDirs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var artifact in uniqueArtifacts)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var dir = artifact.IsPack
                 ? ContentPackV4Paths.BodyPacksDirectory
                 : ContentPackV4Paths.BodyEntriesDirectory;
-            await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, dir, ensuredDirs, cancellationToken)
+            await ContentV4DavHelpers.EnsureCollectionChainAsync(_client, dir, _collectionCache, cancellationToken)
                 .ConfigureAwait(false);
             await UploadOneWithReadBackAsync(artifact, cancellationToken).ConfigureAwait(false);
         }

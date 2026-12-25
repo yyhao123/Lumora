@@ -202,11 +202,14 @@ public sealed class ContentSyncV4S4D50kDailyTests(ITestOutputHelper output)
         V4TestDevice phone, V4TestDevice peer, DiskBackedV4WebDavClient server, List<Guid> ids)
     {
         var results = new List<OpMeasurement>();
+        var sharedCache = new WebDavCollectionCache(server.ServerBindingFingerprint);
+        var peerCache = new WebDavCollectionCache(server.ServerBindingFingerprint);
         var opts = new ContentSyncV4Options
         {
             NoBackupDirectory = phone.NoBackupDir,
             PrepareBatchSize = 500,
             EnableSnapshots = true,
+            CollectionCache = sharedCache,
         };
 
         async Task<OpMeasurement> MeasureAsync(string opName, Func<Task> prepareAction, bool runOnPeer = false)
@@ -215,7 +218,9 @@ public sealed class ContentSyncV4S4D50kDailyTests(ITestOutputHelper output)
             server.ResetCounters();
             phone.V4Store.ResetQueryCount();
             var target = runOnPeer ? peer : phone;
-            var targetOpts = runOnPeer ? new ContentSyncV4Options { NoBackupDirectory = peer.NoBackupDir } : opts;
+            var targetOpts = runOnPeer
+                ? new ContentSyncV4Options { NoBackupDirectory = peer.NoBackupDir, CollectionCache = peerCache }
+                : opts;
             var sw = Stopwatch.StartNew();
             var res = await target.CreateEngine(targetOpts).SyncRoundAsync();
             sw.Stop();
@@ -262,7 +267,7 @@ public sealed class ContentSyncV4S4D50kDailyTests(ITestOutputHelper output)
             await phone.DiaryRepo.DeleteAsync(addedId);
         }));
 
-        // 6. Edit 100 entries (create 100 new entries and edit)
+        // 6. Add & sync 100 entries
         var batchIds = new List<Guid>(100);
         results.Add(await MeasureAsync("add_and_sync_100", async () =>
         {
@@ -272,6 +277,29 @@ public sealed class ContentSyncV4S4D50kDailyTests(ITestOutputHelper output)
                 batchIds.Add(e.Id);
             }
         }));
+
+        // 6b. Truly edit those 100 ALREADY-SYNCED records and verify peer receives exact updated versions with NO extra inserts!
+        var countBeforeEdit100 = await phone.ExecuteScalarLongAsync("SELECT COUNT(*) FROM DiaryEntries;");
+        results.Add(await MeasureAsync("edit_100_existing", async () =>
+        {
+            for (var i = 0; i < batchIds.Count; i++)
+            {
+                await phone.SaveEntryAsync($"批量 {i}（已修订）", $"修订后的真实正文内容 {i} " + new string('y', 200), id: batchIds[i]);
+            }
+        }));
+        var countAfterEdit100 = await phone.ExecuteScalarLongAsync("SELECT COUNT(*) FROM DiaryEntries;");
+        Assert.Equal(countBeforeEdit100, countAfterEdit100);
+
+        // Verify peer converges on edited contents (spot-check all 100 edited entries).
+        var peerEditPull = await peer.CreateEngine(new ContentSyncV4Options { NoBackupDirectory = peer.NoBackupDir, CollectionCache = peerCache }).SyncRoundAsync();
+        Assert.Equal(ContentSyncV4Outcome.Completed, peerEditPull.Outcome);
+        for (var i = 0; i < batchIds.Count; i++)
+        {
+            var pe = await peer.DiaryRepo.GetByIdAsync(batchIds[i]);
+            Assert.NotNull(pe);
+            Assert.Equal($"批量 {i}（已修订）", pe!.Title);
+            Assert.StartsWith($"修订后的真实正文内容 {i} ", pe.Content);
+        }
 
         // 7. Peer edits 1 entry -> phone receives incremental delta
         var peerEntry = await peer.SaveEntryAsync("对端新笔记", "来自另一台设备的单篇增量。");

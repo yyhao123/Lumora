@@ -407,6 +407,65 @@
             </ItemsControl>
           </StackPanel>
 
+          <!-- Isolated V4 test sync entry (opt-in, default OFF; never replaces formal sync) -->
+          <StackPanel Spacing="8" IsVisible="{Binding ShowV4TestEntry}">
+            <TextBlock Classes="sync-group" Text="V4 测试同步（独立隔离）" />
+            <Border Classes="sync-card">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="sync-body" FontWeight="SemiBold"
+                               Text="启用 V4 测试同步" />
+                    <TextBlock Classes="sync-note"
+                               Text="仅用于独立测试库与空测试目录，不会影响正式数据、记账或保险库。开启本身不会上传任何内容。" />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                IsChecked="{Binding IsV4TestModeEnabled, Mode=TwoWay}"
+                                OnContent="" OffContent="" />
+                </Grid>
+
+                <StackPanel Spacing="6" IsVisible="{Binding IsV4TestModeEnabled}">
+                  <TextBlock Classes="sync-note" Text="{Binding V4TestRootText}" />
+                  <TextBlock Classes="sync-body" Text="{Binding V4TestStageText}" />
+                  <ProgressBar IsIndeterminate="True" Height="5"
+                               Foreground="{DynamicResource SgAccent}"
+                               IsVisible="{Binding IsV4TestRunning}" />
+                  <TextBlock Classes="sync-note" Text="{Binding V4TestCountsText}" />
+                  <TextBlock Classes="sync-note" Text="{Binding V4TestTransferText}" />
+                  <TextBlock Classes="sync-note" Text="{Binding V4TestLastSuccessText}" />
+                  <TextBlock Classes="sync-note" Text="{Binding V4TestRetryWaitText}"
+                             IsVisible="{Binding HasV4TestRetryWait}" />
+                  <Border Classes="sync-banner" Background="{DynamicResource SgDangerSurface}"
+                          IsVisible="{Binding HasV4TestMissingAttachments}">
+                    <TextBlock Classes="sync-body" Text="{Binding V4TestMissingAttachmentsText}" />
+                  </Border>
+                  <Border Classes="sync-banner" Background="{DynamicResource SgDangerSurface}"
+                          IsVisible="{Binding HasV4TestError}">
+                    <StackPanel Spacing="3">
+                      <TextBlock Classes="sync-body" Text="{Binding V4TestErrorText}" />
+                      <TextBlock Classes="sync-note" Text="{Binding V4TestNextActionText}"
+                                 IsVisible="{Binding HasV4TestNextAction}" />
+                    </StackPanel>
+                  </Border>
+                  <WrapPanel>
+                    <Button Classes="sync-primary" MinWidth="136" Margin="0,0,8,8"
+                            Content="开始测试同步"
+                            Command="{Binding StartV4TestSyncCommand}"
+                            IsEnabled="{Binding CanStartV4TestSync}" />
+                    <Button Classes="sync-secondary" MinWidth="104" Margin="0,0,8,8"
+                            Content="继续 / 重试"
+                            Command="{Binding RetryV4TestSyncCommand}"
+                            IsVisible="{Binding CanRetryV4TestSync}" />
+                    <Button Classes="sync-ghost" MinWidth="88" Margin="0,0,8,8"
+                            Content="取消"
+                            Command="{Binding CancelV4TestSyncCommand}"
+                            IsVisible="{Binding CanCancelV4TestSync}" />
+                  </WrapPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
         </StackPanel>
 
         <!-- ============ 04 Configure + probe ============ -->

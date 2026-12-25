@@ -181,6 +181,7 @@ public sealed class ContentSyncV4S4D10kScaleTests(ITestOutputHelper output)
         };
 
         using var phone = await V4TestDevice.CreateAsync(server);
+        var sharedCache = new WebDavCollectionCache(server.ServerBindingFingerprint);
         var opts = new ContentSyncV4Options
         {
             NoBackupDirectory = phone.NoBackupDir,
@@ -188,6 +189,7 @@ public sealed class ContentSyncV4S4D10kScaleTests(ITestOutputHelper output)
             PendingBatchSize = 256,
             ReadConcurrency = 4,
             EnableSnapshots = true,
+            CollectionCache = sharedCache,
         };
         Assert.Equal(ContentSyncV4Outcome.Completed, (await phone.CreateEngine(opts).InitializeLibraryAsync()).Outcome);
 
@@ -211,6 +213,8 @@ public sealed class ContentSyncV4S4D10kScaleTests(ITestOutputHelper output)
         var upGet = server.GetCount;
         var upPut = server.PutCount;
         var upList = server.ListCount;
+        var upMkcol = server.MkcolCount;
+        var upHead = server.HeadCount;
         var upWaitMin = virtualWaitMinutes;
         var upCats = server.PutCountsByCategory.ToDictionary(k => k.Key, v => v.Value);
         var storedBytesByCat = server.ComputeStoredBytesByCategory();
@@ -219,7 +223,7 @@ public sealed class ContentSyncV4S4D10kScaleTests(ITestOutputHelper output)
 
         S4DArtifacts.AppendProgress("10k_10kib", "upload_done", upResult.Metrics.PushedCount, entryCount,
             upSw.ElapsedMilliseconds, upReqs, upBytes, upDownBytes, $"outcome={upResult.Outcome}");
-        output.WriteLine($"UPLOAD: outcome={upResult.Outcome}, ms={upSw.ElapsedMilliseconds}, pushed={upResult.Metrics.PushedCount}, packs={upResult.Metrics.PacksUploaded}, deltas={upResult.Metrics.DeltaBatchesPublished}, reqs={upReqs} (PUT={upPut}, GET={upGet}, LIST={upList}), upBytes={upBytes:N0}, downBytes={upDownBytes:N0}, virtualWaitMin={upWaitMin}, ws={peakAfterUpMb}MB");
+        output.WriteLine($"UPLOAD: outcome={upResult.Outcome}, ms={upSw.ElapsedMilliseconds}, pushed={upResult.Metrics.PushedCount}, packs={upResult.Metrics.PacksUploaded}, deltas={upResult.Metrics.DeltaBatchesPublished}, reqs={upReqs} (PUT={upPut}, GET={upGet}, LIST={upList}, MKCOL={upMkcol}, HEAD={upHead}), upBytes={upBytes:N0}, downBytes={upDownBytes:N0}, virtualWaitMin={upWaitMin}, ws={peakAfterUpMb}MB");
         Assert.Equal(ContentSyncV4Outcome.Completed, upResult.Outcome);
         Assert.Equal(0, await phone.ExecuteScalarLongAsync("SELECT COUNT(*) FROM SyncState WHERE Dirty = 1;"));
 
@@ -254,7 +258,9 @@ public sealed class ContentSyncV4S4D10kScaleTests(ITestOutputHelper output)
                 break;
             }
 
-            Assert.Equal(ContentSyncV4Outcome.Completed, pr.Outcome);
+            Assert.True(
+                pr.Outcome is ContentSyncV4Outcome.Completed or ContentSyncV4Outcome.PartialCompleted,
+                $"Unexpected restore outcome in round {rounds}: {pr.Outcome} ({pr.Diagnostic})");
         }
         downSw.Stop();
         var downReqs = server.TotalRequests;
@@ -309,6 +315,8 @@ public sealed class ContentSyncV4S4D10kScaleTests(ITestOutputHelper output)
                 put = upPut,
                 get = upGet,
                 list = upList,
+                mkcol = upMkcol,
+                head = upHead,
                 bytesUp = upBytes,
                 bytesDown = upDownBytes,
                 virtualWaitMinutes = upWaitMin,

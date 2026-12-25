@@ -120,6 +120,7 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
                 Status TEXT NOT NULL,
                 CreatedAtUtc TEXT NOT NULL,
                 UpdatedAtUtc TEXT NOT NULL,
+                PhaseJson TEXT NULL,
                 PRIMARY KEY (ContextKey, IntentId)
             );
 
@@ -169,6 +170,31 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
                 """;
             Interlocked.Increment(ref _queryCount);
             await idxCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // S5-A idempotent migration for existing V4 test databases: add PhaseJson column if absent.
+        var hasPhaseJson = false;
+        await using (var pragmaCmd = connection.CreateCommand())
+        {
+            pragmaCmd.CommandText = "PRAGMA table_info(SyncCommitIntents);";
+            Interlocked.Increment(ref _queryCount);
+            await using var reader = await pragmaCmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (string.Equals(reader.GetString(1), "PhaseJson", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasPhaseJson = true;
+                    break;
+                }
+            }
+        }
+
+        if (!hasPhaseJson)
+        {
+            await using var alterCmd = connection.CreateCommand();
+            alterCmd.CommandText = "ALTER TABLE SyncCommitIntents ADD COLUMN PhaseJson TEXT NULL;";
+            Interlocked.Increment(ref _queryCount);
+            await alterCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -778,7 +804,7 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
             SELECT ContextKey, IntentId, DeviceId, PrevRootRev, PrevRootSha256,
                    TargetRootRev, TargetDeltaSeq, BaseGen, CommittedVersionsJson,
                    StagedDeltaPath, StagedRootPath, StagedBasePath,
-                   DeltaSha256, RootSha256, BaseSha256, Status, CreatedAtUtc, UpdatedAtUtc
+                   DeltaSha256, RootSha256, BaseSha256, Status, CreatedAtUtc, UpdatedAtUtc, PhaseJson
             FROM SyncCommitIntents
             WHERE ContextKey = $ctx AND DeviceId = $dev AND Status <> $acked
             ORDER BY CreatedAtUtc ASC
@@ -804,12 +830,23 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
                 (ContextKey, IntentId, DeviceId, PrevRootRev, PrevRootSha256,
                  TargetRootRev, TargetDeltaSeq, BaseGen, CommittedVersionsJson,
                  StagedDeltaPath, StagedRootPath, StagedBasePath,
-                 DeltaSha256, RootSha256, BaseSha256, Status, CreatedAtUtc, UpdatedAtUtc)
+                 DeltaSha256, RootSha256, BaseSha256, Status, CreatedAtUtc, UpdatedAtUtc, PhaseJson)
             VALUES ($ctx, $iid, $dev, $prevRev, $prevSha, $tgtRev, $tgtSeq, $baseGen,
-                    $versions, $dPath, $rPath, $bPath, $dSha, $rSha, $bSha, $status, $created, $updated)
+                    $versions, $dPath, $rPath, $bPath, $dSha, $rSha, $bSha, $status, $created, $updated, $phase)
             ON CONFLICT(ContextKey, IntentId) DO UPDATE SET
+                TargetRootRev = $tgtRev,
+                TargetDeltaSeq = $tgtSeq,
+                BaseGen = $baseGen,
+                CommittedVersionsJson = $versions,
+                StagedDeltaPath = $dPath,
+                StagedRootPath = $rPath,
+                StagedBasePath = $bPath,
+                DeltaSha256 = $dSha,
+                RootSha256 = $rSha,
+                BaseSha256 = $bSha,
                 Status = $status,
-                UpdatedAtUtc = $updated;
+                UpdatedAtUtc = $updated,
+                PhaseJson = $phase;
             """;
         cmd.Parameters.AddWithValue("$ctx", intent.ContextKey);
         cmd.Parameters.AddWithValue("$iid", intent.IntentId);
@@ -829,6 +866,26 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
         cmd.Parameters.AddWithValue("$status", intent.Status);
         cmd.Parameters.AddWithValue("$created", intent.CreatedAtUtc);
         cmd.Parameters.AddWithValue("$updated", intent.UpdatedAtUtc);
+        cmd.Parameters.AddWithValue("$phase", (object?)intent.PhaseJson ?? DBNull.Value);
+        Interlocked.Increment(ref _queryCount);
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UpdateCommitIntentPhaseAsync(
+        string contextKey, string intentId, string status, string? phaseJson, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE SyncCommitIntents
+            SET Status = $status, PhaseJson = $phase, UpdatedAtUtc = $now
+            WHERE ContextKey = $ctx AND IntentId = $iid;
+            """;
+        cmd.Parameters.AddWithValue("$status", status);
+        cmd.Parameters.AddWithValue("$phase", (object?)phaseJson ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$ctx", contextKey);
+        cmd.Parameters.AddWithValue("$iid", intentId);
         Interlocked.Increment(ref _queryCount);
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -1383,5 +1440,6 @@ public sealed class SqliteSyncV4Store : ISyncV4LocalStore
         r.IsDBNull(14) ? null : r.GetString(14),
         r.GetString(15),
         r.GetString(16),
-        r.GetString(17));
+        r.GetString(17),
+        r.FieldCount > 18 && !r.IsDBNull(18) ? r.GetString(18) : null);
 }

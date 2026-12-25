@@ -7,6 +7,7 @@ namespace Shiguang.Core.Sync;
 public enum ContentSyncV4Outcome
 {
     Completed,
+    PartialCompleted,
     NoChange,
     NeedsBaseRefresh,
     LockedPaused,
@@ -18,6 +19,18 @@ public enum ContentSyncV4Outcome
     AbortedByContextChange,
     Cancelled,
 }
+
+/// <summary>Real-time progress snapshot emitted by <see cref="ContentSyncEngineV4"/>.</summary>
+public sealed record ContentSyncV4Progress(
+    string Stage,
+    int CompletedItems,
+    int? TotalItems,
+    int RemainingItems,
+    int MissingAttachments,
+    long BytesUploaded,
+    long BytesDownloaded,
+    TimeSpan? RetryAfter = null,
+    string? Message = null);
 
 public sealed record ContentSyncV4Metrics
 {
@@ -42,6 +55,11 @@ public sealed record ContentSyncV4Metrics
     public int StandaloneUploaded { get; set; }
     public int SkippedOversizedObjects { get; set; }
     public int SkippedMissingAttachmentObjects { get; set; }
+    public int MissingAttachmentFileCount { get; set; }
+    public int RemainingDirtyCount { get; set; }
+    public int PendingApplyCount { get; set; }
+    public long BytesUploaded { get; set; }
+    public long BytesDownloaded { get; set; }
     public int SnapshotUncoveredCount { get; set; }
     public int SnapshotPublishesSucceeded { get; set; }
     public int SnapshotPublishesFailed { get; set; }
@@ -55,7 +73,16 @@ public sealed record ContentSyncV4Result(
     ContentSyncV4Outcome Outcome,
     ContentSyncV4Metrics Metrics,
     string? LibraryId = null,
-    string? Diagnostic = null);
+    string? Diagnostic = null)
+{
+    /// <summary>True only when no authoritative entries, attachments, or pending applies remain unbacked-up.</summary>
+    public bool IsFullSuccess =>
+        Outcome is ContentSyncV4Outcome.Completed or ContentSyncV4Outcome.NoChange
+        && Metrics.SkippedMissingAttachmentObjects == 0
+        && Metrics.SkippedOversizedObjects == 0
+        && Metrics.RemainingDirtyCount == 0
+        && Metrics.PendingApplyCount == 0;
+}
 
 public sealed record ContentSyncV4Options
 {
@@ -72,6 +99,12 @@ public sealed record ContentSyncV4Options
     public int MaxCachedPacks { get; init; } = 2;
     public long BindingGeneration { get; init; } = 1;
     public Func<long>? GetCurrentBindingGeneration { get; init; }
+
+    /// <summary>Optional shared collection cache across rounds in the same binding/session.</summary>
+    public WebDavCollectionCache? CollectionCache { get; init; }
+
+    /// <summary>Optional callback receiving real engine progress snapshots.</summary>
+    public Action<ContentSyncV4Progress>? ProgressCallback { get; init; }
 
     /// <summary>Optional fault-injection hook for testing crash/interrupt between real stages.</summary>
     public Action<string>? FaultHook { get; init; }
@@ -91,6 +124,7 @@ public sealed class ContentSyncEngineV4
         new(StringComparer.Ordinal);
 
     private readonly IWebDavClient _webDavClient;
+    private readonly WebDavCollectionCache _collectionCache;
     private readonly IManifestDeltaTransport _manifestTransport;
     private readonly IContentPackStore _packStore;
     private readonly ISyncLocalStore _localStore;
@@ -112,8 +146,12 @@ public sealed class ContentSyncEngineV4
         _v4Store = v4Store ?? throw new ArgumentNullException(nameof(v4Store));
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _manifestTransport = manifestTransport ?? new ManifestDeltaTransportV4(_webDavClient, _options.ManifestLimits);
-        _packStore = packStore ?? new ContentPackStoreV4(_webDavClient);
+        _collectionCache = _options.CollectionCache
+            ?? new WebDavCollectionCache(_webDavClient.ServerBindingFingerprint);
+        _manifestTransport = manifestTransport
+            ?? new ManifestDeltaTransportV4(_webDavClient, _options.ManifestLimits, _collectionCache);
+        _packStore = packStore
+            ?? new ContentPackStoreV4(_webDavClient, _collectionCache);
     }
 
     public async Task<ContentSyncV4Result> InitializeLibraryAsync(
@@ -501,14 +539,91 @@ public sealed class ContentSyncEngineV4
                 .ConfigureAwait(false);
         }
 
-        var finalOutcome = (pushedAny || metrics.PulledCount > 0 || metrics.TombstonesApplied > 0
-                            || metrics.EmptyBatchesCompleted > 0 || metrics.IntentsReconciled > 0
-                            || metrics.BaseRefreshes > 0 || metrics.ProcessedIdCount > 0
-                            || metrics.SnapshotPublishesSucceeded > 0)
-            ? ContentSyncV4Outcome.Completed
-            : ContentSyncV4Outcome.NoChange;
+        var finalRemainingDirty = await _localStore.PendingCountAsync(cancellationToken).ConfigureAwait(false);
+        var finalHasPendingApplies = await _v4Store.HasPendingAppliesAsync(contextKey, cancellationToken).ConfigureAwait(false);
+        metrics.RemainingDirtyCount = finalRemainingDirty;
+        metrics.PendingApplyCount = finalHasPendingApplies
+            ? (await _v4Store.LoadPendingAppliesAsync(contextKey, 1000, cancellationToken).ConfigureAwait(false)).Count
+            : 0;
 
-        return new ContentSyncV4Result(finalOutcome, metrics, marker.LibraryId);
+        var hasIncompleteWork = metrics.SkippedMissingAttachmentObjects > 0
+                                || metrics.SkippedOversizedObjects > 0
+                                || finalHasPendingApplies
+                                || (finalRemainingDirty > 0 && blockedKeys.Count > 0);
+
+        var didWork = pushedAny || metrics.PulledCount > 0 || metrics.TombstonesApplied > 0
+                      || metrics.EmptyBatchesCompleted > 0 || metrics.IntentsReconciled > 0
+                      || metrics.BaseRefreshes > 0 || metrics.ProcessedIdCount > 0
+                      || metrics.SnapshotPublishesSucceeded > 0;
+
+        ContentSyncV4Outcome finalOutcome;
+        string? diagnostic = null;
+        if (hasIncompleteWork)
+        {
+            finalOutcome = ContentSyncV4Outcome.PartialCompleted;
+            var parts = new List<string>();
+            if (metrics.SkippedMissingAttachmentObjects > 0)
+            {
+                parts.Add($"missing_attachments={metrics.MissingAttachmentFileCount} entries={metrics.SkippedMissingAttachmentObjects}");
+            }
+
+            if (metrics.SkippedOversizedObjects > 0)
+            {
+                parts.Add($"oversized={metrics.SkippedOversizedObjects}");
+            }
+
+            if (metrics.PendingApplyCount > 0)
+            {
+                parts.Add($"pending_applies={metrics.PendingApplyCount}");
+            }
+
+            if (finalRemainingDirty > 0)
+            {
+                parts.Add($"remaining_dirty={finalRemainingDirty}");
+            }
+
+            diagnostic = string.Join("; ", parts);
+        }
+        else
+        {
+            finalOutcome = didWork
+                ? ContentSyncV4Outcome.Completed
+                : ContentSyncV4Outcome.NoChange;
+        }
+
+        ReportProgress(
+            finalOutcome == ContentSyncV4Outcome.PartialCompleted ? "partial" : "done",
+            completed: metrics.PushedCount + metrics.PulledCount + metrics.TombstonesApplied,
+            total: null,
+            remaining: finalRemainingDirty + metrics.PendingApplyCount,
+            missingAttachments: metrics.MissingAttachmentFileCount,
+            bytesUp: metrics.BytesUploaded,
+            bytesDown: metrics.BytesDownloaded,
+            message: diagnostic);
+
+        return new ContentSyncV4Result(finalOutcome, metrics, marker.LibraryId, diagnostic);
+    }
+
+    private void ReportProgress(
+        string stage,
+        int completed,
+        int? total,
+        int remaining,
+        int missingAttachments,
+        long bytesUp,
+        long bytesDown,
+        TimeSpan? retryAfter = null,
+        string? message = null)
+    {
+        try
+        {
+            _options.ProgressCallback?.Invoke(new ContentSyncV4Progress(
+                stage, completed, total, remaining, missingAttachments, bytesUp, bytesDown, retryAfter, message));
+        }
+        catch
+        {
+            // UI/observer callback errors must never corrupt sync state.
+        }
     }
 
     // ---- Step 1: Commit intent reconciliation (§10.1) ----
@@ -523,6 +638,40 @@ public sealed class ContentSyncEngineV4
     {
         var remote = await _manifestTransport.ReadRootAsync(ownDeviceId, libraryId, _session, cancellationToken)
             .ConfigureAwait(false);
+
+        // Pre-manifest crash recovery (Preparing / BodiesUploaded):
+        // No delta/root was ever fabricated or published yet, and Dirty was never cleared.
+        // Verify remote predecessor integrity, clean up old staging files, mark intent closed,
+        // and let the current round naturally re-plan — already-uploaded immutable objects
+        // are safely reused/verified instead of corrupting or losing state.
+        if (string.Equals(intent.Status, SyncV4IntentStatus.Preparing, StringComparison.Ordinal)
+            || string.Equals(intent.Status, SyncV4IntentStatus.BodiesUploaded, StringComparison.Ordinal))
+        {
+            if (intent.PrevRootRev > 0 && remote is null)
+            {
+                return ContentSyncV4Outcome.IntegrityStopped;
+            }
+
+            if (remote is not null && remote.Root.RootRevision < intent.PrevRootRev)
+            {
+                return ContentSyncV4Outcome.IntegrityStopped;
+            }
+
+            if (intent.PrevRootRev > 0 && remote is not null
+                && !string.Equals(remote.Sha256, intent.PrevRootSha256, StringComparison.Ordinal))
+            {
+                return ContentSyncV4Outcome.IntegrityStopped;
+            }
+
+            // Best-effort verification of any staged body/attachment paths recorded in PhaseJson
+            // so metrics reflect reconciliation honestly without mutating Dirty flags.
+            CleanupPhaseStagingFiles(intent.PhaseJson);
+            await _v4Store.UpdateCommitIntentStatusAsync(
+                contextKey, intent.IntentId, SyncV4IntentStatus.Acked, cancellationToken).ConfigureAwait(false);
+            await _v4Store.ClearAcknowledgedIntentsAsync(contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false);
+            metrics.IntentsReconciled++;
+            return null;
+        }
 
         if (remote is not null && string.Equals(remote.Sha256, intent.RootSha256, StringComparison.Ordinal))
         {
@@ -719,10 +868,82 @@ public sealed class ContentSyncEngineV4
             contextKey, intent.IntentId, SyncV4IntentStatus.Acked, cancellationToken).ConfigureAwait(false);
 
         // Safe cleanup of staging files after confirmation.
+        CleanupPhaseStagingFiles(intent.PhaseJson);
         TryDeleteFile(intent.StagedDeltaPath);
         TryDeleteFile(intent.StagedBasePath);
         TryDeleteFile(intent.StagedRootPath);
         await _v4Store.ClearAcknowledgedIntentsAsync(contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string SerializePhaseMetadata(
+        string phase,
+        string contextKey,
+        string deviceId,
+        IReadOnlyList<string> stagedFiles,
+        int artifactCount)
+    {
+        using var ms = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(ms))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("phase", phase);
+            writer.WriteString("contextKey", contextKey);
+            writer.WriteString("deviceId", deviceId);
+            writer.WriteNumber("artifactCount", artifactCount);
+            writer.WritePropertyName("stagedFiles");
+            writer.WriteStartArray();
+            foreach (var sf in stagedFiles)
+            {
+                writer.WriteStringValue(sf);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return System.Text.Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static void CleanupPhaseStagingFiles(string? phaseJson)
+    {
+        if (string.IsNullOrWhiteSpace(phaseJson))
+        {
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(phaseJson);
+            if (doc.RootElement.TryGetProperty("stagedFiles", out var files)
+                && files.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in files.EnumerateArray())
+                {
+                    if (el.ValueKind == JsonValueKind.String)
+                    {
+                        TryDeleteFile(el.GetString());
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup of staging metadata.
+        }
+    }
+
+    private static async Task WriteFileAtomicAsync(
+        string targetPath, byte[] bytes, CancellationToken cancellationToken)
+    {
+        var dir = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var tmp = targetPath + $".tmp-{Guid.NewGuid():N}";
+        await File.WriteAllBytesAsync(tmp, bytes, cancellationToken).ConfigureAwait(false);
+        File.Move(tmp, targetPath, overwrite: true);
     }
 
     // ---- Step 4: Receive remote base & deltas ----
@@ -1220,11 +1441,76 @@ public sealed class ContentSyncEngineV4
         var currentRoot = ownRemoteRoot;
         var nextPubSeq = Math.Max(currentRoot?.Root.MaxPublishSeq ?? 0, maxObservedPublishSeq);
         var blockedKeys = new HashSet<(string ObjectType, string ObjectId)>();
-        var ensuredAttDirs = new HashSet<string>(StringComparer.Ordinal);
+        var missingAttachmentIds = new HashSet<string>(StringComparer.Ordinal);
         var verifiedObjects = new List<LocalSyncObject>(dirtyObjects.Count);
+
+        var stagingDir = Path.Combine(_options.NoBackupDirectory, "sync-staging", contextKey);
+        Directory.CreateDirectory(stagingDir);
+        var batchIntentId = Guid.NewGuid().ToString("D");
+        var batchStagedFiles = new List<string>();
+        var preparingIntentPersisted = false;
+        var batchPrevRootRev = currentRoot?.Root.RootRevision ?? 0;
+        var batchPrevRootSha = currentRoot?.Sha256;
+        var batchPrevBaseGen = currentRoot?.Root.BaseRef?.Generation ?? 0;
+
+        async Task EnsurePreparingIntentAsync(
+            string phase,
+            IReadOnlyList<object> plannedArtifacts,
+            CancellationToken ct)
+        {
+            var now = DateTimeOffset.UtcNow.ToString("O");
+            var phaseJson = SerializePhaseMetadata(phase, contextKey, ownDeviceId, batchStagedFiles, plannedArtifacts.Count);
+            if (!preparingIntentPersisted)
+            {
+                var plannedVersions = dirtyObjects
+                    .Select(o => new SyncV4CommittedVersion
+                    {
+                        ObjectType = o.ObjectType,
+                        ObjectId = o.ObjectId,
+                        SemanticHash = o.SemanticHash,
+                        ParentHash = o.ParentHash,
+                        EditHlc = o.EditHlc,
+                        PublishSeq = o.PublishSeq,
+                        DeviceId = ownDeviceId,
+                        IsTombstone = false,
+                    })
+                    .Concat(dirtyTombstones.Select(t => new SyncV4CommittedVersion
+                    {
+                        ObjectType = t.ObjectType,
+                        ObjectId = t.ObjectId,
+                        SemanticHash = t.LastHash ?? "",
+                        EditHlc = t.DeletedHlc,
+                        DeviceId = ownDeviceId,
+                        IsTombstone = true,
+                    }))
+                    .ToList();
+                var prepIntent = new SyncV4CommitIntentRow(
+                    contextKey, batchIntentId, ownDeviceId,
+                    batchPrevRootRev, batchPrevRootSha,
+                    batchPrevRootRev + 1,
+                    (currentRoot?.Root.LastDeltaSeq ?? 0) + 1,
+                    batchPrevBaseGen,
+                    JsonSerializer.Serialize(plannedVersions, SyncJsonContext.Default.ListSyncV4CommittedVersion),
+                    StagedDeltaPath: null, StagedRootPath: "", StagedBasePath: null,
+                    DeltaSha256: null, RootSha256: "", BaseSha256: null,
+                    SyncV4IntentStatus.Preparing, now, now, phaseJson);
+                await _v4Store.SaveCommitIntentAsync(prepIntent, ct).ConfigureAwait(false);
+                preparingIntentPersisted = true;
+                _options.FaultHook?.Invoke("before_first_data_put");
+            }
+            else
+            {
+                var targetStatus = phase == "bodies_confirmed"
+                    ? SyncV4IntentStatus.BodiesUploaded
+                    : SyncV4IntentStatus.Preparing;
+                await _v4Store.UpdateCommitIntentPhaseAsync(
+                    contextKey, batchIntentId, targetStatus, phaseJson, ct).ConfigureAwait(false);
+            }
+        }
 
         // 1. Verify / upload referenced encrypted attachments FIRST.
         //    Never silently skip a missing attachment (Risk E); exclude only the broken entry so others proceed.
+        var attPlanned = new List<object>();
         foreach (var obj in dirtyObjects)
         {
             if (obj.ObjectType == SyncObjectType.Entry
@@ -1233,6 +1519,7 @@ public sealed class ContentSyncEngineV4
                 && obj.AttachmentObjects.Count == 0)
             {
                 blockedKeys.Add((obj.ObjectType, obj.ObjectId));
+                missingAttachmentIds.Add($"entry-missing:{obj.ObjectId}");
                 metrics.SkippedMissingAttachmentObjects++;
                 continue;
             }
@@ -1243,6 +1530,7 @@ public sealed class ContentSyncEngineV4
                 if (string.IsNullOrWhiteSpace(att.ObjectId))
                 {
                     attachmentOk = false;
+                    missingAttachmentIds.Add($"entry-invalid-att:{obj.ObjectId}");
                     break;
                 }
 
@@ -1263,23 +1551,26 @@ public sealed class ContentSyncEngineV4
 
                     // Neither local nor remote has a verified attachment -> do NOT publish or clear Dirty!
                     attachmentOk = false;
+                    missingAttachmentIds.Add(att.ObjectId);
                     break;
                 }
 
                 var expectedSha = SyncKeyDerivation.Sha256Hex(blob);
-                await ContentV4DavHelpers.EnsureCollectionChainAsync(
-                    _webDavClient, "shiguang-sync/attachments", ensuredAttDirs, cancellationToken)
-                    .ConfigureAwait(false);
+                var stagedAttPath = Path.Combine(stagingDir, $"{batchIntentId}.att-{att.ObjectId}.bin");
+                await WriteFileAtomicAsync(stagedAttPath, blob, cancellationToken).ConfigureAwait(false);
+                batchStagedFiles.Add(stagedAttPath);
+                attPlanned.Add(new { kind = "attachment", path = attPath, len = blob.Length, sha256 = expectedSha });
+                await EnsurePreparingIntentAsync("attachments", attPlanned, cancellationToken).ConfigureAwait(false);
 
                 try
                 {
-                    await _webDavClient.PutAsync(
-                        attPath,
-                        blob,
-                        WebDavWriteCondition.CreateOnly,
-                        "application/octet-stream",
+                    await ContentV4DavHelpers.PutWithCollectionRecoveryAsync(
+                        _webDavClient, _collectionCache, "shiguang-sync/attachments",
+                        attPath, blob, WebDavWriteCondition.CreateOnly, "application/octet-stream",
                         cancellationToken).ConfigureAwait(false);
                     metrics.AttachmentUploadCount++;
+                    metrics.BytesUploaded += blob.Length;
+                    _options.FaultHook?.Invoke("after_attachment_uploaded");
                 }
                 catch (WebDavSyncException ex) when (ex.Kind is WebDavErrorKind.PreconditionFailed or WebDavErrorKind.NetworkError)
                 {
@@ -1289,6 +1580,7 @@ public sealed class ContentSyncEngineV4
                     if (!verified)
                     {
                         attachmentOk = false;
+                        missingAttachmentIds.Add(att.ObjectId);
                         break;
                     }
 
@@ -1306,9 +1598,26 @@ public sealed class ContentSyncEngineV4
             verifiedObjects.Add(obj);
         }
 
+        metrics.MissingAttachmentFileCount += missingAttachmentIds.Count;
+
         if (verifiedObjects.Count == 0 && dirtyTombstones.Count == 0)
         {
-            return (ContentSyncV4Outcome.NoChange, currentRoot, nextPubSeq, blockedKeys, false);
+            if (preparingIntentPersisted)
+            {
+                foreach (var sf in batchStagedFiles)
+                {
+                    TryDeleteFile(sf);
+                }
+
+                await _v4Store.UpdateCommitIntentStatusAsync(
+                    contextKey, batchIntentId, SyncV4IntentStatus.Acked, cancellationToken).ConfigureAwait(false);
+                await _v4Store.ClearAcknowledgedIntentsAsync(contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false);
+            }
+
+            var noWorkOutcome = blockedKeys.Count > 0
+                ? ContentSyncV4Outcome.PartialCompleted
+                : ContentSyncV4Outcome.NoChange;
+            return (noWorkOutcome, currentRoot, nextPubSeq, blockedKeys, false);
         }
 
         // 2. Assign immutable publishSeq to objects before slicing & packing.
@@ -1339,18 +1648,66 @@ public sealed class ContentSyncEngineV4
             if (useBatchPacking)
             {
                 var preparedBatch = _packStore.PrepareBatch(bodyInputs);
-                var confirmed = await _packStore.UploadAndConfirmAsync(preparedBatch, cancellationToken)
-                    .ConfigureAwait(false);
-                metrics.PacksUploaded += preparedBatch.Artifacts.Count(a => a.IsPack);
-                metrics.StandaloneUploaded += preparedBatch.Artifacts.Count(a => !a.IsPack);
-                foreach (var item in confirmed)
+                var bodyPlan = preparedBatch.Artifacts
+                    .Select(a => (object)new { kind = a.IsPack ? "pack" : "entry", path = a.RemotePath, len = a.Bytes.Length, sha256 = a.Sha256 })
+                    .ToList();
+                await EnsurePreparingIntentAsync("bodies", bodyPlan, cancellationToken).ConfigureAwait(false);
+
+                // Upload packs/entries individually when there are multiple artifacts so we can
+                // fire after_partial_body_uploaded accurately between real pack PUTs.
+                if (preparedBatch.Artifacts.Count > 1 && _options.FaultHook is not null)
                 {
-                    confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
-                    if (item.Location.Kind == ContentPackV4Loc.KindEntry)
+                    var confirmedItems = new List<ContentPackPreparedItem>(preparedBatch.Items.Count);
+                    var itemsBySha = preparedBatch.Items
+                        .GroupBy(i => i.Location.Kind == ContentPackV4Loc.KindPack ? i.Location.PackSha256! : i.Location.PayloadSha256, StringComparer.Ordinal)
+                        .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+                    for (var ai = 0; ai < preparedBatch.Artifacts.Count; ai++)
                     {
-                        standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
+                        var art = preparedBatch.Artifacts[ai];
+                        var subItems = itemsBySha.TryGetValue(art.Sha256, out var list) ? list : [];
+                        var subConfirmed = await _packStore.UploadAndConfirmAsync(
+                            new ContentPackPreparedBatch([art], subItems), cancellationToken).ConfigureAwait(false);
+                        confirmedItems.AddRange(subConfirmed);
+                        metrics.BytesUploaded += art.Bytes.Length;
+                        if (ai == 0)
+                        {
+                            _options.FaultHook?.Invoke("after_partial_body_uploaded");
+                        }
+                    }
+
+                    metrics.PacksUploaded += preparedBatch.Artifacts.Count(a => a.IsPack);
+                    metrics.StandaloneUploaded += preparedBatch.Artifacts.Count(a => !a.IsPack);
+                    foreach (var item in confirmedItems)
+                    {
+                        confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
+                        if (item.Location.Kind == ContentPackV4Loc.KindEntry)
+                        {
+                            standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
+                        }
                     }
                 }
+                else
+                {
+                    var confirmed = await _packStore.UploadAndConfirmAsync(preparedBatch, cancellationToken)
+                        .ConfigureAwait(false);
+                    metrics.PacksUploaded += preparedBatch.Artifacts.Count(a => a.IsPack);
+                    metrics.StandaloneUploaded += preparedBatch.Artifacts.Count(a => !a.IsPack);
+                    metrics.BytesUploaded += preparedBatch.Artifacts.Sum(a => (long)a.Bytes.Length);
+                    foreach (var item in confirmed)
+                    {
+                        confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
+                        if (item.Location.Kind == ContentPackV4Loc.KindEntry)
+                        {
+                            standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
+                        }
+                    }
+                }
+
+                var confirmedPlan = confirmedLocs
+                    .Select(kv => (object)new { type = kv.Key.Type, id = kv.Key.Id, loc = kv.Value })
+                    .ToList();
+                await EnsurePreparingIntentAsync("bodies_confirmed", confirmedPlan, cancellationToken).ConfigureAwait(false);
+                _options.FaultHook?.Invoke("after_body_readback_before_delta");
             }
             else
             {
@@ -1363,15 +1720,27 @@ public sealed class ContentSyncEngineV4
                     allItems.AddRange(single.Items);
                 }
 
+                var bodyPlan = allArtifacts
+                    .Select(a => (object)new { kind = "entry", path = a.RemotePath, len = a.Bytes.Length, sha256 = a.Sha256 })
+                    .ToList();
+                await EnsurePreparingIntentAsync("bodies", bodyPlan, cancellationToken).ConfigureAwait(false);
+
                 var confirmed = await _packStore.UploadAndConfirmAsync(
                     new ContentPackPreparedBatch(allArtifacts, allItems), cancellationToken)
                     .ConfigureAwait(false);
                 metrics.StandaloneUploaded += allArtifacts.Count;
+                metrics.BytesUploaded += allArtifacts.Sum(a => (long)a.Bytes.Length);
                 foreach (var item in confirmed)
                 {
                     confirmedLocs[(item.ObjectType, item.ObjectId)] = item.Location;
                     standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
                 }
+
+                var confirmedPlan = confirmedLocs
+                    .Select(kv => (object)new { type = kv.Key.Type, id = kv.Key.Id, loc = kv.Value })
+                    .ToList();
+                await EnsurePreparingIntentAsync("bodies_confirmed", confirmedPlan, cancellationToken).ConfigureAwait(false);
+                _options.FaultHook?.Invoke("after_body_readback_before_delta");
             }
         }
 
@@ -1441,16 +1810,28 @@ public sealed class ContentSyncEngineV4
 
         if (batches.Count == 0)
         {
-            return (ContentSyncV4Outcome.NoChange, currentRoot, nextPubSeq, blockedKeys, false);
+            if (preparingIntentPersisted)
+            {
+                foreach (var sf in batchStagedFiles)
+                {
+                    TryDeleteFile(sf);
+                }
+
+                await _v4Store.UpdateCommitIntentStatusAsync(
+                    contextKey, batchIntentId, SyncV4IntentStatus.Acked, cancellationToken).ConfigureAwait(false);
+                await _v4Store.ClearAcknowledgedIntentsAsync(contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false);
+            }
+
+            return (blockedKeys.Count > 0 ? ContentSyncV4Outcome.PartialCompleted : ContentSyncV4Outcome.NoChange,
+                currentRoot, nextPubSeq, blockedKeys, false);
         }
 
-        var stagingDir = Path.Combine(_options.NoBackupDirectory, "sync-staging", contextKey);
-        Directory.CreateDirectory(stagingDir);
         var publishedAnyBatch = false;
         var needsReArbitration = false;
 
-        foreach (var batch in batches)
+        for (var bi = 0; bi < batches.Count; bi++)
         {
+            var batch = batches[bi];
             cancellationToken.ThrowIfCancellationRequested();
 
             var batchVersions = new List<SyncV4CommittedVersion>(batch.Upserts.Count + batch.Tombstones.Count);
@@ -1492,7 +1873,9 @@ public sealed class ContentSyncEngineV4
             var exceedsSoft = nextDeltaCount >= _options.ManifestLimits.SoftDeltaCount
                               || nextDeltaBytes >= _options.ManifestLimits.SoftDeltaBytes;
 
-            var intentId = Guid.NewGuid().ToString("D");
+            var intentId = (bi == 0 && preparingIntentPersisted)
+                ? batchIntentId
+                : Guid.NewGuid().ToString("D");
 
             if (exceedsHard)
             {
@@ -1551,10 +1934,13 @@ public sealed class ContentSyncEngineV4
                 // Persist EXACT staged bytes + intent BEFORE any manifest PUT (F-05).
                 var stagedDeltaPath = Path.Combine(stagingDir, $"{intentId}.delta.json");
                 var stagedRootPath = Path.Combine(stagingDir, $"{intentId}.root.json");
-                await File.WriteAllBytesAsync(stagedDeltaPath, deltaBytes, cancellationToken).ConfigureAwait(false);
-                await File.WriteAllBytesAsync(stagedRootPath, rootBytes, cancellationToken).ConfigureAwait(false);
+                await WriteFileAtomicAsync(stagedDeltaPath, deltaBytes, cancellationToken).ConfigureAwait(false);
+                await WriteFileAtomicAsync(stagedRootPath, rootBytes, cancellationToken).ConfigureAwait(false);
 
                 var now = DateTimeOffset.UtcNow.ToString("O");
+                var phaseJson = batchStagedFiles.Count > 0 && intentId == batchIntentId
+                    ? SerializePhaseMetadata("prepared", contextKey, ownDeviceId, batchStagedFiles, 0)
+                    : null;
                 var intent = new SyncV4CommitIntentRow(
                     contextKey, intentId, ownDeviceId,
                     prevRootRev, prevRootSha,
@@ -1562,7 +1948,7 @@ public sealed class ContentSyncEngineV4
                     JsonSerializer.Serialize(batchVersions, SyncJsonContext.Default.ListSyncV4CommittedVersion),
                     stagedDeltaPath, stagedRootPath, StagedBasePath: null,
                     deltaSha, rootSha, BaseSha256: null,
-                    SyncV4IntentStatus.Prepared, now, now);
+                    SyncV4IntentStatus.Prepared, now, now, phaseJson);
                 await _v4Store.SaveCommitIntentAsync(intent, cancellationToken).ConfigureAwait(false);
 
                 _options.FaultHook?.Invoke("after_intent_prepared");

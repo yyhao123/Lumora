@@ -305,7 +305,8 @@ internal static class S4DArtifacts
 {
     public static string EnsureArtifactsDir()
     {
-        var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "artifacts", "s4d-50k"));
+        var rel = Environment.GetEnvironmentVariable("SHIGUANG_V4_ARTIFACTS_DIR") ?? Path.Combine("artifacts", "s5a");
+        var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", rel));
         Directory.CreateDirectory(dir);
         return dir;
     }

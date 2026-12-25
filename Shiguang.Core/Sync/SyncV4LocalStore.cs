@@ -19,6 +19,10 @@ public static class SyncV4PendingStatus
 /// <summary>Status values for <c>SyncCommitIntents</c>.</summary>
 public static class SyncV4IntentStatus
 {
+    /// <summary>Persisted BEFORE any remote attachment or body PUT (no fabricated loc or root yet).</summary>
+    public const string Preparing = "preparing";
+    /// <summary>All body packs/standalone objects confirmed via read-back; delta/root not yet written.</summary>
+    public const string BodiesUploaded = "bodies_uploaded";
     public const string Prepared = "prepared";
     public const string DeltaUploaded = "delta_uploaded";
     public const string RootPublished = "root_published";
@@ -239,7 +243,8 @@ public sealed record SyncV4CommitIntentRow(
     string? BaseSha256,
     string Status,
     string CreatedAtUtc,
-    string UpdatedAtUtc)
+    string UpdatedAtUtc,
+    string? PhaseJson = null)
 {
     public IReadOnlyList<SyncV4CommittedVersion> ParseCommittedVersions() =>
         string.IsNullOrEmpty(CommittedVersionsJson)
@@ -354,6 +359,10 @@ public interface ISyncV4LocalStore
 
     Task UpdateCommitIntentStatusAsync(
         string contextKey, string intentId, string status, CancellationToken cancellationToken = default);
+
+    Task UpdateCommitIntentPhaseAsync(
+        string contextKey, string intentId, string status, string? phaseJson, CancellationToken cancellationToken = default) =>
+        UpdateCommitIntentStatusAsync(contextKey, intentId, status, cancellationToken);
 
     Task ClearAcknowledgedIntentsAsync(
         string contextKey, string deviceId, CancellationToken cancellationToken = default);
