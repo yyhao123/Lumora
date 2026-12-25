@@ -20,6 +20,7 @@ public interface IDirectoryRepository
 
     Task<DiaryDirectory> CreateAsync(
         string name, DirectoryKind kind, string? purpose = null,
+        string? icon = null, string? color = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Renames / re-kinds / re-purposes a directory. No-op for a missing directory.</summary>

@@ -41,7 +41,10 @@ public sealed class DirectoryRenderTests
                 var aiStore = new SqliteAiAccessStore(options);
 
                 var tech = await directories.CreateAsync(
-                    "技术方案", DirectoryKind.Knowledge, "和 Codex 讨论方案，结论存这里");
+                    "技术方案", DirectoryKind.Knowledge, "和 Codex 讨论方案，结论存这里",
+                    "code", "teal");
+                Assert.Equal("code", (await directories.GetAsync(tech.Id))!.Icon);
+                Assert.Equal("teal", (await directories.GetAsync(tech.Id))!.Color);
                 var work = await directories.CreateAsync("工作笔记", DirectoryKind.Knowledge);
                 var reading = await directories.CreateAsync("读书摘录", DirectoryKind.Knowledge);
                 await SeedEntry(entries, DirectoryDefaults.LifeDiaryId, "今天去江边走了走");
@@ -73,6 +76,15 @@ public sealed class DirectoryRenderTests
                 Assert.Contains(mobileVm.Directories,
                     row => row.Name == "技术方案" && row.BadgeText.Contains("Codex")
                         && row.BadgeText.Contains("读写"));
+                // Semantic badge kinds (mockup screen 1).
+                Assert.Equal(DirectoryBadgeKind.Off,
+                    mobileVm.Directories.Single(r => r.Name == "生活日记").BadgeKind);
+                Assert.Equal(DirectoryBadgeKind.ReadWrite,
+                    mobileVm.Directories.Single(r => r.Name == "技术方案").BadgeKind);
+                Assert.Equal(DirectoryBadgeKind.Read,
+                    mobileVm.Directories.Single(r => r.Name == "工作笔记").BadgeKind);
+                Assert.Equal(DirectoryBadgeKind.WriteOnly,
+                    mobileVm.Directories.Single(r => r.Name == "读书摘录").BadgeKind);
 
                 var mobileWindow = new Window
                 {
@@ -93,7 +105,99 @@ public sealed class DirectoryRenderTests
                 Assert.Contains(mobileTexts, text => text.Contains("我的目录"));
                 Assert.Contains(mobileTexts, text => text.Contains("技术方案"));
                 Shot(mobileWindow, "mobile-directories-390x844.png");
+
+                // Entries page header carries 编辑 / AI权限 entries.
+                await mobileVm.SelectDirectoryAsync(tech.Id);
+                PumpDispatcher(400);
+                Shot(mobileWindow, "mobile-entries-390x844.png");
+
+                // Editor page (mockup screen 2): icon/colour pickers.
+                mobileVm.EditSelectedDirectoryCommand.Execute(null);
+                Assert.True(mobileVm.IsEditorPage);
+                Assert.Equal("code", mobileVm.EditorIcon);
+                Assert.Equal("teal", mobileVm.EditorColor);
+                Assert.Equal(6, mobileVm.EditorIconOptions.Count);
+                Assert.Equal(6, mobileVm.EditorColorOptions.Count);
+                PumpDispatcher(400);
+                Shot(mobileWindow, "mobile-editor-390x844.png");
+
+                // Directory-centred AI permission page (screen 3).
+                mobileVm.OpenEditorAiPermissionCommand.Execute(null);
+                Assert.True(mobileVm.IsAiPermissionOpen);
+                Assert.Single(mobileVm.ClientGrants);
+                Assert.True(mobileVm.ClientGrants[0].IsReadWrite);
+                PumpDispatcher(400);
+                var aiTexts = Texts(mobileWindow);
+                Assert.Contains(aiTexts, text => text.Contains("时光 AI"));
+                Assert.Contains(aiTexts, text => text.Contains("模型服务商"));
+                Shot(mobileWindow, "mobile-ai-permission-390x844.png");
+                mobileVm.BackFromAiPermissionCommand.Execute(null);
+                mobileVm.CloseEditorCommand.Execute(null);
+
+                // Life-diary second confirmation is a centred dialog.
+                var life = mobileVm.Directories.Single(r => r.Name == "生活日记");
+                await mobileVm.SelectDirectoryAsync(life.Id);
+                mobileVm.OpenSelectedAiPermissionCommand.Execute(null);
+                mobileVm.ClientGrants[0].SetReadCommand.Execute(null);
+                Assert.True(mobileVm.IsConfirmOpen);
+                PumpDispatcher(400);
+                Shot(mobileWindow, "mobile-life-confirm-390x844.png");
+                mobileVm.ConfirmNoCommand.Execute(null);
+                Assert.False(mobileVm.IsConfirmOpen);
+                // Refused grant stays off.
+                Assert.True(mobileVm.ClientGrants[0].IsOff);
                 mobileWindow.Close();
+
+                // Empty state: only the life diary, no paired client.
+                var emptyDir = Directory.CreateDirectory(Path.Combine(
+                    Path.GetTempPath(), "shiguang-dir-empty-" + Guid.NewGuid().ToString("N")));
+                try
+                {
+                    var emptyOptions = new StorageOptions(
+                        Path.Combine(emptyDir.FullName, "shiguang.db"));
+                    var emptyEntries = new SqliteDiaryRepository(emptyOptions);
+                    var emptyVm = new DirectoriesViewModel(
+                        new SqliteDirectoryRepository(emptyOptions, emptyEntries),
+                        new SqliteAiAccessStore(emptyOptions),
+                        emptyDir.FullName);
+                    await emptyVm.LoadAsync();
+                    Assert.True(emptyVm.HasOnlyLifeDiary);
+                    Assert.True(emptyVm.HasNoClients);
+                    var emptyWindow = new Window
+                    {
+                        Width = 390,
+                        Height = 844,
+                        Content = new ScrollViewer
+                        {
+                            Content = new DirectoriesView
+                            {
+                                DataContext = emptyVm,
+                                Margin = new Avalonia.Thickness(12, 10, 12, 24),
+                            },
+                        },
+                    };
+                    emptyWindow.Show();
+                    PumpDispatcher(400);
+                    Shot(emptyWindow, "mobile-empty-390x844.png");
+                    var emptyLife = emptyVm.Directories.Single();
+                    await emptyVm.SelectDirectoryAsync(emptyLife.Id);
+                    emptyVm.OpenSelectedAiPermissionCommand.Execute(null);
+                    Assert.Empty(emptyVm.ClientGrants);
+                    PumpDispatcher(400);
+                    Shot(emptyWindow, "mobile-ai-noclient-390x844.png");
+                    emptyWindow.Close();
+                }
+                finally
+                {
+                    try
+                    {
+                        Directory.Delete(emptyDir.FullName, recursive: true);
+                    }
+                    catch (Exception)
+                    {
+                        // Temp cleanup best effort.
+                    }
+                }
 
                 // Desktop pairing surface (settings AI page content).
                 var desktopVm = new DirectoriesViewModel(directories, aiStore, dir.FullName)
@@ -123,7 +227,7 @@ public sealed class DirectoryRenderTests
                 PumpDispatcher(500);
                 var desktopTexts = Texts(desktopWindow);
                 Assert.Contains(desktopTexts, text => text.Contains("允许外部 AI 接入"));
-                Assert.Contains(desktopTexts, text => text.Contains("只写投递"));
+                Assert.Contains(desktopTexts, text => text.Contains("只写"));
                 Shot(desktopWindow, "desktop-ai-access-980x900.png");
                 desktopWindow.Close();
             }

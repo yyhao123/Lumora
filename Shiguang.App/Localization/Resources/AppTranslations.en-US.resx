@@ -6005,4 +6005,52 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="Sync.Guarantee.V4Line" xml:space="preserve">
     <value>Diary bodies and attachments sync as ciphertext; titles, dates, categories, tags and directory names are plaintext metadata.</value>
   </data>
+  <data name="Dir.Icon" xml:space="preserve">
+    <value>Icon</value>
+  </data>
+  <data name="Dir.Color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="Dir.AiPermission" xml:space="preserve">
+    <value>AI permission</value>
+  </data>
+  <data name="Dir.NotCounted" xml:space="preserve">
+    <value>Not counted in diary stats</value>
+  </data>
+  <data name="Dir.ArchiveFootnote" xml:space="preserve">
+    <value>Only directories counted as diary</value>
+  </data>
+  <data name="Dir.Level.WriteOnlyShort" xml:space="preserve">
+    <value>Write</value>
+  </data>
+  <data name="Dir.SaveFirstForAi" xml:space="preserve">
+    <value>Set after saving</value>
+  </data>
+  <data name="Dir.DeleteTitle" xml:space="preserve">
+    <value>Delete directory</value>
+  </data>
+  <data name="Dir.OnlyLifeHint" xml:space="preserve">
+    <value>No custom directories yet. Create one to keep technical notes and work notes apart; AI access is granted per directory.</value>
+  </data>
+  <data name="AiAccess.BuiltinAi" xml:space="preserve">
+    <value>Shiguang AI</value>
+  </data>
+  <data name="AiAccess.BuiltinAiDesc" xml:space="preserve">
+    <value>In-app model · not connected</value>
+  </data>
+  <data name="AiAccess.SystemAi" xml:space="preserve">
+    <value>System AI</value>
+  </data>
+  <data name="AiAccess.SystemAiDesc" xml:space="preserve">
+    <value>Gemini / Siri · not connected</value>
+  </data>
+  <data name="AiAccess.NotConnected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
+  <data name="AiAccess.DisclosureShort" xml:space="preserve">
+    <value>When on, content a client reads is sent to the model provider behind it; directories that are off are never read, not even their names or counts.
+Grants apply on this device only and never sync; turning off the master switch, changing a grant, or revoking a token takes effect at once.
+Every AI read and write is kept in the activity log; AI cannot permanently delete entries or move them. While Shiguang is locked, AI can neither read nor write.
+Directory names and entry titles are plaintext in the sync space; bodies and attachments are ciphertext.</value>
+  </data>
 </root>

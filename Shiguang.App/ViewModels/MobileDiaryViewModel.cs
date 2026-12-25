@@ -68,6 +68,17 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         _readerRepository = readerRepository;
         _attachmentStorageService = attachmentStorageService;
         Directories = directories;
+        if (Directories is not null)
+        {
+            Directories.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DirectoriesViewModel.IsListPage))
+                {
+                    OnPropertyChanged(nameof(ShowArchiveSection));
+                }
+            };
+        }
+
         ExcerptActions = new MobileExcerptActionsViewModel(readerRepository, clipboardService);
     }
 
@@ -90,6 +101,13 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
     public DirectoriesViewModel? Directories { get; }
 
     public bool HasDirectories => Directories is not null;
+
+    /// <summary>
+    /// The year/month archive sits under 我的目录 on the list page
+    /// only; entries/editor/AI-permission sub-pages replace the
+    /// whole segment (mockup screens 1-3 are separate pages).
+    /// </summary>
+    public bool ShowArchiveSection => Directories is null || Directories.IsListPage;
 
     /// <summary>目录 segment: year groups with month rows (count per month).</summary>
     public ObservableCollection<MobileArchiveYearViewModel> ArchiveYears { get; } = [];
@@ -122,11 +140,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         previous.Dispose();
         DiaryMonths.Clear();
         ArchiveYears.Clear();
-        if (Directories is not null)
-        {
-            Directories.Entries.Clear();
-            Directories.BackToDirectoriesCommand.Execute(null);
-        }
+        Directories?.ResetToListPage();
         ReviewCards.Clear();
         TagOptions.Clear();
         IsTagSheetOpen = false;

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
@@ -73,12 +74,30 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     private string _confirmText = string.Empty;
 
     [ObservableProperty]
+    private string _confirmTitle = string.Empty;
+
+    [ObservableProperty]
+    private bool _isAiPermissionOpen;
+
+    [ObservableProperty]
+    private bool _isAuditOpen;
+
+    [ObservableProperty]
+    private string _editorIcon = "folder";
+
+    [ObservableProperty]
+    private string _editorColor = "blue";
+
+    [ObservableProperty]
     private bool _isConfirmOpen;
 
     private Guid? _editingDirectoryId;
     private Guid? _selectedDirectoryId;
     private Guid? _selectedClientId;
     private Guid? _moveEntryId;
+    private Guid? _aiDirectoryId;
+    private bool _aiReturnToEditor;
+    private bool _editorReturnToEntries;
     private Func<Task>? _confirmAction;
 
     public DirectoriesViewModel(
@@ -115,7 +134,114 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     public ObservableCollection<AiAuditRowViewModel> Audit { get; } = [];
 
+    /// <summary>Directory-centred grants (mockup screen 3, mobile): one row per paired client.</summary>
+    public ObservableCollection<AiClientGrantRowViewModel> ClientGrants { get; } = [];
+
+    public ObservableCollection<DirectoryIconOptionViewModel> EditorIconOptions { get; } = [];
+
+    public ObservableCollection<DirectoryColorOptionViewModel> EditorColorOptions { get; } = [];
+
+    /// <summary>
+    /// True only on the directory list page. The mobile shell hides
+    /// the archive block below while a sub-page (entries / editor /
+    /// AI permission) is open, so the sub-page reads as its own page.
+    /// </summary>
+    public Geometry LockPath => DirectoryVisuals.LockGeometry;
+
+    public bool IsListPage => !IsEntriesOpen && !IsEditorOpen && !IsAiPermissionOpen;
+
+    public bool IsEntriesPage => IsEntriesOpen && !IsEditorOpen && !IsAiPermissionOpen;
+
+    public bool IsEditorPage => IsEditorOpen && !IsAiPermissionOpen;
+
+    /// <summary>Desktop settings form (client-centred axis, unchanged this round).</summary>
+    public bool IsDesktopAiSection => IsAiSectionOpen && !IsEditorOpen && !IsAiPermissionOpen;
+
+    private void NotifyPages()
+    {
+        OnPropertyChanged(nameof(IsListPage));
+        OnPropertyChanged(nameof(IsEntriesPage));
+        OnPropertyChanged(nameof(IsEditorPage));
+        OnPropertyChanged(nameof(IsDesktopAiSection));
+    }
+
+    partial void OnIsEntriesOpenChanged(bool value) => NotifyPages();
+
+    partial void OnIsAiSectionOpenChanged(bool value) => NotifyPages();
+
+    partial void OnIsEditorOpenChanged(bool value)
+    {
+        NotifyPages();
+        OnPropertyChanged(nameof(EditorTitle));
+        OnPropertyChanged(nameof(EditorCanOpenAi));
+        OnPropertyChanged(nameof(EditorAiStatusText));
+    }
+
+    partial void OnIsAiPermissionOpenChanged(bool value) => NotifyPages();
+
+    partial void OnEditorIconChanged(string value) => RefreshEditorOptions();
+
+    partial void OnEditorColorChanged(string value) => RefreshEditorOptions();
+
+    public string EditorTitle => Localizer.GetString(
+        _editingDirectoryId is null ? "Dir.NewTitle" : "Dir.EditTitle");
+
+    /// <summary>The editor AI-permission row needs a saved directory to grant on.</summary>
+    public bool EditorCanOpenAi => _editingDirectoryId is not null;
+
+    /// <summary>Current grant summary shown on the editor AI row (mockup screen 2).</summary>
+    public string EditorAiStatusText => _editingDirectoryId is { } id
+        && _directoryData.FirstOrDefault(d => d.Id == id) is { } directory
+            ? BadgeText(directory)
+            : Localizer.GetString("Dir.SaveFirstForAi");
+
+    private DiaryDirectory? AiDirectory => _aiDirectoryId is { } id
+        ? _directoryData.FirstOrDefault(d => d.Id == id)
+        : null;
+
+    public string AiDirectoryName => AiDirectory?.Name ?? string.Empty;
+
+    public string AiDirectoryCountText => AiDirectory is { } directory
+        ? string.Format(CultureInfo.CurrentCulture,
+            Localizer.GetString("Dir.EntryCount"), directory.EntryCount)
+        : string.Empty;
+
+    public string AiDirectoryKindNote => AiDirectory is { Kind: DirectoryKind.Knowledge }
+        ? Localizer.GetString("Dir.NotCounted")
+        : string.Empty;
+
+    public Geometry AiDirectoryIconPath => AiDirectory is { } directory
+        ? DirectoryVisuals.IconGeometry(DirectoryVisuals.ResolveIconKey(directory))
+        : DirectoryVisuals.IconGeometry("folder");
+
+    public IBrush AiDirectoryIconBrush => AiDirectory is { } directory
+        ? DirectoryVisuals.IconBrush(DirectoryVisuals.ResolveColorKey(directory))
+        : DirectoryVisuals.IconBrush("blue");
+
+    public IBrush AiDirectoryTileBrush => AiDirectory is { } directory
+        ? DirectoryVisuals.TileBrush(DirectoryVisuals.ResolveColorKey(directory))
+        : DirectoryVisuals.TileBrush("blue");
+
+    private void RefreshEditorOptions()
+    {
+        EditorIconOptions.Clear();
+        foreach (var icon in DirectoryVisuals.Icons)
+        {
+            EditorIconOptions.Add(new DirectoryIconOptionViewModel(
+                icon, icon.Key == EditorIcon, key => EditorIcon = key));
+        }
+
+        EditorColorOptions.Clear();
+        foreach (var color in DirectoryVisuals.Colors)
+        {
+            EditorColorOptions.Add(new DirectoryColorOptionViewModel(
+                color, color.Key == EditorColor, key => EditorColor = key));
+        }
+    }
+
     public bool HasNoClients => Clients.Count == 0;
+
+    public bool HasOnlyLifeDiary => Directories.Count <= 1;
 
     public bool HasNoEntries => Entries.Count == 0;
 
@@ -170,7 +296,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             Directories.Add(new DirectoryRowViewModel(
                 directory,
                 BadgeText(directory),
-                HasWarningGrant(directory),
+                BadgeKindOf(directory),
                 Localizer,
                 onSelect: row => _ = SelectDirectoryAsync(row.Id),
                 onEdit: row => OpenEditor(row.Id),
@@ -192,7 +318,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 onRevoke: row => AskConfirm(
                     string.Format(CultureInfo.CurrentCulture,
                         Localizer.GetString("AiAccess.RevokeConfirm"), row.Name),
-                    () => RevokeClientAsync(row.Id)),
+                    () => RevokeClientAsync(row.Id),
+                    titleKey: "AiAccess.Revoke"),
                 onRegenerate: row => _ = RegenerateClientAsync(row.Id)));
         }
 
@@ -206,14 +333,44 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                     ?.Level ?? AiPermissionLevel.Off;
                 Permissions.Add(new AiPermissionRowViewModel(
                     directory, level, Localizer,
-                    (row, newLevel) => _ = SetPermissionAsync(row.DirectoryId, newLevel)));
+                    (row, newLevel) => _ = SetPermissionAsync(row.DirectoryId, clientId, newLevel)));
+            }
+        }
+
+        ClientGrants.Clear();
+        if (_aiDirectoryId is { } aiDirectoryId)
+        {
+            foreach (var client in _clientData)
+            {
+                var level = _permissionData
+                    .FirstOrDefault(p => p.ClientId == client.Id && p.DirectoryId == aiDirectoryId)
+                    ?.Level ?? AiPermissionLevel.Off;
+                ClientGrants.Add(new AiClientGrantRowViewModel(
+                    client, level, Localizer,
+                    (row, newLevel) => _ = SetPermissionAsync(aiDirectoryId, row.ClientId, newLevel)));
             }
         }
 
         OnPropertyChanged(nameof(HasNoClients));
+        OnPropertyChanged(nameof(HasOnlyLifeDiary));
         OnPropertyChanged(nameof(PermissionsTitle));
         OnPropertyChanged(nameof(IsMoveOpen));
+        OnPropertyChanged(nameof(AiDirectoryName));
+        OnPropertyChanged(nameof(AiDirectoryCountText));
+        OnPropertyChanged(nameof(AiDirectoryKindNote));
+        OnPropertyChanged(nameof(AiDirectoryIconPath));
+        OnPropertyChanged(nameof(AiDirectoryIconBrush));
+        OnPropertyChanged(nameof(AiDirectoryTileBrush));
+        OnPropertyChanged(nameof(EditorAiStatusText));
     }
+
+    private DirectoryBadgeKind BadgeKindOf(DiaryDirectory directory) =>
+        DirectoryVisuals.BadgeKind(
+            directory,
+            _permissionData
+                .Where(p => p.DirectoryId == directory.Id)
+                .Where(p => _clientData.Any(c => c.Id == p.ClientId && c.RevokedAt is null))
+                .Select(p => p.Level));
 
     private string BadgeText(DiaryDirectory directory)
     {
@@ -303,6 +460,46 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsMoveOpen));
     }
 
+    /// <summary>
+    /// Lock cleanup: every sub-page closes and entry rows leave
+    /// memory, so the login page never covers plaintext titles or
+    /// a half-edited directory name.
+    /// </summary>
+    public void ResetToListPage()
+    {
+        Entries.Clear();
+        OnPropertyChanged(nameof(HasNoEntries));
+        IsEntriesOpen = false;
+        IsEditorOpen = false;
+        IsAiPermissionOpen = false;
+        IsConfirmOpen = false;
+        IsAuditOpen = false;
+        _moveEntryId = null;
+        _aiDirectoryId = null;
+        _confirmAction = null;
+        EditorName = string.Empty;
+        EditorPurpose = string.Empty;
+        OnPropertyChanged(nameof(IsMoveOpen));
+    }
+
+    [RelayCommand]
+    private void EditSelectedDirectory()
+    {
+        if (_selectedDirectoryId is { } id)
+        {
+            OpenEditor(id, fromEntries: true);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenSelectedAiPermission()
+    {
+        if (_selectedDirectoryId is { } id)
+        {
+            OpenAiPermission(id, returnToEditor: false);
+        }
+    }
+
     [RelayCommand]
     private void CreateEntryHere()
     {
@@ -338,14 +535,18 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     private void NewDirectory()
     {
         _editingDirectoryId = null;
+        _editorReturnToEntries = false;
         EditorName = string.Empty;
         EditorPurpose = string.Empty;
         EditorCountsAsDiary = false;
         EditorIsLifeDiary = false;
+        EditorIcon = "folder";
+        EditorColor = "blue";
+        RefreshEditorOptions();
         IsEditorOpen = true;
     }
 
-    private void OpenEditor(Guid directoryId)
+    private void OpenEditor(Guid directoryId, bool fromEntries = false)
     {
         var directory = _directoryData.FirstOrDefault(d => d.Id == directoryId);
         if (directory is null)
@@ -354,15 +555,58 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         }
 
         _editingDirectoryId = directoryId;
+        _editorReturnToEntries = fromEntries;
         EditorName = directory.Name;
         EditorPurpose = directory.Purpose ?? string.Empty;
         EditorCountsAsDiary = directory.Kind == DirectoryKind.Diary;
         EditorIsLifeDiary = directory.IsLifeDiary;
+        EditorIcon = DirectoryVisuals.ResolveIconKey(directory);
+        EditorColor = DirectoryVisuals.ResolveColorKey(directory);
+        RefreshEditorOptions();
         IsEditorOpen = true;
     }
 
     [RelayCommand]
-    private void CloseEditor() => IsEditorOpen = false;
+    private void CloseEditor()
+    {
+        IsEditorOpen = false;
+        if (!_editorReturnToEntries)
+        {
+            IsEntriesOpen = false;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenEditorAiPermission()
+    {
+        if (_editingDirectoryId is { } id)
+        {
+            OpenAiPermission(id, returnToEditor: true);
+        }
+    }
+
+    private void OpenAiPermission(Guid directoryId, bool returnToEditor)
+    {
+        _aiDirectoryId = directoryId;
+        _aiReturnToEditor = returnToEditor;
+        IsAuditOpen = false;
+        RebuildRows();
+        IsAiPermissionOpen = true;
+    }
+
+    [RelayCommand]
+    private void BackFromAiPermission()
+    {
+        IsAiPermissionOpen = false;
+        _aiDirectoryId = null;
+        if (!_aiReturnToEditor)
+        {
+            // Came from the entries page; it is still open underneath.
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleAudit() => IsAuditOpen = !IsAuditOpen;
 
     [RelayCommand]
     private async Task SaveDirectoryAsync()
@@ -379,6 +623,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         {
             existing.Name = name;
             existing.Purpose = EditorPurpose.Trim() is { Length: > 0 } purpose ? purpose : null;
+            existing.Icon = EditorIcon;
+            existing.Color = EditorColor;
             // The life diary always stays a diary directory.
             existing.Kind = existing.IsLifeDiary ? DirectoryKind.Diary : kind;
             await _directories.UpdateAsync(existing).ConfigureAwait(true);
@@ -387,11 +633,17 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         {
             await _directories.CreateAsync(
                 name, kind,
-                EditorPurpose.Trim() is { Length: > 0 } purpose ? purpose : null)
+                EditorPurpose.Trim() is { Length: > 0 } purpose ? purpose : null,
+                EditorIcon, EditorColor)
                 .ConfigureAwait(true);
         }
 
         IsEditorOpen = false;
+        if (!_editorReturnToEntries)
+        {
+            IsEntriesOpen = false;
+        }
+
         await LoadAsync().ConfigureAwait(true);
     }
 
@@ -419,7 +671,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 }
 
                 await LoadAsync().ConfigureAwait(true);
-            });
+            },
+            titleKey: "Dir.DeleteTitle");
     }
 
     // ---- Master switch + grants ----
@@ -431,12 +684,9 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         await _aiStore.SetMasterEnabledAsync(MasterEnabled).ConfigureAwait(true);
     }
 
-    private async Task SetPermissionAsync(Guid directoryId, AiPermissionLevel level)
+    private async Task SetPermissionAsync(
+        Guid directoryId, Guid clientId, AiPermissionLevel level)
     {
-        if (_selectedClientId is not { } clientId)
-        {
-            return;
-        }
 
         var directory = _directoryData.FirstOrDefault(d => d.Id == directoryId);
         var client = _clientData.FirstOrDefault(c => c.Id == clientId);
@@ -460,7 +710,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                         .ConfigureAwait(true);
                     await LoadAsync().ConfigureAwait(true);
                 },
-                confirmKey: "AiAccess.LifeConfirmYes");
+                confirmKey: "AiAccess.LifeConfirmYes",
+                titleKey: "AiAccess.LifeConfirmTitle");
             return;
         }
 
@@ -635,8 +886,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _confirmYesText = string.Empty;
 
-    private void AskConfirm(string text, Func<Task> action, string confirmKey = "Common.Confirm")
+    private void AskConfirm(
+        string text, Func<Task> action,
+        string confirmKey = "Common.Confirm", string titleKey = "Common.Confirm")
     {
+        ConfirmTitle = Localizer.GetString(titleKey);
         ConfirmText = text;
         ConfirmYesText = Localizer.GetString(confirmKey);
         _confirmAction = action;
@@ -672,7 +926,7 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
     private readonly Action<DirectoryRowViewModel> _onMoveTarget;
 
     public DirectoryRowViewModel(
-        DiaryDirectory directory, string badgeText, bool hasWarning,
+        DiaryDirectory directory, string badgeText, DirectoryBadgeKind badgeKind,
         IFuXLocalizer localizer,
         Action<DirectoryRowViewModel> onSelect,
         Action<DirectoryRowViewModel> onEdit,
@@ -683,7 +937,10 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
         CountText = string.Format(CultureInfo.CurrentCulture,
             localizer.GetString("Dir.EntryCount"), directory.EntryCount);
         BadgeText = badgeText;
-        HasWarning = hasWarning;
+        BadgeKind = badgeKind;
+        IconPath = DirectoryVisuals.IconGeometry(DirectoryVisuals.ResolveIconKey(directory));
+        IconBrush = DirectoryVisuals.IconBrush(DirectoryVisuals.ResolveColorKey(directory));
+        TileBrush = DirectoryVisuals.TileBrush(DirectoryVisuals.ResolveColorKey(directory));
         IsLifeDiary = directory.IsLifeDiary;
         KindText = localizer.GetString(directory.Kind == DirectoryKind.Diary
             ? "Dir.KindDiary"
@@ -701,7 +958,25 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
 
     public string BadgeText { get; }
 
-    public bool HasWarning { get; }
+    public DirectoryBadgeKind BadgeKind { get; }
+
+    public bool HasWarning => BadgeKind == DirectoryBadgeKind.Warning;
+
+    public Geometry LockPath => DirectoryVisuals.LockGeometry;
+
+    public bool IsBadgeOff => BadgeKind == DirectoryBadgeKind.Off;
+
+    public bool IsBadgeRead => BadgeKind == DirectoryBadgeKind.Read;
+
+    public bool IsBadgeReadWrite => BadgeKind == DirectoryBadgeKind.ReadWrite;
+
+    public bool IsBadgeWriteOnly => BadgeKind == DirectoryBadgeKind.WriteOnly;
+
+    public Geometry IconPath { get; }
+
+    public IBrush IconBrush { get; }
+
+    public IBrush TileBrush { get; }
 
     public bool IsLifeDiary { get; }
 
@@ -892,4 +1167,112 @@ public sealed class AiAuditRowViewModel
     public string TimeText { get; }
 
     public string Text { get; }
+}
+
+
+/// <summary>One icon choice in the directory editor (mockup screen 2).</summary>
+public sealed partial class DirectoryIconOptionViewModel : ViewModelBase
+{
+    private readonly Action<string> _onSelect;
+
+    public DirectoryIconOptionViewModel(
+        DirectoryVisuals.IconOption option, bool isSelected, Action<string> onSelect)
+    {
+        Key = option.Key;
+        PathData = DirectoryVisuals.IconGeometry(option.Key);
+        IsSelected = isSelected;
+        _onSelect = onSelect;
+    }
+
+    public string Key { get; }
+
+    public Geometry PathData { get; }
+
+    public bool IsSelected { get; }
+
+    [RelayCommand]
+    private void Select() => _onSelect(Key);
+}
+
+/// <summary>One colour choice in the directory editor (mockup screen 2).</summary>
+public sealed partial class DirectoryColorOptionViewModel : ViewModelBase
+{
+    private readonly Action<string> _onSelect;
+
+    public DirectoryColorOptionViewModel(
+        DirectoryVisuals.ColorOption option, bool isSelected, Action<string> onSelect)
+    {
+        Key = option.Key;
+        Brush = new SolidColorBrush(DirectoryVisuals.ColorValue(option.Key));
+        IsSelected = isSelected;
+        _onSelect = onSelect;
+    }
+
+    public string Key { get; }
+
+    public IBrush Brush { get; }
+
+    public bool IsSelected { get; }
+
+    [RelayCommand]
+    private void Select() => _onSelect(Key);
+}
+
+/// <summary>
+/// One paired client on the directory-centred AI permission page
+/// (mockup screen 3): the four-level segment edits this client's
+/// grant on the open directory. Revoked clients stay visible but
+/// their segment is disabled — the grant is inert until re-pairing.
+/// </summary>
+public sealed partial class AiClientGrantRowViewModel : ViewModelBase
+{
+    private readonly Action<AiClientGrantRowViewModel, AiPermissionLevel> _onSet;
+
+    public AiClientGrantRowViewModel(
+        AiClientRecord client, AiPermissionLevel level, IFuXLocalizer localizer,
+        Action<AiClientGrantRowViewModel, AiPermissionLevel> onSet)
+    {
+        ClientId = client.Id;
+        Name = client.DisplayName;
+        Level = level;
+        IsRevoked = client.RevokedAt is not null;
+        DetailText = IsRevoked
+            ? localizer.GetString("AiAccess.Revoked")
+            : client.LastUsedAt is { } used
+                ? string.Format(CultureInfo.CurrentCulture,
+                    localizer.GetString("AiAccess.LastUsed"),
+                    used.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture))
+                : localizer.GetString("AiAccess.NeverUsed");
+        _onSet = onSet;
+    }
+
+    public Guid ClientId { get; }
+
+    public string Name { get; }
+
+    public string DetailText { get; }
+
+    public AiPermissionLevel Level { get; }
+
+    public bool IsRevoked { get; }
+
+    public bool IsOff => Level == AiPermissionLevel.Off;
+
+    public bool IsRead => Level == AiPermissionLevel.Read;
+
+    public bool IsReadWrite => Level == AiPermissionLevel.ReadWrite;
+
+    public bool IsWriteOnly => Level == AiPermissionLevel.WriteOnly;
+
+    [RelayCommand]
+    private void SetOff() => _onSet(this, AiPermissionLevel.Off);
+
+    [RelayCommand]
+    private void SetRead() => _onSet(this, AiPermissionLevel.Read);
+
+    [RelayCommand]
+    private void SetReadWrite() => _onSet(this, AiPermissionLevel.ReadWrite);
+
+    [RelayCommand]
+    private void SetWriteOnly() => _onSet(this, AiPermissionLevel.WriteOnly);
 }

@@ -93,6 +93,7 @@ public sealed class SqliteDirectoryRepository : IDirectoryRepository
 
     public async Task<DiaryDirectory> CreateAsync(
         string name, DirectoryKind kind, string? purpose = null,
+        string? icon = null, string? color = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -114,6 +115,8 @@ public sealed class SqliteDirectoryRepository : IDirectoryRepository
             Kind = kind,
             SortOrder = sortOrder,
             Purpose = string.IsNullOrWhiteSpace(purpose) ? null : purpose.Trim(),
+            Icon = string.IsNullOrWhiteSpace(icon) ? null : icon.Trim(),
+            Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim(),
             CreatedAt = now,
             UpdatedAt = now,
         };
