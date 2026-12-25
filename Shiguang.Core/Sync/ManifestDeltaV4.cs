@@ -177,6 +177,19 @@ public sealed record ContentV4LibraryMarker
     [JsonRequired, JsonPropertyName("mode")] public string Mode { get; init; } = ModeName;
     [JsonRequired, JsonPropertyName("libraryId")] public string LibraryId { get; init; } = "";
     [JsonRequired, JsonPropertyName("keyFingerprint")] public string KeyFingerprint { get; init; } = "";
+
+    /// <summary>
+    /// Password-wrapped diary key material (same shape the legacy
+    /// manifest carries), so a fresh device can recover the diary
+    /// key by entering the diary password. The fingerprint alone
+    /// only proves identity; without this a second device can
+    /// never join. Optional on the wire so markers written before
+    /// S5 still parse — such libraries cannot accept new devices
+    /// until a same-key device refreshes the marker.
+    /// </summary>
+    [JsonPropertyName("keyMaterial")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncKeyMaterial? KeyMaterial { get; init; }
 }
 
 /// <summary>Reference to a device's immutable base manifest in <c>roots/{deviceId}.json</c>.</summary>
@@ -249,11 +262,15 @@ public sealed record ContentV4Descriptor
             ParentHash = ParentHash,
             DeviceId = DeviceId,
             EditHlc = EditHlc,
-            PublishSeq = PublishSeq,
             Deleted = Deleted,
             DisplayUpdatedAt = DisplayUpdatedAt,
             Payload = Payload,
+            // ExtensionData BEFORE PublishSeq: the PublishSeq
+            // init setter stores seq inside ExtensionData, and
+            // assigning ExtensionData afterwards would wipe it
+            // (arbitration then compares seq=0 for everyone).
             ExtensionData = ext,
+            PublishSeq = PublishSeq,
         };
     }
 
@@ -476,7 +493,9 @@ public static class ContentManifestV4
             || marker.MinReaderVersion != SchemaVersion
             || marker.MinWriterVersion != SchemaVersion
             || !ContentPackV4Paths.IsCanonicalGuid(marker.LibraryId)
-            || marker.KeyFingerprint is not { Length: 22 })
+            || marker.KeyFingerprint is not { Length: 22 }
+            || (marker.KeyMaterial is not null
+                && marker.KeyMaterial.TryToMetaRecord() is null))
         {
             throw new ManifestDeltaException(ManifestDeltaErrorKind.FormatInvalid, "V4 library marker fields do not match v4 specification.");
         }
@@ -966,6 +985,9 @@ public interface IManifestDeltaTransport
 {
     Task<ContentV4LibraryMarker?> ReadLibraryMarkerAsync(CancellationToken cancellationToken = default);
     Task WriteLibraryMarkerCreateOnlyAsync(ContentV4LibraryMarker marker, CancellationToken cancellationToken = default);
+
+    /// <summary>Overwrites library.json (key-material refresh) and read-back verifies the exact bytes.</summary>
+    Task WriteLibraryMarkerAsync(ContentV4LibraryMarker marker, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> ListRootDeviceIdsAsync(CancellationToken cancellationToken = default);
     Task<ContentRootReadResultV4?> ReadRootAsync(
         string deviceId,
@@ -1065,6 +1087,27 @@ public sealed class ManifestDeltaTransportV4 : IManifestDeltaTransport
             .ConfigureAwait(false);
         var expectedSha = SyncKeyDerivation.Sha256Hex(bytes);
         if (!string.Equals(SyncKeyDerivation.Sha256Hex(readBack.Content), expectedSha, StringComparison.Ordinal))
+        {
+            throw new ManifestDeltaException(ManifestDeltaErrorKind.ReadBackMismatch, "library.json read-back mismatch.");
+        }
+    }
+
+    public async Task WriteLibraryMarkerAsync(
+        ContentV4LibraryMarker marker,
+        CancellationToken cancellationToken = default)
+    {
+        var bytes = ContentManifestV4.SerializeLibraryMarker(marker);
+        await ContentV4DavHelpers.PutWithCollectionRecoveryAsync(
+            _client, _collectionCache, SyncLayout.Root,
+            ContentManifestV4Paths.LibraryMarkerPath, bytes, WebDavWriteCondition.None, JsonContentType, cancellationToken)
+            .ConfigureAwait(false);
+        var readBack = await _client.GetBoundedAsync(
+            ContentManifestV4Paths.LibraryMarkerPath, _limits.MaxLibraryMarkerBytes, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(
+                SyncKeyDerivation.Sha256Hex(readBack.Content),
+                SyncKeyDerivation.Sha256Hex(bytes),
+                StringComparison.Ordinal))
         {
             throw new ManifestDeltaException(ManifestDeltaErrorKind.ReadBackMismatch, "library.json read-back mismatch.");
         }

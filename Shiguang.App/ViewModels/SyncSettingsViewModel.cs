@@ -432,18 +432,31 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
     public bool CanSyncNow =>
         IsConfigured && IsJoined && IsEnabled && !IsSyncing && !InBackoff && !IsLocked;
 
+    /// <summary>
+    /// Candidate build: diary sync runs the V4 engine
+    /// exclusively, in isolated app data. The settings page
+    /// says so plainly and hides choices V4 must never offer
+    /// (wiping the server, the isolated V4 test card).
+    /// </summary>
+    public bool IsV4Candidate => _coordinator.UsesV4Candidate;
+
+    public bool ShowWipeServerChoice => !IsV4Candidate;
+
     public string ModeText => _status?.Mode switch
     {
         SyncMode.Central => Localizer.GetString("Sync.Guarantee.Central"),
         SyncMode.Sharded => Localizer.GetString("Sync.Guarantee.Sharded"),
+        V4DiarySyncService.ModeName => Localizer.GetString("Sync.Guarantee.V4"),
         _ => Localizer.GetString("Sync.Capability.Unknown"),
     };
 
     public bool IsShardedMode => _status?.Mode == SyncMode.Sharded;
 
-    public string GuaranteeLineText => IsShardedMode
-        ? Localizer.GetString("Sync.Guarantee.ShardedLine")
-        : Localizer.GetString("Sync.Guarantee.CentralLine");
+    public string GuaranteeLineText => _status?.Mode == V4DiarySyncService.ModeName
+        ? Localizer.GetString("Sync.Guarantee.V4Line")
+        : IsShardedMode
+            ? Localizer.GetString("Sync.Guarantee.ShardedLine")
+            : Localizer.GetString("Sync.Guarantee.CentralLine");
 
     /// <summary>Capability rows expand only in degraded/abnormal states (visual spec 02).</summary>
     public bool ShowCapabilities => IsShardedMode
@@ -734,7 +747,8 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         nameof(LastRoundSummaryText), nameof(LastRoundTransfersText),
         nameof(BudgetFraction), nameof(ShowAccountingSkipped),
         nameof(AccountingSkippedText), nameof(CanSyncNow),
-        nameof(ModeText), nameof(IsShardedMode),
+        nameof(ModeText), nameof(IsShardedMode), nameof(IsV4Candidate),
+        nameof(ShowWipeServerChoice),
         nameof(GuaranteeLineText), nameof(ShowCapabilities),
         nameof(IfMatchText), nameof(StrongETagsText),
         nameof(IfNoneMatchText), nameof(ShowClockSkew),
@@ -1243,6 +1257,12 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
                 Localizer.GetString("Sync.Locked.Body"),
             SyncJoinCase.EncryptionGateBlocked =>
                 _assessment.Detail ?? Localizer.GetString("Sync.Outcome.EncryptionGate"),
+            // Foreign/legacy/non-empty directory or a newer
+            // library: refuse on the status page with the plain
+            // reason. Never route to the different-key page,
+            // whose options include clearing local data.
+            SyncJoinCase.ForeignLibraryRefused or SyncJoinCase.UpgradeRequired =>
+                _assessment.Detail ?? Localizer.GetString("Sync.Outcome.Integrity"),
             _ => string.Empty,
         };
         NotifyStatusProperties();
@@ -1594,7 +1614,15 @@ public sealed partial class SyncSettingsViewModel : LocalizedViewModelBase
         SyncOutcome.NoChange => Localizer.GetString("Sync.Outcome.NoChange"),
         SyncOutcome.LockedPaused => Localizer.GetFormatString(
             "Sync.Outcome.Locked", result.PendingCount),
+        // V4 partial completion arrives as Deferred with a
+        // plain-language detail (remaining count / missing
+        // attachments); the debounce wording would be wrong.
+        SyncOutcome.Deferred when !string.IsNullOrEmpty(result.Detail) =>
+            result.Detail,
         SyncOutcome.Deferred => Localizer.GetString("Sync.Outcome.Deferred"),
+        SyncOutcome.WrongLibraryPassword or SyncOutcome.KeyMismatch
+            or SyncOutcome.LibraryInconsistent
+            when !string.IsNullOrEmpty(result.Detail) => result.Detail,
         SyncOutcome.Backoff => Localizer.GetFormatString(
             "Sync.Outcome.Backoff", MinutesUntil(result.NextEligibleAt)),
         SyncOutcome.RateLimited => Localizer.GetFormatString(

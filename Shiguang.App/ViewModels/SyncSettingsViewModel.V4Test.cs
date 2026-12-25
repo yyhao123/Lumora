@@ -39,7 +39,10 @@ public sealed partial class SyncSettingsViewModel
     /// True only in debug/test builds or when explicitly opted in by the attached service.
     /// Defaults to false so normal users never see the test entry.
     /// </summary>
-    public bool ShowV4TestEntry => _v4TestSync?.IsEntryAvailable == true;
+    // Candidate builds sync diaries through V4 on the normal
+    // entry; the isolated test card would be a second entry.
+    public bool ShowV4TestEntry =>
+        !IsV4Candidate && _v4TestSync?.IsEntryAvailable == true;
 
     public bool IsV4TestModeEnabled
     {

@@ -28,6 +28,12 @@ public enum SyncJoinCase
 
     /// <summary>服务端库 schema 高于本端支持版本 → 先升级应用，不加入。</summary>
     UpgradeRequired,
+
+    /// <summary>
+    /// 服务端目录非空但不是本格式的库（旧格式/其他数据/损坏标记）→
+    /// 明确拒绝且不提供清空选项，原数据永不被本端修改。
+    /// </summary>
+    ForeignLibraryRefused,
 }
 
 /// <summary>Everything the join wizard renders for one assessment.</summary>
@@ -619,25 +625,8 @@ public sealed partial class SyncEngine
         return result;
     }
 
-    private static DiaryEncryptionMetaRecord? MetaRecordFrom(SyncKeyMaterial material)
-    {
-        try
-        {
-            var changedAt = SyncCanonicalPayloads.ParseTimestamp(material.ChangedAt);
-            return new DiaryEncryptionMetaRecord(
-                material.FormatVersion,
-                material.KeyVersion,
-                material.KdfParameters,
-                Convert.FromBase64String(material.WrappedDiaryKey),
-                Convert.FromBase64String(material.VerificationBlob),
-                changedAt,
-                changedAt);
-        }
-        catch (Exception ex) when (ex is FormatException or ArgumentException)
-        {
-            return null;
-        }
-    }
+    private static DiaryEncryptionMetaRecord? MetaRecordFrom(SyncKeyMaterial material) =>
+        material.TryToMetaRecord();
 
     private static SyncOutcome OutcomeFor(SyncJoinCase joinCase) => joinCase switch
     {

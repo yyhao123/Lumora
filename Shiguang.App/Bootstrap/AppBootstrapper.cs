@@ -182,6 +182,12 @@ public static class AppBootstrapper
         services.AddSingleton<SqliteSyncStore>();
         services.AddSingleton<ISyncLocalStore>(
             provider => provider.GetRequiredService<SqliteSyncStore>());
+        // S5: V4 content-sync local store (same business
+        // database file, its own tables). Registered in every
+        // build; only candidate builds route diary sync to it.
+        services.AddSingleton<ISyncV4LocalStore>(
+            provider => new SqliteSyncV4Store(
+                provider.GetRequiredService<StorageOptions>()));
         // WebDAV sync B3: the coordinator owns the engine
         // lifecycle + triggers; the settings/wizard view-model
         // is a singleton shared by both shells (never coexisting
@@ -196,7 +202,13 @@ public static class AppBootstrapper
                 (credentials, allowInsecureHttp) => new WebDavClientAdapter(
                     credentials, allowInsecureHttp,
                     provider.GetRequiredService<IWebDavRequestGate>()),
-                provider.GetRequiredService<DiarySearchIndexRebuildJob>()));
+                provider.GetRequiredService<DiarySearchIndexRebuildJob>(),
+                v4Store: provider.GetRequiredService<ISyncV4LocalStore>(),
+#if SHIGUANG_V4_CANDIDATE
+                useV4Candidate: true));
+#else
+                useV4Candidate: false));
+#endif
         services.AddSingleton<SyncSettingsViewModel>();
 
         services.AddSingleton<IDiaryEncryptionSession>(provider => new DiaryEncryptionSession(

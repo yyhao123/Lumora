@@ -132,6 +132,15 @@ public sealed class ContentSyncEngineV4
     private readonly IDiaryEncryptionSession _session;
     private readonly ContentSyncV4Options _options;
 
+    /// <summary>
+    /// (path, sha256) artifacts verified byte-for-byte on the
+    /// server during this instance's intent reconciliation.
+    /// The re-plan that follows is deterministic (stored
+    /// ciphertext envelopes, content-addressed paths), so the
+    /// same artifacts recur and must not be re-uploaded.
+    /// </summary>
+    private readonly HashSet<(string Path, string Sha256)> _recoveredVerified = new();
+
     public ContentSyncEngineV4(
         IWebDavClient webDavClient,
         ISyncLocalStore localStore,
@@ -152,6 +161,11 @@ public sealed class ContentSyncEngineV4
             ?? new ManifestDeltaTransportV4(_webDavClient, _options.ManifestLimits, _collectionCache);
         _packStore = packStore
             ?? new ContentPackStoreV4(_webDavClient, _collectionCache);
+        if (_packStore is ContentPackStoreV4 concretePackStore)
+        {
+            concretePackStore.AlreadyVerifiedRemote =
+                (path, sha) => _recoveredVerified.Contains((path, sha));
+        }
     }
 
     public async Task<ContentSyncV4Result> InitializeLibraryAsync(
@@ -171,15 +185,201 @@ public sealed class ContentSyncEngineV4
             throw new ArgumentException("libraryId must be a lowercase UUID.", nameof(libraryId));
         }
 
+        // The marker must carry the password-wrapped diary key
+        // material, or no second device can ever join (the
+        // fingerprint only proves identity). Refuse to create a
+        // library nobody can join.
+        var deviceId = await _localStore.EnsureDeviceIdAsync(
+            _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
+        var generation = await LocalWrappedKeyGenerationAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var material = await _localStore.GetLocalKeyMaterialAsync(
+            deviceId, generation, cancellationToken).ConfigureAwait(false);
+        if (material?.TryToMetaRecord() is null)
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.EncryptionRequired, metrics,
+                Diagnostic: "Local diary key material is missing; set the diary password first.");
+        }
+
         var marker = new ContentV4LibraryMarker
         {
             LibraryId = id,
             KeyFingerprint = _session.SyncKeyFingerprint,
+            KeyMaterial = material,
         };
         await _manifestTransport.WriteLibraryMarkerCreateOnlyAsync(marker, cancellationToken).ConfigureAwait(false);
         await _localStore.SetMetaAsync(SyncMetaKeys.LibraryId, id, cancellationToken).ConfigureAwait(false);
         await _localStore.SetMetaAsync(SyncMetaKeys.KeyFingerprint, _session.SyncKeyFingerprint, cancellationToken).ConfigureAwait(false);
+        await _localStore.SetMetaAsync(
+            SyncMetaKeys.WrappedKeyGeneration,
+            generation.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            cancellationToken).ConfigureAwait(false);
+        await _localStore.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null, cancellationToken)
+            .ConfigureAwait(false);
         return new ContentSyncV4Result(ContentSyncV4Outcome.Completed, metrics, LibraryId: id);
+    }
+
+    private async Task<long> LocalWrappedKeyGenerationAsync(
+        CancellationToken cancellationToken)
+    {
+        var raw = await _localStore.GetMetaAsync(
+            SyncMetaKeys.WrappedKeyGeneration, cancellationToken).ConfigureAwait(false);
+        return long.TryParse(
+            raw, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Max(parsed, 1)
+            : 1;
+    }
+
+    /// <summary>
+    /// Publishes the local password-wrapped key material into
+    /// library.json when it is missing there (pre-S5 marker) or
+    /// stale (this device changed the diary password). Same
+    /// diary key, new wrapping: the fingerprint never changes.
+    /// A remote generation ahead of ours means another device
+    /// changed the password later — never overwrite it; flag
+    /// PasswordChangedElsewhere instead. Read-verify-write-
+    /// readback because 坚果云 gives no usable ETag for a
+    /// conditional marker PUT.
+    /// </summary>
+    public async Task<ContentSyncV4Result> RefreshKeyMaterialAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var metrics = new ContentSyncV4Metrics();
+        if (!_session.IsUnlocked)
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.LockedPaused, metrics,
+                Diagnostic: "Session locked.");
+        }
+
+        ContentV4LibraryMarker? marker;
+        try
+        {
+            marker = await _manifestTransport.ReadLibraryMarkerAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ManifestDeltaException ex)
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.IntegrityStopped, metrics,
+                Diagnostic: $"{ex.Kind}: {ex.Message}");
+        }
+
+        if (marker is null
+            || marker.SchemaVersion != ContentManifestV4.SchemaVersion
+            || !string.Equals(marker.Format, ContentV4LibraryMarker.FormatName, StringComparison.Ordinal))
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.UpgradeRequired, metrics,
+                Diagnostic: "V4 library.json not found or unsupported.");
+        }
+
+        if (!string.Equals(marker.KeyFingerprint, _session.SyncKeyFingerprint, StringComparison.Ordinal))
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.IntegrityStopped, metrics,
+                LibraryId: marker.LibraryId,
+                Diagnostic: "Key fingerprint mismatch with remote library.");
+        }
+
+        var deviceId = await _localStore.EnsureDeviceIdAsync(
+            _options.NoBackupDirectory, cancellationToken).ConfigureAwait(false);
+        var localGeneration = await LocalWrappedKeyGenerationAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var dirty = await _localStore.GetMetaAsync(
+            SyncMetaKeys.KeyMaterialDirty, cancellationToken).ConfigureAwait(false) == "1";
+        var remote = marker.KeyMaterial;
+
+        if (remote is not null && remote.WrappedKeyGeneration > localGeneration && !dirty)
+        {
+            // Password changed on another device after our last
+            // alignment. Local meta still unwraps the same diary
+            // key; surface the align prompt, never clobber.
+            await _localStore.SetMetaAsync(
+                SyncMetaKeys.RemoteKeyGenerationSeen,
+                remote.WrappedKeyGeneration.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture),
+                cancellationToken).ConfigureAwait(false);
+            await _localStore.SetMetaAsync(
+                SyncMetaKeys.PasswordChangedElsewhere, "1", cancellationToken)
+                .ConfigureAwait(false);
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.NoChange, metrics, LibraryId: marker.LibraryId,
+                Diagnostic: "Remote key material is newer; password alignment required.");
+        }
+
+        var generation = remote is null
+            ? localGeneration
+            : Math.Max(localGeneration, remote.WrappedKeyGeneration + (dirty ? 1 : 0));
+        var material = await _localStore.GetLocalKeyMaterialAsync(
+            deviceId, generation, cancellationToken).ConfigureAwait(false);
+        if (material?.TryToMetaRecord() is null)
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.EncryptionRequired, metrics,
+                LibraryId: marker.LibraryId,
+                Diagnostic: "Local diary key material is missing.");
+        }
+
+        var alreadyCurrent = remote is not null
+            && remote.WrappedKeyGeneration == generation
+            && string.Equals(remote.WrappedDiaryKey, material.WrappedDiaryKey, StringComparison.Ordinal)
+            && string.Equals(remote.VerificationBlob, material.VerificationBlob, StringComparison.Ordinal)
+            && string.Equals(remote.KdfParameters, material.KdfParameters, StringComparison.Ordinal);
+        if (alreadyCurrent)
+        {
+            await _localStore.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null, cancellationToken)
+                .ConfigureAwait(false);
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.NoChange, metrics, LibraryId: marker.LibraryId);
+        }
+
+        if (remote is not null
+            && remote.WrappedKeyGeneration > generation)
+        {
+            // Concurrent password changes and the remote one is
+            // ahead: keep it, flag for the align flow.
+            await _localStore.SetMetaAsync(SyncMetaKeys.KeyMaterialConflict, "1", cancellationToken)
+                .ConfigureAwait(false);
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.IntegrityStopped, metrics,
+                LibraryId: marker.LibraryId,
+                Diagnostic: "Concurrent password change; remote key material kept.");
+        }
+
+        try
+        {
+            await _manifestTransport.WriteLibraryMarkerAsync(
+                marker with { KeyMaterial = material }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ManifestDeltaException ex)
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.IntegrityStopped, metrics,
+                LibraryId: marker.LibraryId,
+                Diagnostic: $"{ex.Kind}: {ex.Message}");
+        }
+        catch (WebDavSyncException ex) when (ex.IsRetryable)
+        {
+            return new ContentSyncV4Result(
+                ContentSyncV4Outcome.RetryableError, metrics,
+                LibraryId: marker.LibraryId,
+                Diagnostic: $"{ex.Kind}: {ex.Message}");
+        }
+
+        await _localStore.SetMetaAsync(
+            SyncMetaKeys.WrappedKeyGeneration,
+            generation.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            cancellationToken).ConfigureAwait(false);
+        await _localStore.SetMetaAsync(SyncMetaKeys.KeyMaterialDirty, null, cancellationToken)
+            .ConfigureAwait(false);
+        await _localStore.SetMetaAsync(SyncMetaKeys.KeyMaterialConflict, null, cancellationToken)
+            .ConfigureAwait(false);
+        return new ContentSyncV4Result(
+            ContentSyncV4Outcome.Completed, metrics, LibraryId: marker.LibraryId);
     }
 
     public async Task<ContentSyncV4Result> SyncRoundAsync(CancellationToken cancellationToken = default)
@@ -663,8 +863,20 @@ public sealed class ContentSyncEngineV4
                 return ContentSyncV4Outcome.IntegrityStopped;
             }
 
-            // Best-effort verification of any staged body/attachment paths recorded in PhaseJson
-            // so metrics reflect reconciliation honestly without mutating Dirty flags.
+            // Verify every artifact the crashed batch recorded in
+            // PhaseJson. Byte-identical remote objects are
+            // remembered so the deterministic re-plan below
+            // reuses them instead of re-encrypting/re-uploading;
+            // a different object at a content-addressed path is
+            // an integrity stop, never an overwrite. Missing
+            // objects simply re-upload in the re-plan.
+            var artifactCheck = await VerifyPhaseArtifactsAsync(
+                intent.PhaseJson, metrics, cancellationToken).ConfigureAwait(false);
+            if (artifactCheck is { } stopOutcome)
+            {
+                return stopOutcome;
+            }
+
             CleanupPhaseStagingFiles(intent.PhaseJson);
             await _v4Store.UpdateCommitIntentStatusAsync(
                 contextKey, intent.IntentId, SyncV4IntentStatus.Acked, cancellationToken).ConfigureAwait(false);
@@ -875,12 +1087,14 @@ public sealed class ContentSyncEngineV4
         await _v4Store.ClearAcknowledgedIntentsAsync(contextKey, ownDeviceId, cancellationToken).ConfigureAwait(false);
     }
 
+    private sealed record PhaseArtifact(string Kind, string Path, long Length, string Sha256);
+
     private static string SerializePhaseMetadata(
         string phase,
         string contextKey,
         string deviceId,
         IReadOnlyList<string> stagedFiles,
-        int artifactCount)
+        IReadOnlyList<PhaseArtifact> artifacts)
     {
         using var ms = new MemoryStream();
         using (var writer = new Utf8JsonWriter(ms))
@@ -889,7 +1103,20 @@ public sealed class ContentSyncEngineV4
             writer.WriteString("phase", phase);
             writer.WriteString("contextKey", contextKey);
             writer.WriteString("deviceId", deviceId);
-            writer.WriteNumber("artifactCount", artifactCount);
+            writer.WriteNumber("artifactCount", artifacts.Count);
+            writer.WritePropertyName("artifacts");
+            writer.WriteStartArray();
+            foreach (var artifact in artifacts)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("kind", artifact.Kind);
+                writer.WriteString("path", artifact.Path);
+                writer.WriteNumber("len", artifact.Length);
+                writer.WriteString("sha256", artifact.Sha256);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
             writer.WritePropertyName("stagedFiles");
             writer.WriteStartArray();
             foreach (var sf in stagedFiles)
@@ -930,6 +1157,104 @@ public sealed class ContentSyncEngineV4
         {
             // Best-effort cleanup of staging metadata.
         }
+    }
+
+    /// <summary>
+    /// GET-verifies the artifacts a crashed Preparing /
+    /// BodiesUploaded intent recorded. Returns an integrity
+    /// stop when a content-addressed path holds different
+    /// bytes; otherwise records verified (path, sha) pairs for
+    /// reuse and returns null. Old intents without an artifact
+    /// list verify nothing and re-plan as before.
+    /// </summary>
+    private async Task<ContentSyncV4Outcome?> VerifyPhaseArtifactsAsync(
+        string? phaseJson,
+        ContentSyncV4Metrics metrics,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(phaseJson))
+        {
+            return null;
+        }
+
+        List<PhaseArtifact> artifacts;
+        try
+        {
+            using var doc = JsonDocument.Parse(phaseJson);
+            if (!doc.RootElement.TryGetProperty("artifacts", out var array)
+                || array.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            artifacts = [];
+            foreach (var el in array.EnumerateArray())
+            {
+                var path = el.GetProperty("path").GetString();
+                var sha = el.GetProperty("sha256").GetString();
+                var len = el.GetProperty("len").GetInt64();
+                if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(sha)
+                    || len <= 0
+                    || !path.StartsWith("shiguang-sync/", StringComparison.Ordinal)
+                    || path.Contains("..", StringComparison.Ordinal))
+                {
+                    return ContentSyncV4Outcome.IntegrityStopped;
+                }
+
+                if (len > 256L * 1024 * 1024)
+                {
+                    // Very large attachment: skip the recovery
+                    // GET (bounded memory); the re-plan re-uploads
+                    // through the normal create-only + read-back
+                    // path instead of trusting an unverified copy.
+                    continue;
+                }
+
+                artifacts.Add(new PhaseArtifact(
+                    el.TryGetProperty("kind", out var kind)
+                        ? kind.GetString() ?? ""
+                        : "",
+                    path, len, sha));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException
+                                       or KeyNotFoundException or FormatException)
+        {
+            return ContentSyncV4Outcome.IntegrityStopped;
+        }
+
+        foreach (var artifact in artifacts)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WebDavGetResult remote;
+            try
+            {
+                remote = await _webDavClient.GetBoundedAsync(
+                    artifact.Path, (int)artifact.Length, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (WebDavSyncException ex) when (ex.Kind == WebDavErrorKind.NotFound)
+            {
+                continue;
+            }
+            catch (WebDavSizeLimitException)
+            {
+                return ContentSyncV4Outcome.IntegrityStopped;
+            }
+
+            if (remote.Content.Length != artifact.Length
+                || !string.Equals(
+                    SyncKeyDerivation.Sha256Hex(remote.Content),
+                    artifact.Sha256, StringComparison.Ordinal))
+            {
+                return ContentSyncV4Outcome.IntegrityStopped;
+            }
+
+            _recoveredVerified.Add((artifact.Path, artifact.Sha256));
+            metrics.IntentsReconciled++;
+        }
+
+        return null;
     }
 
     private static async Task WriteFileAtomicAsync(
@@ -1448,6 +1773,8 @@ public sealed class ContentSyncEngineV4
         Directory.CreateDirectory(stagingDir);
         var batchIntentId = Guid.NewGuid().ToString("D");
         var batchStagedFiles = new List<string>();
+        var batchArtifacts = new List<PhaseArtifact>();
+        var batchArtifactPaths = new HashSet<string>(StringComparer.Ordinal);
         var preparingIntentPersisted = false;
         var batchPrevRootRev = currentRoot?.Root.RootRevision ?? 0;
         var batchPrevRootSha = currentRoot?.Sha256;
@@ -1455,11 +1782,22 @@ public sealed class ContentSyncEngineV4
 
         async Task EnsurePreparingIntentAsync(
             string phase,
-            IReadOnlyList<object> plannedArtifacts,
+            IReadOnlyList<PhaseArtifact> plannedArtifacts,
             CancellationToken ct)
         {
             var now = DateTimeOffset.UtcNow.ToString("O");
-            var phaseJson = SerializePhaseMetadata(phase, contextKey, ownDeviceId, batchStagedFiles, plannedArtifacts.Count);
+            // Cumulative across phases: a crash after the bodies
+            // phase must still know the attachment artifacts the
+            // earlier phase uploaded.
+            foreach (var artifact in plannedArtifacts)
+            {
+                if (batchArtifactPaths.Add(artifact.Path))
+                {
+                    batchArtifacts.Add(artifact);
+                }
+            }
+
+            var phaseJson = SerializePhaseMetadata(phase, contextKey, ownDeviceId, batchStagedFiles, batchArtifacts);
             if (!preparingIntentPersisted)
             {
                 var plannedVersions = dirtyObjects
@@ -1510,7 +1848,7 @@ public sealed class ContentSyncEngineV4
 
         // 1. Verify / upload referenced encrypted attachments FIRST.
         //    Never silently skip a missing attachment (Risk E); exclude only the broken entry so others proceed.
-        var attPlanned = new List<object>();
+        var attPlanned = new List<PhaseArtifact>();
         foreach (var obj in dirtyObjects)
         {
             if (obj.ObjectType == SyncObjectType.Entry
@@ -1556,10 +1894,16 @@ public sealed class ContentSyncEngineV4
                 }
 
                 var expectedSha = SyncKeyDerivation.Sha256Hex(blob);
+                if (_recoveredVerified.Contains((attPath, expectedSha)))
+                {
+                    metrics.AttachmentVerifiedRemoteCount++;
+                    continue;
+                }
+
                 var stagedAttPath = Path.Combine(stagingDir, $"{batchIntentId}.att-{att.ObjectId}.bin");
                 await WriteFileAtomicAsync(stagedAttPath, blob, cancellationToken).ConfigureAwait(false);
                 batchStagedFiles.Add(stagedAttPath);
-                attPlanned.Add(new { kind = "attachment", path = attPath, len = blob.Length, sha256 = expectedSha });
+                attPlanned.Add(new PhaseArtifact("attachment", attPath, blob.Length, expectedSha));
                 await EnsurePreparingIntentAsync("attachments", attPlanned, cancellationToken).ConfigureAwait(false);
 
                 try
@@ -1649,7 +1993,8 @@ public sealed class ContentSyncEngineV4
             {
                 var preparedBatch = _packStore.PrepareBatch(bodyInputs);
                 var bodyPlan = preparedBatch.Artifacts
-                    .Select(a => (object)new { kind = a.IsPack ? "pack" : "entry", path = a.RemotePath, len = a.Bytes.Length, sha256 = a.Sha256 })
+                    .Select(a => new PhaseArtifact(
+                        a.IsPack ? "pack" : "entry", a.RemotePath, a.Bytes.Length, a.Sha256))
                     .ToList();
                 await EnsurePreparingIntentAsync("bodies", bodyPlan, cancellationToken).ConfigureAwait(false);
 
@@ -1703,10 +2048,7 @@ public sealed class ContentSyncEngineV4
                     }
                 }
 
-                var confirmedPlan = confirmedLocs
-                    .Select(kv => (object)new { type = kv.Key.Type, id = kv.Key.Id, loc = kv.Value })
-                    .ToList();
-                await EnsurePreparingIntentAsync("bodies_confirmed", confirmedPlan, cancellationToken).ConfigureAwait(false);
+                await EnsurePreparingIntentAsync("bodies_confirmed", bodyPlan, cancellationToken).ConfigureAwait(false);
                 _options.FaultHook?.Invoke("after_body_readback_before_delta");
             }
             else
@@ -1721,7 +2063,8 @@ public sealed class ContentSyncEngineV4
                 }
 
                 var bodyPlan = allArtifacts
-                    .Select(a => (object)new { kind = "entry", path = a.RemotePath, len = a.Bytes.Length, sha256 = a.Sha256 })
+                    .Select(a => new PhaseArtifact(
+                        "entry", a.RemotePath, a.Bytes.Length, a.Sha256))
                     .ToList();
                 await EnsurePreparingIntentAsync("bodies", bodyPlan, cancellationToken).ConfigureAwait(false);
 
@@ -1736,10 +2079,7 @@ public sealed class ContentSyncEngineV4
                     standalonePublishedKeys.Add((item.ObjectType, item.ObjectId));
                 }
 
-                var confirmedPlan = confirmedLocs
-                    .Select(kv => (object)new { type = kv.Key.Type, id = kv.Key.Id, loc = kv.Value })
-                    .ToList();
-                await EnsurePreparingIntentAsync("bodies_confirmed", confirmedPlan, cancellationToken).ConfigureAwait(false);
+                await EnsurePreparingIntentAsync("bodies_confirmed", bodyPlan, cancellationToken).ConfigureAwait(false);
                 _options.FaultHook?.Invoke("after_body_readback_before_delta");
             }
         }
@@ -1938,8 +2278,9 @@ public sealed class ContentSyncEngineV4
                 await WriteFileAtomicAsync(stagedRootPath, rootBytes, cancellationToken).ConfigureAwait(false);
 
                 var now = DateTimeOffset.UtcNow.ToString("O");
-                var phaseJson = batchStagedFiles.Count > 0 && intentId == batchIntentId
-                    ? SerializePhaseMetadata("prepared", contextKey, ownDeviceId, batchStagedFiles, 0)
+                var phaseJson = intentId == batchIntentId
+                    ? SerializePhaseMetadata(
+                        "prepared", contextKey, ownDeviceId, batchStagedFiles, batchArtifacts)
                     : null;
                 var intent = new SyncV4CommitIntentRow(
                     contextKey, intentId, ownDeviceId,

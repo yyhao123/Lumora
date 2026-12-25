@@ -6107,4 +6107,13 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="AiAccess.MobilePairNote" xml:space="preserve">
     <value>Pairing and tokens are managed in desktop settings; on the phone you can view and change grants and turn off the master switch.</value>
   </data>
+  <data name="Sync.Guarantee.V4" xml:space="preserve">
+    <value>V4 content sync (candidate)</value>
+  </data>
+  <data name="Sync.Guarantee.V4Line" xml:space="preserve">
+    <value>Diary bodies and attachments sync as ciphertext; titles, dates, categories, tags and directory names are plaintext metadata.</value>
+  </data>
+  <data name="Sync.Candidate.Banner" xml:space="preserve">
+    <value>This is the V4 sync candidate build: its data is fully separate from the release app and it exists only to verify the new sync. Use a brand-new empty sync folder; do not point it at the folder the release app uses.</value>
+  </data>
 </root>

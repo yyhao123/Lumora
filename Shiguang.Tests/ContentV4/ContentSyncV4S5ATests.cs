@@ -252,8 +252,16 @@ public sealed class ContentSyncV4S5ATests(ITestOutputHelper output)
             var entryId = entry.Id;
             phone.Dispose();
 
+            // The child must run the same build configuration as this
+            // process: without -c, `dotnet test --no-build` defaults to
+            // Debug and fails to even load the assembly when the parent
+            // suite runs in Release (the crash then never happens and
+            // this test only saw a non-zero exit for the wrong reason).
+            var config = AppContext.BaseDirectory.Contains(
+                $"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                ? "Release" : "Debug";
             var psi = new ProcessStartInfo("dotnet",
-                $"test \"{Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Shiguang.Tests.csproj"))}\" --no-build --filter \"FullyQualifiedName=Shiguang.Tests.ContentV4.ContentSyncV4S5ATests.ChildProcessCrash_ReconcilesPersistedIntentAndConverges\"")
+                $"test \"{Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Shiguang.Tests.csproj"))}\" -c {config} --no-build --filter \"FullyQualifiedName=Shiguang.Tests.ContentV4.ContentSyncV4S5ATests.ChildProcessCrash_ReconcilesPersistedIntentAndConverges\"")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -262,8 +270,13 @@ public sealed class ContentSyncV4S5ATests(ITestOutputHelper output)
             psi.Environment["SHIGUANG_S5A_CHILD_DIR"] = root;
 
             using var proc = Process.Start(psi)!;
+            var childStdout = proc.StandardOutput.ReadToEndAsync();
+            var childStderr = proc.StandardError.ReadToEndAsync();
             var completed = proc.WaitForExit(30_000);
             Assert.True(completed, "Child process test timed out.");
+            output.WriteLine($"child exit={proc.ExitCode}");
+            output.WriteLine(await childStdout);
+            output.WriteLine(await childStderr);
             // Child called Environment.Exit(42) (dotnet test surfaces non-zero exit).
             Assert.NotEqual(0, proc.ExitCode);
 

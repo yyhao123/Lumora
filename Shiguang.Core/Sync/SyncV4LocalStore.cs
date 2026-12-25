@@ -115,10 +115,14 @@ public sealed record SyncV4CandidateRow(
             ParentHash = ParentHash,
             DeviceId = DeviceId,
             EditHlc = EditHlc,
-            PublishSeq = PublishSeq,
             Deleted = Deleted,
             Payload = payload,
+            // ExtensionData BEFORE PublishSeq: the PublishSeq
+            // init setter stores seq inside ExtensionData, and
+            // assigning ExtensionData afterwards would wipe it
+            // (arbitration then compares seq=0 for everyone).
             ExtensionData = ext,
+            PublishSeq = PublishSeq,
         };
     }
 

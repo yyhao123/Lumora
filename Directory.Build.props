@@ -26,4 +26,14 @@
     <Version>1.0.0.24</Version>
     <AndroidVersionCode>25</AndroidVersionCode>
   </PropertyGroup>
+  <!-- S5 candidate build: -p:ShiguangV4Candidate=true makes the
+       diary line run the V4 content-sync engine exclusively and
+       isolates app data (Android application id suffix, desktop
+       data root). Normal builds keep the legacy diary route.
+       The property is global, so it reaches every project
+       reference; this group turns it into a compilation
+       constant the shared App/Core/Infrastructure code reads. -->
+  <PropertyGroup Condition="'$(ShiguangV4Candidate)' == 'true'">
+    <DefineConstants>$(DefineConstants);SHIGUANG_V4_CANDIDATE</DefineConstants>
+  </PropertyGroup>
 </Project>

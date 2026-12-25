@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
+	<uses-permission android:name="android.permission.INTERNET" />
+	<!-- Framework BiometricPrompt (app-lock fingerprint / face unlock).
+	     A normal, auto-granted permission; no biometric data ever
+	     reaches the app — the system prompt only reports pass/fail. -->
+	<uses-permission android:name="android.permission.USE_BIOMETRIC" />
+	<!-- Retention reminders: posting notifications (runtime-granted on
+	     API 33+, requested in context when the user enables a reminder)
+	     and re-arming the daily alarms after a reboot. The alarms use
+	     the inexact setAndAllowWhileIdle route on purpose, so no
+	     SCHEDULE_EXACT_ALARM permission is needed. -->
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+	<!-- Phase 2 package C: the camera is launched through the system
+	     camera app (Activity Result TakePicture), so no CAMERA
+	     permission is declared. The queries block only makes a camera
+	     app discoverable for the CanCapture check under Android 11+
+	     package visibility. -->
+	<queries>
+		<intent>
+			<action android:name="android.media.action.IMAGE_CAPTURE" />
+		</intent>
+	</queries>
+	<!-- Backup policy (remembered unlock F2, review M6; user decision
+	     2026-12-12: full exclusion): the diary database (incl.
+	     encryption meta), the settings database (incl. PIN hash) and
+	     all other app data go into neither cloud backup nor
+	     device-to-device migration. allowBackup="false" is declared
+	     explicitly (the generated manifest previously defaulted to
+	     true); dataExtractionRules (API 31+, cloud-backup and
+	     device-transfer faces) and fullBackupContent (API 30 and
+	     below) carry the per-domain exclude rules. -->
+	<application android:label="Shiguang V4测试" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+	             android:allowBackup="false"
+	             android:dataExtractionRules="@xml/data_extraction_rules"
+	             android:fullBackupContent="@xml/backup_rules">
+		<!-- Shared by attachment opening (ACTION_VIEW) and photo
+		     capture (TakePicture output): hands content:// URIs for
+		     the app's internal files/cache dirs to system apps with
+		     a temporary read/write grant. The authority must match
+		     AndroidFileProviders.Authority. -->
+		<provider android:name="androidx.core.content.FileProvider"
+		          android:authorities="com.shiguang.app.v4test.fileprovider"
+		          android:exported="false"
+		          android:grantUriPermissions="true">
+			<meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+			           android:resource="@xml/file_paths" />
+		</provider>
+	</application>
+</manifest>

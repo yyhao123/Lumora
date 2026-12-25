@@ -31,7 +31,13 @@ public sealed record StorageOptions(string DatabasePath)
     public static string LegacyDataDirectory =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+#if SHIGUANG_V4_CANDIDATE
+            // S5 candidate builds never open the formal data
+            // root: separate database, custody files and staging.
+            "Shiguang-V4Test");
+#else
             "Shiguang");
+#endif
 
     /// <summary>
     /// The one database-location formula, shared by the app

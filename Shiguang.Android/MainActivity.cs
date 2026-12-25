@@ -15,7 +15,13 @@ using Shiguang.App.Services;
 namespace Shiguang.Android;
 
 [Activity(
+#if SHIGUANG_V4_CANDIDATE
+    // Candidate build installs beside the formal app; the launcher
+    // label must differ so the user never opens the wrong one.
+    Label = "Shiguang V4测试",
+#else
     Label = "Shiguang",
+#endif
     Theme = "@style/MyTheme.NoActionBar",
     Icon = "@mipmap/ic_launcher",
     MainLauncher = true,

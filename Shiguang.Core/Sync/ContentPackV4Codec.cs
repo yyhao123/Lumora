@@ -1123,6 +1123,17 @@ public sealed class ContentPackStoreV4 : IContentPackStore
         _collectionCache = collectionCache ?? new WebDavCollectionCache(client.ServerBindingFingerprint);
     }
 
+    /// <summary>
+    /// Recovery fast path: (remotePath, sha256) pairs the engine
+    /// already verified byte-for-byte on the server while
+    /// reconciling a crashed commit intent. Uploading them again
+    /// would waste the request budget (and on servers that ignore
+    /// If-None-Match, re-send the bytes), so they are confirmed
+    /// without a PUT or a second read-back. The verification
+    /// itself happened in this process, this round.
+    /// </summary>
+    public Func<string, string, bool>? AlreadyVerifiedRemote { get; set; }
+
     public ContentPackPreparedBatch PrepareBatch(
         IReadOnlyList<ContentPackInput> items,
         int targetPackBytes = ContentPackV4Format.TargetPackBytes,
@@ -1850,6 +1861,11 @@ public sealed class ContentPackStoreV4 : IContentPackStore
         ContentPackUploadArtifact artifact,
         CancellationToken cancellationToken)
     {
+        if (AlreadyVerifiedRemote?.Invoke(artifact.RemotePath, artifact.Sha256) == true)
+        {
+            return;
+        }
+
         var maxBytes = artifact.IsPack
             ? ContentPackV4Format.MaxPackBytes
             : ContentPackV4Format.MaxStandaloneBytes;

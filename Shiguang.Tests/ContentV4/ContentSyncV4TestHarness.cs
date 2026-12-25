@@ -18,6 +18,7 @@ namespace Shiguang.Tests.ContentV4;
 internal sealed class V4TestDevice : IDisposable
 {
     public string TempRoot { get; }
+    private readonly bool _ownsTempRoot;
     public string DbPath { get; }
     public string NoBackupDir { get; }
     public string Password { get; }
@@ -74,16 +75,17 @@ internal sealed class V4TestDevice : IDisposable
         var v4Store = new SqliteSyncV4Store(storage);
         await v4Store.EnsureSchemaAsync();
 
-        return new V4TestDevice(root, dbPath, noBackup, pwd, server, storage, diary, categoryRepo, localStore, v4Store, session);
+        return new V4TestDevice(root, dbPath, noBackup, pwd, server, storage, diary, categoryRepo, localStore, v4Store, session, ownsTempRoot: sharedTempRoot is null);
     }
 
     private V4TestDevice(
         string root, string dbPath, string noBackup, string pwd,
         IWebDavClient server, StorageOptions storage, SqliteDiaryRepository diary,
         SqliteDiaryCategoryRepository categoryRepo, SqliteSyncStore localStore,
-        SqliteSyncV4Store v4Store, DiaryEncryptionSession session)
+        SqliteSyncV4Store v4Store, DiaryEncryptionSession session, bool ownsTempRoot)
     {
         TempRoot = root;
+        _ownsTempRoot = ownsTempRoot;
         DbPath = dbPath;
         NoBackupDir = noBackup;
         Password = pwd;
@@ -194,6 +196,15 @@ internal sealed class V4TestDevice : IDisposable
 
     public void Dispose()
     {
+        // A shared root belongs to the caller (e.g. the child-process
+        // crash test reopens the same DB after Dispose): deleting it
+        // here destroyed the seeded database on Linux, where open
+        // SQLite files can be unlinked, and the crash test then ran
+        // against a fresh empty DB.
+        if (!_ownsTempRoot)
+        {
+            return;
+        }
         try
         {
             Directory.Delete(TempRoot, recursive: true);

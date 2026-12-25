@@ -144,6 +144,11 @@
         <!-- ============ 01/02 Status ============ -->
         <StackPanel Spacing="10" IsVisible="{Binding IsStatusPage}">
           <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
+                  IsVisible="{Binding IsV4Candidate}">
+            <TextBlock Classes="sync-body"
+                       Text="{localize:Loc Sync.Candidate.Banner}" />
+          </Border>
+          <Border Classes="sync-banner" Background="{DynamicResource SgAccentWash}"
                   IsVisible="{Binding InBackoff}">
             <TextBlock Classes="sync-body" Text="{Binding BackoffText}" />
           </Border>
@@ -762,7 +767,7 @@
             </RadioButton>
           </Border>
           <Border Classes="sync-card" BorderBrush="{DynamicResource SgDanger}"
-                  BorderThickness="1">
+                  BorderThickness="1" IsVisible="{Binding ShowWipeServerChoice}">
             <RadioButton Classes="sync-option" GroupName="different-key"
                          IsChecked="{Binding DifferentKeyChoice, Converter={StaticResource SyncChoiceConverter}, ConverterParameter=2, Mode=TwoWay}">
               <StackPanel Spacing="3">

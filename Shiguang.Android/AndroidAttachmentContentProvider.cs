@@ -32,12 +32,16 @@ namespace Shiguang.Android;
 /// re-taps in the app.
 /// </summary>
 [ContentProvider(
-    ["com.shiguang.app.attachments"],
+    [Authority],
     Exported = true,
     GrantUriPermissions = true)]
 public sealed class AndroidAttachmentContentProvider : ContentProvider
 {
+#if SHIGUANG_V4_CANDIDATE
+    public const string Authority = "com.shiguang.app.v4test.attachments";
+#else
     public const string Authority = "com.shiguang.app.attachments";
+#endif
 
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromMinutes(15);
 

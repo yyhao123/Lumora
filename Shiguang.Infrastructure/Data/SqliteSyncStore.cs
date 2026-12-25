@@ -1648,6 +1648,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             // in flight (dirty with a different/unknown hash),
             // advance only the baseline: the newer local version
             // stays dirty with the just-committed hash as parent.
+            // Tombstone rows are exempt: the entry is gone, its
+            // state hash is NULL by construction, and there is no
+            // in-flight edit to protect — without the exemption a
+            // published permanent deletion stayed dirty forever
+            // (pending count never reached zero).
             await using var command = connection.CreateCommand();
             command.Transaction = sqliteTransaction;
             command.CommandText = """
@@ -1658,23 +1663,27 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 ON CONFLICT(ObjectType, ObjectId) DO UPDATE SET
                     SemanticHash = CASE
                         WHEN SyncState.Dirty = 1
+                             AND COALESCE(SyncState.ChangeKind, '') <> 'tombstone'
                              AND (SyncState.SemanticHash IS NULL
                                   OR SyncState.SemanticHash <> $hash)
                         THEN SyncState.SemanticHash ELSE $hash END,
                     LastSyncedHash = $hash,
                     ParentHash = CASE
                         WHEN SyncState.Dirty = 1
+                             AND COALESCE(SyncState.ChangeKind, '') <> 'tombstone'
                              AND (SyncState.SemanticHash IS NULL
                                   OR SyncState.SemanticHash <> $hash)
                         THEN $hash ELSE $parent END,
                     EditHlc = CASE
                         WHEN SyncState.Dirty = 1
+                             AND COALESCE(SyncState.ChangeKind, '') <> 'tombstone'
                              AND (SyncState.SemanticHash IS NULL
                                   OR SyncState.SemanticHash <> $hash)
                         THEN SyncState.EditHlc ELSE $hlc END,
                     DeviceId = $device,
                     Dirty = CASE
                         WHEN SyncState.Dirty = 1
+                             AND COALESCE(SyncState.ChangeKind, '') <> 'tombstone'
                              AND (SyncState.SemanticHash IS NULL
                                   OR SyncState.SemanticHash <> $hash)
                         THEN 1 ELSE 0 END,

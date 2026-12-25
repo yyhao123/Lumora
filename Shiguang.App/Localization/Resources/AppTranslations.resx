@@ -6107,4 +6107,13 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="AiAccess.MobilePairNote" xml:space="preserve">
     <value>配对和令牌在电脑端设置里做；手机上可以看授权、改授权和关总开关。</value>
   </data>
+  <data name="Sync.Guarantee.V4" xml:space="preserve">
+    <value>V4 内容同步（候选版）</value>
+  </data>
+  <data name="Sync.Guarantee.V4Line" xml:space="preserve">
+    <value>日记正文与附件以密文同步；标题、日期、分类、标签、目录名等信息为明文。</value>
+  </data>
+  <data name="Sync.Candidate.Banner" xml:space="preserve">
+    <value>这是 V4 同步候选版：数据与正式版完全分开，只用于验证新同步。请使用全新的空同步目录，不要指向正式版正在用的目录。</value>
+  </data>
 </root>
