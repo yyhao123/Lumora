@@ -31,6 +31,107 @@ public interface IDiaryRepository
     }
 
     /// <summary>
+    /// Metadata-only list (unlock-performance fix): same rows and
+    /// order as <see cref="ListAsync"/>, but the Content column is
+    /// never selected or decrypted — every returned entry has
+    /// <see cref="DiaryEntry.ContentLoaded"/> = false and empty
+    /// Content. List/calendar/statistics/archive/category surfaces
+    /// only need metadata; decrypting every body on unlock made the
+    /// wait grow linearly with library size (7 full decrypt passes
+    /// at 1000 entries). Hydrate one entry via
+    /// <see cref="GetByIdAsync"/> before editing it. The default
+    /// implementation strips content from a full read (correct for
+    /// in-memory fakes); the SQLite repository overrides it with a
+    /// Content-free SELECT.
+    /// </summary>
+    async Task<IReadOnlyList<DiaryEntry>> ListMetadataAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await ListAsync(cancellationToken).ConfigureAwait(false);
+        return entries.Select(StripContent).ToList();
+    }
+
+    /// <summary>Diary-kind metadata only — the metadata twin of <see cref="ListDiaryEntriesAsync"/>.</summary>
+    async Task<IReadOnlyList<DiaryEntry>> ListDiaryEntryMetadataAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await ListMetadataAsync(cancellationToken).ConfigureAwait(false);
+        return entries.Where(e => e.DirectoryId == DirectoryDefaults.LifeDiaryId).ToList();
+    }
+
+    /// <summary>
+    /// Both metadata snapshots from ONE read: all live entries (for
+    /// category counts, which span knowledge directories) and the
+    /// diary-kind subset (timeline/statistics/calendar). An unlock
+    /// refresh needs both; reading the library twice doubles the
+    /// row-materialization cost at 10000 entries. SQLite overrides
+    /// with a single Content-free SELECT plus the directory-kind
+    /// filter; the default composes the two list methods.
+    /// </summary>
+    async Task<(IReadOnlyList<DiaryEntry> All, IReadOnlyList<DiaryEntry> Diary)>
+        ListMetadataSnapshotsAsync(CancellationToken cancellationToken = default)
+    {
+        var all = await ListMetadataAsync(cancellationToken).ConfigureAwait(false);
+        var diary = await ListDiaryEntryMetadataAsync(cancellationToken).ConfigureAwait(false);
+        return (all, diary);
+    }
+
+    /// <summary>Filtered metadata only — the metadata twin of <see cref="ListFilteredAsync"/>.</summary>
+    async Task<IReadOnlyList<DiaryEntry>> ListFilteredMetadataAsync(
+        DiaryListFilter filter, CancellationToken cancellationToken = default)
+    {
+        var entries = await ListFilteredAsync(filter, cancellationToken).ConfigureAwait(false);
+        return entries.Select(StripContent).ToList();
+    }
+
+    /// <summary>
+    /// Decrypted bodies for a small set of ids (first-screen snippet
+    /// hydration). Ids that are missing/deleted/locked-unreadable are
+    /// simply absent from the result. The default implementation
+    /// reads each entry fully; SQLite overrides with one query.
+    /// </summary>
+    async Task<IReadOnlyDictionary<Guid, DiaryEntry>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<Guid, DiaryEntry>();
+        foreach (var id in ids)
+        {
+            var entry = await GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+            if (entry is not null)
+            {
+                result[id] = entry;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Shallow copy with the body removed and <see cref="DiaryEntry.ContentLoaded"/> cleared.</summary>
+    static DiaryEntry StripContent(DiaryEntry entry) => new()
+    {
+        Id = entry.Id,
+        Title = entry.Title,
+        Content = string.Empty,
+        ContentLoaded = false,
+        EditorMode = entry.EditorMode,
+        DiaryDate = entry.DiaryDate,
+        BookId = entry.BookId,
+        CategoryId = entry.CategoryId,
+        DirectoryId = entry.DirectoryId,
+        Source = entry.Source,
+        Mood = entry.Mood,
+        Weather = entry.Weather,
+        IsPinned = entry.IsPinned,
+        IsFavorite = entry.IsFavorite,
+        DeletedAt = entry.DeletedAt,
+        IsEncrypted = entry.IsEncrypted,
+        DecryptionFailed = entry.DecryptionFailed,
+        WordCount = entry.WordCount,
+        CreatedAt = entry.CreatedAt,
+        UpdatedAt = entry.UpdatedAt,
+    };
+
+    /// <summary>
     /// The (single) diary book every entry belongs to, created on first
     /// use exactly like entry saves create it. Used by the book info page.
     /// </summary>

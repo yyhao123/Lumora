@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Entries;
 using Shiguang.Core.Repositories;
 
@@ -52,10 +53,15 @@ public sealed partial class CategoryPanelViewModel : LocalizedViewModelBase
     /// <summary>Categories were created/renamed/deleted; pickers elsewhere should reload their choices.</summary>
     public event EventHandler? CategoriesChanged;
 
-    public async Task LoadAsync(Guid? keepCategoryId = null)
+    public async Task LoadAsync(
+        Guid? keepCategoryId = null,
+        IReadOnlyList<DiaryEntry>? allEntriesSnapshot = null)
     {
         var categories = await _categoryRepository.ListAsync();
-        var entries = await _diaryRepository.ListAsync();
+        // Counts only — metadata, never bodies. The snapshot is the
+        // ALL-directories list (AllEntries/uncategorized counts span
+        // knowledge directories too, unlike the diary-kind snapshot).
+        var entries = allEntriesSnapshot ?? await _diaryRepository.ListMetadataAsync();
         var selectedId = keepCategoryId ?? SelectedItem?.CategoryId;
         var wasAll = SelectedItem?.IsAll ?? true;
         var wasUncategorized = SelectedItem?.IsUncategorized ?? false;

@@ -1760,20 +1760,29 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     private async Task OnBookLoginSucceededAsync()
     {
         var pending = _bookGate.ConsumePending();
-        DiaryEncryption?.NotifyUnlockedFromBookLogin();
+        // FTS rebuild / bulk job wait for the reveal.
+        DiaryEncryption?.NotifyUnlockedFromBookLogin(deferBackgroundJobs: true);
         try
         {
-            await RefreshBookSurfacesAsync();
+            // First screen only: the diary stream from one metadata
+            // snapshot (first-screen snippets hydrated, the rest
+            // lazy). The login page closes on this, not on every
+            // surface (unlock-performance fix).
+            var snapshot = await Diary.FetchSnapshotAsync();
+            await Diary.RefreshDiaryAsync(snapshot);
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MobileMainViewModel.OnBookLoginSucceededAsync refresh", ex);
             NotifyBookGateChanged();
+            ReleaseAfterUnlockReveal();
             await ShowToastAsync(LocalizationService.Instance.GetString("Book.Login.RefreshFailed"));
             return;
         }
 
         NotifyBookGateChanged();
+        ReleaseAfterUnlockReveal();
+        QueueSurfaceRefresh(full: false);
         if (pending is null)
         {
             return;
@@ -1795,7 +1804,8 @@ public sealed partial class MobileMainViewModel : ViewModelBase
     {
         try
         {
-            await RefreshBookSurfacesAsync();
+            var snapshot = await Diary.FetchSnapshotAsync();
+            await Diary.RefreshDiaryAsync(snapshot);
         }
         catch (Exception ex)
         {
@@ -1803,31 +1813,58 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         }
 
         NotifyBookGateChanged();
+        ReleaseAfterUnlockReveal();
+        QueueSurfaceRefresh(full: false);
     }
 
-    private async Task RefreshBookSurfacesAsync()
+    /// <summary>
+    /// First screen revealed: start what unlock deferred — FTS
+    /// rebuild and the unlock-resume sync round.
+    /// </summary>
+    private void ReleaseAfterUnlockReveal()
     {
-        await Diary.RefreshDiaryAsync();
+        DiaryEncryption?.ReleaseDeferredBackgroundJobs();
+        _syncCoordinator?.ReleaseUnlockSyncGate();
+    }
+
+    /// <summary>
+    /// Remaining surfaces from one shared metadata snapshot; the
+    /// diary stream itself only reloads on a full (sync-triggered)
+    /// refresh so the post-unlock backfill never rebuilds the stream
+    /// under the user's finger.
+    /// </summary>
+    private async Task RefreshBookSurfacesAsync(bool includeStream = true)
+    {
+        var snapshot = await Diary.FetchSnapshotAsync();
+        if (includeStream)
+        {
+            await Diary.RefreshDiaryAsync(snapshot);
+        }
+
         await Favorites.RefreshFavoritesAsync();
         if (Diary.IsReviewSegment)
         {
             await Diary.LoadReviewAsync();
         }
 
-        await Statistics.LoadAsync();
+        await Statistics.LoadAsync(snapshot);
         await Categories.LoadAsync();
-        await Profile.RefreshAsync();
+        await Profile.RefreshAsync(snapshot);
         EditorStatus.Update(DiaryEditor.GetStatus());
     }
 
-    private bool _syncRefreshRunning;
-    private bool _syncRefreshQueued;
+    private bool _surfaceRefreshRunning;
+    private bool _surfaceRefreshQueued;
+    private bool _surfaceRefreshQueuedFull;
 
     /// <summary>
     /// A sync round / join applied remote changes locally: reload
     /// diary surfaces (stream, statistics, category counts,
     /// profile totals) instead of leaving pre-sync values.
-    /// Fires off the UI thread; coalesced like the desktop shell.
+    /// Fires off the UI thread; coalesced with the post-unlock
+    /// background backfill like the desktop shell, so a pull landing
+    /// during backfill queues at most one extra full refresh instead
+    /// of starting a competing one.
     /// </summary>
     private void OnSyncLocalDataChanged(object? sender, EventArgs e)
     {
@@ -1850,37 +1887,50 @@ public sealed partial class MobileMainViewModel : ViewModelBase
             return;
         }
 
-        if (_syncRefreshRunning)
+        QueueSurfaceRefresh(full: true);
+    }
+
+    private void QueueSurfaceRefresh(bool full)
+    {
+        if (_surfaceRefreshRunning)
         {
-            _syncRefreshQueued = true;
+            _surfaceRefreshQueued = true;
+            _surfaceRefreshQueuedFull |= full;
             return;
         }
 
-        _ = RefreshAfterSyncAsync();
+        _ = RunSurfaceRefreshLoopAsync(full);
     }
 
-    private async Task RefreshAfterSyncAsync()
+    private async Task RunSurfaceRefreshLoopAsync(bool full)
     {
-        _syncRefreshRunning = true;
+        _surfaceRefreshRunning = true;
         try
         {
-            do
+            while (true)
             {
-                _syncRefreshQueued = false;
+                _surfaceRefreshQueued = false;
+                _surfaceRefreshQueuedFull = false;
                 if (CanLoadBookSurfaces)
                 {
-                    await RefreshBookSurfacesAsync();
+                    await RefreshBookSurfacesAsync(includeStream: full);
                 }
+
+                if (!_surfaceRefreshQueued)
+                {
+                    break;
+                }
+
+                full = _surfaceRefreshQueuedFull;
             }
-            while (_syncRefreshQueued);
         }
         catch (Exception ex)
         {
-            CrashLog.WriteCrash("MobileMainViewModel.RefreshAfterSyncAsync", ex);
+            CrashLog.WriteCrash("MobileMainViewModel.RunSurfaceRefreshLoopAsync", ex);
         }
         finally
         {
-            _syncRefreshRunning = false;
+            _surfaceRefreshRunning = false;
         }
     }
 

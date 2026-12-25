@@ -26,6 +26,16 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode, Encryption, DirectoryId, Source
         """;
 
+    // Metadata twin of EntryColumns (unlock-performance fix): identical
+    // column order with Content replaced by a constant, so ReadEntry
+    // can share its ordinal mapping while the body bytes are never
+    // read from disk or decrypted. Rows read this way are marked
+    // ContentLoaded = false by the caller.
+    private const string MetadataColumns = """
+        Id, Title, '' AS Content, DiaryDate, BookId, CategoryId, Mood, Weather,
+        IsPinned, IsFavorite, DeletedAt, WordCount, CreatedAt, UpdatedAt, EditorMode, Encryption, DirectoryId, Source
+        """;
+
     private readonly string _connectionString;
     private readonly bool _isPackage;
     private readonly SemaphoreSlim _schemaLock = new(1, 1);
@@ -108,7 +118,20 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         _connectionString = new SqliteConnectionStringBuilder { DataSource = options.DatabasePath }.ToString();
     }
 
-    public async Task<IReadOnlyList<DiaryEntry>> ListAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DiaryEntry>> ListAsync(CancellationToken cancellationToken = default) =>
+        ListCoreAsync(metadataOnly: false, cancellationToken);
+
+    /// <summary>
+    /// Metadata-only list: the Content column is never selected, so
+    /// no body is read or decrypted (unlock-performance fix). Every
+    /// entry carries ContentLoaded = false; hydrate via GetByIdAsync
+    /// before editing.
+    /// </summary>
+    public Task<IReadOnlyList<DiaryEntry>> ListMetadataAsync(CancellationToken cancellationToken = default) =>
+        ListCoreAsync(metadataOnly: true, cancellationToken);
+
+    private async Task<IReadOnlyList<DiaryEntry>> ListCoreAsync(
+        bool metadataOnly, CancellationToken cancellationToken)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await EnsureSessionInitializedAsync(cancellationToken).ConfigureAwait(false);
@@ -116,7 +139,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            SELECT {EntryColumns}
+            SELECT {(metadataOnly ? MetadataColumns : EntryColumns)}
             FROM DiaryEntries
             WHERE DeletedAt IS NULL
             ORDER BY IsPinned DESC, UpdatedAt DESC;
@@ -126,7 +149,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            entries.Add(ReadEntry(reader));
+            entries.Add(ReadEntry(reader, metadataOnly));
         }
 
         return entries;
@@ -138,9 +161,30 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
     /// received yet stay visible — a sync race must not hide writing.
     /// </summary>
     public async Task<IReadOnlyList<DiaryEntry>> ListDiaryEntriesAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await FilterDiaryKindAsync(
+            await ListAsync(cancellationToken).ConfigureAwait(false), cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>Diary-kind metadata only — zero body decryption.</summary>
+    public async Task<IReadOnlyList<DiaryEntry>> ListDiaryEntryMetadataAsync(
+        CancellationToken cancellationToken = default) =>
+        await FilterDiaryKindAsync(
+            await ListMetadataAsync(cancellationToken).ConfigureAwait(false), cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>One metadata read, both snapshots (see interface).</summary>
+    public async Task<(IReadOnlyList<DiaryEntry> All, IReadOnlyList<DiaryEntry> Diary)>
+        ListMetadataSnapshotsAsync(CancellationToken cancellationToken = default)
     {
-        var entries = await ListAsync(cancellationToken).ConfigureAwait(false);
+        var all = await ListMetadataAsync(cancellationToken).ConfigureAwait(false);
+        var diary = await FilterDiaryKindAsync(all, cancellationToken).ConfigureAwait(false);
+        return (all, diary);
+    }
+
+    private async Task<IReadOnlyList<DiaryEntry>> FilterDiaryKindAsync(
+        IReadOnlyList<DiaryEntry> entries, CancellationToken cancellationToken)
+    {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var diaryIds = new HashSet<Guid>();
         var knownIds = new HashSet<Guid>();
@@ -233,7 +277,15 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         return entries;
     }
 
-    public async Task<IReadOnlyList<DiaryEntry>> ListFilteredAsync(DiaryListFilter filter, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DiaryEntry>> ListFilteredAsync(DiaryListFilter filter, CancellationToken cancellationToken = default) =>
+        ListFilteredCoreAsync(filter, metadataOnly: false, cancellationToken);
+
+    /// <summary>Filtered metadata only — zero body decryption.</summary>
+    public Task<IReadOnlyList<DiaryEntry>> ListFilteredMetadataAsync(DiaryListFilter filter, CancellationToken cancellationToken = default) =>
+        ListFilteredCoreAsync(filter, metadataOnly: true, cancellationToken);
+
+    private async Task<IReadOnlyList<DiaryEntry>> ListFilteredCoreAsync(
+        DiaryListFilter filter, bool metadataOnly, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filter);
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
@@ -277,7 +329,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         }
 
         command.CommandText = $"""
-            SELECT {EntryColumns}
+            SELECT {(metadataOnly ? MetadataColumns : EntryColumns)}
             FROM DiaryEntries
             WHERE {string.Join(" AND ", conditions)}
             ORDER BY IsPinned DESC, UpdatedAt DESC;
@@ -287,10 +339,54 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            entries.Add(ReadEntry(reader));
+            entries.Add(ReadEntry(reader, metadataOnly));
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// Batch hydration for first-screen snippets: one query, bodies
+    /// decrypted only for the requested ids.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, DiaryEntry>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var result = new Dictionary<Guid, DiaryEntry>();
+        if (ids.Count == 0)
+        {
+            return result;
+        }
+
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+        await EnsureSessionInitializedAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        var placeholders = new List<string>();
+        var index = 0;
+        foreach (var id in ids)
+        {
+            var name = $"$id{index++}";
+            placeholders.Add(name);
+            command.Parameters.AddWithValue(name, id.ToString());
+        }
+
+        command.CommandText = $"""
+            SELECT {EntryColumns}
+            FROM DiaryEntries
+            WHERE DeletedAt IS NULL AND Id IN ({string.Join(", ", placeholders)});
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var entry = ReadEntry(reader);
+            result[entry.Id] = entry;
+        }
+
+        return result;
     }
 
     public async Task<DiaryEntry?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -551,6 +647,17 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
     /// </summary>
     private void RequireContentSaveAllowed(DiaryEntry entry)
     {
+        if (!entry.ContentLoaded)
+        {
+            // Metadata-only instance (unlock-performance fix): its
+            // Content is an empty placeholder, never the real body.
+            // Saving it would overwrite the stored body/ciphertext
+            // with nothing — refuse; callers hydrate via GetByIdAsync
+            // first. Metadata-only updates use UpdateMetadataAsync.
+            throw new InvalidOperationException(
+                "This entry was loaded without its content (metadata-only). Reload it by id before saving content.");
+        }
+
         if (entry.DecryptionFailed)
         {
             throw new DiaryDecryptionFailedException(
@@ -1121,6 +1228,10 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
     // an interrupted rebuild resumes exactly where the table says it
     // stopped — the same idempotent pattern as the bulk job (§五.2).
 
+    // NOT IN, not NOT EXISTS: EntryId is an UNINDEXED FTS5 column, so
+    // the correlated NOT EXISTS rescans the whole FTS table for every
+    // entry (measured 61 ms per 50-row batch at 500 indexed, growing
+    // quadratically); NOT IN materializes the id set once (~1 ms).
     public async Task<IReadOnlyList<DiarySearchIndexRow>> ListUnindexedEncryptedRowsAsync(int limit, CancellationToken cancellationToken = default)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
@@ -1131,7 +1242,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
             SELECT e.Id, e.Title, e.Content, e.Mood
             FROM DiaryEntries e
             WHERE e.Encryption = 1 AND e.DeletedAt IS NULL
-                AND NOT EXISTS (SELECT 1 FROM {DatabaseMigrator.SearchIndexTable} s WHERE s.EntryId = e.Id)
+                AND e.Id NOT IN (SELECT EntryId FROM {DatabaseMigrator.SearchIndexTable} WHERE EntryId IS NOT NULL)
             ORDER BY e.Id
             LIMIT $limit;
             """;
@@ -1161,7 +1272,7 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
             SELECT COUNT(*)
             FROM DiaryEntries e
             WHERE e.Encryption = 1 AND e.DeletedAt IS NULL
-                AND NOT EXISTS (SELECT 1 FROM {DatabaseMigrator.SearchIndexTable} s WHERE s.EntryId = e.Id);
+                AND e.Id NOT IN (SELECT EntryId FROM {DatabaseMigrator.SearchIndexTable} WHERE EntryId IS NOT NULL);
             """;
         return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false));
     }
@@ -1188,6 +1299,23 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         // is indexed with the passed plaintext — its stored base64
         // never enters the index.
         await SearchIndexUpdater.SyncEntryAsync(connection, entryId, plaintextContent, isEncrypted: false, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Batch index upsert for the FTS rebuild: single connection,
+    /// single transaction for the whole batch (see
+    /// SearchIndexUpdater.SyncEntriesBatchAsync).
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> UpsertIndexRowsAsync(
+        IReadOnlyList<(Guid EntryId, string PlaintextContent)> rows,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await SearchIndexUpdater.SyncEntriesBatchAsync(connection, rows, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -1426,7 +1554,33 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
         return connection;
     }
 
-    private DiaryEntry ReadEntry(SqliteDataReader reader)
+    // Stored formats are fixed (yyyy-MM-dd and round-trip "O"), so
+    // exact parsing is several times faster than the general parser —
+    // at 10000 metadata rows the two timestamp parses per row were a
+    // visible share of the unlock refresh. Fall back to the general
+    // parser for any legacy shape.
+    private static DateOnly ParseDiaryDate(string value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", out var date)
+            ? date
+            : DateOnly.Parse(value);
+
+    private static readonly string[] TimestampFormats =
+    [
+        "yyyy-MM-ddTHH:mm:ss.fffffffzzz",
+        "yyyy-MM-ddTHH:mm:sszzz",
+        "yyyy-MM-ddTHH:mm:ss.fffffff'Z'",
+        "yyyy-MM-ddTHH:mm:ss'Z'",
+    ];
+
+    private static DateTimeOffset ParseTimestamp(string value) =>
+        DateTimeOffset.TryParseExact(
+            value, TimestampFormats,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var timestamp)
+            ? timestamp
+            : DateTimeOffset.Parse(value);
+
+    private DiaryEntry ReadEntry(SqliteDataReader reader, bool metadataOnly = false)
     {
         var storedContent = reader.GetString(2);
         var entry = new DiaryEntry
@@ -1434,17 +1588,17 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
             Id = Guid.Parse(reader.GetString(0)),
             Title = reader.GetString(1),
             Content = storedContent,
-            DiaryDate = DateOnly.Parse(reader.GetString(3)),
+            DiaryDate = ParseDiaryDate(reader.GetString(3)),
             BookId = Guid.Parse(reader.GetString(4)),
             CategoryId = reader.IsDBNull(5) ? null : Guid.Parse(reader.GetString(5)),
             Mood = reader.IsDBNull(6) ? null : reader.GetString(6),
             Weather = reader.IsDBNull(7) ? null : reader.GetString(7),
             IsPinned = reader.GetInt32(8) != 0,
             IsFavorite = reader.GetInt32(9) != 0,
-            DeletedAt = reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10)),
+            DeletedAt = reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10)),
             WordCount = reader.GetInt32(11),
-            CreatedAt = DateTimeOffset.Parse(reader.GetString(12)),
-            UpdatedAt = DateTimeOffset.Parse(reader.GetString(13)),
+            CreatedAt = ParseTimestamp(reader.GetString(12)),
+            UpdatedAt = ParseTimestamp(reader.GetString(13)),
             EditorMode = (EntryEditorMode)reader.GetInt32(14),
             IsEncrypted = reader.GetInt32(15) != 0,
             DirectoryId = reader.IsDBNull(16) || !Guid.TryParse(reader.GetString(16), out var directoryId)
@@ -1454,6 +1608,19 @@ public sealed class SqliteDiaryRepository : IDiaryRepository, IDiaryEncryptionMe
                 ? EntrySources.User
                 : reader.GetString(17)
         };
+        if (metadataOnly)
+        {
+            // The Content column was a constant placeholder: the body
+            // was never read or decrypted. Content stays empty and
+            // ContentLoaded = false so no surface mistakes the
+            // placeholder for a real (or locked) body, and a full
+            // save is refused instead of overwriting the ciphertext.
+            entry.Content = string.Empty;
+            entry.ContentLoaded = false;
+            entry.DecryptionFailed = false;
+            return entry;
+        }
+
         ApplyEncryptionRead(entry, storedContent);
         return entry;
     }

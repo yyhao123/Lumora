@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using FuX.Core.Aot.Localization;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
@@ -19,9 +20,9 @@ public sealed class ArchivePanelViewModel : LocalizedViewModelBase
     /// <summary>Lock cleanup (C2 R4): archive titles leave memory.</summary>
     public void ClearForLock() => Nodes.Clear();
 
-    public async Task LoadAsync()
+    public async Task LoadAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
     {
-        var nodes = await _archiveService.GetArchiveAsync();
+        var nodes = await _archiveService.GetArchiveAsync(snapshot);
         Nodes.Clear();
         foreach (var node in nodes)
         {

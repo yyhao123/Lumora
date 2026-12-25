@@ -465,15 +465,42 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
     /// <see cref="Page"/> — login presentation must never rewrite
     /// the management page (R3.4), and no status section flashes.
     /// </summary>
-    public void NotifyUnlockedFromBookLogin()
+    private bool _backgroundJobsDeferred;
+
+    public void NotifyUnlockedFromBookLogin(bool deferBackgroundJobs = false)
     {
         _ = RefreshRememberedUnlockStateAsync();
         RefreshState();
         if (_session.IsUnlocked)
         {
             StartCountdown();
-            ResumeBackgroundJobs();
+            if (deferBackgroundJobs)
+            {
+                // Unlock-performance fix: the FTS rebuild (and bulk
+                // job) must not compete with the first-screen refresh
+                // for SQLite/CPU. The shell releases them once the
+                // first screen is revealed; search semantics while
+                // rebuilding are unchanged (index rows simply land a
+                // moment later, locked content never appears).
+                _backgroundJobsDeferred = true;
+            }
+            else
+            {
+                ResumeBackgroundJobs();
+            }
         }
+    }
+
+    /// <summary>Starts background jobs deferred by <see cref="NotifyUnlockedFromBookLogin"/>.</summary>
+    public void ReleaseDeferredBackgroundJobs()
+    {
+        if (!_backgroundJobsDeferred)
+        {
+            return;
+        }
+
+        _backgroundJobsDeferred = false;
+        ResumeBackgroundJobs();
     }
 
     private void RefreshState()
@@ -504,7 +531,8 @@ public sealed partial class DiaryEncryptionViewModel : LocalizedViewModelBase
         var book = await _repository.GetDefaultBookAsync().ConfigureAwait(false);
         _bookId = book.Id;
         BookName = book.Name;
-        var entries = await _repository.ListAsync().ConfigureAwait(false);
+        // Count only — metadata, never decrypt every body for a number.
+        var entries = await _repository.ListMetadataAsync().ConfigureAwait(false);
         BookEntryCount = entries.Count(entry => entry.BookId == book.Id);
     }
 

@@ -262,7 +262,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     private async Task LoadEntriesAsync(Guid directoryId, CancellationToken cancellationToken = default)
     {
-        var entries = await _directories.ListEntriesAsync(directoryId, cancellationToken)
+        // Rows render title/date/badge only — metadata, no body decryption.
+        var entries = await _directories.ListEntryMetadataAsync(directoryId, cancellationToken)
             .ConfigureAwait(true);
         Entries.Clear();
         foreach (var entry in entries)

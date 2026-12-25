@@ -103,7 +103,11 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var entries = await _diaryRepository.ListDiaryEntriesAsync();
+            // Metadata only (unlock-performance fix): the list renders
+            // title/date/markers; the body is hydrated by id when an
+            // entry is opened. Decrypting every body here made unlock
+            // wait grow with library size.
+            var entries = await _diaryRepository.ListDiaryEntryMetadataAsync();
             ReplaceEntries(entries, selectedEntryId);
         }
         finally
@@ -120,7 +124,8 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var entries = await _diaryRepository.ListDiaryEntriesByDateAsync(date);
+            var all = await _diaryRepository.ListDiaryEntryMetadataAsync();
+            var entries = all.Where(entry => entry.DiaryDate == date).ToList();
             ReplaceEntries(entries, selectedEntryId);
         }
         finally
@@ -144,8 +149,8 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         try
         {
             var entries = _directoryRepository is not null
-                ? await _directoryRepository.ListEntriesAsync(directoryId)
-                : (await _diaryRepository.ListAsync())
+                ? await _directoryRepository.ListEntryMetadataAsync(directoryId)
+                : (await _diaryRepository.ListMetadataAsync())
                     .Where(entry => entry.DirectoryId == directoryId)
                     .ToList();
             ReplaceEntries(entries, selectedEntryId);
@@ -167,7 +172,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var entries = await _diaryRepository.ListFilteredAsync(filter);
+            var entries = await _diaryRepository.ListFilteredMetadataAsync(filter);
             ReplaceEntries(entries, selectedEntryId);
         }
         finally
@@ -181,9 +186,28 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// filtered), so refreshes after saves and deletes respect the mode the
     /// user is browsing in.
     /// </summary>
-    public async Task RefreshAsync(Guid? selectedEntryId = null)
+    public async Task RefreshAsync(
+        Guid? selectedEntryId = null,
+        IReadOnlyList<DiaryEntry>? diarySnapshot = null)
     {
         var keepId = selectedEntryId ?? SelectedEntry?.Id;
+        if (_mode == ListMode.All && diarySnapshot is not null)
+        {
+            // Shared unlock-refresh snapshot: one metadata read feeds
+            // every surface instead of each re-querying the library.
+            IsBusy = true;
+            try
+            {
+                ReplaceEntries(diarySnapshot, keepId);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+
+            return;
+        }
+
         switch (_mode)
         {
             case ListMode.Date:

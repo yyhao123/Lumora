@@ -196,7 +196,11 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     // ---- Diary stream ----
 
-    public async Task RefreshDiaryAsync()
+    /// <summary>One metadata read of the diary-kind library, shared by every surface in an unlock refresh.</summary>
+    public Task<IReadOnlyList<DiaryEntry>> FetchSnapshotAsync() =>
+        _diaryRepository.ListDiaryEntryMetadataAsync();
+
+    public async Task RefreshDiaryAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         List<MobileTimelineDayViewModel> days;
         if (TagFilterId is { } tagId)
@@ -216,7 +220,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         }
         else
         {
-            await _timeline.LoadAsync();
+            await _timeline.LoadAsync(snapshot);
             days = _timeline.Days.Select(day => new MobileTimelineDayViewModel(day)).ToList();
 
             // Excerpt-diary batch: saved excerpts （书摘） join the
@@ -257,6 +261,49 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
             .ThenByDescending(group => group.Key.Month)
             .Select(group => new MobileTimelineMonthViewModel(group.Key.Year, group.Key.Month, group))
             .ToList();
+    }
+
+    /// <summary>
+    /// Hydrates one card's snippet when it reaches the viewport
+    /// (unlock-performance fix): entries past the first screen arrive
+    /// metadata-only, so exactly one body is decrypted per card the
+    /// user actually scrolls to — never the whole library on unlock.
+    /// </summary>
+    internal async Task LoadCardSnippetAsync(MobileEntryCardViewModel card)
+    {
+        if (!card.NeedsSnippet || card.SnippetRequested)
+        {
+            return;
+        }
+
+        card.SnippetRequested = true;
+        var token = _thumbnailLifetime.Token;
+        try
+        {
+            var entry = await _diaryRepository.GetByIdAsync(card.EntryId, token);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (entry is null)
+            {
+                card.MarkSnippetUnavailable();
+            }
+            else
+            {
+                card.ApplyHydratedEntry(entry);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Locked while loading: plaintext stays out of memory.
+        }
+        catch (Exception ex)
+        {
+            card.MarkSnippetUnavailable();
+            CrashLog.WriteCrash("MobileDiaryViewModel.LoadCardSnippetAsync", ex);
+        }
     }
 
     // The timeline virtualizes months, so even one realized month can contain
@@ -330,7 +377,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
 
     // ---- 目录 segment (archive: year → month with counts) ----
 
-    private async Task LoadArchiveAsync()
+    private async Task LoadArchiveAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         try
         {
@@ -342,7 +389,8 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
                 await Directories.LoadAsync();
             }
 
-            var entries = await _diaryRepository.ListDiaryEntriesAsync();
+            // Year/month counts only — metadata, zero body decryption.
+            var entries = snapshot ?? await _diaryRepository.ListDiaryEntryMetadataAsync();
             ArchiveYears.Clear();
             foreach (var yearGroup in entries.GroupBy(entry => entry.DiaryDate.Year).OrderByDescending(group => group.Key))
             {

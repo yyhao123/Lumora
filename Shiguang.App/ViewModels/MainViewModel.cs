@@ -799,20 +799,33 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private async Task OnBookLoginSucceededAsync()
     {
         var pending = _bookGate.ConsumePending();
-        DiaryEncryption?.NotifyUnlockedFromBookLogin();
+        // FTS rebuild / bulk job wait for the reveal (see
+        // DiaryEncryptionViewModel.NotifyUnlockedFromBookLogin).
+        DiaryEncryption?.NotifyUnlockedFromBookLogin(deferBackgroundJobs: true);
         try
         {
-            await RefreshBookSurfacesAsync();
+            // First screen only: the entry list from one metadata
+            // snapshot. The unlock dialog closes on this, not on
+            // every panel (unlock-performance fix: the old sequence
+            // decrypted the whole library 7 times before revealing).
+            var snapshot = await FetchDiarySnapshotAsync();
+            await DiaryList.RefreshAsync(diarySnapshot: snapshot);
         }
         catch (Exception ex)
         {
             CrashLog.WriteCrash("MainViewModel.OnBookLoginSucceededAsync refresh", ex);
             NotifyBookGateChanged();
+            ReleaseAfterUnlockReveal();
             SetStatus("Book.Login.RefreshFailed");
             return;
         }
 
         NotifyBookGateChanged();
+        ReleaseAfterUnlockReveal();
+        // Remaining panels backfill in the background from a fresh
+        // shared snapshot; a sync pull landing meanwhile coalesces
+        // into at most one extra full refresh (see QueueSurfaceRefresh).
+        QueueSurfaceRefresh(full: false);
         if (pending is null)
         {
             return;
@@ -833,7 +846,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     {
         try
         {
-            await RefreshBookSurfacesAsync();
+            var snapshot = await FetchDiarySnapshotAsync();
+            await DiaryList.RefreshAsync(diarySnapshot: snapshot);
         }
         catch (Exception ex)
         {
@@ -841,17 +855,37 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         }
 
         NotifyBookGateChanged();
+        ReleaseAfterUnlockReveal();
+        QueueSurfaceRefresh(full: false);
     }
 
-    private bool _syncRefreshRunning;
-    private bool _syncRefreshQueued;
+    /// <summary>
+    /// First screen is revealed: start what unlock deferred — the FTS
+    /// rebuild and the unlock-resume sync round — so neither competes
+    /// with the reveal for SQLite/CPU.
+    /// </summary>
+    private void ReleaseAfterUnlockReveal()
+    {
+        DiaryEncryption?.ReleaseDeferredBackgroundJobs();
+        _syncCoordinator?.ReleaseUnlockSyncGate();
+    }
+
+    /// <summary>One metadata read of the diary-kind library, shared by every surface in a refresh.</summary>
+    private Task<IReadOnlyList<DiaryEntry>> FetchDiarySnapshotAsync() =>
+        _diaryRepository.ListDiaryEntryMetadataAsync();
+
+    private bool _surfaceRefreshRunning;
+    private bool _surfaceRefreshQueued;
+    private bool _surfaceRefreshQueuedFull;
 
     /// <summary>
     /// A sync round / join applied remote changes locally: reload
     /// every diary surface (list, statistics rail, category/tag
     /// counts) instead of leaving pre-sync values on screen.
-    /// Fires off the UI thread; coalesced so overlapping rounds
-    /// queue at most one extra refresh.
+    /// Fires off the UI thread; coalesced with the post-unlock
+    /// background backfill so overlapping triggers queue at most one
+    /// extra refresh — the pull that lands during backfill does not
+    /// start a second competing full refresh.
     /// </summary>
     private void OnSyncLocalDataChanged(object? sender, EventArgs e)
     {
@@ -866,49 +900,73 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (_syncRefreshRunning)
+        QueueSurfaceRefresh(full: true);
+    }
+
+    private void QueueSurfaceRefresh(bool full)
+    {
+        if (_surfaceRefreshRunning)
         {
-            _syncRefreshQueued = true;
+            _surfaceRefreshQueued = true;
+            _surfaceRefreshQueuedFull |= full;
             return;
         }
 
-        _ = RefreshAfterSyncAsync();
+        _ = RunSurfaceRefreshLoopAsync(full);
     }
 
-    private async Task RefreshAfterSyncAsync()
+    private async Task RunSurfaceRefreshLoopAsync(bool full)
     {
-        _syncRefreshRunning = true;
+        _surfaceRefreshRunning = true;
         try
         {
-            do
+            while (true)
             {
-                _syncRefreshQueued = false;
+                _surfaceRefreshQueued = false;
+                _surfaceRefreshQueuedFull = false;
                 if (CanLoadBookSurfaces)
                 {
-                    await RefreshBookSurfacesAsync();
+                    await RefreshBookSurfacesAsync(includeList: full);
                 }
+
+                if (!_surfaceRefreshQueued)
+                {
+                    break;
+                }
+
+                full = _surfaceRefreshQueuedFull;
             }
-            while (_syncRefreshQueued);
         }
         catch (Exception ex)
         {
-            CrashLog.WriteCrash("MainViewModel.RefreshAfterSyncAsync", ex);
+            CrashLog.WriteCrash("MainViewModel.RunSurfaceRefreshLoopAsync", ex);
         }
         finally
         {
-            _syncRefreshRunning = false;
+            _surfaceRefreshRunning = false;
         }
     }
 
-    private async Task RefreshBookSurfacesAsync()
+    /// <summary>
+    /// One shared metadata snapshot feeds every panel (calendar,
+    /// archive, timeline, statistics) plus the all-directories
+    /// snapshot for category counts — two metadata reads total, zero
+    /// body decryption, however large the library grows.
+    /// </summary>
+    private async Task RefreshBookSurfacesAsync(bool includeList = true)
     {
-        await DiaryList.RefreshAsync();
-        await Calendar.LoadAsync();
+        var (allSnapshot, snapshot) = await _diaryRepository.ListMetadataSnapshotsAsync();
+        if (includeList)
+        {
+            await DiaryList.RefreshAsync(diarySnapshot: snapshot);
+        }
+
+        await Calendar.LoadAsync(snapshot: snapshot);
         await Tags.LoadAsync();
-        await Archive.LoadAsync();
-        await Categories.LoadAsync();
-        await Timeline.LoadAsync();
-        await Statistics.LoadAsync();
+        await Archive.LoadAsync(snapshot);
+        await Categories.LoadAsync(allEntriesSnapshot: allSnapshot);
+        await Timeline.LoadAsync(snapshot);
+        await Statistics.LoadAsync(snapshot);
         if (Directories is not null)
         {
             await Directories.LoadAsync();
@@ -1042,14 +1100,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             }
             else
             {
-                await DiaryList.LoadAsync();
-                await Calendar.LoadAsync();
-                await Tags.LoadAsync();
-                await Archive.LoadAsync();
-                await Categories.LoadAsync();
-                await Timeline.LoadAsync();
-                await Statistics.LoadAsync();
-                await RefreshSearchFilterOptionsAsync();
+                await RefreshBookSurfacesAsync();
             }
 
             // Cold remembered unlock succeeds with no pending intent;
@@ -2467,7 +2518,58 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             _encryptionSession?.Touch();
         }
 
+        if (entry is { ContentLoaded: false })
+        {
+            // Metadata-only list row (unlock-performance fix): hydrate
+            // exactly this entry's body before the editor sees it —
+            // the editor must never hold (or save) the empty
+            // placeholder. Generation-guarded so fast clicking cannot
+            // land a stale entry in the editor.
+            var generation = ++_entryHydrationGeneration;
+            _ = HydrateAndOpenAsync(entry.Id, generation);
+            return;
+        }
+
+        _entryHydrationGeneration++;
         _navigationService.NavigateTo(NavigationRoutes.DiaryEditor, entry);
+    }
+
+    private int _entryHydrationGeneration;
+
+    private async Task HydrateAndOpenAsync(Guid entryId, int generation)
+    {
+        try
+        {
+            var full = await _diaryRepository.GetByIdAsync(entryId);
+            if (generation != _entryHydrationGeneration
+                || DiaryList.SelectedEntry?.Id != entryId)
+            {
+                return;
+            }
+
+            if (full is null)
+            {
+                SetStatus("Shell.Status.EntryNotFound");
+                return;
+            }
+
+            // Swap the hydrated instance into the list row (selection
+            // event suppressed inside) so later saves/autosave work on
+            // the full entry, then open it.
+            await DiaryList.UpdateEntryInPlaceAsync(entryId);
+            if (generation != _entryHydrationGeneration)
+            {
+                return;
+            }
+
+            _navigationService.NavigateTo(
+                NavigationRoutes.DiaryEditor,
+                DiaryList.SelectedEntry?.Id == entryId ? DiaryList.SelectedEntry : full);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("MainViewModel.HydrateAndOpenAsync", ex);
+        }
     }
 
     private async void OnEntriesChanged(object? sender, EventArgs e)
@@ -2477,12 +2579,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        await Calendar.LoadAsync();
+        var snapshot = await FetchDiarySnapshotAsync();
+        await Calendar.LoadAsync(snapshot: snapshot);
         await Tags.LoadAsync();
-        await Archive.LoadAsync();
-        await Categories.LoadAsync();
-        await Timeline.LoadAsync();
-        await Statistics.LoadAsync();
+        await Archive.LoadAsync(snapshot);
+        await Categories.LoadAsync(
+            allEntriesSnapshot: await _diaryRepository.ListMetadataAsync());
+        await Timeline.LoadAsync(snapshot);
+        await Statistics.LoadAsync(snapshot);
         await RefreshSearchFilterOptionsAsync();
         RebuildEntryGroups();
         SetStatus("Shell.Status.Updated");
@@ -2579,13 +2683,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        await DiaryList.RefreshAsync(entry.Id);
-        await Calendar.LoadAsync(entry.DiaryDate);
+        var snapshot = await FetchDiarySnapshotAsync();
+        await DiaryList.RefreshAsync(entry.Id, snapshot);
+        await Calendar.LoadAsync(entry.DiaryDate, snapshot);
         await Tags.LoadAsync();
-        await Archive.LoadAsync();
-        await Categories.LoadAsync();
-        await Timeline.LoadAsync();
-        await Statistics.LoadAsync();
+        await Archive.LoadAsync(snapshot);
+        await Categories.LoadAsync(
+            allEntriesSnapshot: await _diaryRepository.ListMetadataAsync());
+        await Timeline.LoadAsync(snapshot);
+        await Statistics.LoadAsync(snapshot);
         await RefreshSearchFilterOptionsAsync();
         await DiaryEditor.RefreshStatusCountsAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
@@ -2602,9 +2708,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // Quiet refresh only: never reload the list selection or the editor
         // document, so auto-save cannot disturb typing.
         await DiaryList.UpdateEntryInPlaceAsync(entry.Id);
-        await Categories.LoadAsync();
-        await Timeline.LoadAsync();
-        await Statistics.LoadAsync();
+        var snapshot = await FetchDiarySnapshotAsync();
+        await Categories.LoadAsync(
+            allEntriesSnapshot: await _diaryRepository.ListMetadataAsync());
+        await Timeline.LoadAsync(snapshot);
+        await Statistics.LoadAsync(snapshot);
         EditorStatus.Update(DiaryEditor.GetStatus());
     }
 

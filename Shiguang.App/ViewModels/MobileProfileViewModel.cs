@@ -5,6 +5,7 @@ using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
 using Shiguang.App.Services;
 using Shiguang.Core.DiaryEncryption;
+using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
 using Shiguang.Core.Repositories;
 using Shiguang.Core.Services;
@@ -265,7 +266,7 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
     public void RefreshStatisticsVisibility() => OnPropertyChanged(nameof(ShowDiaryStatistics));
 
     /// <summary>Loads the nickname and recomputes every header statistic from the repository.</summary>
-    public async Task RefreshAsync()
+    public async Task RefreshAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
     {
         try
         {
@@ -281,7 +282,8 @@ public sealed partial class MobileProfileViewModel : LocalizedViewModelBase
                 return;
             }
 
-            var entries = await _diaryRepository.ListDiaryEntriesAsync();
+            // Header statistics only — metadata, zero body decryption.
+            var entries = snapshot ?? await _diaryRepository.ListDiaryEntryMetadataAsync();
             var today = DateOnly.FromDateTime(DateTime.Now);
             TotalEntries = entries.Count;
             FavoriteCount = entries.Count(entry => entry.IsFavorite);

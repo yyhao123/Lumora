@@ -10,7 +10,13 @@ public sealed record DiaryTimelineEntry(
     IReadOnlyList<string> TagNames,
     bool IsPinned,
     bool IsFavorite,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    // Unlock-performance fix: true when Snippet was not built because
+    // the body was never decrypted for the list read. The surface
+    // hydrates it on viewport entry / in background batches via
+    // IDiaryTimelineService.HydrateSnippetsAsync; the final text is
+    // identical to the old eager snippet.
+    bool NeedsSnippet = false);
 
 /// <summary>All entries of one diary date, newest activity first; days are returned newest date first.</summary>
 public sealed record DiaryTimelineDay(

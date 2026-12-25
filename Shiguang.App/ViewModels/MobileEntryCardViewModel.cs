@@ -25,8 +25,10 @@ public sealed class MobileEntryCardViewModel : ViewModelBase
         EntryId = entry.EntryId;
         Date = date;
         SortTimestamp = entry.UpdatedAt;
-        Snippet = entry.Snippet;
-        Title = ResolveTitle(entry.Title, entry.Snippet);
+        _snippet = entry.Snippet;
+        NeedsSnippet = entry.NeedsSnippet;
+        _title = ResolveTitle(entry.Title, entry.Snippet);
+        _rawTitle = entry.Title;
         MetaText = entry.MetaText;
         DateText = UiFormat.Date(LocalizationService.Instance, date);
         FooterText = BuildFooterText(date, entry.UpdatedAt);
@@ -42,12 +44,20 @@ public sealed class MobileEntryCardViewModel : ViewModelBase
         // Phase 3 B3 (§五.3): a locked encrypted row shows 「已加密」,
         // an undecryptable row shows 「无法解密」 — never a base64
         // fragment, never an empty snippet mistaken for "no content".
-        Snippet = entry.DecryptionFailed
+        // Metadata-only entry (unlock-performance fix): the body was
+        // never decrypted for the list read, so there is no snippet
+        // yet — NOT the 「已加密」 locked marker. The card hydrates
+        // its snippet when it reaches the viewport.
+        NeedsSnippet = !entry.ContentLoaded;
+        _snippet = entry.DecryptionFailed
             ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet
-            : entry.IsEncrypted && string.IsNullOrEmpty(entry.Content)
-                ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
-                : BuildSnippet(entry.Content);
-        Title = ResolveTitle(entry.Title, Snippet);
+            : NeedsSnippet
+                ? string.Empty
+                : entry.IsEncrypted && string.IsNullOrEmpty(entry.Content)
+                    ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
+                    : BuildSnippet(entry.Content);
+        _title = ResolveTitle(entry.Title, _snippet);
+        _rawTitle = entry.Title;
         DateText = UiFormat.Date(LocalizationService.Instance, entry.DiaryDate);
         FooterText = BuildFooterText(entry.DiaryDate, entry.UpdatedAt);
         IsPinned = entry.IsPinned;
@@ -99,9 +109,53 @@ public sealed class MobileEntryCardViewModel : ViewModelBase
     /// <summary>Current favorite state, so the long-press action sheet can offer 收藏 vs 取消收藏.</summary>
     public bool IsFavorite { get; }
 
-    public string Title { get; }
+    private string _title;
+    private string _snippet;
+    private readonly string? _rawTitle;
 
-    public string Snippet { get; }
+    public string Title
+    {
+        get => _title;
+        private set => SetProperty(ref _title, value);
+    }
+
+    public string Snippet
+    {
+        get => _snippet;
+        private set
+        {
+            if (SetProperty(ref _snippet, value))
+            {
+                OnPropertyChanged(nameof(HasSnippet));
+            }
+        }
+    }
+
+    /// <summary>
+    /// True until the snippet is hydrated: entries past the first
+    /// screen arrive metadata-only (bodies not decrypted for the list
+    /// read). The viewport hook loads just this card's body.
+    /// </summary>
+    public bool NeedsSnippet { get; private set; }
+
+    internal bool SnippetRequested { get; set; }
+
+    /// <summary>Applies a hydrated body: snippet plus title fallback, identical to the eager card.</summary>
+    internal void ApplyHydratedEntry(DiaryEntry entry)
+    {
+        NeedsSnippet = false;
+        Snippet = entry.DecryptionFailed
+            ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.UndecryptableSnippet
+            : entry.IsEncrypted && string.IsNullOrEmpty(entry.Content)
+                ? Shiguang.Core.DiaryEncryption.DiaryEncryptionCopy.EncryptedSnippet
+                : BuildSnippet(entry.Content);
+        Title = ResolveTitle(_rawTitle, Snippet);
+    }
+
+    internal void MarkSnippetUnavailable()
+    {
+        NeedsSnippet = false;
+    }
 
     public string MetaText { get; }
 

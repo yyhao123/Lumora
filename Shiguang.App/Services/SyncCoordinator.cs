@@ -45,6 +45,20 @@ public sealed class SyncCoordinator : IDisposable
     private long _backgroundedAtUtcTicks;
     private int _coldStartCheckPending;
     private int _coldStartRoundScheduled;
+    // Unlock-reveal gate (unlock-performance fix): the unlock-resume
+    // round used to fire the instant the session unlocked, competing
+    // with the first-screen refresh for SQLite/CPU and then forcing a
+    // second full surface refresh when it pulled changes. The gate is
+    // armed at startup and on every lock; an unlock while armed only
+    // records the pending round. The shell releases the gate once the
+    // first screen is revealed, and exactly one UnlockResume round
+    // runs then — every unlock still pulls the latest (no freshness
+    // skip), it just no longer blocks the reveal. A safety timeout
+    // releases the gate if a shell path forgets, so sync can never
+    // wedge shut.
+    private int _unlockGateArmed = 1;
+    private int _unlockSyncPending;
+    private int _unlockGateGeneration;
     private int _stuckPendingCount;
     private DateTimeOffset? _stuckRoundAt;
     private bool _initialized;
@@ -422,6 +436,14 @@ public sealed class SyncCoordinator : IDisposable
     internal async Task<SyncResult?> SyncCoreAsync(
         SyncTrigger trigger, CancellationToken cancellationToken)
     {
+        if (trigger is SyncTrigger.Manual or SyncTrigger.AppOpen or SyncTrigger.EditorExit)
+        {
+            // This round pulls the latest itself; a deferred
+            // unlock-resume round would only repeat it as an idle
+            // check when the gate releases.
+            Interlocked.Exchange(ref _unlockSyncPending, 0);
+        }
+
         Interlocked.Increment(ref _activePackageRounds);
         try
         {
@@ -1027,28 +1049,80 @@ public sealed class SyncCoordinator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Releases the unlock-reveal gate: the shell calls this once the
+    /// first screen after an unlock is on display. If an unlock round
+    /// was deferred, exactly one UnlockResume round runs now. Safe to
+    /// call repeatedly and when nothing is pending.
+    /// </summary>
+    public void ReleaseUnlockSyncGate()
+    {
+        Interlocked.Exchange(ref _unlockGateArmed, 0);
+        Interlocked.Increment(ref _unlockGateGeneration);
+        if (Interlocked.Exchange(ref _unlockSyncPending, 0) == 1
+            && _session.IsUnlocked && IsEnabled && _initialized && !IsSyncing)
+        {
+            _ = SyncNowAsync(SyncTrigger.UnlockResume);
+        }
+    }
+
     private void OnSessionStateChanged(object? sender, EventArgs e)
     {
         Notify();
-        if (_session.IsUnlocked && IsEnabled && _initialized)
+        if (!_session.IsUnlocked)
+        {
+            // Re-arm for the next unlock: its resume round waits for
+            // the first-screen reveal again.
+            Interlocked.Exchange(ref _unlockGateArmed, 1);
+            Interlocked.Exchange(ref _unlockSyncPending, 0);
+            Interlocked.Increment(ref _unlockGateGeneration);
+            return;
+        }
+
+        if (IsEnabled && _initialized)
         {
             // Claim any deferred cold-start check so startup while
             // locked performs exactly one remote check on unlock.
-            if (Interlocked.Exchange(ref _coldStartCheckPending, 0) == 1)
+            var coldStartClaimed = Interlocked.Exchange(ref _coldStartCheckPending, 0) == 1;
+            if (coldStartClaimed && _lastRoundStartedAt is not null)
             {
-                if (!IsSyncing && _lastRoundStartedAt is null)
-                {
-                    _ = SyncNowAsync(SyncTrigger.UnlockResume);
-                }
-
+                // A round already ran this session; the cold-start
+                // check is satisfied without another unlock round.
                 return;
             }
 
-            // M14: manual lock paused sync; unlock补一轮.
+            // M14: manual lock paused sync; unlock补一轮 — deferred
+            // until the shell reveals the first screen (gate above).
+            if (Volatile.Read(ref _unlockGateArmed) == 1)
+            {
+                Interlocked.Exchange(ref _unlockSyncPending, 1);
+                var generation = Volatile.Read(ref _unlockGateGeneration);
+                _ = ReleaseUnlockGateAfterTimeoutAsync(generation);
+                return;
+            }
+
             if (!IsSyncing)
             {
                 _ = SyncNowAsync(SyncTrigger.UnlockResume);
             }
+        }
+    }
+
+    private async Task ReleaseUnlockGateAfterTimeoutAsync(int generation)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            if (!_disposed
+                && Volatile.Read(ref _unlockGateGeneration) == generation
+                && Volatile.Read(ref _unlockSyncPending) == 1)
+            {
+                ReleaseUnlockSyncGate();
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.WriteCrash("SyncCoordinator.ReleaseUnlockGateAfterTimeout", ex);
         }
     }
 
