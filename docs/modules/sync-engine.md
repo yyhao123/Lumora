@@ -1,6 +1,6 @@
 # 时光同步引擎子系统设计
 
-状态：**S0–S2 已实施**（2026-12-25）。**S4-B 正文包存储与分层恢复快照组件已交付（未接入默认入口、未启用 V4）**：新增 `ContentPackV4Codec.cs`（`IContentPackStore`、`ContentPackStoreV4`、`SGPACK01`）与 `ContentSnapshotV4.cs`（确定性分桶索引、`SGSNAP01` 累积快照与跨轮次小包压实）。现行线上格式见[线上文件格式](../protocol.md)（`schemaVersion 1..3`，仍为唯一运行协议）。下一代内容同步协议（D-Hybrid + E-BaseDelta + 分层累积快照）拟议规范见[content-sync-protocol.md](content-sync-protocol.md)与[content-sync-acceptance.md](content-sync-acceptance.md)。本次未变更数据库结构、云端布局、协议版本、密钥或设备身份。
+状态：**S0–S2 已实施**（2026-12-25）。**S4-B 正文包存储与分层恢复快照组件已交付**，**S4-C 下一代 V4 内容同步引擎（`ContentSyncEngineV4`）已完整交付并验证（未接入默认入口、未启用 V4）**：新增 `ManifestDeltaV4.cs`（`IManifestDeltaTransport` / `ManifestDeltaTransportV4`）、`SyncV4LocalStore.cs`（`ISyncV4LocalStore`）、`ContentSyncEngineV4.cs` 与 `SqliteSyncV4Store.cs`（5 张 `ContextKey` 隔离持久化表）。现行线上格式见[线上文件格式](../protocol.md)（`schemaVersion 1..3`，仍为唯一运行协议）。下一代内容同步协议（D-Hybrid + E-BaseDelta + 分层累积快照）拟议规范见[content-sync-protocol.md](content-sync-protocol.md)与[content-sync-acceptance.md](content-sync-acceptance.md)，S4-C 交付报告见[sync-content-v4-s4c-report.md](../sync-content-v4-s4c-report.md)。本次未变更默认启动数据库结构、线上云端布局、协议版本、密钥或设备身份。
 
 已交付独立类库 `Shiguang.Sync`（仅依赖 .NET 10 BCL，开启 `EnableTrimAnalyzer`）和独立测试项目 `Shiguang.Sync.Tests`。生产应用通过 `UnifiedSyncCoordinator` 内的三条业务线适配器接入 `SyncRoundScheduler`；日记引擎与两种清单传输通过 `IDiaryRemoteLayout` 与具体远端目录解耦（生产默认 `CurrentDiaryRemoteLayout` 委托 `SyncLayout`）。步骤 4 的布局实验另行讨论。
 
