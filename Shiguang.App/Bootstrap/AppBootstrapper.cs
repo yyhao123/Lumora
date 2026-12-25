@@ -27,7 +27,19 @@ namespace Shiguang.App.Bootstrap;
 
 public static class AppBootstrapper
 {
-    public static ServiceProvider BuildServiceProvider(StorageOptions? packageStorage = null)
+    /// <param name="startAiIpcServer">
+    /// Explicit opt-in for the desktop AI-access IPC listener. The
+    /// real desktop shell passes true; mobile heads and tests leave
+    /// it false so nothing binds a pipe/socket. This must NOT be
+    /// inferred from <paramref name="packageStorage"/> being null:
+    /// App.axaml.cs always passes an explicit StorageOptions, so the
+    /// old null-check meant the production desktop listener never
+    /// started and the bridge reported APP_NOT_RUNNING while the app
+    /// was running (device-found 2026-12-25).
+    /// </param>
+    public static ServiceProvider BuildServiceProvider(
+        StorageOptions? packageStorage = null,
+        bool startAiIpcServer = false)
     {
         var services = new ServiceCollection();
 
@@ -689,12 +701,16 @@ public static class AppBootstrapper
         };
 
         // Desktop AI-access IPC: the bridge connects here. Started
-        // only for a real app run (packageStorage null) and never on
-        // mobile — phase 2 pairing is desktop-only, and tests must
-        // not bind sockets. Even with the master switch off the
-        // listener answers, so the bridge relays AI_ACCESS_DISABLED
-        // instead of a misleading "app not running".
-        if (packageStorage is null
+        // only when the caller explicitly opts in (the desktop shell
+        // in App.axaml.cs) and never on mobile — phase 2 pairing is
+        // desktop-only, and tests must not bind sockets unless they
+        // ask. Even with the master switch off the listener answers,
+        // so the bridge relays AI_ACCESS_DISABLED instead of a
+        // misleading "app not running". A second provider for the
+        // same data directory (package switch) displaces the first
+        // listener via AiIpcServer's endpoint stack; disposing the
+        // newcomer restores the previous one.
+        if (startAiIpcServer
             && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
         {
             try

@@ -15,22 +15,38 @@ namespace Shiguang.App.Services;
 /// to the current user / Unix socket inside the data directory with
 /// 0600 permissions), never a TCP port.
 ///
-/// Lifecycle: started once at boot on desktop (even while the master
-/// switch is off, so the bridge can relay a clear AI_ACCESS_DISABLED
-/// instead of a misleading "app not running"); when the app is not
-/// running the bridge reports APP_NOT_RUNNING itself. Locked diary /
-/// revoked token / no grant are all answered by the action layer.
+/// Lifecycle: started at boot on desktop when the shell explicitly
+/// opts in (even while the master switch is off, so the bridge can
+/// relay a clear AI_ACCESS_DISABLED instead of a misleading "app not
+/// running"); when the app is not running the bridge reports
+/// APP_NOT_RUNNING itself. Locked diary / revoked token / no grant
+/// are all answered by the action layer.
+///
+/// One endpoint, one listener per process: a data-package switch
+/// builds the next provider (and its server) while the current one
+/// is still active, and both derive the same endpoint from the same
+/// data directory. Servers therefore stack per endpoint — Start()
+/// displaces the previous listener, and disposing the newcomer
+/// restores the previous one, so a failed switch never leaves the
+/// still-running shell without IPC and two providers never answer
+/// the bridge at once.
 /// </summary>
 public sealed class AiIpcServer : IDisposable
 {
     private const int MaxRequestBytes = 1024 * 1024;
 
+    // Process-wide endpoint stacks, keyed by transport + endpoint.
+    // Only the top of each stack listens.
+    private static readonly object StackLock = new();
+    private static readonly Dictionary<string, List<AiIpcServer>> Stacks = new();
+
     private readonly AiToolDispatcher _dispatcher;
     private readonly string _transport;
     private readonly string _endpoint;
-    private readonly CancellationTokenSource _stopping = new();
+    private CancellationTokenSource _stopping = new();
     private Socket? _unixListener;
     private Task? _loop;
+    private bool _started;
     private bool _disposed;
 
     public AiIpcServer(AiToolDispatcher dispatcher, string dataDirectory)
@@ -53,14 +69,92 @@ public sealed class AiIpcServer : IDisposable
 
     public void Start()
     {
+        lock (StackLock)
+        {
+            if (_disposed || _started)
+            {
+                return;
+            }
+
+            _started = true;
+            var stack = GetStack();
+            var previous = stack.Count > 0 ? stack[^1] : null;
+            stack.Add(this);
+            // Displace the previous listener for this endpoint
+            // (package switch): it stays on the stack so disposing
+            // this server restores it.
+            previous?.StopListeningLocked();
+            StartListeningLocked();
+        }
+    }
+
+    private string StackKey => _transport + "\n" + _endpoint;
+
+    private List<AiIpcServer> GetStack()
+    {
+        if (!Stacks.TryGetValue(StackKey, out var stack))
+        {
+            stack = [];
+            Stacks[StackKey] = stack;
+        }
+
+        return stack;
+    }
+
+    private void StartListeningLocked()
+    {
         if (_loop is not null)
         {
             return;
         }
 
+        _stopping = new CancellationTokenSource();
+        var token = _stopping.Token;
         _loop = _transport == AiIpcEndpoint.PipeTransport
-            ? Task.Run(() => PipeLoopAsync(_stopping.Token))
-            : Task.Run(() => UnixLoopAsync(_stopping.Token));
+            ? Task.Run(() => PipeLoopAsync(token))
+            : Task.Run(() => UnixLoopAsync(token));
+    }
+
+    /// <summary>
+    /// Stops the accept loop (displaced by a newer server, or
+    /// disposing). Caller holds <see cref="StackLock"/>. The Unix
+    /// socket file is left in place: a successor deletes and
+    /// rebinds it, and a restored predecessor does the same.
+    /// </summary>
+    private void StopListeningLocked()
+    {
+        if (_loop is null)
+        {
+            return;
+        }
+
+        _stopping.Cancel();
+        try
+        {
+            _unixListener?.Dispose();
+        }
+        catch (Exception)
+        {
+            // Best effort; the loop exit below is what matters.
+        }
+
+        _unixListener = null;
+        // Wait (bounded) for the accept loop to actually release
+        // the endpoint so the successor does not race a dying
+        // pipe/socket. Loops run on the thread pool with
+        // ConfigureAwait(false) throughout, so blocking here
+        // cannot deadlock; startup has no predecessor to wait for.
+        try
+        {
+            _loop.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception)
+        {
+            // Faulted/cancelled loop: endpoint release is still
+            // best-effort, never block the shell on it.
+        }
+
+        _loop = null;
     }
 
     private async Task PipeLoopAsync(CancellationToken cancellationToken)
@@ -218,26 +312,53 @@ public sealed class AiIpcServer : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (StackLock)
         {
-            return;
-        }
-
-        _disposed = true;
-        _stopping.Cancel();
-        try
-        {
-            _unixListener?.Dispose();
-            if (_transport == AiIpcEndpoint.UnixTransport && File.Exists(_endpoint))
+            if (_disposed)
             {
-                File.Delete(_endpoint);
+                return;
+            }
+
+            _disposed = true;
+            if (!_started)
+            {
+                return;
+            }
+
+            var stack = GetStack();
+            var wasTop = stack.Count > 0 && ReferenceEquals(stack[^1], this);
+            stack.Remove(this);
+            if (!wasTop)
+            {
+                // Displaced earlier (or never listened): the current
+                // top owns the endpoint and its socket file.
+                return;
+            }
+
+            StopListeningLocked();
+            if (stack.Count > 0)
+            {
+                // Failed package switch rollback: the previous
+                // provider is still the live shell, give it its
+                // listener back.
+                stack[^1].StartListeningLocked();
+            }
+            else
+            {
+                Stacks.Remove(StackKey);
+                try
+                {
+                    if (_transport == AiIpcEndpoint.UnixTransport
+                        && File.Exists(_endpoint))
+                    {
+                        File.Delete(_endpoint);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Shutdown best effort.
+                }
             }
         }
-        catch (Exception)
-        {
-            // Shutdown best effort.
-        }
-
-        _stopping.Dispose();
     }
 }
