@@ -1,8 +1,0 @@
-<UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Shiguang.App.Views.DesktopDirectoryTreeView">
-  <!-- Removed in the two-column redesign (batch 1 final form):
-       the directory list/detail lives in DesktopDirectoriesView.
-       This placeholder only exists because the snapshot push
-       cannot delete files; delete this file pair locally. -->
-</UserControl>
