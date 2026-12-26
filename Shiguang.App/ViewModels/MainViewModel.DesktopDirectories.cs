@@ -115,6 +115,24 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>
+    /// Directory-detail permission row → 操作记录： same audit page
+    /// as settings AI bottom 查看 (batch 3), inside the settings
+    /// shell with AI selected.
+    /// </summary>
+    [RelayCommand]
+    private async Task OpenSettingsAuditAsync()
+    {
+        EnsureDesktopSettings().SelectCategoryCommand.Execute(
+            DesktopSettingsCategory.Ai);
+        if (Directories is not null)
+        {
+            await Directories.OpenDesktopAuditCommand.ExecuteAsync(null);
+        }
+
+        DesktopSettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
     /// Directory-editor AI row (desktop overlay): close the editor
     /// card and show the directory detail's permission card instead
     /// of the mobile AI-permission page.

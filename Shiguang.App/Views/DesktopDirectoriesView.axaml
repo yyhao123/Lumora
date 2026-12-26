@@ -559,9 +559,9 @@
           </Border>
           <Border Classes="perm-card" Padding="0">
             <StackPanel>
-              <Button Classes="perm-entry"
+              <Button Classes="perm-entry" x:Name="AuditEntryButton"
                       Content="{localize:Loc Dir.Desktop.AuditEntry}"
-                      Command="{Binding OpenSettingsAiCommand}" />
+                      Command="{Binding OpenSettingsAuditCommand}" />
               <Border Height="1" Background="{DynamicResource SgHairline}"
                       Margin="12,0" />
               <Button Classes="perm-entry"

@@ -1648,6 +1648,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         Clients.Clear();
         Permissions.Clear();
         Audit.Clear();
+        ClearDesktopAuditForLock();
         ClientGrants.Clear();
         EditorIconOptions.Clear();
         EditorColorOptions.Clear();
@@ -2551,6 +2552,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     private async Task LoadAuditAsync(CancellationToken cancellationToken = default)
     {
+        var summary = await _aiStore.AuditSummaryAsync(
+            DateTimeOffset.UtcNow.AddDays(-30), cancellationToken).ConfigureAwait(true);
+        AuditSummaryText = string.Format(CultureInfo.CurrentCulture,
+            Localizer.GetString("AiAccess.AuditSummary"),
+            summary.Reads, summary.Writes, summary.Denied);
         var records = await _aiStore.ListAuditAsync(100, cancellationToken).ConfigureAwait(true);
         Audit.Clear();
         foreach (var record in records)

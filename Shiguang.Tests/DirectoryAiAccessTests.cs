@@ -613,6 +613,72 @@ public sealed class DirectoryAiAccessTests
     }
 
     [Fact]
+    public async Task Audit_AllDenialCategoriesRecorded_Batch3()
+    {
+        var env = Fixture.Create();
+        var granted = await env.Directories.CreateAsync("技术笔记", DirectoryKind.Knowledge);
+        var secret = await env.Directories.CreateAsync("私人目录", DirectoryKind.Knowledge);
+        var (client, token) = await env.AddClientAsync();
+        await env.Store.SetPermissionAsync(
+            granted.Id, client.Id, AiPermissionLevel.Read);
+
+        // 1 未授权目录 / 2 校验失败 / 3 总开关关 / 4 锁定期间
+        AssertFail(
+            await env.Service.CreateEntryAsync(client, secret.Id, "标题", "正文"),
+            AiErrorCodes.NotFound);
+        AssertFail(
+            await env.Service.CreateEntryAsync(client, granted.Id, "", "正文"),
+            AiErrorCodes.ValidationError);
+        await env.Store.SetMasterEnabledAsync(false);
+        AssertFail(
+            await env.Service.ListDirectoriesAsync(client), AiErrorCodes.Disabled);
+        await env.Store.SetMasterEnabledAsync(true);
+        env.Unlocked = false;
+        AssertFail(
+            await env.Service.ListDirectoriesAsync(client), AiErrorCodes.Locked);
+        env.Unlocked = true;
+
+        // 5 未知令牌 / 6 撤销令牌 / 7 过期令牌
+        Assert.Null(await env.Service.AuthenticateAsync(
+            "sgmcp_unknown", default, "read_entry"));
+        client.RevokedAt = DateTimeOffset.UtcNow;
+        await env.Store.SaveClientAsync(client);
+        Assert.Null(await env.Service.AuthenticateAsync(token, default, "read_entry"));
+        var (expired, expiredToken) = await env.AddClientAsync(
+            expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+        Assert.Null(await env.Service.AuthenticateAsync(
+            expiredToken, default, "search_entries"));
+
+        var audit = await env.Store.ListAuditAsync(200);
+        bool Has(string result, string reason) => audit.Any(row =>
+            row.Action == "denied" && row.Result == result
+            && row.Detail is not null && row.Detail.Contains(reason));
+        Assert.True(Has(AiErrorCodes.NotFound, "directory_not_authorized"));
+        Assert.True(Has(AiErrorCodes.ValidationError, "invalid_title"));
+        Assert.True(Has(AiErrorCodes.Disabled, "master_disabled"));
+        Assert.True(Has(AiErrorCodes.Locked, "locked"));
+        Assert.True(Has(AiErrorCodes.Unauthorized, "unknown_token"));
+        Assert.True(Has(AiErrorCodes.Unauthorized, "revoked_token"));
+        Assert.True(Has(AiErrorCodes.Unauthorized, "expired_token"));
+
+        // Unknown token: no client, no directory recorded.
+        var unknown = Assert.Single(audit, row =>
+            row.Detail is not null && row.Detail.Contains("unknown_token"));
+        Assert.Equal(Guid.Empty, unknown.ClientId);
+        Assert.Null(unknown.DirectoryId);
+        Assert.Equal("read_entry", unknown.Tool);
+
+        // Summary + paging (batch 3 store surface).
+        var summary = await env.Store.AuditSummaryAsync(
+            DateTimeOffset.UtcNow.AddDays(-30));
+        Assert.True(summary.Denied >= 7);
+        var page1 = await env.Store.ListAuditAsync(3);
+        var page2 = await env.Store.ListAuditAsync(3, default, 3);
+        Assert.Equal(3, page1.Count);
+        Assert.Empty(page1.Select(r => r.Id).Intersect(page2.Select(r => r.Id)));
+    }
+
+    [Fact]
     public async Task Create_IdempotencyKey_RetryReturnsSameEntry()
     {
         var env = Fixture.Create();

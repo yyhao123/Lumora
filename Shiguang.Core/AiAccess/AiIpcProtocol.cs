@@ -79,7 +79,7 @@ public sealed class AiToolDispatcher(AiActionService actions)
     public async Task<AiIpcResponse> DispatchAsync(
         AiIpcRequest request, CancellationToken cancellationToken = default)
     {
-        var client = await actions.AuthenticateAsync(request.Token, cancellationToken)
+        var client = await actions.AuthenticateAsync(request.Token, cancellationToken, request.Tool)
             .ConfigureAwait(false);
         if (client is null)
         {
@@ -118,7 +118,8 @@ public sealed class AiToolDispatcher(AiActionService actions)
                             .ConfigureAwait(false),
                         data => JsonSerializer.SerializeToElement(
                             data, AiIpcJsonContext.Default.AiEntryContent))
-                    : Invalid("entry_id (uuid) is required."),
+                    : await InvalidAsync(client, request.Tool, "missing_entry_id",
+                        "entry_id (uuid) is required.", cancellationToken).ConfigureAwait(false),
                 "create_entry" => GetGuid(args, "directory_id") is { } directoryId
                     ? Wrap(
                         await actions.CreateEntryAsync(
@@ -132,7 +133,9 @@ public sealed class AiToolDispatcher(AiActionService actions)
                             cancellationToken).ConfigureAwait(false),
                         data => JsonSerializer.SerializeToElement(
                             data, AiIpcJsonContext.Default.AiCreateResult))
-                    : Invalid("directory_id (uuid) is required. Call list_directories first."),
+                    : await InvalidAsync(client, request.Tool, "missing_directory_id",
+                        "directory_id (uuid) is required. Call list_directories first.",
+                        cancellationToken).ConfigureAwait(false),
                 "append_entry" => GetGuid(args, "entry_id") is { } appendId
                     ? Wrap(
                         await actions.AppendEntryAsync(
@@ -141,10 +144,12 @@ public sealed class AiToolDispatcher(AiActionService actions)
                             cancellationToken).ConfigureAwait(false),
                         data => JsonSerializer.SerializeToElement(
                             data, AiIpcJsonContext.Default.AiAppendResult))
-                    : Invalid("entry_id (uuid) is required."),
-                _ => Invalid(
+                    : await InvalidAsync(client, request.Tool, "missing_entry_id",
+                        "entry_id (uuid) is required.", cancellationToken).ConfigureAwait(false),
+                _ => await InvalidAsync(client, request.Tool, "unknown_tool",
                     $"Unknown tool '{request.Tool}'. Available: list_directories, "
-                    + "search_entries, read_entry, create_entry, append_entry."),
+                    + "search_entries, read_entry, create_entry, append_entry.",
+                    cancellationToken).ConfigureAwait(false),
             };
         }
         catch (OperationCanceledException)
@@ -170,8 +175,14 @@ public sealed class AiToolDispatcher(AiActionService actions)
                 result.ErrorCode ?? AiErrorCodes.ValidationError,
                 result.Message ?? "The request was refused.");
 
-    private static AiIpcResponse Invalid(string message) =>
-        AiIpcResponse.Fail(AiErrorCodes.ValidationError, message);
+    private async Task<AiIpcResponse> InvalidAsync(
+        AiClientRecord client, string tool, string reason, string message,
+        CancellationToken cancellationToken)
+    {
+        await actions.AuditValidationDeniedAsync(client, tool, reason, cancellationToken)
+            .ConfigureAwait(false);
+        return AiIpcResponse.Fail(AiErrorCodes.ValidationError, message);
+    }
 
     private static string? GetString(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object

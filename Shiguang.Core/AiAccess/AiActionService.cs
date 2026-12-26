@@ -65,27 +65,57 @@ public sealed class AiActionService
         _now = now ?? (() => DateTimeOffset.UtcNow);
     }
 
-    /// <summary>Verifies a presented token; returns the client or null. Updates last-used on success.</summary>
+    /// <summary>
+    /// Verifies a presented token; returns the client or null.
+    /// Updates last-used on success. Failures are audited (batch 3:
+    /// unknown / revoked / expired tokens are all recorded; the
+    /// response stays uniform and never reveals which). An unknown
+    /// token audits under <see cref="Guid.Empty"/> with no directory,
+    /// so the audit page shows 未知令牌 and no directory name.
+    /// </summary>
     public async Task<AiClientRecord?> AuthenticateAsync(
-        string? token, CancellationToken cancellationToken = default)
+        string? token, CancellationToken cancellationToken = default, string? tool = null)
     {
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            return null;
-        }
-
         var now = _now();
-        foreach (var client in await _store.ListClientsAsync(cancellationToken).ConfigureAwait(false))
+        if (!string.IsNullOrWhiteSpace(token))
         {
-            if (client.IsUsable(now) && AiToken.Matches(token, client.TokenHash))
+            foreach (var client in await _store.ListClientsAsync(cancellationToken).ConfigureAwait(false))
             {
-                await _store.TouchClientAsync(client.Id, now, cancellationToken).ConfigureAwait(false);
-                return client;
+                if (!AiToken.Matches(token, client.TokenHash))
+                {
+                    continue;
+                }
+
+                if (client.IsUsable(now))
+                {
+                    await _store.TouchClientAsync(client.Id, now, cancellationToken)
+                        .ConfigureAwait(false);
+                    return client;
+                }
+
+                await AuditRawAsync(client.Id, tool ?? "authenticate", "denied", null, null,
+                    Detail(("reason", client.RevokedAt is not null
+                        ? "revoked_token" : "expired_token")),
+                    AiErrorCodes.Unauthorized, cancellationToken).ConfigureAwait(false);
+                return null;
             }
         }
 
+        await AuditRawAsync(Guid.Empty, tool ?? "authenticate", "denied", null, null,
+            Detail(("reason", "unknown_token")),
+            AiErrorCodes.Unauthorized, cancellationToken).ConfigureAwait(false);
         return null;
     }
+
+    /// <summary>
+    /// Audits a dispatcher-level refusal (unknown tool, malformed
+    /// arguments) for an authenticated client (batch 3).
+    /// </summary>
+    public Task AuditValidationDeniedAsync(
+        AiClientRecord client, string tool, string reason,
+        CancellationToken cancellationToken = default) =>
+        AuditAsync(client, tool, "denied", null, null,
+            Detail(("reason", reason)), AiErrorCodes.ValidationError, cancellationToken);
 
     public async Task<AiActionResult<IReadOnlyList<AiDirectoryInfo>>> ListDirectoriesAsync(
         AiClientRecord client, CancellationToken cancellationToken = default)
@@ -142,7 +172,7 @@ public sealed class AiActionService
         }
 
         await AuditAsync(client, "list_directories", "read", null, null,
-            $"{{\"count\":{result.Count}}}", "ok", cancellationToken).ConfigureAwait(false);
+            Detail(("count", result.Count)), "ok", cancellationToken).ConfigureAwait(false);
         return AiActionResult<IReadOnlyList<AiDirectoryInfo>>.Success(result);
     }
 
@@ -160,6 +190,9 @@ public sealed class AiActionService
         query = (query ?? string.Empty).Trim();
         if (query.Length is 0 or > 200)
         {
+            await AuditAsync(client, "search_entries", "denied", directoryId, null,
+                Detail(("reason", "invalid_query"), ("queryChars", query.Length)),
+                AiErrorCodes.ValidationError, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiSearchResult>.Fail(
                 AiErrorCodes.ValidationError, "query 不能为空且不超过 200 字。");
         }
@@ -184,7 +217,9 @@ public sealed class AiActionService
             if (readableIds.Count == 0)
             {
                 await AuditAsync(client, "search_entries", "denied", wanted, null,
-                    null, AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
+                    Detail(("reason", "directory_not_authorized"),
+                        ("level", LevelFor(tree, grants, wanted).ToWire())),
+                    AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
                 return AiActionResult<AiSearchResult>.Fail(
                     AiErrorCodes.NotFound, "目录不存在或未授权，请先用 list_directories 查看可用目录。");
             }
@@ -231,8 +266,9 @@ public sealed class AiActionService
 
         var page = hits.Skip(offset).Take(limit).ToList();
         await AuditAsync(client, "search_entries", "search", directoryId, null,
-            $"{{\"query\":{JsonString(query)},\"hits\":{hits.Count}}}", "ok", cancellationToken)
-            .ConfigureAwait(false);
+            Detail(("query", query), ("hits", hits.Count),
+                ("dirPath", PathFor(tree, directoryId))),
+            "ok", cancellationToken).ConfigureAwait(false);
         return AiActionResult<AiSearchResult>.Success(new AiSearchResult(page, hits.Count));
     }
 
@@ -252,7 +288,11 @@ public sealed class AiActionService
             || !LevelFor(tree, grants, entry.DirectoryId).CanRead())
         {
             await AuditAsync(client, "read_entry", "denied", entry?.DirectoryId, entryId,
-                null, AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
+                Detail(("reason", entry is null || entry.DeletedAt is not null
+                        ? "entry_not_found" : "directory_not_authorized"),
+                    ("level", entry is null
+                        ? null : LevelFor(tree, grants, entry.DirectoryId).ToWire())),
+                AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiEntryContent>.Fail(
                 AiErrorCodes.NotFound, "文档不存在或所在目录未授权。");
         }
@@ -273,7 +313,9 @@ public sealed class AiActionService
                 .GetValueOrDefault(entry.Id) ?? [];
 
         await AuditAsync(client, "read_entry", "read", entry.DirectoryId, entry.Id,
-            $"{{\"title\":{JsonString(entry.Title)}}}", "ok", cancellationToken).ConfigureAwait(false);
+            Detail(("title", entry.Title), ("chars", content.Length),
+                ("dirPath", PathFor(tree, entry.DirectoryId)),
+                ("level", LevelFor(tree, grants, entry.DirectoryId).ToWire())), "ok", cancellationToken).ConfigureAwait(false);
         return AiActionResult<AiEntryContent>.Success(new AiEntryContent(
             entry.Id, entry.DirectoryId, directory?.Name ?? string.Empty, entry.Title,
             entry.DiaryDate.ToString("yyyy-MM-dd"), tagNames, content,
@@ -295,12 +337,18 @@ public sealed class AiActionService
         contentMarkdown ??= string.Empty;
         if (title.Length is 0 or > MaxTitleChars)
         {
+            await AuditAsync(client, "create_entry", "denied", directoryId, null,
+                Detail(("reason", "invalid_title"), ("titleChars", title.Length)),
+                AiErrorCodes.ValidationError, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiCreateResult>.Fail(
                 AiErrorCodes.ValidationError, $"title 不能为空且不超过 {MaxTitleChars} 字。");
         }
 
         if (Encoding.UTF8.GetByteCount(contentMarkdown) > MaxContentBytes)
         {
+            await AuditAsync(client, "create_entry", "denied", directoryId, null,
+                Detail(("reason", "payload_too_large"), ("chars", contentMarkdown.Length)),
+                AiErrorCodes.PayloadTooLarge, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiCreateResult>.Fail(
                 AiErrorCodes.PayloadTooLarge, "正文超过 200KB 上限，请拆分文档。");
         }
@@ -314,7 +362,8 @@ public sealed class AiActionService
         if (directory is null || level == AiPermissionLevel.Off)
         {
             await AuditAsync(client, "create_entry", "denied", directoryId, null,
-                null, AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
+                Detail(("reason", "directory_not_authorized"), ("level", level.ToWire())),
+                AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiCreateResult>.Fail(
                 AiErrorCodes.NotFound, "目录不存在或未授权，请先用 list_directories 查看可用目录。");
         }
@@ -322,7 +371,9 @@ public sealed class AiActionService
         if (!level.CanWrite())
         {
             await AuditAsync(client, "create_entry", "denied", directoryId, null,
-                null, AiErrorCodes.PermissionDenied, cancellationToken).ConfigureAwait(false);
+                Detail(("reason", "read_only"), ("dirPath", PathFor(tree, directoryId)),
+                    ("level", level.ToWire())),
+                AiErrorCodes.PermissionDenied, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiCreateResult>.Fail(
                 AiErrorCodes.PermissionDenied, $"「{directory.Name}」对你是只读的，不能写入。请让用户在时光里调整权限。");
         }
@@ -367,7 +418,8 @@ public sealed class AiActionService
         }
 
         await AuditAsync(client, "create_entry", "create", directoryId, entry.Id,
-            $"{{\"title\":{JsonString(title)},\"chars\":{contentMarkdown.Length}}}", "ok",
+            Detail(("title", title), ("chars", contentMarkdown.Length),
+                ("dirPath", PathFor(tree, directoryId)), ("level", level.ToWire())), "ok",
             cancellationToken).ConfigureAwait(false);
         return AiActionResult<AiCreateResult>.Success(
             new AiCreateResult(entry.Id, VersionOf(entry), AlreadyExisted: false));
@@ -386,12 +438,18 @@ public sealed class AiActionService
         contentMarkdown ??= string.Empty;
         if (contentMarkdown.Trim().Length == 0)
         {
+            await AuditAsync(client, "append_entry", "denied", null, entryId,
+                Detail(("reason", "empty_content")),
+                AiErrorCodes.ValidationError, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiAppendResult>.Fail(
                 AiErrorCodes.ValidationError, "追加内容不能为空。");
         }
 
         if (Encoding.UTF8.GetByteCount(contentMarkdown) > MaxContentBytes)
         {
+            await AuditAsync(client, "append_entry", "denied", null, entryId,
+                Detail(("reason", "payload_too_large"), ("chars", contentMarkdown.Length)),
+                AiErrorCodes.PayloadTooLarge, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiAppendResult>.Fail(
                 AiErrorCodes.PayloadTooLarge, "追加内容超过 200KB 上限。");
         }
@@ -405,7 +463,10 @@ public sealed class AiActionService
         if (entry is null || entry.DeletedAt is not null || level == AiPermissionLevel.Off)
         {
             await AuditAsync(client, "append_entry", "denied", entry?.DirectoryId, entryId,
-                null, AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
+                Detail(("reason", entry is null || entry.DeletedAt is not null
+                        ? "entry_not_found" : "directory_not_authorized"),
+                    ("level", level.ToWire())),
+                AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiAppendResult>.Fail(
                 AiErrorCodes.NotFound, "文档不存在或所在目录未授权。");
         }
@@ -417,7 +478,10 @@ public sealed class AiActionService
         if (!level.CanWrite() || (level == AiPermissionLevel.WriteOnly && !ownCreation))
         {
             await AuditAsync(client, "append_entry", "denied", entry.DirectoryId, entryId,
-                null, AiErrorCodes.PermissionDenied, cancellationToken).ConfigureAwait(false);
+                Detail(("reason", level == AiPermissionLevel.WriteOnly
+                        ? "write_only_not_own" : "read_only"),
+                    ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())),
+                AiErrorCodes.PermissionDenied, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiAppendResult>.Fail(
                 AiErrorCodes.PermissionDenied,
                 level == AiPermissionLevel.WriteOnly
@@ -427,6 +491,10 @@ public sealed class AiActionService
 
         if (entry.DecryptionFailed)
         {
+            await AuditAsync(client, "append_entry", "denied", entry.DirectoryId, entryId,
+                Detail(("reason", "decryption_failed"),
+                    ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())),
+                AiErrorCodes.ValidationError, cancellationToken).ConfigureAwait(false);
             return AiActionResult<AiAppendResult>.Fail(
                 AiErrorCodes.ValidationError, "该文档当前无法解密，不能追加。");
         }
@@ -440,7 +508,8 @@ public sealed class AiActionService
         await _entries.SaveAsync(entry, cancellationToken).ConfigureAwait(false);
 
         await AuditAsync(client, "append_entry", "append", entry.DirectoryId, entry.Id,
-            $"{{\"title\":{JsonString(entry.Title)},\"chars\":{contentMarkdown.Length}}}", "ok",
+            Detail(("title", entry.Title), ("chars", contentMarkdown.Length),
+                ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())), "ok",
             cancellationToken).ConfigureAwait(false);
         return AiActionResult<AiAppendResult>.Success(new AiAppendResult(entry.Id, VersionOf(entry)));
     }
@@ -454,7 +523,8 @@ public sealed class AiActionService
     {
         if (!await _store.GetMasterEnabledAsync(cancellationToken).ConfigureAwait(false))
         {
-            await AuditAsync(client, tool, "denied", null, null, null,
+            await AuditAsync(client, tool, "denied", null, null,
+                Detail(("reason", "master_disabled")),
                 AiErrorCodes.Disabled, cancellationToken).ConfigureAwait(false);
             return new GateFailure(AiErrorCodes.Disabled,
                 "时光的 AI 接入总开关已关闭。请让用户在时光设置里开启。");
@@ -462,13 +532,18 @@ public sealed class AiActionService
 
         if (!client.IsUsable(_now()))
         {
+            await AuditAsync(client, tool, "denied", null, null,
+                Detail(("reason", client.RevokedAt is not null
+                    ? "revoked_token" : "expired_token")),
+                AiErrorCodes.Unauthorized, cancellationToken).ConfigureAwait(false);
             return new GateFailure(AiErrorCodes.Unauthorized,
                 "接入令牌已撤销或过期，请让用户在时光里重新配对。");
         }
 
         if (!_isUnlocked())
         {
-            await AuditAsync(client, tool, "denied", null, null, null,
+            await AuditAsync(client, tool, "denied", null, null,
+                Detail(("reason", "locked")),
                 AiErrorCodes.Locked, cancellationToken).ConfigureAwait(false);
             return new GateFailure(AiErrorCodes.Locked,
                 "时光当前已锁定。请让用户先解锁时光，再重试。");
@@ -477,7 +552,8 @@ public sealed class AiActionService
         if (!TryConsume(_callWindows, client.Id, limit: 60)
             || (write && !TryConsume(_writeWindows, client.Id, limit: 20)))
         {
-            await AuditAsync(client, tool, "denied", null, null, null,
+            await AuditAsync(client, tool, "denied", null, null,
+                Detail(("reason", "rate_limited")),
                 AiErrorCodes.RateLimited, cancellationToken).ConfigureAwait(false);
             return new GateFailure(AiErrorCodes.RateLimited, "调用太频繁，请稍后再试。");
         }
@@ -551,9 +627,15 @@ public sealed class AiActionService
     private Task AuditAsync(
         AiClientRecord client, string tool, string action, Guid? directoryId,
         Guid? entryId, string? detail, string result, CancellationToken cancellationToken) =>
+        AuditRawAsync(client.Id, tool, action, directoryId, entryId, detail, result,
+            cancellationToken);
+
+    private Task AuditRawAsync(
+        Guid clientId, string tool, string action, Guid? directoryId,
+        Guid? entryId, string? detail, string result, CancellationToken cancellationToken) =>
         _store.AppendAuditAsync(new AiAuditRecord
         {
-            ClientId = client.Id,
+            ClientId = clientId,
             Tool = tool,
             Action = action,
             DirectoryId = directoryId,
@@ -562,6 +644,25 @@ public sealed class AiActionService
             Result = result,
             CreatedAt = _now(),
         }, cancellationToken);
+
+    /// <summary>
+    /// Audit detail JSON (batch 3): title/query/counts, directory
+    /// path and the grant level at the time — never body text.
+    /// Null values are omitted.
+    /// </summary>
+    private static string Detail(params (string Key, object? Value)[] fields)
+    {
+        var parts = fields
+            .Where(f => f.Value is not null)
+            .Select(f => f.Value is int number
+                ? "\"" + f.Key + "\":" + number
+                : "\"" + f.Key + "\":" + JsonString(f.Value!.ToString()!));
+        return "{" + string.Join(",", parts) + "}";
+    }
+
+    private static string? PathFor(
+        IReadOnlyDictionary<Guid, DirectoryTreeNode> tree, Guid? directoryId) =>
+        directoryId is { } id && tree.TryGetValue(id, out var node) ? node.Path : null;
 
     /// <summary>Version token for optimistic checks: the entry's update stamp.</summary>
     internal static string VersionOf(DiaryEntry entry) => entry.UpdatedAt.ToString("O");

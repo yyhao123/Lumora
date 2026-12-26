@@ -5996,6 +5996,150 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="AiAccess.AuditDenied" xml:space="preserve">
     <value>Refused ({0})</value>
   </data>
+  <data name="AiAccess.AuditView" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="AiAccess.AuditSummary" xml:space="preserve">
+    <value>Last 30 days: {0} reads · {1} writes · {2} denied</value>
+  </data>
+  <data name="AiAccess.AuditAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="AiAccess.AuditUnknownClient" xml:space="preserve">
+    <value>Unknown token</value>
+  </data>
+  <data name="AiAccess.AuditOnlyDenied" xml:space="preserve">
+    <value>Denied only</value>
+  </data>
+  <data name="AiAccess.AuditKeyword" xml:space="preserve">
+    <value>Search title / directory / client</value>
+  </data>
+  <data name="AiAccess.AuditLoadMore" xml:space="preserve">
+    <value>Load more</value>
+  </data>
+  <data name="AiAccess.AuditNoResults" xml:space="preserve">
+    <value>No records match the filters.</value>
+  </data>
+  <data name="AiAccess.AuditFilterClient" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="AiAccess.AuditFilterDirectory" xml:space="preserve">
+    <value>Directory</value>
+  </data>
+  <data name="AiAccess.AuditFilterAction" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="AiAccess.AuditFilterTime" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="AiAccess.AuditActionRead" xml:space="preserve">
+    <value>Read</value>
+  </data>
+  <data name="AiAccess.AuditActionSearch" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="AiAccess.AuditActionCreate" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="AiAccess.AuditActionAppend" xml:space="preserve">
+    <value>Append</value>
+  </data>
+  <data name="AiAccess.AuditActionDenied" xml:space="preserve">
+    <value>Denied</value>
+  </data>
+  <data name="AiAccess.AuditTimeToday" xml:space="preserve">
+    <value>Today</value>
+  </data>
+  <data name="AiAccess.AuditTimeWeek" xml:space="preserve">
+    <value>Last 7 days</value>
+  </data>
+  <data name="AiAccess.AuditTimeMonth" xml:space="preserve">
+    <value>Last 30 days</value>
+  </data>
+  <data name="AiAccess.AuditDetailTool" xml:space="preserve">
+    <value>Tool</value>
+  </data>
+  <data name="AiAccess.AuditDetailDirectory" xml:space="preserve">
+    <value>Directory</value>
+  </data>
+  <data name="AiAccess.AuditDetailEntry" xml:space="preserve">
+    <value>Entry</value>
+  </data>
+  <data name="AiAccess.AuditDetailLevel" xml:space="preserve">
+    <value>Permission then</value>
+  </data>
+  <data name="AiAccess.AuditDetailReason" xml:space="preserve">
+    <value>Reason</value>
+  </data>
+  <data name="AiAccess.AuditDetailChars" xml:space="preserve">
+    <value>{0} chars</value>
+  </data>
+  <data name="AiAccess.AuditDetailHits" xml:space="preserve">
+    <value>{0} hits</value>
+  </data>
+  <data name="AiAccess.AuditDetailCount" xml:space="preserve">
+    <value>{0} visible directories</value>
+  </data>
+  <data name="AiAccess.AuditDetailQuery" xml:space="preserve">
+    <value>Query</value>
+  </data>
+  <data name="AiAccess.AuditPhase3" xml:space="preserve">
+    <value>Undo / view diff (phase 3)</value>
+  </data>
+  <data name="AiAccess.AuditReason.unknown_token" xml:space="preserve">
+    <value>Unknown token</value>
+  </data>
+  <data name="AiAccess.AuditReason.revoked_token" xml:space="preserve">
+    <value>Token revoked</value>
+  </data>
+  <data name="AiAccess.AuditReason.expired_token" xml:space="preserve">
+    <value>Token expired</value>
+  </data>
+  <data name="AiAccess.AuditReason.master_disabled" xml:space="preserve">
+    <value>Master switch off</value>
+  </data>
+  <data name="AiAccess.AuditReason.locked" xml:space="preserve">
+    <value>Shiguang is locked</value>
+  </data>
+  <data name="AiAccess.AuditReason.rate_limited" xml:space="preserve">
+    <value>Rate limited</value>
+  </data>
+  <data name="AiAccess.AuditReason.directory_not_authorized" xml:space="preserve">
+    <value>Directory not authorized</value>
+  </data>
+  <data name="AiAccess.AuditReason.entry_not_found" xml:space="preserve">
+    <value>Entry not found</value>
+  </data>
+  <data name="AiAccess.AuditReason.read_only" xml:space="preserve">
+    <value>Directory is read-only</value>
+  </data>
+  <data name="AiAccess.AuditReason.write_only_not_own" xml:space="preserve">
+    <value>Write-only can only append to its own entries</value>
+  </data>
+  <data name="AiAccess.AuditReason.invalid_query" xml:space="preserve">
+    <value>Invalid query</value>
+  </data>
+  <data name="AiAccess.AuditReason.invalid_title" xml:space="preserve">
+    <value>Invalid title</value>
+  </data>
+  <data name="AiAccess.AuditReason.empty_content" xml:space="preserve">
+    <value>Empty append content</value>
+  </data>
+  <data name="AiAccess.AuditReason.payload_too_large" xml:space="preserve">
+    <value>Content too large</value>
+  </data>
+  <data name="AiAccess.AuditReason.decryption_failed" xml:space="preserve">
+    <value>Entry cannot be decrypted</value>
+  </data>
+  <data name="AiAccess.AuditReason.unknown_tool" xml:space="preserve">
+    <value>Unknown tool</value>
+  </data>
+  <data name="AiAccess.AuditReason.missing_entry_id" xml:space="preserve">
+    <value>Missing entry id</value>
+  </data>
+  <data name="AiAccess.AuditReason.missing_directory_id" xml:space="preserve">
+    <value>Missing directory id</value>
+  </data>
   <data name="AiAccess.BridgeMissing" xml:space="preserve">
     <value>Bridge program shiguang-mcp was not found beside Shiguang. The snippet points at that location; it will work once the bridge file is in place.</value>
   </data>

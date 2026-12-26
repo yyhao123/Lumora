@@ -5996,6 +5996,150 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="AiAccess.AuditDenied" xml:space="preserve">
     <value>被拒绝（{0}）</value>
   </data>
+  <data name="AiAccess.AuditView" xml:space="preserve">
+    <value>查看</value>
+  </data>
+  <data name="AiAccess.AuditSummary" xml:space="preserve">
+    <value>近 30 天：读取 {0} · 写入 {1} · 拒绝 {2}</value>
+  </data>
+  <data name="AiAccess.AuditAll" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="AiAccess.AuditUnknownClient" xml:space="preserve">
+    <value>未知令牌</value>
+  </data>
+  <data name="AiAccess.AuditOnlyDenied" xml:space="preserve">
+    <value>只看拒绝</value>
+  </data>
+  <data name="AiAccess.AuditKeyword" xml:space="preserve">
+    <value>搜索标题 / 目录 / 接入方</value>
+  </data>
+  <data name="AiAccess.AuditLoadMore" xml:space="preserve">
+    <value>加载更多</value>
+  </data>
+  <data name="AiAccess.AuditNoResults" xml:space="preserve">
+    <value>没有符合筛选的记录。</value>
+  </data>
+  <data name="AiAccess.AuditFilterClient" xml:space="preserve">
+    <value>接入方</value>
+  </data>
+  <data name="AiAccess.AuditFilterDirectory" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="AiAccess.AuditFilterAction" xml:space="preserve">
+    <value>动作</value>
+  </data>
+  <data name="AiAccess.AuditFilterTime" xml:space="preserve">
+    <value>时间</value>
+  </data>
+  <data name="AiAccess.AuditActionRead" xml:space="preserve">
+    <value>读取</value>
+  </data>
+  <data name="AiAccess.AuditActionSearch" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="AiAccess.AuditActionCreate" xml:space="preserve">
+    <value>新建</value>
+  </data>
+  <data name="AiAccess.AuditActionAppend" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="AiAccess.AuditActionDenied" xml:space="preserve">
+    <value>拒绝</value>
+  </data>
+  <data name="AiAccess.AuditTimeToday" xml:space="preserve">
+    <value>今天</value>
+  </data>
+  <data name="AiAccess.AuditTimeWeek" xml:space="preserve">
+    <value>近 7 天</value>
+  </data>
+  <data name="AiAccess.AuditTimeMonth" xml:space="preserve">
+    <value>近 30 天</value>
+  </data>
+  <data name="AiAccess.AuditDetailTool" xml:space="preserve">
+    <value>工具</value>
+  </data>
+  <data name="AiAccess.AuditDetailDirectory" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="AiAccess.AuditDetailEntry" xml:space="preserve">
+    <value>条目</value>
+  </data>
+  <data name="AiAccess.AuditDetailLevel" xml:space="preserve">
+    <value>当时权限</value>
+  </data>
+  <data name="AiAccess.AuditDetailReason" xml:space="preserve">
+    <value>拒绝原因</value>
+  </data>
+  <data name="AiAccess.AuditDetailChars" xml:space="preserve">
+    <value>字数 {0}</value>
+  </data>
+  <data name="AiAccess.AuditDetailHits" xml:space="preserve">
+    <value>命中 {0} 篇</value>
+  </data>
+  <data name="AiAccess.AuditDetailCount" xml:space="preserve">
+    <value>可见目录 {0} 个</value>
+  </data>
+  <data name="AiAccess.AuditDetailQuery" xml:space="preserve">
+    <value>搜索词</value>
+  </data>
+  <data name="AiAccess.AuditPhase3" xml:space="preserve">
+    <value>撤销 / 查看差异（三期）</value>
+  </data>
+  <data name="AiAccess.AuditReason.unknown_token" xml:space="preserve">
+    <value>未知令牌</value>
+  </data>
+  <data name="AiAccess.AuditReason.revoked_token" xml:space="preserve">
+    <value>令牌已撤销</value>
+  </data>
+  <data name="AiAccess.AuditReason.expired_token" xml:space="preserve">
+    <value>令牌已过期</value>
+  </data>
+  <data name="AiAccess.AuditReason.master_disabled" xml:space="preserve">
+    <value>总开关已关闭</value>
+  </data>
+  <data name="AiAccess.AuditReason.locked" xml:space="preserve">
+    <value>时光已锁定</value>
+  </data>
+  <data name="AiAccess.AuditReason.rate_limited" xml:space="preserve">
+    <value>调用太频繁</value>
+  </data>
+  <data name="AiAccess.AuditReason.directory_not_authorized" xml:space="preserve">
+    <value>目录未授权</value>
+  </data>
+  <data name="AiAccess.AuditReason.entry_not_found" xml:space="preserve">
+    <value>条目不存在</value>
+  </data>
+  <data name="AiAccess.AuditReason.read_only" xml:space="preserve">
+    <value>该目录只读</value>
+  </data>
+  <data name="AiAccess.AuditReason.write_only_not_own" xml:space="preserve">
+    <value>只写投递只能追加自己创建的条目</value>
+  </data>
+  <data name="AiAccess.AuditReason.invalid_query" xml:space="preserve">
+    <value>搜索词不合规</value>
+  </data>
+  <data name="AiAccess.AuditReason.invalid_title" xml:space="preserve">
+    <value>标题不合规</value>
+  </data>
+  <data name="AiAccess.AuditReason.empty_content" xml:space="preserve">
+    <value>追加内容为空</value>
+  </data>
+  <data name="AiAccess.AuditReason.payload_too_large" xml:space="preserve">
+    <value>内容超过上限</value>
+  </data>
+  <data name="AiAccess.AuditReason.decryption_failed" xml:space="preserve">
+    <value>条目无法解密</value>
+  </data>
+  <data name="AiAccess.AuditReason.unknown_tool" xml:space="preserve">
+    <value>未知工具</value>
+  </data>
+  <data name="AiAccess.AuditReason.missing_entry_id" xml:space="preserve">
+    <value>缺少条目 id</value>
+  </data>
+  <data name="AiAccess.AuditReason.missing_directory_id" xml:space="preserve">
+    <value>缺少目录 id</value>
+  </data>
   <data name="AiAccess.BridgeMissing" xml:space="preserve">
     <value>没找到桥程序 shiguang-mcp，它应该和时光放在同一文件夹。配置片段已按这个位置生成，放好桥程序后即可用。</value>
   </data>
