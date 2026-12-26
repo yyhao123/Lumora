@@ -231,6 +231,13 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 _ = CreateEntryInDirectoryAsync(directoryId);
             Directories.DirectoryListRequested += (_, _) =>
                 Directories.BackToDirectoryList();
+            Directories.PairingGoDirectoriesRequested += (_, _) =>
+            {
+                // Pairing success banner: close settings, land on
+                // the diary page 目录 tab to open grants.
+                DesktopSettings?.CloseCommand.Execute(null);
+                _ = ShowDirectoriesModeCommand.ExecuteAsync(null);
+            };
         }
         _encryptionSession = encryptionSession;
         _rebuildJob = rebuildJob;

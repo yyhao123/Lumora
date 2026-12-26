@@ -1068,8 +1068,6 @@
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Button Classes="dir-btn primary" Content="{localize:Loc AiAccess.AddCodex}"
                     Command="{Binding PairCodexCommand}" />
-            <Button Classes="dir-btn" Content="{localize:Loc AiAccess.AddClaude}"
-                    Command="{Binding PairClaudeCommand}" />
           </StackPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <TextBox Classes="dir-input" Text="{Binding CustomClientName}" FontSize="14"

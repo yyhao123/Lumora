@@ -5904,9 +5904,6 @@ On a computer: scan the code on screen with WeChat.</value>
   <data name="AiAccess.AddCodex" xml:space="preserve">
     <value>Pair Codex</value>
   </data>
-  <data name="AiAccess.AddClaude" xml:space="preserve">
-    <value>Pair Claude Code</value>
-  </data>
   <data name="AiAccess.AddCustom" xml:space="preserve">
     <value>Pair another client</value>
   </data>
@@ -5979,7 +5976,7 @@ On a computer: scan the code on screen with WeChat.</value>
     <value>New token minted and bridge config updated; Codex config needs no change.</value>
   </data>
   <data name="AiAccess.Paired" xml:space="preserve">
-    <value>Paired "{0}". Add the config below to Codex and restart it. All directories start off; grant them one by one below.</value>
+    <value>Paired "{0}". Add the config below to Codex and restart it. All directories start off; grant them in the diary page Directories tab.</value>
   </data>
   <data name="AiAccess.Audit" xml:space="preserve">
     <value>AI activity</value>
@@ -6374,5 +6371,47 @@ Grants apply on this device only and do not sync; subdirectories inherit the top
   </data>
   <data name="Dir.AiBadgeMulti" xml:space="preserve">
     <value>{0} AIs · {1}</value>
+  </data>
+  <data name="AiAccess.StatusBridgeMissing" xml:space="preserve">
+    <value>Bridge missing: shiguang-mcp was not found beside Shiguang. Put it back to pair.</value>
+  </data>
+  <data name="AiAccess.StatusMasterOff" xml:space="preserve">
+    <value>Master switch is off: clients cannot connect. Turn it on above to restore; grants and tokens are kept.</value>
+  </data>
+  <data name="AiAccess.StatusUnpaired" xml:space="preserve">
+    <value>No paired client yet. Pair Codex below, or add a custom client.</value>
+  </data>
+  <data name="AiAccess.StatusExpiring" xml:space="preserve">
+    <value>Paired, but the token for "{0}" expires {1}. Regenerate it before it stops working.</value>
+  </data>
+  <data name="AiAccess.StatusPaired" xml:space="preserve">
+    <value>{0} client(s) paired, not called yet. Keep Shiguang running and unlocked for access to granted directories.</value>
+  </data>
+  <data name="AiAccess.StatusPairedUsed" xml:space="preserve">
+    <value>{0} client(s) paired. Last used: {1} {2}.</value>
+  </data>
+  <data name="AiAccess.ExpiresSoon" xml:space="preserve">
+    <value>expires soon {0}</value>
+  </data>
+  <data name="AiAccess.RegenerateConfirm" xml:space="preserve">
+    <value>Regenerate the token for "{0}"? The old token stops working at once; the bridge config updates automatically and Codex config needs no change.</value>
+  </data>
+  <data name="AiAccess.AddClient" xml:space="preserve">
+    <value>Add a client</value>
+  </data>
+  <data name="AiAccess.GoDirectories" xml:space="preserve">
+    <value>Open directory grants</value>
+  </data>
+  <data name="AiAccess.SnippetFor" xml:space="preserve">
+    <value>Config snippet for "{0}" (always available, no token inside)</value>
+  </data>
+  <data name="AiAccess.Step1" xml:space="preserve">
+    <value>1. Pairing mints a token and writes the bridge config (the token stays in this computer's Shiguang data folder).</value>
+  </data>
+  <data name="AiAccess.Step2" xml:space="preserve">
+    <value>2. Add the snippet to Codex config.toml (~/.codex/config.toml), or run the one-line command.</value>
+  </data>
+  <data name="AiAccess.Step3" xml:space="preserve">
+    <value>3. Restart Codex, keep Shiguang running and unlocked, and have it call list_directories to verify.</value>
   </data>
 </root>

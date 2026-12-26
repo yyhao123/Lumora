@@ -124,7 +124,36 @@
                    Foreground="{DynamicResource SgTextPrimary}" />
       </Border>
 
+      <!-- Batch 2 pairing segment, below the guide card exactly as
+           the settings screenshot skeleton: status line, token
+           rows, add (Codex / custom only), three steps, persistent
+           snippet, audit. No Claude preset by user ruling. -->
+      <Border Classes="ai-card" x:Name="PairingSuccessBanner"
+              IsVisible="{Binding HasPairingBanner}"
+              Background="{DynamicResource SgAccentWash}"
+              BorderBrush="{DynamicResource SgChipBorder}">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+          <TextBlock Text="{Binding PairingBannerText}" FontSize="13.5"
+                     LineHeight="20" TextWrapping="Wrap"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource SgTextPrimary}" />
+          <Button Grid.Column="1" Classes="ai-btn primary"
+                  x:Name="PairingGoDirectoriesButton"
+                  Content="{localize:Loc AiAccess.GoDirectories}"
+                  Command="{Binding PairingGoDirectoriesCommand}"
+                  VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="ai-btn ghost" Content="✕"
+                  Command="{Binding DismissPairingBannerCommand}"
+                  VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
       <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Clients}" />
+      <Border Classes="ai-card" x:Name="PairingStatusCard">
+        <TextBlock Classes="ai-sub" x:Name="PairingStatusText"
+                   Text="{Binding PairingStatusText}"
+                   Foreground="{DynamicResource SgTextPrimary}" />
+      </Border>
       <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.NoClients}"
                  IsVisible="{Binding HasNoClients}" Margin="4,0,4,12" />
       <ItemsControl x:Name="AiSettingsClients" ItemsSource="{Binding Clients}">
@@ -156,32 +185,37 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <!-- Pairing controls keep their existing function (batch 2) -->
       <StackPanel IsVisible="{Binding ShowPairing}" Spacing="10"
                   Margin="0,2,0,12">
+        <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.AddClient}"
+                   Margin="4,6,0,0" />
         <StackPanel Orientation="Horizontal" Spacing="10">
-          <Button Classes="ai-btn primary"
+          <Button Classes="ai-btn primary" x:Name="PairCodexButton"
                   Content="{localize:Loc AiAccess.AddCodex}"
                   Command="{Binding PairCodexCommand}" />
-          <Button Classes="ai-btn"
-                  Content="{localize:Loc AiAccess.AddClaude}"
-                  Command="{Binding PairClaudeCommand}" />
         </StackPanel>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBox Classes="ai-input" Text="{Binding CustomClientName}"
                    PlaceholderText="{localize:Loc AiAccess.CustomName}" />
-          <Button Grid.Column="1" Classes="ai-btn"
+          <Button Grid.Column="1" Classes="ai-btn" x:Name="PairCustomButton"
                   Content="{localize:Loc AiAccess.AddCustom}"
                   Command="{Binding PairCustomCommand}" />
         </Grid>
         <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Pairing}"
                    Margin="4,6,0,0" />
-        <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.PairingSteps}"
-                   Margin="4,0" />
-        <Border Classes="ai-card" IsVisible="{Binding HasConfigSnippet}"
-                Margin="0">
+        <Border Classes="ai-card" Margin="0">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.Step1}" />
+            <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.Step2}" />
+            <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.Step3}" />
+          </StackPanel>
+        </Border>
+        <Border Classes="ai-card" x:Name="ConfigSnippetCard"
+                IsVisible="{Binding HasConfigSnippet}" Margin="0">
           <StackPanel Spacing="10">
-            <SelectableTextBlock Text="{Binding ConfigSnippet}"
+            <TextBlock Classes="ai-sub" Text="{Binding SnippetTitleText}" />
+            <SelectableTextBlock x:Name="ConfigSnippetText"
+                                 Text="{Binding ConfigSnippet}"
                                  FontFamily="Consolas,Menlo,monospace"
                                  FontSize="12.5"
                                  Foreground="{DynamicResource SgTextPrimary}"
@@ -192,7 +226,7 @@
                                  Foreground="{DynamicResource SgTextMuted}"
                                  TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Button Classes="ai-btn"
+              <Button Classes="ai-btn" x:Name="CopySnippetButton"
                       Content="{localize:Loc AiAccess.CopySnippet}"
                       Command="{Binding CopySnippetCommand}" />
               <Button Classes="ai-btn"
