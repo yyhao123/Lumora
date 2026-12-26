@@ -383,6 +383,55 @@ public sealed class DirectoryRenderTests
                 PumpDispatcher(500);
                 Shot(window, "actual-mobile-tree.png");
 
+                // Chevron fix A: every visible expand arrow is an
+                // independent >=44x44 hit zone that does not overlap
+                // the row (enter-directory) button, and tiles align
+                // whether or not the row has children.
+                var arrowButtons = window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .Where(b => b.Classes.Contains("tree-arrow") && b.IsVisible)
+                    .ToList();
+                Assert.Equal(2, arrowButtons.Count); // 文档 + STM32
+                foreach (var arrow in arrowButtons)
+                {
+                    Assert.True(arrow.Bounds.Width >= 44,
+                        $"arrow width {arrow.Bounds.Width}");
+                    Assert.True(arrow.Bounds.Height >= 44,
+                        $"arrow height {arrow.Bounds.Height}");
+                    var rowButton = window.GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b => b.Classes.Contains("dir-row")
+                            && ReferenceEquals(b.DataContext, arrow.DataContext));
+                    var arrowRight = arrow.TranslatePoint(
+                        new Point(arrow.Bounds.Width, 0), window)!.Value.X;
+                    var rowLeft = rowButton.TranslatePoint(
+                        new Point(0, 0), window)!.Value.X;
+                    Assert.True(arrowRight <= rowLeft + 0.5,
+                        $"arrow right {arrowRight} overlaps row left {rowLeft}");
+                }
+                double TileLeft(string name) => window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .Where(b => b.Classes.Contains("dir-row")
+                        && b.DataContext is DirectoryRowViewModel row
+                        && row.Name == name)
+                    .SelectMany(b => b.GetVisualDescendants().OfType<Border>())
+                    .Where(border => border.Bounds.Width == 42)
+                    .Select(border => border.TranslatePoint(
+                        new Point(0, 0), window)!.Value.X)
+                    .Single();
+                Assert.Equal(TileLeft("生活日记"), TileLeft("文档"), 0.5);
+
+                // Tapping the chevron only folds/unfolds, never enters
+                // the directory; tapping the row enters it.
+                docsRow.ToggleCommand.Execute(null);
+                Assert.False(vm.IsEntriesPage);
+                Assert.DoesNotContain(vm.VisibleDirectories,
+                    r => r.Name == "STM32");
+                docsRow.ToggleCommand.Execute(null);
+                Assert.False(vm.IsEntriesPage);
+                Assert.Contains(vm.VisibleDirectories, r => r.Name == "STM32");
+                PumpDispatcher(300);
+
                 // Expanding STM32 reveals USB (level 3).
                 stmRow.ToggleCommand.Execute(null);
                 Assert.Contains(vm.VisibleDirectories, r => r.Name == "USB");

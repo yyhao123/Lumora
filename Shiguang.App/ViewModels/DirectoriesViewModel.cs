@@ -1904,6 +1904,9 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
 
     public string ExpandGlyph => IsExpanded ? "⌄" : "›";
 
+    /// <summary>20x20 drawn chevron for the 44x44 tree-arrow hit zone.</summary>
+    public Geometry ExpandChevronPath => DirectoryVisuals.ChevronGeometry(IsExpanded);
+
     public Thickness IndentMargin => new((Depth - 1) * 26, 0, 0, 0);
 
     public bool ShowGuideLine => Depth > 1;

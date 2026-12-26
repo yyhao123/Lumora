@@ -241,13 +241,20 @@
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
+    <!-- Expand/collapse chevron (mockup chevron-fix A): independent
+         44x44 hit zone left of the tile, 20px bold glyph, separate
+         from the row button so tapping it never enters the directory.
+         Rows without children keep the same 44 column blank so tiles
+         align at every depth. -->
     <Style Selector="Button.tree-arrow">
-      <Setter Property="Width" Value="24" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="MinHeight" Value="44" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
-      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -337,11 +344,20 @@
           <ItemsControl ItemsSource="{Binding VisibleDirectories}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:DirectoryRowViewModel">
-                <Grid ColumnDefinitions="24,*,Auto" Margin="{Binding IndentMargin}">
-                  <Border Width="1" HorizontalAlignment="Left" Margin="-13,0,0,0" Background="{DynamicResource SgTextFaint}" IsVisible="{Binding ShowGuideLine}" />
-                  <Button Classes="tree-arrow" Content="{Binding ExpandGlyph}"
+                <Grid ColumnDefinitions="44,*,Auto" Margin="{Binding IndentMargin}">
+                  <!-- Guide line runs through the parent chevron centre:
+                       indent step 26, chevron column 44, centre at
+                       parentIndent+22 = this row's indent-4. -->
+                  <Border Width="1" HorizontalAlignment="Left" Margin="-4,0,0,0" Background="{DynamicResource SgTextFaint}" IsVisible="{Binding ShowGuideLine}" />
+                  <Button Classes="tree-arrow"
                           Command="{Binding ToggleCommand}"
-                          IsVisible="{Binding ShowExpandArrow}" />
+                          IsVisible="{Binding ShowExpandArrow}">
+                    <Path Data="{Binding ExpandChevronPath}" Width="20" Height="20"
+                          Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                          StrokeThickness="2.4" StrokeLineCap="Round"
+                          StrokeJoin="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Button>
                   <Button Grid.Column="1" Classes="dir-row" MinHeight="{Binding RowMinHeight}"
                           Command="{Binding SelectCommand}" Padding="8,8">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="11">
