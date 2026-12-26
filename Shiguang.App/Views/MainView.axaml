@@ -499,6 +499,73 @@
       <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+
+    <!-- Directory workspace middle column (batch 1) -->
+    <Style Selector="Button.dir-crumb">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="2,2" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.dir-capsule">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="12,4" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.dir-dashed">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.dir-entry-card">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="Border.dir-entry-card.sel">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+    </Style>
+    <Style Selector="Button.entry-open">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.dir-ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="MinHeight" Value="28" />
+    </Style>
+    <Style Selector="Border.source-badge">
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.source-badge TextBlock">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
+    </Style>
   </UserControl.Styles>
 
   <Panel>
@@ -943,63 +1010,231 @@
            session and reading position all survive switching.
            The diary page is resident from the start. -->
       <Panel Grid.Column="1">
+      <!-- Diary page columns (batch 1 directory workspace):
+           228 tree / entries (~320, flexible while browsing) /
+           editor (hidden while browsing, never unloaded) / 308
+           AI-permission inspector column. Widths are fixed
+           constants on the VM, never copy-driven. -->
       <Grid x:Name="DiaryPage"
-            ColumnDefinitions="Auto,*"
             IsVisible="{Binding IsDiaryModule}">
-      <!-- Middle column: find & entries (writing-first: ~300px so
-           the list shows 5–7 entries; DesktopWritingLayout). -->
-      <Border x:Name="EntryListPane"
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="{Binding TreeColumnWidth}" />
+          <ColumnDefinition Width="{Binding EntriesColumnWidth}" MinWidth="320" />
+          <ColumnDefinition Width="{Binding EditorColumnWidth}" />
+          <ColumnDefinition Width="{Binding InspectorColumnWidth}" />
+        </Grid.ColumnDefinitions>
+      <Border x:Name="DirectoryTreePane"
               Grid.Column="0"
-              Width="300"
               IsVisible="{Binding IsSidebarVisible}"
               Background="{DynamicResource SgListBackground}"
               BorderBrush="{DynamicResource SgHairline}"
               BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
-          <!-- Diary-internal navigation (moved from the old rail
-               into the list column header, mockup diary page):
-               写今天 CTA + 全部/收藏/日历/时间线 chips + 分类/
-               标签/统计 flyout chips. Nothing was dropped; 首页
-               and 全部日记 were one destination and merge into
-               the single 全部 chip. -->
-          <StackPanel Grid.Row="0" Margin="16,14,16,0" Spacing="10">
-            <Button x:Name="WriteTodayCta"
-                    Height="38"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Center"
-                    Background="{DynamicResource SgAccent}"
-                    BorderThickness="0"
-                    CornerRadius="10"
-                    Padding="0"
-                    Command="{Binding WriteTodaysDiaryCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="7"
-                          VerticalAlignment="Center">
-                <TextBlock Text="✎" FontSize="15" FontWeight="Bold"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource SgOnAccent}" />
-                <TextBlock Text="{localize:Loc Panel.WriteToday}"
-                           FontSize="13.5" FontWeight="SemiBold"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource SgOnAccent}" />
+        <views:DesktopDirectoryTreeView />
+      </Border>
+      <!-- Middle column: directory entries in the workspace,
+           otherwise the original find & entries list (~320px). -->
+      <Border x:Name="EntryListPane"
+              Grid.Column="1"
+              IsVisible="{Binding IsSidebarVisible}"
+              Background="{DynamicResource SgListBackground}"
+              BorderBrush="{DynamicResource SgHairline}"
+              BorderThickness="0,0,1,0">
+        <Panel>
+        <Grid x:Name="DirectoryEntriesPane"
+              IsVisible="{Binding IsDirectoryWorkspace}"
+              RowDefinitions="Auto,*">
+          <StackPanel Grid.Row="0" Margin="16,14,16,0" Spacing="10"
+                      MaxWidth="620" HorizontalAlignment="Stretch">
+            <ItemsControl ItemsSource="{Binding Directories.BreadcrumbItems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="5" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BreadcrumbItemViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <Button Classes="dir-crumb" Content="{Binding Name}"
+                            Command="{Binding TapCommand}" />
+                    <TextBlock Text="›" FontSize="13.5"
+                               Foreground="{DynamicResource SgTextFaint}"
+                               VerticalAlignment="Center"
+                               IsVisible="{Binding !IsCurrent}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Border Width="40" Height="40" CornerRadius="11"
+                      Background="{Binding Directories.SelectedDirectoryTileBrush}"
+                      VerticalAlignment="Center">
+                <Path Data="{Binding Directories.SelectedDirectoryIconPath}"
+                      Width="22" Height="22" Stretch="Uniform"
+                      Stroke="{Binding Directories.SelectedDirectoryIconBrush}"
+                      StrokeThickness="1.7"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Directories.SelectedDirectoryName}"
+                           FontSize="18" FontWeight="Bold"
+                           Foreground="{DynamicResource SgTextPrimary}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Directories.SelectedDirectoryCountText}"
+                           FontSize="12.5"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SgTextMuted}" />
               </StackPanel>
-            </Button>
-            <WrapPanel>
-              <ItemsControl ItemsSource="{Binding NavigationItems}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="dir-capsule"
+                      Content="{localize:Loc Dir.Desktop.EditDirectory}"
+                      Command="{Binding Directories.EditSelectedDirectoryCommand}" />
+              <Button Classes="dir-capsule"
+                      x:Name="InspectorToggleButton"
+                      Content="{localize:Loc Dir.Desktop.OpenInspector}"
+                      Command="{Binding ToggleInspectorCommand}" />
+            </StackPanel>
+            <Grid>
+              <TextBox x:Name="DirectorySearchTextBox"
+                       Padding="10,7,34,7" CornerRadius="10"
+                       PlaceholderText="{localize:Loc Dir.Desktop.SearchPlaceholder}"
+                       Text="{Binding Directories.DirectorySearchKeyword, Mode=TwoWay}" />
+              <Button HorizontalAlignment="Right" VerticalAlignment="Center"
+                      Margin="0,0,4,0" Width="28" Height="28" Padding="0"
+                      Background="Transparent" BorderThickness="0"
+                      Content="×" FontSize="15"
+                      Foreground="{DynamicResource SgTextMuted}"
+                      IsVisible="{Binding Directories.IsDirectorySearchActive}"
+                      Command="{Binding Directories.ClearDirectorySearchCommand}" />
+            </Grid>
+            <Grid>
+              <Rectangle RadiusX="12" RadiusY="12" StrokeDashArray="5,4"
+                         Stroke="{DynamicResource SgBorderStrong}"
+                         StrokeThickness="1" />
+              <Button Classes="dir-dashed"
+                      Command="{Binding Directories.CreateEntryHereCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                  <TextBlock Text="+" FontSize="16" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SgSetAmberText}"
+                             VerticalAlignment="Center" />
+                  <TextBlock Text="{localize:Loc Dir.NewEntry}" FontSize="14"
+                             Foreground="{DynamicResource SgTextPrimary}"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" Margin="16,12,16,0"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="620" HorizontalAlignment="Stretch">
+              <ItemsControl x:Name="DirectoryEntryCards"
+                            ItemsSource="{Binding Directories.Entries}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
-                    <Button Classes="diary-chip"
-                            Classes.sel="{Binding IsSelected}"
-                            Content="{Binding Title}"
-                            Command="{Binding $parent[ItemsControl].DataContext.OpenNavigationCommand}"
-                            CommandParameter="{Binding}" />
+                  <DataTemplate x:DataType="vm:DirectoryEntryRowViewModel">
+                    <Border Classes="dir-entry-card"
+                            Classes.sel="{Binding IsSelected}">
+                      <StackPanel Spacing="7">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <Border Classes="source-badge"
+                                  HorizontalAlignment="Left"
+                                  IsVisible="{Binding HasSourceBadge}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                              <Ellipse Width="6" Height="6"
+                                       VerticalAlignment="Center"
+                                       Fill="{DynamicResource SgSetAmberText}" />
+                              <TextBlock Text="{Binding SourceBadge}" />
+                            </StackPanel>
+                          </Border>
+                          <Button Grid.Column="1" Classes="dir-ghost"
+                                  Content="⋯" FontSize="17" Padding="8,0"
+                                  Command="{Binding MoveCommand}"
+                                  ToolTip.Tip="{localize:Loc Dir.MoveTo}" />
+                        </Grid>
+                        <Button Classes="entry-open" Command="{Binding OpenCommand}">
+                          <StackPanel Spacing="7">
+                            <TextBlock Text="{Binding Title}" FontSize="16"
+                                       FontWeight="Bold" LineHeight="23"
+                                       MaxLines="2" TextWrapping="Wrap"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource SgTextPrimary}" />
+                            <TextBlock Text="{Binding Summary}" FontSize="13"
+                                       LineHeight="19" MaxLines="2"
+                                       TextWrapping="Wrap"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource SgTextMuted}"
+                                       IsVisible="{Binding HasSummary}" />
+                          </StackPanel>
+                        </Button>
+                        <Grid ColumnDefinitions="*,Auto">
+                          <StackPanel Orientation="Horizontal" Spacing="8"
+                                      VerticalAlignment="Center">
+                            <TextBlock Text="{Binding DateText}" FontSize="12.5"
+                                       Foreground="{DynamicResource SgTextFaint}" />
+                            <TextBlock Text="{Binding DirectoryName}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource SgTextFaint}"
+                                       IsVisible="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).Directories.IsDirectorySearchActive}" />
+                          </StackPanel>
+                          <Button Grid.Column="1" Classes="dir-capsule"
+                                  Content="{localize:Loc Dir.MoveTo}"
+                                  Command="{Binding MoveCommand}" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              <ItemsControl ItemsSource="{Binding Directories.ChildHints}"
+                            IsVisible="{Binding Directories.ShowChildHints}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ChildDirectoryHintViewModel">
+                    <Button Classes="dir-ghost" Command="{Binding OpenCommand}"
+                            HorizontalAlignment="Stretch" Padding="12,16">
+                      <StackPanel Spacing="5" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding HintText}" FontSize="13.5"
+                                   Foreground="{DynamicResource SgTextMuted}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding SubText}" FontSize="12.5"
+                                   Foreground="{DynamicResource SgTextFaint}"
+                                   HorizontalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel Spacing="6" Margin="0,40,0,24"
+                          HorizontalAlignment="Center"
+                          IsVisible="{Binding Directories.ShowDirectorySearchEmpty}">
+                <TextBlock Text="{localize:Loc Dir.Desktop.SearchEmpty}"
+                           FontSize="13.5"
+                           Foreground="{DynamicResource SgTextMuted}"
+                           HorizontalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Spacing="6" Margin="0,40,0,24"
+                          HorizontalAlignment="Center"
+                          IsVisible="{Binding Directories.ShowEmptyEntriesHint}">
+                <TextBlock Text="{localize:Loc Dir.EmptyEntries}" FontSize="13.5"
+                           Foreground="{DynamicResource SgTextMuted}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="{localize:Loc Dir.EmptyEntriesSub}"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource SgTextFaint}"
+                           HorizontalAlignment="Center" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+        <Grid x:Name="NonDirectoryListPane"
+              IsVisible="{Binding !IsDirectoryWorkspace}"
+              RowDefinitions="Auto,Auto,Auto,Auto,*">
+          <!-- Non-directory header: category/tag/statistics flyout
+               chips stay here; 写今天 + 全部/收藏/日历/时间线 moved
+               to the directory tree column (batch 1). -->
+          <StackPanel Grid.Row="0" Margin="16,14,16,0" Spacing="10">
+            <WrapPanel>
             <Button x:Name="CategoriesRailButton"
                     Classes="diary-chip">
               <TextBlock Text="{localize:Loc Panel.Categories}" />
@@ -1634,60 +1869,8 @@
                timeline; search results take over while a search runs. -->
           <Grid Grid.Row="4"
                 Margin="16,12,16,0"
-                RowDefinitions="Auto,Auto,*">
-            <!-- Directory sidebar chips: name + AI grant badge; tap
-                 lists that directory in the middle column. -->
-            <WrapPanel Grid.Row="0" Margin="0,0,0,8">
-              <Button Classes="mode-tab"
-                      Content="{localize:Loc Dir.MyDirectories}"
-                      Command="{Binding SelectAllDiaryChipCommand}"
-                      Margin="0,0,4,4" />
-              <ItemsControl ItemsSource="{Binding Directories.Directories}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DirectoryRowViewModel">
-                    <Button Classes="mode-tab"
-                            Margin="0,0,4,4"
-                            Command="{Binding $parent[UserControl].DataContext.SelectDirectoryChipCommand}"
-                            CommandParameter="{Binding}">
-                      <StackPanel Orientation="Horizontal" Spacing="7">
-                        <Border Width="22" Height="22" CornerRadius="6"
-                                Background="{Binding TileBrush}" VerticalAlignment="Center">
-                          <Path Data="{Binding IconPath}" Width="13" Height="13"
-                                Stretch="Uniform" Stroke="{Binding IconBrush}"
-                                StrokeThickness="1.8" HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                        <Grid VerticalAlignment="Center">
-                          <Rectangle RadiusX="10" RadiusY="10" StrokeDashArray="3,2"
-                                     Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1"
-                                     IsVisible="{Binding IsBadgeWriteOnly}" />
-                          <Border Classes="dir-badge"
-                                  Classes.rw="{Binding IsBadgeReadWrite}"
-                                  Classes.read="{Binding IsBadgeRead}"
-                                  Classes.wo="{Binding IsBadgeWriteOnly}"
-                                  Classes.warn="{Binding HasWarning}">
-                            <StackPanel Orientation="Horizontal" Spacing="3">
-                              <Path Data="{Binding LockPath}" Width="10" Height="10"
-                                    Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
-                                    StrokeThickness="2.2" VerticalAlignment="Center"
-                                    IsVisible="{Binding IsBadgeOff}" />
-                              <TextBlock Text="{Binding BadgeText}" />
-                            </StackPanel>
-                          </Border>
-                        </Grid>
-                      </StackPanel>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </WrapPanel>
-            <StackPanel Grid.Row="1"
+                RowDefinitions="Auto,*">
+            <StackPanel Grid.Row="0"
                         Orientation="Horizontal"
                         Spacing="3"
                         Margin="0,0,0,8">
@@ -1706,7 +1889,7 @@
             </StackPanel>
 
             <ScrollViewer x:Name="EntryGroupsScroll"
-                          Grid.Row="2"
+                          Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowEntryGroups}">
@@ -1789,7 +1972,7 @@
             </ScrollViewer>
 
             <ScrollViewer x:Name="SearchResultsScroll"
-                          Grid.Row="2"
+                          Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowSearchResults}">
@@ -1843,7 +2026,7 @@
             </ScrollViewer>
 
             <ScrollViewer x:Name="TimelineScroll"
-                          Grid.Row="2"
+                          Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowTimelineDays}">
@@ -1889,7 +2072,7 @@
             </ScrollViewer>
 
             <ScrollViewer x:Name="ArchiveScroll"
-                          Grid.Row="2"
+                          Grid.Row="1"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           IsVisible="{Binding ShowArchiveTree}">
@@ -2019,12 +2202,41 @@
             </ScrollViewer>
           </Grid>
         </Grid>
+        </Panel>
       </Border>
 
+      <!-- Editor: hidden while browsing the directory workspace,
+           never unloaded — WebView, cursor and draft survive. -->
       <views:DiaryEditorView x:Name="EditorView"
-                             Grid.Column="1"
+                             Grid.Column="2"
+                             IsVisible="{Binding #MainRoot.((vm:MainViewModel)DataContext).ShowDirectoryEditor}"
                              DataContext="{Binding DiaryEditor}"
                              UseNativeMarkdownSurface="True" />
+      <Border x:Name="InspectorPane"
+              Grid.Column="3"
+              IsVisible="{Binding ShowInspectorColumn}"
+              Background="{DynamicResource SgListBackground}"
+              BorderBrush="{DynamicResource SgHairline}"
+              BorderThickness="1,0,0,0">
+        <views:DesktopDirectoryInspectorView />
+      </Border>
+      <!-- Narrow-window inspector drawer: overlays the right edge;
+           MainView suppresses the native WebView while it is open
+           (airspace), restoring it on close. -->
+      <Border x:Name="InspectorDrawer"
+              Grid.Column="0" Grid.ColumnSpan="4"
+              Width="308" HorizontalAlignment="Right"
+              IsVisible="{Binding ShowInspectorDrawer}"
+              Background="{DynamicResource SgListBackground}"
+              BorderBrush="{DynamicResource SgHairline}"
+              BorderThickness="1,0,0,0"
+              ZIndex="5">
+        <views:DesktopDirectoryInspectorView />
+      </Border>
+      <views:DesktopDirectoryOverlaysView Grid.Column="0"
+                                          Grid.ColumnSpan="4"
+                                          IsVisible="{Binding Directories.HasDesktopOverlayOpen, FallbackValue=False}"
+                                          ZIndex="10" />
       </Grid>
 
       <views:DeferredPage IsVisible="{Binding IsAccountingModule}">

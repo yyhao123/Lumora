@@ -1,0 +1,296 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:views="using:Shiguang.App.Views"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.DesktopDirectoryTreeView"
+             x:Name="TreeRoot"
+             x:DataType="vm:MainViewModel">
+  <!-- Desktop directory workspace, left column (228px, batch 1):
+       diary navigation on top （写今天 + 全部/收藏/日历/时间线）,
+       the directory tree in the middle (expand/collapse 44px hit
+       zone, top-level AI badge, counts include subdirectories,
+       selected highlight, ⋯ menu), dashed new-directory entries
+       and the compressed archive entry at the bottom. DataContext
+       is the shell; directory rows come from Directories. -->
+  <UserControl.Styles>
+    <Style Selector="Button.diary-chip">
+      <Setter Property="Background" Value="{DynamicResource SgSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="11,4" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.diary-chip.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.tree-row">
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="Border.tree-row.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+    </Style>
+    <Style Selector="Button.tree-arrow">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.tree-main">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="2,6" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.menu-dots">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.tree-name">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Border.tree-row.sel TextBlock.tree-name">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Border.dir-badge">
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.dir-badge.rw">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+    </Style>
+    <Style Selector="Border.dir-badge.read">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgSuccess}" />
+    </Style>
+    <Style Selector="Border.dir-badge.wo">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="1,1" />
+    </Style>
+    <Style Selector="Border.dir-badge.warn">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgDanger}" />
+    </Style>
+    <Style Selector="Border.dir-badge TextBlock">
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Border.dir-badge.rw TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.dir-badge.read TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgSuccess}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.dir-badge.warn TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SgDangerOnSurface}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.dashed-new">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="12,14,12,12">
+    <StackPanel Grid.Row="0" Spacing="10">
+      <Button x:Name="WriteTodayCta"
+              Height="38"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Center"
+              Background="{DynamicResource SgAccent}"
+              BorderThickness="0"
+              CornerRadius="10"
+              Padding="0"
+              Command="{Binding WriteTodaysDiaryCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="7"
+                    VerticalAlignment="Center">
+          <TextBlock Text="✎" FontSize="15" FontWeight="Bold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource SgOnAccent}" />
+          <TextBlock Text="{localize:Loc Panel.WriteToday}"
+                     FontSize="13.5" FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource SgOnAccent}" />
+        </StackPanel>
+      </Button>
+      <ItemsControl ItemsSource="{Binding NavigationItems}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ShellNavigationItemViewModel">
+            <Button Classes="diary-chip"
+                    Classes.sel="{Binding IsSelected}"
+                    Content="{Binding Title}"
+                    Command="{Binding $parent[views:DesktopDirectoryTreeView].((vm:MainViewModel)DataContext).OpenNavigationCommand}"
+                    CommandParameter="{Binding}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
+        <TextBlock Text="{localize:Loc Dir.MyDirectories}" FontSize="13"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource SgTextMuted}" />
+        <TextBlock Grid.Column="1"
+                   Text="{localize:Loc Dir.CountsIncludingChildren}"
+                   FontSize="11"
+                   Foreground="{DynamicResource SgTextFaint}"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" Margin="0,6,0,0"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="DirectoryTreeItems"
+                    ItemsSource="{Binding Directories.VisibleDirectories}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DirectoryRowViewModel">
+            <Border Classes="tree-row" Classes.sel="{Binding IsSelected}"
+                    Margin="{Binding DesktopIndentMargin}">
+              <Grid ColumnDefinitions="44,*,Auto">
+                <Button Classes="tree-arrow"
+                        Command="{Binding ToggleCommand}"
+                        IsVisible="{Binding ShowExpandArrow}">
+                  <Path Data="{Binding ExpandChevronPath}" Width="18" Height="18"
+                        Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                        StrokeThickness="2.4" StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Button>
+                <Button Grid.Column="1" Classes="tree-main"
+                        Command="{Binding $parent[views:DesktopDirectoryTreeView].((vm:MainViewModel)DataContext).SelectDirectoryWorkspaceCommand}"
+                        CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <Border Width="28" Height="28" CornerRadius="8"
+                            Background="{Binding TileBrush}"
+                            VerticalAlignment="Center">
+                      <Path Data="{Binding IconPath}" Width="16" Height="16"
+                            Stretch="Uniform" Stroke="{Binding IconBrush}"
+                            StrokeThickness="1.7"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2"
+                                VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="tree-name" Text="{Binding Name}" />
+                        <TextBlock Text="{Binding CountText}" FontSize="11.5"
+                                   Foreground="{DynamicResource SgTextMuted}"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowInlineCount}" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding CountText}" FontSize="11.5"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 IsVisible="{Binding ShowCountBelow}" />
+                      <Grid IsVisible="{Binding ShowBadge}"
+                            HorizontalAlignment="Left">
+                        <Rectangle RadiusX="9" RadiusY="9"
+                                   StrokeDashArray="3,2"
+                                   Stroke="{DynamicResource SgTextFaint}"
+                                   StrokeThickness="1"
+                                   IsVisible="{Binding IsBadgeWriteOnly}" />
+                        <Border Classes="dir-badge"
+                                Classes.rw="{Binding IsBadgeReadWrite}"
+                                Classes.read="{Binding IsBadgeRead}"
+                                Classes.wo="{Binding IsBadgeWriteOnly}"
+                                Classes.warn="{Binding HasWarning}">
+                          <StackPanel Orientation="Horizontal" Spacing="3">
+                            <Path Data="{Binding LockPath}" Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Stroke="{DynamicResource SgTextMuted}"
+                                  StrokeThickness="2.2"
+                                  VerticalAlignment="Center"
+                                  IsVisible="{Binding IsBadgeOff}" />
+                            <TextBlock Text="{Binding BadgeText}" />
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                    </StackPanel>
+                  </Grid>
+                </Button>
+                <Button Grid.Column="2" Classes="menu-dots" Content="⋯"
+                        Command="{Binding MenuCommand}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="2" Spacing="8" Margin="0,10,0,0">
+      <Grid>
+        <Rectangle RadiusX="10" RadiusY="10" StrokeDashArray="5,4"
+                   Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1" />
+        <Button Classes="dashed-new"
+                Content="{localize:Loc Dir.New}"
+                Command="{Binding Directories.NewDirectoryCommand}" />
+      </Grid>
+      <Grid IsVisible="{Binding Directories.ShowNewChildOfSelected}">
+        <Rectangle RadiusX="10" RadiusY="10" StrokeDashArray="5,4"
+                   Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1" />
+        <Button Classes="dashed-new"
+                Content="{localize:Loc Dir.Desktop.NewChildHere}"
+                Command="{Binding Directories.NewChildOfSelectedCommand}"
+                IsEnabled="{Binding Directories.CanNewChildOfSelected}" />
+      </Grid>
+      <Border Height="1" Background="{DynamicResource SgHairline}"
+              Margin="2,2" />
+      <Button x:Name="ArchiveEntryButton"
+              Background="Transparent" BorderThickness="0"
+              Padding="8,6" MinHeight="38"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch"
+              Command="{Binding OpenArchiveFromTreeCommand}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="{localize:Loc Dir.Desktop.ArchiveEntry}"
+                     FontSize="13"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="›" FontSize="16"
+                     Foreground="{DynamicResource SgTextFaint}"
+                     VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+    </StackPanel>
+  </Grid>
+</UserControl>

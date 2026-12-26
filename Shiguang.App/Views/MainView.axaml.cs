@@ -57,6 +57,7 @@ public partial class MainView : UserControl
         {
             ApplyTitleBarWidth(e.NewSize.Width);
             ApplySshLayout(e.NewSize.Width);
+            ApplyDirectoryWorkspaceWidth(e.NewSize.Width);
         };
     }
 
@@ -186,6 +187,10 @@ public partial class MainView : UserControl
             _viewModel.ExitRequested -= OnExitRequested;
             _viewModel.DiaryEditor.PropertyChanged -= OnEditorPropertyChanged;
             _viewModel.PropertyChanged -= OnShellPropertyChanged;
+            if (_viewModel.Directories is { } oldDirectories)
+            {
+                oldDirectories.PropertyChanged -= OnDirectoriesPropertyChanged;
+            }
         }
 
         _viewModel = DataContext as MainViewModel;
@@ -209,6 +214,12 @@ public partial class MainView : UserControl
         _viewModel.ExitRequested += OnExitRequested;
         _viewModel.DiaryEditor.PropertyChanged += OnEditorPropertyChanged;
         _viewModel.PropertyChanged += OnShellPropertyChanged;
+        if (_viewModel.Directories is { } directories)
+        {
+            directories.PropertyChanged += OnDirectoriesPropertyChanged;
+        }
+
+        ApplyDirectoryWorkspaceWidth(Bounds.Width);
         ApplyWorkspaceLayout();
         ApplySidebarVisibility(_viewModel.IsSidebarVisible);
         BuildFormatMenus();
@@ -235,6 +246,9 @@ public partial class MainView : UserControl
     {
         if (_viewModel is not null)
         {
+            // Ctrl+F is the global search: leave the directory
+            // workspace so the search box it focuses is on screen.
+            _viewModel.ExitDirectoryWorkspace();
             _viewModel.IsSidebarVisible = true;
         }
         else
@@ -510,10 +524,50 @@ public partial class MainView : UserControl
     /// </summary>
     private void ApplyNativeSurfaceSuppression()
     {
+        // Directory workspace: browse state hides the editor,
+        // the narrow inspector drawer and the directory overlays
+        // (menu/move/confirm/editor cards) sit over the diary
+        // page — all of them need the native WebView out of the
+        // way (airspace), hidden never unloaded.
+        var directories = _viewModel?.Directories;
         EditorView.SuppressNativeSurfaces =
             _settingsOverlayOpen
             || _viewModel is { IsBookSetupWizardOpen: true }
-            || _viewModel is { IsDiaryModule: false };
+            || _viewModel is { IsDiaryModule: false }
+            || _viewModel is { IsDirectoryBrowseState: true }
+            || _viewModel is { ShowInspectorDrawer: true }
+            || directories is { IsMenuOpen: true }
+            || directories is { IsMoveOpen: true }
+            || directories is { IsEditorOpen: true }
+            || directories is { IsConfirmOpen: true };
+    }
+
+    private void OnDirectoriesPropertyChanged(
+        object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DirectoriesViewModel.IsMenuOpen)
+            or nameof(DirectoriesViewModel.IsMoveOpen)
+            or nameof(DirectoriesViewModel.IsEditorOpen)
+            or nameof(DirectoriesViewModel.IsConfirmOpen))
+        {
+            ApplyNativeSurfaceSuppression();
+        }
+    }
+
+    /// <summary>
+    /// Feed the window width to the workspace state: below the
+    /// drawer thresholds the inspector overlays as a drawer
+    /// instead of taking a column (860px narrow window).
+    /// </summary>
+    private void ApplyDirectoryWorkspaceWidth(double width)
+    {
+        if (_viewModel is null || width <= 0)
+        {
+            return;
+        }
+
+        _viewModel.DesktopWindowWidth = width;
+        ApplyNativeSurfaceSuppression();
     }
 
     private async Task ShowBookManagementDialogAsync(Window owner)
@@ -611,8 +665,9 @@ public partial class MainView : UserControl
     /// </summary>
     private void ApplyWorkspaceLayout()
     {
+        // Column widths (tree/entries/editor/inspector) are fixed
+        // GridLengths on the VM; only the 62px rail is set here.
         NavigationPane.Width = DesktopWritingLayout.RailWidth;
-        EntryListPane.Width = DesktopWritingLayout.EntryListWidth;
     }
 
     private void RefreshFormatMenuChecks()
@@ -690,6 +745,13 @@ public partial class MainView : UserControl
         if (e.PropertyName == nameof(MainViewModel.IsSshTerminalPage))
         {
             ApplySshLayout(Bounds.Width);
+        }
+
+        if (e.PropertyName is nameof(MainViewModel.ShowInspectorDrawer)
+            or nameof(MainViewModel.IsDirectoryBrowseState)
+            or nameof(MainViewModel.IsDirectoryWorkspace))
+        {
+            ApplyNativeSurfaceSuppression();
         }
     }
 

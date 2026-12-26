@@ -30,7 +30,7 @@ public sealed class DirectoryRenderTests
     [HostedFact]
     public void MobileDirectories_AndDesktopPairing_RenderWithBadges()
     {
-        Session.Dispatch(async () =>
+        Session.Dispatch((Func<Task>)(async () =>
         {
             var dir = Directory.CreateDirectory(Path.Combine(
                 Path.GetTempPath(), "shiguang-dir-render-" + Guid.NewGuid().ToString("N")));
@@ -167,11 +167,13 @@ public sealed class DirectoryRenderTests
                 // Directory-centred AI permission page (screen 3).
                 await mobileVm.OpenEditorAiPermissionCommand.ExecuteAsync(null);
                 Assert.True(mobileVm.IsAiPermissionOpen);
-                Assert.Single(mobileVm.ClientGrants);
-                Assert.True(mobileVm.ClientGrants[0].IsReadWrite);
+                Assert.Equal(2, mobileVm.ClientGrants.Count);
+                Assert.True(mobileVm.ClientGrants[0].IsBuiltin);
+                Assert.True(mobileVm.ClientGrants
+                    .Single(g => !g.IsBuiltin).IsReadWrite);
                 PumpDispatcher(400);
                 var aiTexts = Texts(mobileWindow);
-                Assert.Contains(aiTexts, text => text.Contains("时光 AI"));
+                Assert.Contains(aiTexts, text => text.Contains("时光AI"));
                 Assert.Contains(aiTexts, text => text.Contains("模型服务商"));
                 var aiBack = mobileWindow.GetVisualDescendants()
                     .OfType<Button>().Single(b => b.Name == "AiPermissionBackButton");
@@ -236,7 +238,8 @@ public sealed class DirectoryRenderTests
                     var emptyLife = emptyVm.Directories.Single();
                     await emptyVm.SelectDirectoryAsync(emptyLife.Id);
                     await emptyVm.OpenSelectedAiPermissionCommand.ExecuteAsync(null);
-                    Assert.Empty(emptyVm.ClientGrants);
+                    Assert.Single(emptyVm.ClientGrants);
+                    Assert.True(emptyVm.ClientGrants[0].IsBuiltin);
                     PumpDispatcher(400);
                     Shot(emptyWindow, "mobile-ai-noclient-390x844.png");
                     emptyWindow.Close();
@@ -253,16 +256,17 @@ public sealed class DirectoryRenderTests
                     }
                 }
 
-                // Desktop pairing surface (settings AI page content).
+                // Desktop settings AI surface, slimmed (batch 1):
+                // master switch + guidance + pairing/token + audit.
+                // No directory tree, no per-directory grant form —
+                // grants live in the diary workspace inspector.
                 var desktopVm = new DirectoriesViewModel(directories, aiStore, dir.FullName)
                 {
                     ShowPairing = true,
-                    IsAiSectionOpen = true,
                 };
                 await desktopVm.LoadAsync();
                 Assert.True(desktopVm.MasterEnabled);
-                Assert.Single(desktopVm.Clients);
-                Assert.Equal(4, desktopVm.Permissions.Count);
+                Assert.Equal(2, desktopVm.Clients.Count);
 
                 var desktopWindow = new Window
                 {
@@ -270,7 +274,7 @@ public sealed class DirectoryRenderTests
                     Height = 900,
                     Content = new ScrollViewer
                     {
-                        Content = new DirectoriesView
+                        Content = new DesktopAiSettingsView
                         {
                             DataContext = desktopVm,
                             Margin = new Avalonia.Thickness(24),
@@ -281,7 +285,11 @@ public sealed class DirectoryRenderTests
                 PumpDispatcher(500);
                 var desktopTexts = Texts(desktopWindow);
                 Assert.Contains(desktopTexts, text => text.Contains("允许外部 AI 接入"));
-                Assert.Contains(desktopTexts, text => text.Contains("只写"));
+                Assert.Contains(desktopTexts, text => text.Contains("右侧 AI 权限栏"));
+                Assert.Contains(desktopTexts, text => text.Contains("Codex"));
+                // Grant form is gone: no directory names, no levels.
+                Assert.DoesNotContain(desktopTexts, text => text.Contains("技术方案"));
+                Assert.DoesNotContain(desktopTexts, text => text == "只写");
                 Shot(desktopWindow, "desktop-ai-access-980x900.png");
                 desktopWindow.Close();
             }
@@ -296,7 +304,7 @@ public sealed class DirectoryRenderTests
                     // Temp cleanup best effort.
                 }
             }
-        }, CancellationToken.None).GetAwaiter().GetResult();
+        }), CancellationToken.None).Unwrap().GetAwaiter().GetResult();
     }
 
     private static async Task SeedEntry(
@@ -324,7 +332,7 @@ public sealed class DirectoryRenderTests
     [HostedFact]
     public void NestedDirectories_MobileTreeBreadcrumbAndMovePicker_Render()
     {
-        Session.Dispatch(async () =>
+        Session.Dispatch((Func<Task>)(async () =>
         {
             var dir = Directory.CreateDirectory(Path.Combine(
                 Path.GetTempPath(), "shiguang-dir-nested-" + Guid.NewGuid().ToString("N")));
@@ -589,7 +597,7 @@ public sealed class DirectoryRenderTests
                     // Temp cleanup best effort.
                 }
             }
-        }, CancellationToken.None).GetAwaiter().GetResult();
+        }), CancellationToken.None).Unwrap().GetAwaiter().GetResult();
     }
 
     [Fact]

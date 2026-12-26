@@ -212,10 +212,10 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
         Directories = directories;
         if (Directories is not null)
         {
-            // Desktop settings is the pairing surface: token controls
-            // visible, AI section expanded.
+            // Desktop settings AI page is the pairing/token/audit
+            // surface only (batch 1 slimming): per-directory grants
+            // live in the diary workspace inspector, not here.
             Directories.ShowPairing = true;
-            Directories.IsAiSectionOpen = true;
         }
         _openAccounting = openAccounting;
         _openVault = openVault;

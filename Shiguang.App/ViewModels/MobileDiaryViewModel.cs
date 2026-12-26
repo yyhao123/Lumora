@@ -174,7 +174,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         DiaryMonths.Clear();
         ArchiveYears.Clear();
         IsEarlierYearsOpen = false;
-        Directories?.ResetToListPage();
+        Directories?.ClearForLock();
         ReviewCards.Clear();
         TagOptions.Clear();
         IsTagSheetOpen = false;
@@ -449,7 +449,7 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
             // full year/month/day/entry node tree for a month index.
             if (Directories is not null)
             {
-                await Directories.LoadAsync();
+                await Directories.UnlockReloadAsync();
             }
 
             // Year/month counts only — metadata, zero body decryption.

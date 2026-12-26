@@ -68,6 +68,7 @@ internal sealed class DesktopShellFixture
         AccountingViewModel? accounting = null,
         LocalReportViewModel? report = null,
         AiChatViewModel? aiChat = null,
+        DirectoriesViewModel? directories = null,
         Shiguang.Core.Ssh.ISshConnectionService? sshConnectionService = null)
     {
         var diaryRepository = new FakeDiaryRepository();
@@ -154,7 +155,8 @@ internal sealed class DesktopShellFixture
             report: report,
             aiChat: aiChat,
             reminders: new ReminderSettingsViewModel(
-                settingsService, new Shiguang.Infrastructure.Platform.NoopNotificationService()));
+                settingsService, new Shiguang.Infrastructure.Platform.NoopNotificationService()),
+            directories: directories);
 
         return new DesktopShellFixture
         {

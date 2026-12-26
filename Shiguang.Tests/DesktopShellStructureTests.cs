@@ -79,7 +79,7 @@ public sealed class DesktopShellStructureTests
             // header (date text block) and no Save button anywhere in
             // the format bar (auto-save replaced it).
             var editor = view.GetVisualDescendants().OfType<DiaryEditorView>().Single();
-            Assert.Equal(1, Grid.GetColumn(editor)); // diary page: list column + editor
+            Assert.Equal(2, Grid.GetColumn(editor)); // diary page: tree + entries + editor (+ inspector)
             Assert.DoesNotContain(
                 editor.GetVisualDescendants().OfType<Button>(),
                 button => button.Content as string == "保存");

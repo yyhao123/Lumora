@@ -101,7 +101,9 @@ public sealed class DesktopWritingFirstTests
     public void LayoutConstants_MatchApprovedScheme()
     {
         Assert.Equal(62, DesktopWritingLayout.RailWidth);
-        Assert.Equal(300, DesktopWritingLayout.EntryListWidth);
+        Assert.Equal(320, DesktopWritingLayout.EntryListWidth);
+        Assert.Equal(228, DesktopWritingLayout.DirectoryTreeWidth);
+        Assert.Equal(308, DesktopWritingLayout.DirectoryInspectorWidth);
         Assert.Equal(720, DesktopWritingLayout.PaperMaxWidth);
         Assert.InRange(DesktopWritingLayout.PaperTitleFontSize, 24, 26);
     }
