@@ -5,15 +5,15 @@
     <Grid Grid.Row="0"
           ColumnDefinitions="44,*,Auto"
           Margin="4,8,16,8">
-      <Button x:Name="BackButton"
-              Content="‹"
-              FontSize="24"
+      <Button x:Name="BackButton" Classes="sg-back"
               Background="Transparent"
               BorderThickness="0"
               Width="44"
               Height="44"
               HorizontalContentAlignment="Center"
-              VerticalContentAlignment="Center" />
+              VerticalContentAlignment="Center" >
+                <Path Data="M15 5 L8 12 L15 19" Width="22" Height="22" Stretch="Uniform" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Button>
       <StackPanel Grid.Column="1"
                   VerticalAlignment="Center"
                   Spacing="1">

@@ -141,6 +141,12 @@ public sealed class DirectoryRenderTests
                     $"badge not on own row: badge={badgeRect} title={titleRect}");
                 Assert.False(badgeRect.Intersects(moveRect),
                     $"badge overlaps move: badge={badgeRect} move={moveRect}");
+                // Back button: 44x44 hit zone (drawn chevron, not text).
+                var entriesBack = mobileWindow.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Name == "EntriesBackButton");
+                var entriesBackRect = RectOf(entriesBack, mobileWindow);
+                Assert.True(entriesBackRect.Width >= 44 && entriesBackRect.Height >= 44,
+                    $"entries back hit zone too small: {entriesBackRect}");
                 Shot(mobileWindow, "mobile-entries-390x844.png");
 
                 // Editor page (mockup screen 2): icon/colour pickers.
@@ -151,6 +157,11 @@ public sealed class DirectoryRenderTests
                 Assert.Equal(6, mobileVm.EditorIconOptions.Count);
                 Assert.Equal(6, mobileVm.EditorColorOptions.Count);
                 PumpDispatcher(400);
+                var editorBack = mobileWindow.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Name == "EditorBackButton");
+                var editorBackRect = RectOf(editorBack, mobileWindow);
+                Assert.True(editorBackRect.Width >= 44 && editorBackRect.Height >= 44,
+                    $"editor back hit zone too small: {editorBackRect}");
                 Shot(mobileWindow, "mobile-editor-390x844.png");
 
                 // Directory-centred AI permission page (screen 3).
@@ -162,6 +173,17 @@ public sealed class DirectoryRenderTests
                 var aiTexts = Texts(mobileWindow);
                 Assert.Contains(aiTexts, text => text.Contains("时光 AI"));
                 Assert.Contains(aiTexts, text => text.Contains("模型服务商"));
+                var aiBack = mobileWindow.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Name == "AiPermissionBackButton");
+                var aiBackRect = RectOf(aiBack, mobileWindow);
+                Assert.True(aiBackRect.Width >= 44 && aiBackRect.Height >= 44,
+                    $"ai permission back hit zone too small: {aiBackRect}");
+                // Title stays centred in the window (44,*,44 header).
+                var aiTitle = mobileWindow.GetVisualDescendants()
+                    .OfType<TextBlock>().Single(b => b.Name == "AiPermissionTitle");
+                var aiTitleRect = RectOf(aiTitle, mobileWindow);
+                Assert.True(Math.Abs(aiTitleRect.Center.X - 195) <= 2,
+                    $"ai permission title off-centre: {aiTitleRect}");
                 Shot(mobileWindow, "mobile-ai-permission-390x844.png");
                 mobileVm.BackFromAiPermissionCommand.Execute(null);
                 mobileVm.CloseEditorCommand.Execute(null);

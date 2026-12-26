@@ -519,9 +519,9 @@
     <!-- Settings page (approved mockup v2): warm cards, amber
          selection, custom switch (no blue, no On/Off text). -->
     <Style Selector="Button.settings-back">
-      <Setter Property="Width" Value="34" />
-      <Setter Property="Height" Value="34" />
-      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
@@ -1786,10 +1786,9 @@
                     IsVisible="{Binding Profile.IsSettingsPage}">
                 <Grid Margin="16,10,16,2"
                       ColumnDefinitions="Auto,*,Auto">
-                  <Button Classes="settings-back"
+                  <Button Classes="settings-back" x:Name="SettingsBackButton"
                           Command="{Binding Profile.BackCommand}">
-                    <TextBlock Text="‹" FontSize="22" VerticalAlignment="Center"
-                               HorizontalAlignment="Center" />
+                    <Path Data="M15 5 L8 12 L15 19" Width="22" Height="22" Stretch="Uniform" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Button>
                   <TextBlock Grid.Column="1"
                              Text="{localize:Loc Settings.Title}"
@@ -2203,7 +2202,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Profile.Books}"
@@ -2275,7 +2274,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Profile.Backup}"
@@ -2322,7 +2321,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Lock.PageTitle}"
@@ -2391,7 +2390,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Profile.Appearance}"
@@ -2449,7 +2448,7 @@
                               BorderBrush="{DynamicResource SgBackground}"
                               BorderThickness="0,0,0,1">
                         <Grid ColumnDefinitions="Auto,*">
-                          <Button Content="{localize:Loc Mobile.Nav.Back}"
+                          <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                                   Command="{Binding Profile.BackCommand}" />
                           <TextBlock Grid.Column="1"
                                      Text="{localize:Loc Mobile.Profile.WebDav}"
@@ -2474,7 +2473,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Nickname.Title}"
@@ -2515,7 +2514,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Settings.About}"
@@ -2540,7 +2539,7 @@
                         BorderBrush="{DynamicResource SgBackground}"
                         BorderThickness="0,0,0,1">
                   <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Button Content="{localize:Loc Mobile.Nav.Back}"
+                    <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                             Command="{Binding Profile.BackCommand}" />
                     <TextBlock Grid.Column="1"
                                Text="{localize:Loc Mobile.Profile.Recycle}"
@@ -3571,7 +3570,7 @@
                   BorderBrush="{DynamicResource SgBackground}"
                   BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*">
-              <Button x:Name="EntryInfoBackButton"
+              <Button x:Name="EntryInfoBackButton" Classes="sg-back-text"
                       Content="{localize:Loc Mobile.Nav.Back}"
                       Command="{Binding CloseEntryInfoCommand}" />
               <TextBlock Grid.Column="1"
@@ -4340,7 +4339,7 @@
                       BorderBrush="{DynamicResource SgBackground}"
                       BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="Auto,*">
-                  <Button Content="{localize:Loc Mobile.Nav.Back}"
+                  <Button Classes="sg-back-text" Content="{localize:Loc Mobile.Nav.Back}"
                           Command="{Binding CloseExcerptDetailCommand}" />
                   <TextBlock Grid.Column="1"
                              Margin="10,0,0,0"

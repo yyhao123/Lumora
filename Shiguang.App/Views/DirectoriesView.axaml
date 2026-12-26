@@ -477,16 +477,14 @@
                      VerticalAlignment="Center" />
         </Grid>
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="0,2,0,12" ColumnSpacing="10">
-          <Border Width="36" Height="36" CornerRadius="18"
-                  Background="{DynamicResource SgPanelBackground}"
-                  BorderBrush="{DynamicResource SgBorder}" BorderThickness="1"
-                  VerticalAlignment="Center">
-            <Button Classes="dir-btn ghost" Content="‹" FontSize="19"
-                    Command="{Binding BackToDirectoriesCommand}"
-                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                    HorizontalContentAlignment="Center"
-                    VerticalContentAlignment="Center" Padding="0" MinHeight="0" />
-          </Border>
+          <Button Classes="sg-back" x:Name="EntriesBackButton"
+                  Command="{Binding BackToDirectoriesCommand}">
+            <Border Width="36" Height="36" CornerRadius="18"
+                    Background="{DynamicResource SgPanelBackground}"
+                    BorderBrush="{DynamicResource SgBorder}" BorderThickness="1">
+              <Path Data="M15 5 L8 12 L15 19" Width="22" Height="22" Stretch="Uniform" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </Button>
           <Border Grid.Column="1" Width="44" Height="44" CornerRadius="12"
                   Background="{Binding SelectedDirectoryTileBrush}"
                   VerticalAlignment="Center">
@@ -651,12 +649,15 @@
 
       <!-- Screen 2: editor as its own page. -->
       <StackPanel IsVisible="{Binding IsEditorPage}" Spacing="2">
-        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,10">
-          <Button Classes="dir-btn ghost" Content="‹"
-                  Command="{Binding CloseEditorCommand}" FontSize="20" />
+        <Grid ColumnDefinitions="44,*,44" Margin="0,0,0,10">
+          <Button Classes="sg-back" x:Name="EditorBackButton"
+                  Command="{Binding CloseEditorCommand}">
+            <Path Data="M15 5 L8 12 L15 19" Width="22" Height="22" Stretch="Uniform" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
           <TextBlock Grid.Column="1" Classes="dir-h" Text="{Binding EditorTitle}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
           <Button Grid.Column="2" Classes="dir-save" Content="{localize:Loc Common.Save}"
+                  Padding="4,6" HorizontalAlignment="Right"
                   Command="{Binding SaveDirectoryCommand}" />
         </Grid>
         <Border Classes="dir-card">
@@ -788,12 +789,15 @@
 
       <!-- Screen 3: directory-centred AI permission (mobile). -->
       <StackPanel IsVisible="{Binding IsAiPermissionOpen}" Spacing="2">
-        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,10">
-          <Button Classes="dir-btn ghost" Content="‹"
-                  Command="{Binding BackFromAiPermissionCommand}" FontSize="20" />
-          <TextBlock Grid.Column="1" Classes="dir-h" Text="{localize:Loc Dir.AiPermission}"
+        <Grid ColumnDefinitions="44,*,44" Margin="0,0,0,10">
+          <Button Classes="sg-back" x:Name="AiPermissionBackButton"
+                  Command="{Binding BackFromAiPermissionCommand}">
+            <Path Data="M15 5 L8 12 L15 19" Width="22" Height="22" Stretch="Uniform" Stroke="{DynamicResource SgTextPrimary}" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
+          <TextBlock Grid.Column="1" Classes="dir-h" x:Name="AiPermissionTitle"
+                     Text="{localize:Loc Dir.AiPermission}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-          <Border Grid.Column="2" Width="40" />
+          <Border Grid.Column="2" Width="44" />
         </Grid>
 
         <Border Classes="dir-card">

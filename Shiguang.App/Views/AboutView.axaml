@@ -41,10 +41,8 @@
             ColumnDefinitions="Auto,*"
             Margin="4,2,4,0"
             IsVisible="{Binding IsInnerSection}">
-        <Button Content="{localize:Loc About.Back}"
+        <Button Classes="sg-back-text" Content="{localize:Loc About.Back}"
                 Command="{Binding BackCommand}"
-                Background="Transparent"
-                BorderThickness="0"
                 Foreground="{DynamicResource SgAccent}" />
         <TextBlock Grid.Column="1"
                    Text="{Binding SectionTitle}"
