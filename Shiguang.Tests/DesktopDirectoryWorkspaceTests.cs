@@ -147,6 +147,15 @@ public sealed class DesktopDirectoryWorkspaceTests
                 Assert.DoesNotContain(Texts(window), t => t.Contains("文档总览"));
                 Shot(window, "desktop-list-1280x800.png");
 
+                // Header positions in list mode; directory tab must
+                // keep them fixed (no collapse/jump).
+                double HeaderY(Control c) =>
+                    c.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+                var headerY = HeaderY(Named<StackPanel>(view, "ListColumnHeader"));
+                var filterY = HeaderY(Named<Grid>(view, "FilterRow"));
+                var calendarY = HeaderY(Named<Border>(view, "CalendarStrip"));
+                var tabsY = HeaderY(Named<Button>(view, "DirectoriesTabButton"));
+
                 // --- Real click: 目录 tab ---
                 Click(window, Named<Button>(view, "DirectoriesTabButton"));
                 PumpUntil(() => shell.IsDirectoriesMode
@@ -159,16 +168,25 @@ public sealed class DesktopDirectoryWorkspaceTests
                 Assert.Contains(texts, t => t == "生活日记");
                 Assert.Contains(texts, t => t == "旅行日记");
                 Assert.Contains(texts, t => t == "文档");
-                // No group titles, no calendar/filter/header on top:
-                // search + tabs, then directories directly.
+                // No group titles; header/search/filter/calendar stay
+                // visible at the exact list-mode positions — only the
+                // content below the tab row changes.
                 Assert.DoesNotContain(texts, t => t == "日记目录");
                 Assert.DoesNotContain(texts, t => t == "知识目录");
-                Assert.False(Named<StackPanel>(view, "ListColumnHeader")
+                Assert.True(Named<StackPanel>(view, "ListColumnHeader")
                     .IsEffectivelyVisible);
-                Assert.False(Named<Grid>(view, "FilterRow")
+                Assert.True(Named<Grid>(view, "FilterRow")
                     .IsEffectivelyVisible);
-                Assert.False(Named<Border>(view, "CalendarStrip")
+                Assert.True(Named<Border>(view, "CalendarStrip")
                     .IsEffectivelyVisible);
+                Assert.Equal(headerY,
+                    HeaderY(Named<StackPanel>(view, "ListColumnHeader")), 1);
+                Assert.Equal(filterY,
+                    HeaderY(Named<Grid>(view, "FilterRow")), 1);
+                Assert.Equal(calendarY,
+                    HeaderY(Named<Border>(view, "CalendarStrip")), 1);
+                Assert.Equal(tabsY,
+                    HeaderY(Named<Button>(view, "DirectoriesTabButton")), 1);
                 Assert.True(Named<TextBox>(view, "SearchTextBox")
                     .IsEffectivelyVisible);
                 // One-line 46px rows, same density as entry rows.
