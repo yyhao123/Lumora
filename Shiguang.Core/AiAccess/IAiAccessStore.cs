@@ -43,7 +43,15 @@ public interface IAiAccessStore
     Task AppendAuditAsync(AiAuditRecord record, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<AiAuditRecord>> ListAuditAsync(
-        int limit = 200, CancellationToken cancellationToken = default);
+        int limit = 200, CancellationToken cancellationToken = default, int offset = 0);
+
+    /// <summary>
+    /// Read / write / denied counts since a floor (batch 3 summary
+    /// strip). Read = read+search ok, write = create+append ok,
+    /// denied = every non-ok result.
+    /// </summary>
+    Task<AiAuditSummary> AuditSummaryAsync(
+        DateTimeOffset since, CancellationToken cancellationToken = default);
 
     /// <summary>Returns the entry id a previous create with this key produced, if any (24h window).</summary>
     Task<Guid?> FindIdempotentEntryAsync(

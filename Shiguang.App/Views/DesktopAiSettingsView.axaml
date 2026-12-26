@@ -238,22 +238,23 @@
       </StackPanel>
 
       <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Audit}" />
-      <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.AuditEmpty}"
-                 IsVisible="{Binding HasNoAudit}" Margin="4,0,4,12" />
-      <Border Classes="ai-card" Padding="14,8"
-              IsVisible="{Binding !HasNoAudit}">
-        <ItemsControl x:Name="AiSettingsAudit" ItemsSource="{Binding Audit}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:AiAuditRowViewModel">
-              <Grid ColumnDefinitions="Auto,*" Margin="0,5" ColumnSpacing="12">
-                <TextBlock Classes="ai-sub" Text="{Binding TimeText}" />
-                <TextBlock Grid.Column="1" Classes="ai-sub"
-                           Text="{Binding Text}"
-                           Foreground="{DynamicResource SgTextPrimary}" />
-              </Grid>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+      <Border Classes="ai-card" Padding="6">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2" VerticalAlignment="Center" Margin="8,4">
+            <TextBlock Text="{localize:Loc AiAccess.Audit}" FontSize="15"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource SgTextPrimary}" />
+            <TextBlock Classes="ai-sub" Text="{Binding AuditSummaryText}"
+                       IsVisible="{Binding !HasNoAudit}" />
+            <TextBlock Classes="ai-sub"
+                       Text="{localize:Loc AiAccess.AuditEmpty}"
+                       IsVisible="{Binding HasNoAudit}" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ai-btn" x:Name="OpenAuditButton"
+                  Content="{localize:Loc AiAccess.AuditView}"
+                  Command="{Binding OpenDesktopAuditCommand}"
+                  VerticalAlignment="Center" Margin="0,0,6,0" />
+        </Grid>
       </Border>
 
       <TextBlock Classes="ai-sub" Text="{Binding StatusText}"

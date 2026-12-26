@@ -1,0 +1,240 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.DesktopAuditView"
+             x:DataType="vm:DirectoriesViewModel">
+  <!-- Desktop batch 3 audit page inside the settings shell:
+       summary strip, four filters + keyword + only-denied, day
+       groups, expandable detail, load-more, separate empty states,
+       dashed phase-3 placeholder (undo/diff, not a fake button).
+       Colours are DynamicResource tokens only, so deep-grey and
+       navy themes both adapt; layout follows the settings rows. -->
+  <UserControl.Styles>
+    <Style Selector="TextBlock.audit-section">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="Margin" Value="4,14,0,8" />
+    </Style>
+    <Style Selector="TextBlock.audit-sub">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="19" />
+    </Style>
+    <Style Selector="Border.audit-card">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="14" />
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="Button.audit-btn">
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="14,7" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgControlBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="13.5" />
+    </Style>
+    <Style Selector="Button.audit-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="8,8" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinHeight" Value="44" />
+    </Style>
+    <Style Selector="ComboBox.audit-combo">
+      <Setter Property="MinWidth" Value="150" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{DynamicResource SgInputBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="TextBox.audit-input">
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource SgInputBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="ToggleSwitch.audit-switch">
+      <Setter Property="MinWidth" Value="46" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ToggleSwitch.audit-switch:checked /template/ Border#OuterBorder, ToggleSwitch.audit-switch:checked /template/ Border#SwitchKnobBounds">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel>
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,0,0,4">
+      <Button Classes="audit-btn" x:Name="AuditBackButton"
+              Content="{localize:Loc Common.Back}"
+              Command="{Binding CloseDesktopAuditCommand}" />
+      <TextBlock Grid.Column="1" Text="{localize:Loc AiAccess.Audit}"
+                 FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                 Foreground="{DynamicResource SgTextPrimary}" />
+    </Grid>
+
+    <Border Classes="audit-card" x:Name="AuditLockedNote"
+            IsVisible="{Binding IsClearedForLock}">
+      <TextBlock Classes="audit-sub"
+                 Text="{localize:Loc Dir.Desktop.LockedNote}" />
+    </Border>
+
+    <StackPanel IsVisible="{Binding !IsClearedForLock}">
+      <Border Classes="audit-card">
+        <TextBlock x:Name="AuditSummaryText" Text="{Binding AuditSummaryText}"
+                   FontSize="14" FontWeight="SemiBold"
+                   Foreground="{DynamicResource SgTextPrimary}" />
+      </Border>
+
+      <Border Classes="audit-card">
+        <StackPanel Spacing="10">
+          <WrapPanel>
+            <StackPanel Margin="0,0,12,8" Spacing="4">
+              <TextBlock Classes="audit-sub"
+                         Text="{localize:Loc AiAccess.AuditFilterClient}" />
+              <ComboBox Classes="audit-combo" x:Name="AuditClientFilter"
+                        ItemsSource="{Binding AuditClientOptions}"
+                        SelectedIndex="{Binding AuditClientFilterIndex, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AuditFilterOption">
+                    <TextBlock Text="{Binding Text}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Margin="0,0,12,8" Spacing="4">
+              <TextBlock Classes="audit-sub"
+                         Text="{localize:Loc AiAccess.AuditFilterDirectory}" />
+              <ComboBox Classes="audit-combo" x:Name="AuditDirectoryFilter"
+                        ItemsSource="{Binding AuditDirectoryOptions}"
+                        SelectedIndex="{Binding AuditDirectoryFilterIndex, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AuditFilterOption">
+                    <TextBlock Text="{Binding Text}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Margin="0,0,12,8" Spacing="4">
+              <TextBlock Classes="audit-sub"
+                         Text="{localize:Loc AiAccess.AuditFilterAction}" />
+              <ComboBox Classes="audit-combo" x:Name="AuditActionFilter"
+                        ItemsSource="{Binding AuditActionOptions}"
+                        SelectedIndex="{Binding AuditActionFilterIndex, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AuditFilterOption">
+                    <TextBlock Text="{Binding Text}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Margin="0,0,12,8" Spacing="4">
+              <TextBlock Classes="audit-sub"
+                         Text="{localize:Loc AiAccess.AuditFilterTime}" />
+              <ComboBox Classes="audit-combo" x:Name="AuditTimeFilter"
+                        ItemsSource="{Binding AuditTimeOptions}"
+                        SelectedIndex="{Binding AuditTimeFilterIndex, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AuditFilterOption">
+                    <TextBlock Text="{Binding Text}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </WrapPanel>
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+            <TextBox Classes="audit-input" x:Name="AuditKeywordBox"
+                     Text="{Binding AuditKeyword, Mode=TwoWay}"
+                     PlaceholderText="{localize:Loc AiAccess.AuditKeyword}" />
+            <TextBlock Grid.Column="1" Classes="audit-sub"
+                       Text="{localize:Loc AiAccess.AuditOnlyDenied}"
+                       VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="2" Classes="audit-switch"
+                          x:Name="AuditOnlyDeniedSwitch"
+                          IsChecked="{Binding AuditOnlyDenied, Mode=TwoWay}"
+                          OnContent="" OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="audit-sub" x:Name="AuditEmptyText"
+                 Text="{localize:Loc AiAccess.AuditEmpty}"
+                 IsVisible="{Binding AuditIsEmpty}" Margin="4,0,4,12" />
+      <TextBlock Classes="audit-sub" x:Name="AuditNoResultsText"
+                 Text="{localize:Loc AiAccess.AuditNoResults}"
+                 IsVisible="{Binding AuditNoResults}" Margin="4,0,4,12" />
+
+      <ItemsControl x:Name="DesktopAuditGroups"
+                    ItemsSource="{Binding DesktopAuditGroups}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DesktopAuditDayGroup">
+            <StackPanel>
+              <TextBlock Classes="audit-section" Text="{Binding DateText}" />
+              <Border Classes="audit-card" Padding="6">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DesktopAuditRowViewModel">
+                      <StackPanel>
+                        <Button Classes="audit-row"
+                                Command="{Binding ToggleExpandedCommand}">
+                          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <TextBlock Classes="audit-sub"
+                                       Text="{Binding TimeText}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Text}" FontSize="13.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SgTextPrimary}" />
+                            <TextBlock Grid.Column="2"
+                                       Text="{Binding ResultText}" FontSize="12.5"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SgTextMuted}" />
+                          </Grid>
+                        </Button>
+                        <StackPanel IsVisible="{Binding IsExpanded}"
+                                    Margin="52,0,8,10" Spacing="8">
+                          <SelectableTextBlock Text="{Binding DetailText}"
+                                               FontSize="12.5" LineHeight="20"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SgTextMuted}" />
+                          <Grid>
+                            <Rectangle Stroke="{DynamicResource SgBorderStrong}"
+                                       StrokeThickness="1"
+                                       StrokeDashArray="4,3"
+                                       RadiusX="10" RadiusY="10" />
+                            <TextBlock Text="{localize:Loc AiAccess.AuditPhase3}"
+                                       FontSize="12.5" Margin="12,8"
+                                       Foreground="{DynamicResource SgTextFaint}" />
+                          </Grid>
+                        </StackPanel>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Button Classes="audit-btn" x:Name="AuditLoadMoreButton"
+              Content="{localize:Loc AiAccess.AuditLoadMore}"
+              Command="{Binding LoadMoreDesktopAuditCommand}"
+              IsVisible="{Binding AuditHasMore}"
+              HorizontalAlignment="Center" Margin="0,0,0,12" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

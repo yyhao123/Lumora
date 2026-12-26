@@ -267,15 +267,16 @@ public sealed class SqliteAiAccessStore : IAiAccessStore
     }
 
     public async Task<IReadOnlyList<AiAuditRecord>> ListAuditAsync(
-        int limit = 200, CancellationToken cancellationToken = default)
+        int limit = 200, CancellationToken cancellationToken = default, int offset = 0)
     {
         await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, ClientId, Tool, DirectoryId, EntryId, Action, Detail, Result, CreatedAt
-            FROM AiAuditLog ORDER BY CreatedAt DESC LIMIT $limit;
+            FROM AiAuditLog ORDER BY CreatedAt DESC, Id DESC LIMIT $limit OFFSET $offset;
             """;
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 1000));
+        command.Parameters.AddWithValue("$offset", Math.Max(0, offset));
         var result = new List<AiAuditRecord>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -295,6 +296,29 @@ public sealed class SqliteAiAccessStore : IAiAccessStore
         }
 
         return result;
+    }
+
+    public async Task<AiAuditSummary> AuditSummaryAsync(
+        DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT
+              SUM(CASE WHEN Result = 'ok' AND Action IN ('read', 'search') THEN 1 ELSE 0 END),
+              SUM(CASE WHEN Result = 'ok' AND Action IN ('create', 'append') THEN 1 ELSE 0 END),
+              SUM(CASE WHEN Result <> 'ok' THEN 1 ELSE 0 END)
+            FROM AiAuditLog WHERE CreatedAt >= $since;
+            """;
+        command.Parameters.AddWithValue("$since", since.ToString("O"));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return new AiAuditSummary(0, 0, 0);
+        }
+
+        int Count(int i) => reader.IsDBNull(i) ? 0 : (int)reader.GetInt64(i);
+        return new AiAuditSummary(Count(0), Count(1), Count(2));
     }
 
     public async Task<Guid?> FindIdempotentEntryAsync(

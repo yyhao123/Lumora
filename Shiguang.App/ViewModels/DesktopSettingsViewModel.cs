@@ -110,6 +110,8 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     [NotifyPropertyChangedFor(nameof(IsVault))]
     [NotifyPropertyChangedFor(nameof(IsSync))]
     [NotifyPropertyChangedFor(nameof(IsAi))]
+    [NotifyPropertyChangedFor(nameof(IsAiPage))]
+    [NotifyPropertyChangedFor(nameof(IsAiAuditPage))]
     [NotifyPropertyChangedFor(nameof(IsStorage))]
     [NotifyPropertyChangedFor(nameof(IsAbout))]
     [NotifyPropertyChangedFor(nameof(PageTitle))]
@@ -216,6 +218,14 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
             // surface only (batch 1 slimming): per-directory grants
             // live in the diary workspace inspector, not here.
             Directories.ShowPairing = true;
+            Directories.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DirectoriesViewModel.IsDesktopAuditOpen))
+                {
+                    OnPropertyChanged(nameof(IsAiPage));
+                    OnPropertyChanged(nameof(IsAiAuditPage));
+                }
+            };
         }
         _openAccounting = openAccounting;
         _openVault = openVault;
@@ -257,6 +267,12 @@ public sealed partial class DesktopSettingsViewModel : LocalizedViewModelBase
     public bool IsVault => Category == DesktopSettingsCategory.Vault;
     public bool IsSync => Category == DesktopSettingsCategory.Sync;
     public bool IsAi => Category == DesktopSettingsCategory.Ai;
+
+    /// <summary>AI page proper (channel + pairing); hidden while the
+    /// batch-3 audit subpage is open inside the settings shell.</summary>
+    public bool IsAiPage => IsAi && Directories?.IsDesktopAuditOpen != true;
+
+    public bool IsAiAuditPage => IsAi && Directories?.IsDesktopAuditOpen == true;
     public bool IsStorage => Category == DesktopSettingsCategory.Storage;
     public bool IsAbout => Category == DesktopSettingsCategory.About;
 

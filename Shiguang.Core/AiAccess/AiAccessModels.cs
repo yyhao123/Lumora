@@ -114,6 +114,9 @@ public sealed class AiAuditRecord
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>Batch-3 audit summary counts (read / write / denied).</summary>
+public sealed record AiAuditSummary(int Reads, int Writes, int Denied);
+
 /// <summary>Error codes returned to AI clients. NOT_FOUND deliberately merges "missing" and "no permission".</summary>
 public static class AiErrorCodes
 {
