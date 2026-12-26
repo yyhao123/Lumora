@@ -85,6 +85,13 @@ public sealed class AiToolRegistry
             AiTools.CreateEntry, AiToolSensitivity.Write, IsWrite: true));
         registry.Register(new AiToolDescriptor(
             AiTools.AppendEntry, AiToolSensitivity.Write, IsWrite: true));
+        registry.Register(new AiToolDescriptor(
+            AiTools.UpdateEntry, AiToolSensitivity.Write, IsWrite: true));
+        registry.Register(new AiToolDescriptor(
+            AiTools.DeleteEntry, AiToolSensitivity.Write, IsWrite: true));
+        // 记账直入：no confirm card (user ruling); receipt in chat.
+        registry.Register(new AiToolDescriptor(
+            AiTools.AccountingAdd, AiToolSensitivity.Write, IsWrite: true));
         return registry;
     }
 }

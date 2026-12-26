@@ -136,10 +136,12 @@ public sealed class AiChatTests
         var registry = AiToolRegistry.CreateDefault();
         Assert.All(registry.Tools, tool =>
             Assert.DoesNotContain("vault", tool.Name, StringComparison.OrdinalIgnoreCase));
-        // The only write tools are the directory create/append pair,
-        // gated by per-directory grant + user preview-confirm.
+        // Write tools: directory create/append/update/delete (grant
+        // + preview-confirm) and accounting_add (direct post, user
+        // ruling — no confirm card).
         Assert.Equal(
-            ["append_entry", "create_entry"],
+            ["accounting_add", "append_entry", "create_entry",
+             "delete_entry", "update_entry"],
             registry.Tools.Where(t => t.IsWrite)
                 .Select(t => t.Name).OrderBy(n => n).ToArray());
         Assert.Throws<InvalidOperationException>(() => registry.Register(

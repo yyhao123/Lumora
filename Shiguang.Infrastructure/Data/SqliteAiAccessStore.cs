@@ -306,7 +306,7 @@ public sealed class SqliteAiAccessStore : IAiAccessStore
         command.CommandText = """
             SELECT
               SUM(CASE WHEN Result = 'ok' AND Action IN ('read', 'search') THEN 1 ELSE 0 END),
-              SUM(CASE WHEN Result = 'ok' AND Action IN ('create', 'append') THEN 1 ELSE 0 END),
+              SUM(CASE WHEN Result = 'ok' AND Action IN ('create', 'append', 'update', 'delete') THEN 1 ELSE 0 END),
               SUM(CASE WHEN Result <> 'ok' THEN 1 ELSE 0 END)
             FROM AiAuditLog WHERE CreatedAt >= $since;
             """;

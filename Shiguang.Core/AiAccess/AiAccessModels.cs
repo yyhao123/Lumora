@@ -103,7 +103,7 @@ public sealed class AiAuditRecord
 
     public Guid? EntryId { get; set; }
 
-    /// <summary>read / search / create / append / denied</summary>
+    /// <summary>read / search / create / append / update / delete / denied</summary>
     public string Action { get; set; } = string.Empty;
 
     public string? Detail { get; set; }
@@ -128,6 +128,7 @@ public static class AiErrorCodes
     public const string PayloadTooLarge = "PAYLOAD_TOO_LARGE";
     public const string ValidationError = "VALIDATION_ERROR";
     public const string Disabled = "AI_ACCESS_DISABLED";
+    public const string VersionConflict = "VERSION_CONFLICT";
 }
 
 /// <summary>Uniform action result: either data, or a code + a human sentence the model can relay.</summary>
@@ -165,3 +166,8 @@ public sealed record AiEntryContent(
 public sealed record AiCreateResult(Guid EntryId, string Version, bool AlreadyExisted);
 
 public sealed record AiAppendResult(Guid EntryId, string Version);
+
+public sealed record AiUpdateResult(Guid EntryId, string Version, int OldChars, int NewChars);
+
+/// <summary>Delete = recycle bin (restorable by the user), never permanent.</summary>
+public sealed record AiDeleteResult(Guid EntryId, string Title);

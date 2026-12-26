@@ -6427,7 +6427,7 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
     <value>写入失败</value>
   </data>
   <data name="Ai.WriteNote" xml:space="preserve">
-    <value>只新建 / 追加，不修改或删除已有条目。</value>
+    <value>改删仅限读写档目录，删除进回收站可恢复。</value>
   </data>
   <data name="Ai.ViewEntry" xml:space="preserve">
     <value>查看条目 ›</value>
@@ -6461,6 +6461,39 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
   </data>
   <data name="Ai.WriteIntro" xml:space="preserve">
     <value>整理好了，确认后写入：</value>
+  </data>
+  <data name="Ai.UpdatePreviewTitle" xml:space="preserve">
+    <value>修改条目预览</value>
+  </data>
+  <data name="Ai.DeletePreviewTitle" xml:space="preserve">
+    <value>删除条目预览</value>
+  </data>
+  <data name="Ai.UpdateApplied" xml:space="preserve">
+    <value>已修改「{0}」</value>
+  </data>
+  <data name="Ai.DeleteApplied" xml:space="preserve">
+    <value>已移入回收站「{0}」</value>
+  </data>
+  <data name="Ai.UpdateChars" xml:space="preserve">
+    <value>{0} 字 → {1} 字</value>
+  </data>
+  <data name="Ai.DeleteWarning" xml:space="preserve">
+    <value>删除后进回收站，可在回收站恢复，不永久删除。</value>
+  </data>
+  <data name="Ai.AccountingReceipt" xml:space="preserve">
+    <value>已记账：{0} ¥{1} · {2} · {3}</value>
+  </data>
+  <data name="Ai.AccountingExpense" xml:space="preserve">
+    <value>支出</value>
+  </data>
+  <data name="Ai.AccountingIncome" xml:space="preserve">
+    <value>收入</value>
+  </data>
+  <data name="AiAccess.AuditActionUpdate" xml:space="preserve">
+    <value>修改</value>
+  </data>
+  <data name="AiAccess.AuditActionDelete" xml:space="preserve">
+    <value>删除</value>
   </data>
   <data name="Ai.AppendTarget" xml:space="preserve">
     <value>追加到《{0}》</value>

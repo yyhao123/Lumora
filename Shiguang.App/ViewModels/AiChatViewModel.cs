@@ -32,6 +32,19 @@ public sealed partial class AiWritePreviewCardViewModel : ObservableObject
     public string TitleText { get; init; } = string.Empty;
     public string BodyText => Preview.ContentMarkdown;
     public bool IsAppend => Preview.IsAppend;
+    public bool IsUpdate => Preview.IsUpdate;
+    public bool IsDelete => Preview.IsDelete;
+    public bool HasBody => !Preview.IsDelete;
+    public string PreviewTitleKey => Preview.IsDelete
+        ? "Ai.DeletePreviewTitle"
+        : Preview.IsUpdate
+            ? "Ai.UpdatePreviewTitle"
+            : Preview.IsAppend
+                ? "Ai.AppendPreviewTitle"
+                : "Ai.WritePreviewTitle";
+    public string CharsText { get; init; } = string.Empty;
+    public string PreviewTitleText { get; init; } = string.Empty;
+    public bool HasChars => CharsText.Length > 0;
 
     [ObservableProperty]
     private string _state = "pending"; // pending/applied/cancelled/failed
@@ -129,6 +142,8 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     private readonly AiContextBuilder _contextBuilder = new();
     private readonly AiOrganizeService _organize;
     private readonly BuiltinDirectoryTools? _directoryTools;
+    private readonly BuiltinAccountingTools _accountingTools;
+    private int _roundTransactions;
     private readonly AiToolRegistry _tools = AiToolRegistry.CreateDefault();
     private CancellationTokenSource? _sendCts;
     private AiSendPreview? _pendingPreview;
@@ -176,6 +191,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         _client = client ?? new OpenAiCompatibleChatClient();
         _organize = new AiOrganizeService(diary, tags, diaryCategories);
         _directoryTools = directoryTools;
+        _accountingTools = new BuiltinAccountingTools(accounting);
         _tags = tags;
     }
 
@@ -580,6 +596,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         _roundSources.Clear();
         _roundTools.Clear();
         _roundWholeReads = 0;
+        _roundTransactions = 0;
         _roundLevel = AiPrivacyLevel.L0Aggregate;
         await ChatRoundAsync(credentials);
     }
@@ -685,7 +702,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
                     Tools = _roundTools.ToList(),
                     Entries = _roundSources.Count,
                     Snippets = 0,
-                    Transactions = 0,
+                    Transactions = _roundTransactions,
                     ProviderHost = credentials.ProviderHost,
                     Outcome = outcome,
                 });
@@ -722,6 +739,42 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         foreach (var call in toolCalls)
         {
             var name = call.Function!.Name;
+            if (name == AiTools.AccountingAdd)
+            {
+                // 记账直入 (user ruling): post immediately, no
+                // confirm card; receipt message in chat.
+                var (receipt, errorText) = await _accountingTools
+                    .AddAsync(call.Function.Arguments);
+                if (receipt is null)
+                {
+                    _pendingToolResults[call.Id] = errorText
+                        ?? "[工具结果] VALIDATION_ERROR：记账失败。";
+                    steps.Add(StepView(new DirectoryToolStep(
+                        "denied", name, "VALIDATION_ERROR")));
+                    continue;
+                }
+
+                _roundTransactions++;
+                var receiptText = Localizer.GetFormatString(
+                    "Ai.AccountingReceipt",
+                    Localizer.GetString(receipt.IsIncome
+                        ? "Ai.AccountingIncome"
+                        : "Ai.AccountingExpense"),
+                    AccountingAmount.Format(receipt.AmountMinor),
+                    receipt.CategoryName,
+                    receipt.AccountName);
+                Messages.Add(new AiChatMessageViewModel
+                {
+                    IsUser = false,
+                    Text = receiptText,
+                });
+                _pendingToolResults[call.Id] =
+                    $"[工具结果] {receiptText}，日期 {receipt.OccurredOn}"
+                    + (receipt.Note.Length > 0 ? $"，备注 {receipt.Note}" : string.Empty)
+                    + "。已直接入账。";
+                continue;
+            }
+
             if (!AiTools.IsDirectoryTool(name))
             {
                 legacyCalls.Add(call);
@@ -757,6 +810,20 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
                     TitleText = preview.IsAppend
                         ? Localizer.GetFormatString("Ai.AppendTarget", preview.Title)
                         : preview.Title,
+                    CharsText = preview.IsUpdate
+                        ? Localizer.GetFormatString(
+                            "Ai.UpdateChars", preview.OldChars, preview.NewChars)
+                        : preview.IsDelete
+                            ? Localizer.GetString("Ai.DeleteWarning")
+                            : string.Empty,
+                    PreviewTitleText = Localizer.GetString(
+                        preview.IsDelete
+                            ? "Ai.DeletePreviewTitle"
+                            : preview.IsUpdate
+                                ? "Ai.UpdatePreviewTitle"
+                                : preview.IsAppend
+                                    ? "Ai.AppendPreviewTitle"
+                                    : "Ai.WritePreviewTitle"),
                     IdempotencyKey = Guid.NewGuid().ToString("N"),
                 };
                 _pendingWrites.Enqueue((card, call));
@@ -903,7 +970,13 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             card.State = ok ? "applied" : "failed";
             card.StatusText = ok
                 ? Localizer.GetFormatString(
-                    card.IsAppend ? "Ai.AppendApplied" : "Ai.WriteApplied",
+                    card.IsDelete
+                        ? "Ai.DeleteApplied"
+                        : card.IsUpdate
+                            ? "Ai.UpdateApplied"
+                            : card.IsAppend
+                                ? "Ai.AppendApplied"
+                                : "Ai.WriteApplied",
                     card.TargetPath)
                 : Localizer.GetString("Ai.WriteFailed");
             _pendingToolResults[call.Id] = text;
