@@ -53,7 +53,7 @@ public sealed class Phase2PackageFTests
         // mappings are covered by the assertions above and by
         // ThemeService_DefaultsToDark_AndPersistsChoice).
         Assert.Contains(service.GetEditorPalette(),
-            new[] { EditorPalette.Dark, EditorPalette.Light, EditorPalette.EyeCare });
+            new[] { EditorPalette.Dark, EditorPalette.Light, EditorPalette.EyeCare, EditorPalette.Navy });
     }
 
     [Fact]
@@ -137,6 +137,28 @@ public sealed class Phase2PackageFTests
         Assert.Equal("#F3EAD0", EditorPalette.EyeCare.Background);
         Assert.Equal("#38301F", EditorPalette.EyeCare.Foreground);
         Assert.Equal("#B45309", EditorPalette.EyeCare.Accent);
+
+        // Navy （藏青）: navy editor stage, amber unchanged.
+        Assert.Equal("#1C2433", EditorPalette.Navy.Background);
+        Assert.Equal("#E8EDF5", EditorPalette.Navy.Foreground);
+        Assert.Equal("#F59E0B", EditorPalette.Navy.Accent);
+    }
+
+    [Fact]
+    public async Task ThemeService_NavyChoice_PersistsAndMapsPalette()
+    {
+        var settings = new FakeSettingsService();
+        var service = new AppThemeService(settings);
+        await service.InitializeAsync();
+        Assert.Equal(AppThemeChoice.Dark, service.Choice);
+
+        await service.SetChoiceAsync(AppThemeChoice.Navy);
+        Assert.Equal(EditorPalette.Navy, service.GetEditorPalette());
+        Assert.Equal("Navy", await settings.GetAsync(SettingKeys.AppTheme, ""));
+
+        var restored = new AppThemeService(settings);
+        await restored.InitializeAsync();
+        Assert.Equal(AppThemeChoice.Navy, restored.Choice);
     }
 
     [Fact]

@@ -111,6 +111,35 @@
           <SolidColorBrush x:Key="AcctGreenWash" Color="#264C7A3F" />
           <SolidColorBrush x:Key="AcctScrim" Color="#66000000" />
         </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.Navy}">
+          <SolidColorBrush x:Key="AcctBg" Color="#0F131A" />
+          <SolidColorBrush x:Key="AcctCard" Color="#171E2A" />
+          <SolidColorBrush x:Key="AcctNested" Color="#232D3F" />
+          <SolidColorBrush x:Key="AcctTrack" Color="#2B3648" />
+          <SolidColorBrush x:Key="AcctBorder" Color="#2E3A50" />
+          <SolidColorBrush x:Key="AcctBorderStrong" Color="#3A465C" />
+          <SolidColorBrush x:Key="AcctText" Color="#E8EDF5" />
+          <SolidColorBrush x:Key="AcctText2" Color="#A9B6C9" />
+          <SolidColorBrush x:Key="AcctText3" Color="#8B9BB4" />
+          <SolidColorBrush x:Key="AcctAccent" Color="#F6A91C" />
+          <SolidColorBrush x:Key="AcctAccentBright" Color="#FFC14D" />
+          <SolidColorBrush x:Key="AcctAccentWash" Color="#24F6A91C" />
+          <SolidColorBrush x:Key="AcctAccentBorder" Color="#59F6A91C" />
+          <SolidColorBrush x:Key="AcctOnAccent" Color="#1A1206" />
+          <SolidColorBrush x:Key="AcctGreen" Color="#58B08C" />
+          <SolidColorBrush x:Key="AcctRed" Color="#E0655A" />
+          <SolidColorBrush x:Key="AcctRelationText" Color="#E8D9BD" />
+          <SolidColorBrush x:Key="AcctRelationBg" Color="#24F6A91C" />
+          <SolidColorBrush x:Key="AcctRelationBorder" Color="#59F6A91C" />
+          <SolidColorBrush x:Key="AcctSheet" Color="#232D3F" />
+          <SolidColorBrush x:Key="AcctToast" Color="#263144" />
+          <SolidColorBrush x:Key="AcctRingTrack" Color="#2B3648" />
+          <SolidColorBrush x:Key="AcctInputInner" Color="#171E2A" />
+          <SolidColorBrush x:Key="AcctMenu" Color="#232D3F" />
+          <SolidColorBrush x:Key="AcctHandle" Color="#46536B" />
+          <SolidColorBrush x:Key="AcctGreenWash" Color="#2658B08C" />
+          <SolidColorBrush x:Key="AcctScrim" Color="#A8050608" />
+        </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </UserControl.Resources>

@@ -1160,6 +1160,9 @@ The Markdown source will be rendered into formatted rich text and saved. The Mar
   <data name="Settings.Theme.EyeCare" xml:space="preserve">
     <value>Eye care</value>
   </data>
+  <data name="Settings.Theme.Navy" xml:space="preserve">
+    <value>Navy</value>
+  </data>
   <data name="Nav.All" xml:space="preserve">
     <value>All Entries</value>
   </data>
@@ -5057,6 +5060,9 @@ On a computer: scan the code on screen with WeChat.</value>
   </data>
   <data name="PcSettings.Theme.Light" xml:space="preserve">
     <value>Light</value>
+  </data>
+  <data name="PcSettings.Theme.Navy" xml:space="preserve">
+    <value>Navy</value>
   </data>
   <data name="PcSettings.DiaryFont" xml:space="preserve">
     <value>Diary font</value>

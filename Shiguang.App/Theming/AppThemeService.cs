@@ -76,6 +76,7 @@ public sealed class AppThemeService
         AppThemeChoice.Light => ThemeVariant.Light,
         AppThemeChoice.Dark => ThemeVariant.Dark,
         AppThemeChoice.EyeCare => AppThemeVariants.EyeCare,
+        AppThemeChoice.Navy => AppThemeVariants.Navy,
         _ => ReadActualVariant(),
     };
 
@@ -98,6 +99,7 @@ public sealed class AppThemeService
     {
         "Light" => EditorPalette.Light,
         "EyeCare" => EditorPalette.EyeCare,
+        "Navy" => EditorPalette.Navy,
         _ => EditorPalette.Dark,
     };
 
@@ -113,6 +115,7 @@ public sealed class AppThemeService
             AppThemeChoice.Light => ThemeVariant.Light,
             AppThemeChoice.Dark => ThemeVariant.Dark,
             AppThemeChoice.EyeCare => AppThemeVariants.EyeCare,
+            AppThemeChoice.Navy => AppThemeVariants.Navy,
             _ => ThemeVariant.Default,
         };
 

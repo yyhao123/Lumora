@@ -132,6 +132,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
             OnPropertyChanged(nameof(ThemeSegments));
             OnPropertyChanged(nameof(IsDarkTheme));
             OnPropertyChanged(nameof(IsLightTheme));
+            OnPropertyChanged(nameof(IsNavyTheme));
             if (!_applyingThemeSelection && _themeService is not null && _themeService.Choice != value.Choice)
             {
                 _ = _themeService.SetChoiceAsync(value.Choice);
@@ -145,6 +146,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         new ThemeOption(Theming.AppThemeChoice.Light, Localizer),
         new ThemeOption(Theming.AppThemeChoice.Dark, Localizer),
         new ThemeOption(Theming.AppThemeChoice.EyeCare, Localizer),
+        new ThemeOption(Theming.AppThemeChoice.Navy, Localizer),
     ];
 
     public IReadOnlyList<string> FontFamilies { get; } = ["Default", "LXGW WenKai", "Consolas", "Segoe UI", "Microsoft YaHei UI"];
@@ -245,6 +247,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
         {
             Theming.AppThemeChoice.System,
             Theming.AppThemeChoice.Dark,
+            Theming.AppThemeChoice.Navy,
             Theming.AppThemeChoice.Light,
         }
         .Select(choice => new ThemeSegmentOption(
@@ -255,6 +258,7 @@ public sealed partial class SettingsViewModel : LocalizedViewModelBase
 
     public bool IsDarkTheme => SelectedThemeOption.Choice == Theming.AppThemeChoice.Dark;
     public bool IsLightTheme => SelectedThemeOption.Choice == Theming.AppThemeChoice.Light;
+    public bool IsNavyTheme => SelectedThemeOption.Choice == Theming.AppThemeChoice.Navy;
 
     [RelayCommand]
     private void SelectTheme(Theming.AppThemeChoice choice) =>

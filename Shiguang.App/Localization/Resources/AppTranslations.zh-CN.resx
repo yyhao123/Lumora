@@ -1160,6 +1160,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="Settings.Theme.EyeCare" xml:space="preserve">
     <value>护眼</value>
   </data>
+  <data name="Settings.Theme.Navy" xml:space="preserve">
+    <value>藏青</value>
+  </data>
   <data name="Nav.All" xml:space="preserve">
     <value>全部日记</value>
   </data>
@@ -5057,6 +5060,9 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   </data>
   <data name="PcSettings.Theme.Light" xml:space="preserve">
     <value>浅色</value>
+  </data>
+  <data name="PcSettings.Theme.Navy" xml:space="preserve">
+    <value>藏青</value>
   </data>
   <data name="PcSettings.DiaryFont" xml:space="preserve">
     <value>日记字体</value>

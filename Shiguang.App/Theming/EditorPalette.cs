@@ -61,4 +61,16 @@ public sealed record EditorPalette(
         CodeBackground: "#EADFC0",
         CodeBorder: "#D8C99E",
         Divider: "#CBBB92");
+
+    /// <summary>
+    /// 藏青 navy: editor stage #1C2433, amber unchanged #F59E0B.
+    /// </summary>
+    public static readonly EditorPalette Navy = new(
+        Background: "#1C2433",
+        Foreground: "#E8EDF5",
+        Muted: "#C3CEDD",
+        Accent: "#F59E0B",
+        CodeBackground: "#141A24",
+        CodeBorder: "#0F131A",
+        Divider: "#3A465C");
 }
