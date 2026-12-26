@@ -123,6 +123,31 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private string _statusText = string.Empty;
 
+    /// <summary>Pairing success banner (desktop settings): shown after
+    /// pairing/regenerating, with a jump straight to the 目录 tab
+    /// to open grants. Dismissed by the user or on lock.</summary>
+    [ObservableProperty]
+    private string _pairingBannerText = string.Empty;
+
+    public bool HasPairingBanner => PairingBannerText.Length > 0;
+
+    partial void OnPairingBannerTextChanged(string value) =>
+        OnPropertyChanged(nameof(HasPairingBanner));
+
+    /// <summary>Raised by the banner button: shell closes settings
+    /// and shows the diary page 目录 tab.</summary>
+    public event EventHandler? PairingGoDirectoriesRequested;
+
+    [RelayCommand]
+    private void PairingGoDirectories()
+    {
+        PairingBannerText = string.Empty;
+        PairingGoDirectoriesRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void DismissPairingBanner() => PairingBannerText = string.Empty;
+
     [ObservableProperty]
     private string _confirmText = string.Empty;
 
@@ -359,8 +384,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     partial void OnIsEntriesOpenChanged(bool value) => NotifyPages();
 
-    partial void OnMasterEnabledChanged(bool value) =>
+    partial void OnMasterEnabledChanged(bool value)
+    {
         OnPropertyChanged(nameof(DesktopPermissionSummaryText));
+        OnPropertyChanged(nameof(PairingStatusText));
+    }
 
     partial void OnIsAiSectionOpenChanged(bool value) => NotifyPages();
 
@@ -689,6 +717,79 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     public bool HasNoAudit => Audit.Count == 0;
 
     public bool HasConfigSnippet => ConfigSnippet.Length > 0;
+
+    /// <summary>Test seam: point at a fake bridge file (or a
+    /// missing path) instead of beside the app.</summary>
+    public string? BridgePathOverride { get; set; }
+
+    private string BridgePath => BridgePathOverride ?? Path.Combine(
+        AppContext.BaseDirectory,
+        OperatingSystem.IsWindows() ? "shiguang-mcp.exe" : "shiguang-mcp");
+
+    /// <summary>Bridge executable missing beside the app: pairing
+    /// cannot work until it is restored (snippet still shown).</summary>
+    public bool IsBridgeMissing => ShowPairing && !File.Exists(BridgePath);
+
+    private List<AiClientRecord> ExternalClients => _clientData
+        .Where(c => !BuiltinAiClient.IsBuiltin(c)).ToList();
+
+    private List<AiClientRecord> UsableExternalClients => ExternalClients
+        .Where(c => c.IsUsable(DateTimeOffset.UtcNow)).ToList();
+
+    /// <summary>One-line pairing status (desktop settings card):
+    /// bridge missing / master off / unpaired / expiring soon /
+    /// paired with last-used. Never claims a live connection —
+    /// the bridge is spawned by the client, not held by us.</summary>
+    public string PairingStatusText
+    {
+        get
+        {
+            if (IsBridgeMissing)
+            {
+                return Localizer.GetString("AiAccess.StatusBridgeMissing");
+            }
+            if (!MasterEnabled)
+            {
+                return Localizer.GetString("AiAccess.StatusMasterOff");
+            }
+            var usable = UsableExternalClients;
+            if (usable.Count == 0)
+            {
+                return Localizer.GetString("AiAccess.StatusUnpaired");
+            }
+            var expiring = usable
+                .Where(c => c.ExpiresAt is { } e
+                    && e <= DateTimeOffset.UtcNow.AddDays(14))
+                .OrderBy(c => c.ExpiresAt).FirstOrDefault();
+            if (expiring is not null)
+            {
+                return string.Format(CultureInfo.CurrentCulture,
+                    Localizer.GetString("AiAccess.StatusExpiring"),
+                    expiring.DisplayName,
+                    expiring.ExpiresAt!.Value.ToLocalTime()
+                        .ToString("yyyy-MM-dd", CultureInfo.CurrentCulture));
+            }
+            var lastUsed = usable.Where(c => c.LastUsedAt is not null)
+                .OrderByDescending(c => c.LastUsedAt).FirstOrDefault();
+            return lastUsed is null
+                ? string.Format(CultureInfo.CurrentCulture,
+                    Localizer.GetString("AiAccess.StatusPaired"), usable.Count)
+                : string.Format(CultureInfo.CurrentCulture,
+                    Localizer.GetString("AiAccess.StatusPairedUsed"),
+                    usable.Count, lastUsed.DisplayName,
+                    lastUsed.LastUsedAt!.Value.ToLocalTime()
+                        .ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture));
+        }
+    }
+
+    public string SelectedClientName => _clientData
+        .FirstOrDefault(c => c.Id == _selectedClientId)?.DisplayName
+        ?? string.Empty;
+
+    public string SnippetTitleText => SelectedClientName.Length == 0
+        ? string.Empty
+        : string.Format(CultureInfo.CurrentCulture,
+            Localizer.GetString("AiAccess.SnippetFor"), SelectedClientName);
 
     public bool IsMoveOpen => _moveMode != MovePickerMode.None;
 
@@ -1120,7 +1221,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                         Localizer.GetString("AiAccess.RevokeConfirm"), row.Name),
                     () => RevokeClientAsync(row.Id),
                     titleKey: "AiAccess.Revoke"),
-                onRegenerate: row => _ = RegenerateClientAsync(row.Id)));
+                onRegenerate: row => AskConfirm(
+                    string.Format(CultureInfo.CurrentCulture,
+                        Localizer.GetString("AiAccess.RegenerateConfirm"), row.Name),
+                    () => RegenerateClientAsync(row.Id),
+                    titleKey: "AiAccess.Regenerate")));
         }
 
         Permissions.Clear();
@@ -1157,7 +1262,12 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             }
         }
 
+        RefreshConfigSnippet();
         OnPropertyChanged(nameof(HasNoClients));
+        OnPropertyChanged(nameof(PairingStatusText));
+        OnPropertyChanged(nameof(IsBridgeMissing));
+        OnPropertyChanged(nameof(SelectedClientName));
+        OnPropertyChanged(nameof(SnippetTitleText));
         OnPropertyChanged(nameof(DesktopPermissionSummaryText));
         OnPropertyChanged(nameof(HasOnlyLifeDiary));
         OnPropertyChanged(nameof(PermissionsTitle));
@@ -1564,6 +1674,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         ConfigSnippet = string.Empty;
         ConfigCommand = string.Empty;
         StatusText = string.Empty;
+        PairingBannerText = string.Empty;
         ConfirmText = string.Empty;
         ConfirmTitle = string.Empty;
         ConfirmYesText = string.Empty;
@@ -2280,9 +2391,6 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     private Task PairCodexAsync() => PairClientAsync("Codex", "OpenAI");
 
     [RelayCommand]
-    private Task PairClaudeAsync() => PairClientAsync("Claude Code", "Anthropic");
-
-    [RelayCommand]
     private Task PairCustomAsync() =>
         PairClientAsync(
             CustomClientName.Trim() is { Length: > 0 } name ? name : "AI",
@@ -2308,9 +2416,9 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             await _aiStore.SetMasterEnabledAsync(true).ConfigureAwait(true);
         }
 
-        UpdateConfigSnippet(client.Id);
         StatusText = string.Format(CultureInfo.CurrentCulture,
             Localizer.GetString("AiAccess.Paired"), displayName);
+        PairingBannerText = StatusText;
         await LoadAsync().ConfigureAwait(true);
     }
 
@@ -2335,8 +2443,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         await _aiStore.SaveClientAsync(client).ConfigureAwait(true);
         WriteBridgeConfig(clientId, token);
         _selectedClientId = clientId;
-        UpdateConfigSnippet(clientId);
         StatusText = Localizer.GetString("AiAccess.Regenerated");
+        PairingBannerText = StatusText;
         await LoadAsync().ConfigureAwait(true);
     }
 
@@ -2386,11 +2494,27 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         }
     }
 
-    private void UpdateConfigSnippet(Guid clientId)
+    /// <summary>
+    /// Persistent config snippet for the selected external client:
+    /// visible whenever an existing client is selected (not only
+    /// in the pairing moment), so finding it again never forces a
+    /// token reset. The snippet carries only the bridge path and
+    /// the bridge-config path — never the plaintext token (that
+    /// lives solely in the bridge config file, shown nowhere).
+    /// </summary>
+    private void RefreshConfigSnippet()
     {
-        var bridgeName = OperatingSystem.IsWindows() ? "shiguang-mcp.exe" : "shiguang-mcp";
-        var bridgePath = Path.Combine(AppContext.BaseDirectory, bridgeName);
-        var configPath = AiIpcEndpoint.BridgeConfigPath(_dataDirectory, clientId);
+        var client = _clientData.FirstOrDefault(c =>
+            c.Id == _selectedClientId && !BuiltinAiClient.IsBuiltin(c));
+        if (client is null || IsClearedForLock)
+        {
+            ConfigSnippet = string.Empty;
+            ConfigCommand = string.Empty;
+            OnPropertyChanged(nameof(HasConfigSnippet));
+            return;
+        }
+        var bridgePath = BridgePath;
+        var configPath = AiIpcEndpoint.BridgeConfigPath(_dataDirectory, client.Id);
         // TOML basic strings: escape backslashes for Windows paths.
         var tomlBridge = bridgePath.Replace("\\", "\\\\", StringComparison.Ordinal);
         var tomlConfig = configPath.Replace("\\", "\\\\", StringComparison.Ordinal);
@@ -2401,10 +2525,6 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         ConfigCommand =
             $"codex mcp add shiguang -- \"{bridgePath}\" --config \"{configPath}\"";
         OnPropertyChanged(nameof(HasConfigSnippet));
-        if (!File.Exists(bridgePath))
-        {
-            StatusText = Localizer.GetString("AiAccess.BridgeMissing");
-        }
     }
 
     [RelayCommand]
@@ -2820,6 +2940,10 @@ public sealed partial class AiClientRowViewModel : ViewModelBase
         IsSelected = isSelected;
         IsBuiltin = BuiltinAiClient.IsBuiltin(client);
         IsRevoked = client.RevokedAt is not null;
+        IsExpiringSoon = !IsRevoked && !IsBuiltin
+            && client.ExpiresAt is { } exp
+            && exp > DateTimeOffset.UtcNow
+            && exp <= DateTimeOffset.UtcNow.AddDays(14);
         if (IsBuiltin)
         {
             DetailText = builtinDetail ?? string.Empty;
@@ -2840,7 +2964,8 @@ public sealed partial class AiClientRowViewModel : ViewModelBase
         else if (client.ExpiresAt is { } expires)
         {
             parts.Add(string.Format(CultureInfo.CurrentCulture,
-                localizer.GetString("AiAccess.Expires"),
+                localizer.GetString(IsExpiringSoon
+                    ? "AiAccess.ExpiresSoon" : "AiAccess.Expires"),
                 expires.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)));
         }
 
@@ -2864,6 +2989,8 @@ public sealed partial class AiClientRowViewModel : ViewModelBase
     public bool IsSelected { get; }
 
     public bool IsRevoked { get; }
+
+    public bool IsExpiringSoon { get; }
 
     public bool IsBuiltin { get; }
 

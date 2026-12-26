@@ -5904,9 +5904,6 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
   <data name="AiAccess.AddCodex" xml:space="preserve">
     <value>配对 Codex</value>
   </data>
-  <data name="AiAccess.AddClaude" xml:space="preserve">
-    <value>配对 Claude Code</value>
-  </data>
   <data name="AiAccess.AddCustom" xml:space="preserve">
     <value>配对其他接入方</value>
   </data>
@@ -5979,7 +5976,7 @@ Markdown 源码将被渲染为排版后的富文本并保存。切换后无法�
     <value>已换新令牌，桥配置文件已更新，Codex 配置不用改。</value>
   </data>
   <data name="AiAccess.Paired" xml:space="preserve">
-    <value>已配对「{0}」。把下面配置加到 Codex 后重开 Codex。默认所有目录都是关的，在下面逐个开。</value>
+    <value>已配对「{0}」。把下面配置加到 Codex 后重开 Codex。默认所有目录都是关的，去日记页「目录」分页逐个开。</value>
   </data>
   <data name="AiAccess.Audit" xml:space="preserve">
     <value>AI 操作记录</value>
@@ -6374,5 +6371,47 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
   </data>
   <data name="Dir.AiBadgeMulti" xml:space="preserve">
     <value>{0}个AI·{1}</value>
+  </data>
+  <data name="AiAccess.StatusBridgeMissing" xml:space="preserve">
+    <value>桥程序缺失：没找到 shiguang-mcp，把它放回时光同一文件夹后即可配对。</value>
+  </data>
+  <data name="AiAccess.StatusMasterOff" xml:space="preserve">
+    <value>总开关已关：接入方现在连不上，打开上面的开关恢复，授权和令牌保留。</value>
+  </data>
+  <data name="AiAccess.StatusUnpaired" xml:space="preserve">
+    <value>还没有配对的接入方。点下面配对 Codex，或添加自定义接入方。</value>
+  </data>
+  <data name="AiAccess.StatusExpiring" xml:space="preserve">
+    <value>已配对，但「{0}」的令牌 {1} 到期，提前换新令牌免得突然连不上。</value>
+  </data>
+  <data name="AiAccess.StatusPaired" xml:space="preserve">
+    <value>已配对 {0} 个接入方，还没被调用过。保持时光运行并解锁，接入方才能读写已授权目录。</value>
+  </data>
+  <data name="AiAccess.StatusPairedUsed" xml:space="preserve">
+    <value>已配对 {0} 个接入方，上次使用：{1} {2}。</value>
+  </data>
+  <data name="AiAccess.ExpiresSoon" xml:space="preserve">
+    <value>快到期 {0}</value>
+  </data>
+  <data name="AiAccess.RegenerateConfirm" xml:space="preserve">
+    <value>给「{0}」换新令牌？旧令牌马上失效，桥配置文件会自动更新，Codex 配置不用改。</value>
+  </data>
+  <data name="AiAccess.AddClient" xml:space="preserve">
+    <value>添加接入方</value>
+  </data>
+  <data name="AiAccess.GoDirectories" xml:space="preserve">
+    <value>去目录开权限</value>
+  </data>
+  <data name="AiAccess.SnippetFor" xml:space="preserve">
+    <value>「{0}」的配置片段（常驻可复制，不含令牌）</value>
+  </data>
+  <data name="AiAccess.Step1" xml:space="preserve">
+    <value>1. 配对生成令牌，时光写好桥配置文件（令牌只在这台电脑的数据目录里）。</value>
+  </data>
+  <data name="AiAccess.Step2" xml:space="preserve">
+    <value>2. 把配置片段加到 Codex 的 config.toml（~/.codex/config.toml），或运行一行命令。</value>
+  </data>
+  <data name="AiAccess.Step3" xml:space="preserve">
+    <value>3. 重开 Codex，保持时光运行且已解锁，让它调用 list_directories 验证。</value>
   </data>
 </root>
