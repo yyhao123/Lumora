@@ -52,6 +52,47 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _isEntriesOpen;
 
+    /// <summary>
+    /// Desktop detail: AI permission is a one-line summary at the
+    /// bottom (content first); expanding reveals the four-level
+    /// grant cards. Reset on every directory change.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isDesktopPermissionExpanded;
+
+    [RelayCommand]
+    private void ToggleDesktopPermission() =>
+        IsDesktopPermissionExpanded = !IsDesktopPermissionExpanded;
+
+    /// <summary>One-line permission summary for the desktop detail bottom.</summary>
+    public string DesktopPermissionSummaryText
+    {
+        get
+        {
+            var title = Localizer.GetString("Dir.Desktop.InspectorTitle");
+            if (SelectedIsChild)
+            {
+                return InheritBarText;
+            }
+
+            var grants = ClientGrants
+                .Where(g => g.Level != AiPermissionLevel.Off)
+                .Select(g => string.Format(
+                    CultureInfo.CurrentCulture,
+                    Localizer.GetString("Dir.AiBadge"), g.Name, LevelText(g.Level)))
+                .ToList();
+            if (grants.Count == 0)
+            {
+                return $"{title} · {Localizer.GetString("Dir.AiOff")}";
+            }
+
+            var text = $"{title} · {string.Join(" · ", grants)}";
+            return MasterEnabled
+                ? text
+                : $"{text} · {Localizer.GetString("AiAccess.Master")}{LevelText(AiPermissionLevel.Off)}";
+        }
+    }
+
     [ObservableProperty]
     private string _selectedDirectoryName = string.Empty;
 
@@ -237,6 +278,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         _aiDirectoryId = null;
         _aiInheritedFromId = null;
         IsEntriesOpen = false;
+        IsDesktopPermissionExpanded = false;
         RebuildRows();
         NotifySelectedDirectory();
     }
@@ -316,6 +358,9 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     }
 
     partial void OnIsEntriesOpenChanged(bool value) => NotifyPages();
+
+    partial void OnMasterEnabledChanged(bool value) =>
+        OnPropertyChanged(nameof(DesktopPermissionSummaryText));
 
     partial void OnIsAiSectionOpenChanged(bool value) => NotifyPages();
 
@@ -544,6 +589,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(ShowNewChildOfSelected));
         OnPropertyChanged(nameof(CanNewChildOfSelected));
         OnPropertyChanged(nameof(ShowChildHints));
+        OnPropertyChanged(nameof(DesktopPermissionSummaryText));
     }
 
     private DiaryDirectory? AiDirectory => _aiDirectoryId is { } id
@@ -1112,6 +1158,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         }
 
         OnPropertyChanged(nameof(HasNoClients));
+        OnPropertyChanged(nameof(DesktopPermissionSummaryText));
         OnPropertyChanged(nameof(HasOnlyLifeDiary));
         OnPropertyChanged(nameof(PermissionsTitle));
         OnPropertyChanged(nameof(IsMoveOpen));
@@ -1364,6 +1411,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     public async Task SelectDirectoryAsync(Guid directoryId)
     {
         _selectedDirectoryId = directoryId;
+        IsDesktopPermissionExpanded = false;
         SelectedDirectoryName = _directoryData.FirstOrDefault(d => d.Id == directoryId)?.Name
             ?? string.Empty;
         IsEntriesOpen = true;
@@ -1523,6 +1571,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         IsEditorOpen = false;
         IsAiPermissionOpen = false;
         IsAiSectionOpen = false;
+        IsDesktopPermissionExpanded = false;
         IsConfirmOpen = false;
         IsAuditOpen = false;
         IsMenuOpen = false;
@@ -2515,7 +2564,7 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
     public Thickness IndentMargin => new((Depth - 1) * 26, 0, 0, 0);
 
     /// <summary>Desktop list indent: tighter step so depth 3 still fits 320px.</summary>
-    public Thickness DesktopIndentMargin => new((Depth - 1) * 18, 0, 0, 0);
+    public Thickness DesktopIndentMargin => new((Depth - 1) * 14, 0, 0, 0);
 
     /// <summary>Selected in the desktop tree / mobile entries page.</summary>
     [ObservableProperty]

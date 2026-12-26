@@ -86,7 +86,7 @@ public sealed class DesktopDirectoryWorkspaceTests
 
                 var directoriesVm = new DirectoriesViewModel(
                     directories, aiStore, dir.FullName);
-                await directoriesVm.LoadAsync();
+                await directoriesVm.LoadAsync(); 
                 var settings = new FakeSettingsService();
                 var (shell, session) = CreateShell(
                     options, entries, directories, directoriesVm, settings);
@@ -98,7 +98,7 @@ public sealed class DesktopDirectoryWorkspaceTests
                     Width = 1280,
                     Height = 800,
                 };
-                window.Show();
+                window.Show(); 
                 PumpUntil(() => shell.DiaryList.Entries.Count == 3,
                     "diary-only first list (life 2 + travel 1)");
                 PumpDispatcher(600);
@@ -157,10 +157,24 @@ public sealed class DesktopDirectoryWorkspaceTests
                     .IsEffectivelyVisible);
                 var texts = Texts(window);
                 Assert.Contains(texts, t => t == "生活日记");
-                Assert.Contains(texts, t => t == "日记目录");
                 Assert.Contains(texts, t => t == "旅行日记");
-                Assert.Contains(texts, t => t == "知识目录");
                 Assert.Contains(texts, t => t == "文档");
+                // No group titles, no calendar/filter/header on top:
+                // search + tabs, then directories directly.
+                Assert.DoesNotContain(texts, t => t == "日记目录");
+                Assert.DoesNotContain(texts, t => t == "知识目录");
+                Assert.False(Named<StackPanel>(view, "ListColumnHeader")
+                    .IsEffectivelyVisible);
+                Assert.False(Named<Grid>(view, "FilterRow")
+                    .IsEffectivelyVisible);
+                Assert.False(Named<Border>(view, "CalendarStrip")
+                    .IsEffectivelyVisible);
+                Assert.True(Named<TextBox>(view, "SearchTextBox")
+                    .IsEffectivelyVisible);
+                // One-line 46px rows, same density as entry rows.
+                var docsRow = RowButton(view, "文档");
+                Assert.Equal(46, docsRow.Bounds.Height, 1);
+                Assert.Equal(46, RowButton(view, "生活日记").Bounds.Height, 1);
                 // Multi-grant badge summarised and not clipped.
                 var badge = view.GetVisualDescendants().OfType<TextBlock>()
                     .Single(t => t.Text == "2个AI·读写" && t.IsEffectivelyVisible);
@@ -188,14 +202,39 @@ public sealed class DesktopDirectoryWorkspaceTests
                 Assert.Contains(texts, t => t.Contains("文档总览"));
                 Assert.Contains(texts, t => t.Contains("在此目录新建"));
                 Assert.Contains(texts, t => t.Contains("子目录「STM32」"));
-                Assert.Contains(texts, t => t.Contains("时光AI"));
+                // Content first: child hint + entry above the
+                // one-line permission summary; grant cards collapsed.
+                var summary = Named<Button>(view, "PermissionSummaryButton");
+                Assert.True(summary.IsEffectivelyVisible);
+                Assert.Contains("Codex", directoriesVm.DesktopPermissionSummaryText);
+                Assert.False(directoriesVm.IsDesktopPermissionExpanded);
+                Assert.False(Named<StackPanel>(view, "PermissionExpanded")
+                    .IsEffectivelyVisible);
+                double Y(Control c) =>
+                    c.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+                Assert.True(Y(EntryButton(view, "文档总览")) < Y(summary),
+                    "entry must sit above permission summary");
+                // Expand permission by real click, then collapse.
+                summary.BringIntoView();
+                PumpDispatcher(400);
+                Click(window, summary);
+                PumpUntil(() => directoriesVm.IsDesktopPermissionExpanded,
+                    "permission expanded");
+                PumpDispatcher(500);
+                Assert.True(Named<StackPanel>(view, "PermissionExpanded")
+                    .IsEffectivelyVisible);
+                Assert.Contains(Texts(window), t => t.Contains("时光AI"));
+                summary.BringIntoView();
+                PumpDispatcher(400);
+                Click(window, summary);
+                PumpUntil(() => !directoriesVm.IsDesktopPermissionExpanded,
+                    "permission collapsed");
+                PumpDispatcher(400);
                 Assert.True(editor.IsEffectivelyVisible);
                 Assert.Equal(320, entryPane.Bounds.Width, 1);
                 Shot(window, "desktop-detail-1280x800.png");
 
                 // --- Real click: entry opens in the right editor ---
-                // Entries sit below the permission card; scroll the
-                // detail column like a user would, then click.
                 var entryButton = EntryButton(view, "文档总览");
                 entryButton.BringIntoView();
                 PumpDispatcher(500);
@@ -227,6 +266,16 @@ public sealed class DesktopDirectoryWorkspaceTests
                 texts = Texts(window);
                 Assert.Contains(texts, t => t.Contains("今天去江边走了走"));
                 Assert.Contains(texts, t => t.Contains("AI 权限"));
+                Assert.True(Y(EntryButton(view, "今天去江边走了走"))
+                    < Y(Named<Button>(view, "PermissionSummaryButton")),
+                    "life diary entry above permission summary");
+                var lifeSummary = Named<Button>(view, "PermissionSummaryButton");
+                lifeSummary.BringIntoView();
+                PumpDispatcher(400);
+                Click(window, lifeSummary);
+                PumpUntil(() => directoriesVm.IsDesktopPermissionExpanded,
+                    "life diary permission expanded");
+                PumpDispatcher(500);
                 // Opening diary reading asks the second confirmation.
                 // (时光AI's segment is disabled while unconfigured, so
                 // the click lands on Codex's 只读 segment.)

@@ -285,7 +285,7 @@ public sealed class DirectoryRenderTests
                 PumpDispatcher(500);
                 var desktopTexts = Texts(desktopWindow);
                 Assert.Contains(desktopTexts, text => text.Contains("允许外部 AI 接入"));
-                Assert.Contains(desktopTexts, text => text.Contains("右侧 AI 权限栏"));
+                Assert.Contains(desktopTexts, text => text.Contains("「目录」分页"));
                 Assert.Contains(desktopTexts, text => text.Contains("Codex"));
                 // Grant form is gone: no directory names, no levels.
                 Assert.DoesNotContain(desktopTexts, text => text.Contains("技术方案"));

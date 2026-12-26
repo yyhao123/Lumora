@@ -1005,7 +1005,8 @@
           <!-- List-column header: 全部/收藏/日历/时间线 nav chips +
                category/tag/statistics flyout chips. 写今天 lives
                at the rail top now. -->
-          <StackPanel Grid.Row="0" Margin="16,14,16,0" Spacing="4">
+          <StackPanel Grid.Row="0" x:Name="ListColumnHeader" Margin="16,14,16,0" Spacing="4"
+                        IsVisible="{Binding !IsDirectoriesMode}">
             <ItemsControl ItemsSource="{Binding NavigationItems}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -1229,8 +1230,9 @@
 
           <!-- Filter: one button + flyout; active conditions echo as
                amber chips beside it. -->
-          <Grid Grid.Row="2" Margin="16,10,16,0"
-                ColumnDefinitions="*,Auto">
+          <Grid Grid.Row="2" x:Name="FilterRow" Margin="16,10,16,0"
+                ColumnDefinitions="*,Auto"
+                IsVisible="{Binding !IsDirectoriesMode}">
           <WrapPanel Grid.Column="0"
                      Orientation="Horizontal">
             <Button Background="{DynamicResource SgSurface}"
@@ -1457,8 +1459,9 @@
                (with on-this-day riding along) opens in a flyout from
                the month title. ‹ › step the selection by a week.
                IsCalendarExpanded now means "month flyout open". -->
-          <Border Grid.Row="3"
-                  Margin="16,10,14,0">
+          <Border Grid.Row="3" x:Name="CalendarStrip"
+                  Margin="16,10,14,0"
+                  IsVisible="{Binding !IsDirectoriesMode}">
             <StackPanel Spacing="5">
               <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                 <Button Grid.Column="0"
