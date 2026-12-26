@@ -3,14 +3,25 @@ using Shiguang.Core.Entities;
 namespace Shiguang.Core.Repositories;
 
 /// <summary>
-/// User-directory storage. Directories sync (name is plaintext
-/// metadata, disclosed like titles); deleting a directory never
-/// deletes its entries — they move back to the life-diary directory.
-/// The life-diary directory itself can be renamed but never deleted.
+/// User-directory storage. Directories nest up to three levels
+/// (top level = depth 1); the life-diary directory never has
+/// children and is never a child. Directories sync (name is
+/// plaintext metadata, disclosed like titles); deleting a directory
+/// never deletes its entries or subdirectories — they move up one
+/// level (see <see cref="DeleteAsync"/>). The life-diary directory
+/// itself can be renamed but never deleted. Validation failures
+/// throw <see cref="InvalidOperationException"/> with a user-facing
+/// Chinese message.
 /// </summary>
 public interface IDirectoryRepository
 {
-    /// <summary>All live directories ordered by SortOrder then creation, with live entry counts.</summary>
+    /// <summary>
+    /// All live directories ordered by SortOrder then creation.
+    /// ParentId is the effective parent (orphan/cycle/over-deep
+    /// normalized to top level, see DirectoryTree), Kind is the
+    /// root directory's kind, and EntryCount includes all
+    /// subdirectories.
+    /// </summary>
     Task<IReadOnlyList<DiaryDirectory>> ListAsync(CancellationToken cancellationToken = default);
 
     Task<DiaryDirectory?> GetAsync(Guid id, CancellationToken cancellationToken = default);
@@ -18,18 +29,38 @@ public interface IDirectoryRepository
     /// <summary>The directory new diary entries land in (life diary unless the user changed it).</summary>
     Task<DiaryDirectory> GetDefaultAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Creates a directory, top-level when <paramref name="parentId"/>
+    /// is null. A subdirectory's kind is forced to its root's kind
+    /// (<paramref name="kind"/> is ignored for children); creating
+    /// under the life diary, under a missing directory, or below
+    /// depth 3 is refused.
+    /// </summary>
     Task<DiaryDirectory> CreateAsync(
         string name, DirectoryKind kind, string? purpose = null,
         string? icon = null, string? color = null,
+        Guid? parentId = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Renames / re-kinds / re-purposes a directory. No-op for a missing directory.</summary>
+    /// <summary>
+    /// Renames / re-kinds / re-purposes / moves a directory: a
+    /// changed ParentId moves the whole subtree (refused into its
+    /// own subtree, under the life diary, or past depth 3 counting
+    /// the moved subtree's height). Kind is owned by the root:
+    /// changing a root's kind cascades to its whole subtree,
+    /// changing a subdirectory's kind alone is forced back to the
+    /// root kind, and moving under a new root cascades the new
+    /// root's kind. No-op for a missing directory.
+    /// </summary>
     Task UpdateAsync(DiaryDirectory directory, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Soft-deletes a directory and moves every live entry in it back
-    /// to the life-diary directory (entries are re-dirtied for sync).
-    /// Refuses the life-diary directory. Returns the moved entry ids.
+    /// Soft-deletes a directory. Its direct entries move to its
+    /// parent (top-level directory: back to the life diary) and its
+    /// subdirectories move up to its parent (top-level: they become
+    /// top-level themselves); moved entries and subdirectories are
+    /// re-dirtied for sync. Refuses the life-diary directory.
+    /// Returns the moved entry ids.
     /// </summary>
     Task<IReadOnlyList<Guid>> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 

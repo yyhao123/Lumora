@@ -97,6 +97,7 @@ public static class SyncDisclosure
              "SyncEntryPayload.categoryId", "SyncTemplatePayload.id",
              "SyncCategoryPayload.id", "SyncCategoryPayload.bookId",
              "SyncBookPayload.id", "SyncDirectoryPayload.id",
+             "SyncDirectoryPayload.parentId",
              "SyncObjectDescriptor.t", "SyncObjectDescriptor.id",
              "SyncObjectDescriptor.h", "SyncObjectDescriptor.p",
              "SyncObjectDescriptor.d", "SyncObjectDescriptor.hlc",

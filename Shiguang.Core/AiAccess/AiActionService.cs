@@ -15,6 +15,15 @@ namespace Shiguang.Core.AiAccess;
 /// instructions: permission decisions read only the grant table, so
 /// text inside a document cannot widen access.
 ///
+/// Directories nest (v23): grants are stored on top-level
+/// directories only and every check below resolves the target
+/// directory's root ancestor first, so a subdirectory inherits its
+/// root's grant and an unauthorized tree is invisible whole (names
+/// and counts included). list_directories returns each authorized
+/// root with its whole subtree (parentId/path/depth included);
+/// create_entry may write into a subdirectory, search covers the
+/// authorized readable subtrees.
+///
 /// Phase-2 scope: list / search / read / create / append. While the
 /// diary is locked every tool refuses with LOCKED (the encrypted
 /// inbox is phase 3) — an external process never sees plaintext
@@ -87,22 +96,51 @@ public sealed class AiActionService
             return AiActionResult<IReadOnlyList<AiDirectoryInfo>>.Fail(failure.Code, failure.Message);
         }
 
-        var grants = await GrantsAsync(client, cancellationToken).ConfigureAwait(false);
-        var directories = await _directories.ListAsync(cancellationToken).ConfigureAwait(false);
-        var result = directories
-            .Where(d => grants.GetValueOrDefault(d.Id) != AiPermissionLevel.Off)
-            .Select(d =>
+        var (grants, directories, tree) = await LoadTreeAsync(client, cancellationToken)
+            .ConfigureAwait(false);
+        var byId = directories.ToDictionary(d => d.Id);
+        var order = directories
+            .Select((d, index) => (d.Id, index))
+            .ToDictionary(x => x.Id, x => x.index);
+        var children = DirectoryTree.ChildrenOf(tree);
+
+        // Depth-first from each authorized root, siblings in
+        // repository order, so the client reads a coherent tree.
+        // A root without a grant contributes nothing at all — its
+        // name and its children's names/counts stay hidden.
+        var result = new List<AiDirectoryInfo>();
+        var stack = new Stack<Guid>();
+        foreach (var root in directories
+                     .Where(d => tree[d.Id].ParentId is null
+                                 && grants.GetValueOrDefault(d.Id) != AiPermissionLevel.Off)
+                     .OrderByDescending(d => order[d.Id]))
+        {
+            stack.Push(root.Id);
+        }
+
+        while (stack.Count > 0)
+        {
+            var id = stack.Pop();
+            var directory = byId[id];
+            var node = tree[id];
+            var level = grants.GetValueOrDefault(node.RootId);
+            result.Add(new AiDirectoryInfo(
+                directory.Id, directory.Name,
+                node.Kind == DirectoryKind.Diary ? "diary" : "knowledge",
+                level.ToWire(),
+                // Write-only directories report no count: even
+                // the number of documents is information.
+                level.CanRead() ? directory.EntryCount : null,
+                node.ParentId, node.Path, node.Depth));
+            if (children.TryGetValue(id, out var childIds))
             {
-                var level = grants[d.Id];
-                return new AiDirectoryInfo(
-                    d.Id, d.Name,
-                    d.Kind == DirectoryKind.Diary ? "diary" : "knowledge",
-                    level.ToWire(),
-                    // Write-only directories report no count: even
-                    // the number of documents is information.
-                    level.CanRead() ? d.EntryCount : null);
-            })
-            .ToList();
+                foreach (var childId in childIds.OrderByDescending(c => order[c]))
+                {
+                    stack.Push(childId);
+                }
+            }
+        }
+
         await AuditAsync(client, "list_directories", "read", null, null,
             $"{{\"count\":{result.Count}}}", "ok", cancellationToken).ConfigureAwait(false);
         return AiActionResult<IReadOnlyList<AiDirectoryInfo>>.Success(result);
@@ -129,17 +167,21 @@ public sealed class AiActionService
         limit = Math.Clamp(limit, 1, MaxSearchLimit);
         offset = Math.Max(0, offset);
 
-        var grants = await GrantsAsync(client, cancellationToken).ConfigureAwait(false);
-        var directories = await _directories.ListAsync(cancellationToken).ConfigureAwait(false);
-        var readable = directories
-            .Where(d => grants.GetValueOrDefault(d.Id).CanRead())
-            .ToList();
+        var (grants, directories, tree) = await LoadTreeAsync(client, cancellationToken)
+            .ConfigureAwait(false);
+        // Readable = every directory whose ROOT grant can read;
+        // the whole authorized subtree is searchable.
+        var readableIds = directories
+            .Where(d => LevelFor(tree, grants, d.Id).CanRead())
+            .Select(d => d.Id)
+            .ToHashSet();
         if (directoryId is { } wanted)
         {
             // A directory the client cannot read is indistinguishable
-            // from a missing one.
-            readable = readable.Where(d => d.Id == wanted).ToList();
-            if (readable.Count == 0)
+            // from a missing one. Scoping to a directory searches
+            // its whole subtree, matching the rollup entry counts.
+            readableIds.IntersectWith(DirectoryTree.SubtreeIds(tree, wanted));
+            if (readableIds.Count == 0)
             {
                 await AuditAsync(client, "search_entries", "denied", wanted, null,
                     null, AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
@@ -153,7 +195,7 @@ public sealed class AiActionService
             : await _tags.GetTagNamesByEntryAsync(cancellationToken).ConfigureAwait(false);
 
         var hits = new List<AiSearchHit>();
-        foreach (var directory in readable)
+        foreach (var directory in directories.Where(d => readableIds.Contains(d.Id)))
         {
             var entries = await _directories.ListEntriesAsync(directory.Id, cancellationToken)
                 .ConfigureAwait(false);
@@ -204,9 +246,10 @@ public sealed class AiActionService
         }
 
         var entry = await _entries.GetByIdAsync(entryId, cancellationToken).ConfigureAwait(false);
-        var grants = await GrantsAsync(client, cancellationToken).ConfigureAwait(false);
+        var (grants, directories, tree) = await LoadTreeAsync(client, cancellationToken)
+            .ConfigureAwait(false);
         if (entry is null || entry.DeletedAt is not null
-            || !grants.GetValueOrDefault(entry.DirectoryId).CanRead())
+            || !LevelFor(tree, grants, entry.DirectoryId).CanRead())
         {
             await AuditAsync(client, "read_entry", "denied", entry?.DirectoryId, entryId,
                 null, AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
@@ -214,8 +257,7 @@ public sealed class AiActionService
                 AiErrorCodes.NotFound, "文档不存在或所在目录未授权。");
         }
 
-        var directory = await _directories.GetAsync(entry.DirectoryId, cancellationToken)
-            .ConfigureAwait(false);
+        var directory = directories.FirstOrDefault(d => d.Id == entry.DirectoryId);
         var content = entry.EditorMode == EntryEditorMode.Markdown
             ? entry.Content
             : PlainText(entry);
@@ -263,9 +305,12 @@ public sealed class AiActionService
                 AiErrorCodes.PayloadTooLarge, "正文超过 200KB 上限，请拆分文档。");
         }
 
-        var grants = await GrantsAsync(client, cancellationToken).ConfigureAwait(false);
-        var level = grants.GetValueOrDefault(directoryId);
-        var directory = await _directories.GetAsync(directoryId, cancellationToken).ConfigureAwait(false);
+        var (grants, directories, tree) = await LoadTreeAsync(client, cancellationToken)
+            .ConfigureAwait(false);
+        // Writing into a subdirectory is allowed when its root
+        // grant can write; the entry lands in that subdirectory.
+        var level = LevelFor(tree, grants, directoryId);
+        var directory = directories.FirstOrDefault(d => d.Id == directoryId);
         if (directory is null || level == AiPermissionLevel.Off)
         {
             await AuditAsync(client, "create_entry", "denied", directoryId, null,
@@ -352,10 +397,11 @@ public sealed class AiActionService
         }
 
         var entry = await _entries.GetByIdAsync(entryId, cancellationToken).ConfigureAwait(false);
-        var grants = await GrantsAsync(client, cancellationToken).ConfigureAwait(false);
+        var (grants, _, tree) = await LoadTreeAsync(client, cancellationToken)
+            .ConfigureAwait(false);
         var level = entry is null
             ? AiPermissionLevel.Off
-            : grants.GetValueOrDefault(entry.DirectoryId);
+            : LevelFor(tree, grants, entry.DirectoryId);
         if (entry is null || entry.DeletedAt is not null || level == AiPermissionLevel.Off)
         {
             await AuditAsync(client, "append_entry", "denied", entry?.DirectoryId, entryId,
@@ -468,6 +514,39 @@ public sealed class AiActionService
             .ConfigureAwait(false);
         return rows.ToDictionary(r => r.DirectoryId, r => r.Level);
     }
+
+    /// <summary>
+    /// Grants + live directories + the normalized tree, loaded
+    /// together so every permission check resolves root ancestors
+    /// against the same snapshot the listing/search uses.
+    /// </summary>
+    private async Task<(
+        Dictionary<Guid, AiPermissionLevel> Grants,
+        IReadOnlyList<DiaryDirectory> Directories,
+        IReadOnlyDictionary<Guid, DirectoryTreeNode> Tree)> LoadTreeAsync(
+        AiClientRecord client, CancellationToken cancellationToken)
+    {
+        var grants = await GrantsAsync(client, cancellationToken).ConfigureAwait(false);
+        var directories = await _directories.ListAsync(cancellationToken).ConfigureAwait(false);
+        var tree = DirectoryTree.Normalize(directories);
+        // Normalize drops deleted/duplicate rows; keep the list in
+        // step so tree lookups by directory id cannot miss.
+        return (grants, directories.Where(d => tree.ContainsKey(d.Id)).ToList(), tree);
+    }
+
+    /// <summary>
+    /// The effective grant for a directory: its root ancestor's
+    /// grant. A grant row stored on a non-root directory (left over
+    /// from before it became a subdirectory) never applies, and a
+    /// directory missing from the tree (deleted / not yet synced)
+    /// is Off.
+    /// </summary>
+    private static AiPermissionLevel LevelFor(
+        IReadOnlyDictionary<Guid, DirectoryTreeNode> tree,
+        Dictionary<Guid, AiPermissionLevel> grants, Guid directoryId) =>
+        tree.TryGetValue(directoryId, out var node)
+            ? grants.GetValueOrDefault(node.RootId)
+            : AiPermissionLevel.Off;
 
     private Task AuditAsync(
         AiClientRecord client, string tool, string action, Guid? directoryId,

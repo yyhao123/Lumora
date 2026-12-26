@@ -1,7 +1,9 @@
 namespace Shiguang.Core.AiAccess;
 
 /// <summary>
-/// One directory x client authorization level. Default is
+/// One top-level directory x client authorization level (grants are
+/// stored on the root only; subdirectories inherit the root grant).
+/// Default is
 /// <see cref="Off"/> for every pair; a directory with no permission
 /// row is off. WriteOnly is the drop-box tier: the client can create
 /// (and append to its own creations) but can never read back, search,
@@ -133,8 +135,18 @@ public sealed record AiActionResult<T>(bool Ok, T? Data, string? ErrorCode, stri
     public static AiActionResult<T> Fail(string code, string message) => new(false, default, code, message);
 }
 
+/// <summary>
+/// One directory as an AI client sees it in list_directories: every
+/// authorized root (permission != off) plus its whole subtree.
+/// Permission is the inherited root grant, Kind the root kind,
+/// EntryCount includes subdirectories (null for write-only: even
+/// the count is information), ParentId/Path/Depth place the node in
+/// the tree (top level: ParentId null, Depth 1, Path = name).
+/// Unauthorized trees are absent entirely — name and count included.
+/// </summary>
 public sealed record AiDirectoryInfo(
-    Guid Id, string Name, string Kind, string Permission, int? EntryCount);
+    Guid Id, string Name, string Kind, string Permission, int? EntryCount,
+    Guid? ParentId = null, string Path = "", int Depth = 1);
 
 public sealed record AiSearchHit(
     Guid EntryId, Guid DirectoryId, string DirectoryName, string Title,

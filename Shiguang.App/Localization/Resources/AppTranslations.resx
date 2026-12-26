@@ -6086,4 +6086,142 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
   <data name="Dir.ArchiveTapHint" xml:space="preserve">
     <value>点月份看当月日记</value>
   </data>
+  <data name="Dir.CountWithChildren" xml:space="preserve">
+    <value>共 {0} 篇</value>
+  </data>
+  <data name="Dir.EntryCountWithChildren" xml:space="preserve">
+    <value>{0} 篇 · 含子目录共 {1} 篇</value>
+  </data>
+  <data name="Dir.LevelN" xml:space="preserve">
+    <value>第 {0} 层</value>
+  </data>
+  <data name="Dir.NewChild" xml:space="preserve">
+    <value>新建子目录</value>
+  </data>
+  <data name="Dir.MaxDepthNote" xml:space="preserve">
+    <value>已达 3 层，不可再建</value>
+  </data>
+  <data name="Dir.MaxDepthShort" xml:space="preserve">
+    <value>已达 3 层上限</value>
+  </data>
+  <data name="Dir.Rename" xml:space="preserve">
+    <value>重命名</value>
+  </data>
+  <data name="Dir.CurrentDirectory" xml:space="preserve">
+    <value>当前目录</value>
+  </data>
+  <data name="Dir.MoveRule" xml:space="preserve">
+    <value>移动后，AI 权限按新顶层目录算。</value>
+  </data>
+  <data name="Dir.MoveDirectoryTitle" xml:space="preserve">
+    <value>移动目录到…</value>
+  </data>
+  <data name="Dir.MoveEntrySubtitle" xml:space="preserve">
+    <value>条目《{0}》</value>
+  </data>
+  <data name="Dir.MoveDirectorySubtitle" xml:space="preserve">
+    <value>目录「{0}」连同它的子目录一起移动</value>
+  </data>
+  <data name="Dir.MoveConfirmTo" xml:space="preserve">
+    <value>移动到「{0}」</value>
+  </data>
+  <data name="Dir.TopLevel" xml:space="preserve">
+    <value>顶层（无上级）</value>
+  </data>
+  <data name="Dir.TopLevelShort" xml:space="preserve">
+    <value>顶层</value>
+  </data>
+  <data name="Dir.ParentDirectory" xml:space="preserve">
+    <value>上级目录</value>
+  </data>
+  <data name="Dir.ParentPath" xml:space="preserve">
+    <value>路径：{0}</value>
+  </data>
+  <data name="Dir.ParentCanAdd" xml:space="preserve">
+    <value>其下还可再建 {0} 层</value>
+  </data>
+  <data name="Dir.ChangeParent" xml:space="preserve">
+    <value>更换 ›</value>
+  </data>
+  <data name="Dir.SelectParent" xml:space="preserve">
+    <value>选择上级目录</value>
+  </data>
+  <data name="Dir.LifeNoChildren" xml:space="preserve">
+    <value>生活日记不能有子目录</value>
+  </data>
+  <data name="Dir.CannotMoveIntoSelf" xml:space="preserve">
+    <value>不能移到自己或自己的子目录下</value>
+  </data>
+  <data name="Dir.InheritAi" xml:space="preserve">
+    <value>AI 权限继承自「{0}」：{1}</value>
+  </data>
+  <data name="Dir.GoModify" xml:space="preserve">
+    <value>去修改 ›</value>
+  </data>
+  <data name="Dir.InheritBadge" xml:space="preserve">
+    <value>继承 · {0}</value>
+  </data>
+  <data name="Dir.KindInheritedNote" xml:space="preserve">
+    <value>子目录继承顶层「{0}」：{1}，不可单独修改</value>
+  </data>
+  <data name="Dir.KindKnowledgeShort" xml:space="preserve">
+    <value>知识类，不进时间线与年报</value>
+  </data>
+  <data name="Dir.KindDiaryShort" xml:space="preserve">
+    <value>日记类，计入日记统计</value>
+  </data>
+  <data name="Dir.AiInheritedNote" xml:space="preserve">
+    <value>授权只在顶层目录设置，子目录不可单独修改</value>
+  </data>
+  <data name="Dir.AiInheritedFrom" xml:space="preserve">
+    <value>「{0}」的 AI 权限继承自这里（顶层「{1}」），在这里改。</value>
+  </data>
+  <data name="Dir.AiOnlyTopLevel" xml:space="preserve">
+    <value>AI 权限只在顶层目录设置，子目录继承「{0}」，已打开顶层目录。</value>
+  </data>
+  <data name="Dir.ChildHint" xml:space="preserve">
+    <value>子目录「{0}」里还有 {1} 篇</value>
+  </data>
+  <data name="Dir.ChildHintSub" xml:space="preserve">
+    <value>点开查看子目录里的条目</value>
+  </data>
+  <data name="Dir.BreadcrumbRoot" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="Dir.DeleteChildConfirm" xml:space="preserve">
+    <value>删除「{0}」？它的子目录和条目会上移到「{1}」，不真删。</value>
+  </data>
+  <data name="Dir.DeleteTopConfirm" xml:space="preserve">
+    <value>删除「{0}」？它的子目录会升为顶层目录，条目回到生活日记，不真删。</value>
+  </data>
+  <data name="Dir.DeleteNoteChild" xml:space="preserve">
+    <value>删除后，子目录和条目上移到「{0}」，不真删</value>
+  </data>
+  <data name="Dir.DeleteNoteTop" xml:space="preserve">
+    <value>删除后，子目录升为顶层，条目回到生活日记，不真删</value>
+  </data>
+  <data name="Dir.LifeDiaryNoDeleteNote" xml:space="preserve">
+    <value>生活日记不可删除，也不能有子目录</value>
+  </data>
+  <data name="Dir.CrossRootWarn" xml:space="preserve">
+    <value>移动后，整棵子树的 AI 权限按「{0}」算，原授权不再适用。确定移动？</value>
+  </data>
+  <data name="Dir.CrossRootTitle" xml:space="preserve">
+    <value>AI 权限会变</value>
+  </data>
+  <data name="Dir.EntryToLifeWarn" xml:space="preserve">
+    <value>移入生活日记后，这篇会计入日记统计，AI 权限变为关。确定移动？</value>
+  </data>
+  <data name="Dir.EntryToLifeTitle" xml:space="preserve">
+    <value>移入生活日记</value>
+  </data>
+  <data name="Dir.CountsIncludingChildren" xml:space="preserve">
+    <value>篇数含子目录</value>
+  </data>
+  <data name="Dir.NewChildTitle" xml:space="preserve">
+    <value>新建子目录</value>
+  </data>
+  <data name="Dir.InheritedShort" xml:space="preserve">
+    <value>继承</value>
+  </data>
 </root>

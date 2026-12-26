@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Shiguang.Core.AiAccess;
+using Shiguang.Core.Entities;
 using Shiguang.Infrastructure.Options;
 
 namespace Shiguang.Infrastructure.Data;
@@ -173,6 +174,58 @@ public sealed class SqliteAiAccessStore : IAiAccessStore
         CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenMigratedConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        // Grants live on top-level directories only (v23 nesting):
+        // subdirectories inherit the root grant, so a grant stored
+        // on a subdirectory would be a fake authorization the
+        // action service never honors. Refuse it here, at the one
+        // store every UI path funnels through, judging "top-level"
+        // by the same normalized tree the read paths use (an
+        // orphan/cycle-broken/over-deep directory that READS as
+        // top level may hold a grant). Clearing (Off) is always
+        // allowed, so a stale grant left on a directory that
+        // became a subdirectory — or was deleted — can be removed
+        // instead of resurrecting if it becomes top-level again.
+        if (level != AiPermissionLevel.Off)
+        {
+            var directories = new List<DiaryDirectory>();
+            await using (var select = connection.CreateCommand())
+            {
+                select.CommandText = """
+                    SELECT Id, ParentId, Name, Kind FROM DiaryDirectories
+                    WHERE DeletedAt IS NULL;
+                    """;
+                await using var reader = await select.ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    directories.Add(new DiaryDirectory
+                    {
+                        Id = Guid.Parse(reader.GetString(0)),
+                        ParentId = reader.IsDBNull(1)
+                                   || !Guid.TryParse(reader.GetString(1), out var parentId)
+                            ? null
+                            : parentId,
+                        Name = reader.GetString(2),
+                        Kind = (DirectoryKind)reader.GetInt32(3),
+                    });
+                }
+            }
+
+            var tree = DirectoryTree.Normalize(directories);
+            if (!tree.TryGetValue(directoryId, out var node))
+            {
+                throw new InvalidOperationException("目录不存在或已删除，不能设置 AI 权限。");
+            }
+
+            if (node.ParentId is not null)
+            {
+                var rootName = directories.First(d => d.Id == node.RootId).Name;
+                throw new InvalidOperationException(
+                    $"AI 权限只能设置在顶层目录上，子目录会继承顶层目录的权限。请到顶层目录「{rootName}」设置。");
+            }
+        }
+
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO AiDirectoryPermissions (DirectoryId, ClientId, Level, UpdatedAt)

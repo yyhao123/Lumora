@@ -1127,12 +1127,13 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
 
         states.TryGetValue((SyncObjectType.Directory, objectId), out var state);
         string name, createdAt;
-        string? purpose, icon, color, deletedAt;
+        string? purpose, icon, color, deletedAt, parentIdText;
         int kind, sortOrder, isDefault;
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT Name, Kind, SortOrder, IsDefault, Purpose, Icon, Color, CreatedAt, DeletedAt
+                SELECT Name, Kind, SortOrder, IsDefault, Purpose, Icon, Color, CreatedAt, DeletedAt,
+                       ParentId
                 FROM DiaryDirectories WHERE Id = $id;
                 """;
             command.Parameters.AddWithValue("$id", directoryId.ToString());
@@ -1152,27 +1153,36 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
             color = reader.IsDBNull(6) ? null : reader.GetString(6);
             createdAt = reader.GetString(7);
             deletedAt = reader.IsDBNull(8) ? null : reader.GetString(8);
+            parentIdText = reader.IsDBNull(9) ? null : reader.GetString(9);
         }
 
-        var kindWire = kind == (int)Shiguang.Core.Entities.DirectoryKind.Diary ? "diary" : "knowledge";
+        var isLifeDiary = directoryId == DirectoryDefaults.LifeDiaryId;
+        // The life diary is top-level and diary-kind by definition;
+        // never propagate a stray stored pointer/kind for it.
+        var parentId = !isLifeDiary && Guid.TryParse(parentIdText, out var parsedParent)
+            ? parsedParent
+            : (Guid?)null;
+        var kindWire = isLifeDiary || kind == (int)DirectoryKind.Diary ? "diary" : "knowledge";
         var created = DateTimeOffset.Parse(createdAt, CultureInfo.InvariantCulture);
         var deleted = deletedAt is null
             ? (DateTimeOffset?)null
             : DateTimeOffset.Parse(deletedAt, CultureInfo.InvariantCulture);
         var fingerprint = Fingerprint(name, kindWire, sortOrder.ToString(), isDefault.ToString(),
-            purpose, icon, color, createdAt, deletedAt);
+            purpose, icon, color, createdAt, deletedAt,
+            parentId?.ToString("D").ToLowerInvariant());
         var (hash, dirty, reconciled, editHlc) = await ResolveHashAsync(
             connection, SyncObjectType.Directory, objectId, state, fingerprint,
             () => session.ComputeSyncSemanticHash(
                 SyncKeyDerivation.DirectoryLabel,
                 SyncCanonicalPayloads.Directory(
                     directoryId, name, kindWire, sortOrder, isDefault != 0,
-                    purpose, icon, color, created, deleted)),
+                    purpose, icon, color, created, deleted, parentId)),
             cancellationToken).ConfigureAwait(false);
 
         var payload = new SyncDirectoryPayload
         {
             Id = objectId,
+            ParentId = parentId?.ToString("D").ToLowerInvariant(),
             Name = name,
             Kind = kindWire,
             SortOrder = sortOrder,
@@ -2429,20 +2439,43 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         }
 
         var directoryId = Guid.Parse(payload.Id);
-        var isLifeDiary = directoryId == Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId;
+        var isLifeDiary = directoryId == DirectoryDefaults.LifeDiaryId;
+        // Older payloads carry no parentId: top level. The life
+        // diary is never a child, whatever the payload claims.
+        var payloadParentId = !isLifeDiary && Guid.TryParse(payload.ParentId, out var parsedParent)
+            ? parsedParent
+            : (Guid?)null;
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
         var tx = (SqliteTransaction)transaction;
+
+        // Where children/entries move up to if this version deletes
+        // the directory: the payload's parent (the deleter's view),
+        // falling back to the locally stored parent for payloads
+        // from pre-nesting clients, which carry no parentId.
+        Guid? localParentId = null;
+        if (!isLifeDiary && payload.DeletedAt is not null && payloadParentId is null)
+        {
+            var stored = await SyncJournal.ScalarAsync(connection, tx,
+                "SELECT ParentId FROM DiaryDirectories WHERE Id = $id;",
+                cancellationToken, ("$id", directoryId.ToString())).ConfigureAwait(false) as string;
+            if (Guid.TryParse(stored, out var storedParent))
+            {
+                localParentId = storedParent;
+            }
+        }
+
         await using (var command = connection.CreateCommand())
         {
             command.Transaction = tx;
             command.CommandText = """
                 INSERT INTO DiaryDirectories
-                    (Id, Name, Kind, SortOrder, IsDefault, Purpose, Icon, Color,
+                    (Id, ParentId, Name, Kind, SortOrder, IsDefault, Purpose, Icon, Color,
                      CreatedAt, UpdatedAt, DeletedAt)
-                VALUES ($id, $name, $kind, $sortOrder, $isDefault, $purpose, $icon, $color,
+                VALUES ($id, $parentId, $name, $kind, $sortOrder, $isDefault, $purpose, $icon, $color,
                         $createdAt, $updatedAt, $deletedAt)
                 ON CONFLICT(Id) DO UPDATE SET
+                    ParentId = excluded.ParentId,
                     Name = excluded.Name, Kind = excluded.Kind,
                     SortOrder = excluded.SortOrder, IsDefault = excluded.IsDefault,
                     Purpose = excluded.Purpose, Icon = excluded.Icon,
@@ -2450,9 +2483,11 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                     DeletedAt = excluded.DeletedAt;
                 """;
             command.Parameters.AddWithValue("$id", directoryId.ToString());
+            command.Parameters.AddWithValue("$parentId",
+                payloadParentId is { } parent ? parent.ToString() : DBNull.Value);
             command.Parameters.AddWithValue("$name", payload.Name);
             command.Parameters.AddWithValue("$kind",
-                payload.Kind == "diary" ? 0 : 1);
+                isLifeDiary || payload.Kind == "diary" ? 0 : 1);
             command.Parameters.AddWithValue("$sortOrder", payload.SortOrder);
             command.Parameters.AddWithValue("$isDefault", payload.IsDefault ? 1 : 0);
             command.Parameters.AddWithValue("$purpose", (object?)payload.Purpose ?? DBNull.Value);
@@ -2470,34 +2505,14 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
 
         if (!isLifeDiary && payload.DeletedAt is not null)
         {
-            // Remote directory deletion: its entries move back to
-            // the life diary locally and re-dirty so the move
-            // propagates instead of resurrecting the directory.
-            var affected = new List<Guid>();
-            await using (var select = connection.CreateCommand())
-            {
-                select.Transaction = tx;
-                select.CommandText = "SELECT Id FROM DiaryEntries WHERE DirectoryId = $id;";
-                select.Parameters.AddWithValue("$id", directoryId.ToString());
-                await using var reader = await select.ExecuteReaderAsync(cancellationToken)
-                    .ConfigureAwait(false);
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    affected.Add(Guid.Parse(reader.GetString(0)));
-                }
-            }
-
-            await ExecuteAsync(connection, tx,
-                "UPDATE DiaryEntries SET DirectoryId = $life WHERE DirectoryId = $id;",
-                cancellationToken,
-                ("$life", Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString()),
-                ("$id", directoryId.ToString())).ConfigureAwait(false);
-            foreach (var entryId in affected)
-            {
-                await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Entry,
-                    entryId.ToString("D").ToLowerInvariant(), "entry-directory-moved",
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-            }
+            // Remote directory deletion (v23 nesting): direct
+            // subdirectories and entries move up one level — to
+            // the deleted directory's parent, or top level / the
+            // life diary when it was top-level — and re-dirty so
+            // the move propagates instead of resurrecting it.
+            await MoveUpDirectoryContentsAsync(
+                connection, tx, directoryId, payloadParentId ?? localParentId,
+                cancellationToken).ConfigureAwait(false);
         }
 
         await UpsertStateAsync(connection, tx, SyncObjectType.Directory, descriptor.ObjectId,
@@ -2514,6 +2529,163 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
         await SyncJournal.ObserveHlcAsync(connection, tx, descriptor.EditHlc, cancellationToken)
             .ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Directory deletion, shared by the payload and tombstone
+    /// paths: direct subdirectories re-attach to the deleted
+    /// directory's parent (top-level when it had none) and direct
+    /// entries move into that parent (the life diary when it had
+    /// none); both re-dirty so the move propagates. The candidate
+    /// parent is validated against the local rows: the life diary,
+    /// the directory itself, one of its own descendants, a deleted
+    /// or tombstoned directory all degrade to "no parent". A
+    /// parent row that simply has not arrived yet keeps the
+    /// pointer — read-path normalization shows the children as
+    /// top-level until it lands, then the tree heals — rather
+    /// than scattering entries into the life diary on an apply
+    /// order race. Returns the moved entry ids.
+    /// </summary>
+    private static async Task<IReadOnlyList<Guid>> MoveUpDirectoryContentsAsync(
+        SqliteConnection connection, SqliteTransaction tx, Guid directoryId,
+        Guid? candidateParentId, CancellationToken cancellationToken)
+    {
+        var parentId = await ValidMoveUpParentAsync(
+            connection, tx, directoryId, candidateParentId, cancellationToken)
+            .ConfigureAwait(false);
+        var entryDestinationId = parentId ?? DirectoryDefaults.LifeDiaryId;
+        var now = DateTimeOffset.UtcNow.ToString("O");
+
+        var childIds = new List<Guid>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.Transaction = tx;
+            select.CommandText = """
+                SELECT Id FROM DiaryDirectories
+                WHERE ParentId = $id COLLATE NOCASE AND DeletedAt IS NULL;
+                """;
+            select.Parameters.AddWithValue("$id", directoryId.ToString());
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                childIds.Add(Guid.Parse(reader.GetString(0)));
+            }
+        }
+
+        foreach (var childId in childIds)
+        {
+            await ExecuteAsync(connection, tx,
+                "UPDATE DiaryDirectories SET ParentId = $parentId, UpdatedAt = $now WHERE Id = $id;",
+                cancellationToken,
+                ("$parentId", parentId is { } parent ? parent.ToString() : DBNull.Value),
+                ("$now", now),
+                ("$id", childId.ToString())).ConfigureAwait(false);
+            await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Directory,
+                childId.ToString("D").ToLowerInvariant(), "directory-reparented",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        var moved = new List<Guid>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.Transaction = tx;
+            select.CommandText = "SELECT Id FROM DiaryEntries WHERE DirectoryId = $id;";
+            select.Parameters.AddWithValue("$id", directoryId.ToString());
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                moved.Add(Guid.Parse(reader.GetString(0)));
+            }
+        }
+
+        await ExecuteAsync(connection, tx,
+            "UPDATE DiaryEntries SET DirectoryId = $destination WHERE DirectoryId = $id;",
+            cancellationToken,
+            ("$destination", entryDestinationId.ToString()),
+            ("$id", directoryId.ToString())).ConfigureAwait(false);
+        foreach (var entryId in moved)
+        {
+            await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Entry,
+                entryId.ToString("D").ToLowerInvariant(), "entry-directory-moved",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        return moved;
+    }
+
+    private static async Task<Guid?> ValidMoveUpParentAsync(
+        SqliteConnection connection, SqliteTransaction tx, Guid directoryId,
+        Guid? candidateParentId, CancellationToken cancellationToken)
+    {
+        if (candidateParentId is not { } candidate
+            || candidate == directoryId
+            || candidate == DirectoryDefaults.LifeDiaryId)
+        {
+            return null;
+        }
+
+        // Load the raw parent map once: it answers both "is the
+        // candidate a descendant of the deleted directory" (walk
+        // its ancestors) and "does a live row exist".
+        var rawParents = new Dictionary<Guid, Guid?>();
+        var liveIds = new HashSet<Guid>();
+        var knownIds = new HashSet<Guid>();
+        await using (var select = connection.CreateCommand())
+        {
+            select.Transaction = tx;
+            select.CommandText = "SELECT Id, ParentId, DeletedAt FROM DiaryDirectories;";
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (!Guid.TryParse(reader.GetString(0), out var id))
+                {
+                    continue;
+                }
+
+                knownIds.Add(id);
+                if (reader.IsDBNull(2))
+                {
+                    liveIds.Add(id);
+                }
+
+                rawParents[id] = !reader.IsDBNull(1)
+                                 && Guid.TryParse(reader.GetString(1), out var parent)
+                    ? parent
+                    : null;
+            }
+        }
+
+        var visited = new HashSet<Guid>();
+        for (Guid? current = candidate; current is { } currentId && visited.Add(currentId);
+             current = rawParents.GetValueOrDefault(currentId))
+        {
+            if (currentId == directoryId)
+            {
+                // Re-attaching children under their own descendant
+                // would close a cycle; degrade to top level.
+                return null;
+            }
+        }
+
+        if (liveIds.Contains(candidate))
+        {
+            return candidate;
+        }
+
+        if (knownIds.Contains(candidate))
+        {
+            return null; // Row exists but is deleted.
+        }
+
+        var tombstoned = Convert.ToInt64(await SyncJournal.ScalarAsync(connection, tx,
+            "SELECT COUNT(*) FROM SyncTombstones WHERE ObjectType = $t AND ObjectId = $id;",
+            cancellationToken,
+            ("$t", SyncObjectType.Directory),
+            ("$id", candidate.ToString("D").ToLowerInvariant())).ConfigureAwait(false)) > 0;
+        return tombstoned ? null : candidate;
     }
 
     private async Task ApplyBookAsync(
@@ -2761,37 +2933,24 @@ public sealed partial class SqliteSyncStore : ISyncLocalStore
                 break;
             }
             case SyncObjectType.Directory when Guid.TryParse(tombstone.ObjectId, out var directoryId)
-                && directoryId != Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId:
+                && directoryId != DirectoryDefaults.LifeDiaryId:
             {
-                await using (var command = connection.CreateCommand())
-                {
-                    command.Transaction = tx;
-                    command.CommandText =
-                        "SELECT Id FROM DiaryEntries WHERE DirectoryId = $id;";
-                    command.Parameters.AddWithValue("$id", directoryId.ToString());
-                    await using var reader = await command.ExecuteReaderAsync(cancellationToken)
-                        .ConfigureAwait(false);
-                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        affected.Add(Guid.Parse(reader.GetString(0)));
-                    }
-                }
-
-                await ExecuteAsync(connection, tx,
-                    "UPDATE DiaryEntries SET DirectoryId = $life WHERE DirectoryId = $id;",
-                    cancellationToken,
-                    ("$life", Shiguang.Core.Entities.DirectoryDefaults.LifeDiaryId.ToString()),
-                    ("$id", directoryId.ToString())).ConfigureAwait(false);
+                // Same move-up rule as a payload deletion (v23
+                // nesting), judged by the locally stored parent:
+                // subdirectories re-attach to it (or become
+                // top-level), entries land in it (or the life
+                // diary). Read the parent before the row goes.
+                var storedParent = await SyncJournal.ScalarAsync(connection, tx,
+                    "SELECT ParentId FROM DiaryDirectories WHERE Id = $id;",
+                    cancellationToken, ("$id", directoryId.ToString()))
+                    .ConfigureAwait(false) as string;
+                affected.AddRange(await MoveUpDirectoryContentsAsync(
+                    connection, tx, directoryId,
+                    Guid.TryParse(storedParent, out var parentId) ? parentId : null,
+                    cancellationToken).ConfigureAwait(false));
                 await ExecuteAsync(connection, tx,
                     "DELETE FROM DiaryDirectories WHERE Id = $id;",
                     cancellationToken, ("$id", directoryId.ToString())).ConfigureAwait(false);
-                foreach (var entryId in affected)
-                {
-                    await SyncJournal.MarkDirtyAsync(connection, tx, SyncObjectType.Entry,
-                        entryId.ToString("D").ToLowerInvariant(), "entry-directory-moved",
-                        cancellationToken: cancellationToken).ConfigureAwait(false);
-                }
-
                 break;
             }
             case SyncObjectType.Template when Guid.TryParse(tombstone.ObjectId, out var templateId):

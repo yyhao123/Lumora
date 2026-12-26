@@ -39,7 +39,7 @@ public sealed class AttachmentFeatureTests
         var repository = new SqliteDiaryRepository(new StorageOptions(databasePath));
         await repository.SaveAsync(new DiaryEntry { Title = "t", Content = "x" });
 
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
         var columns = await GetColumnNamesAsync(databasePath, "DiaryAttachments");
         Assert.Contains("Kind", columns);
         Assert.Contains("SizeBytes", columns);
@@ -89,7 +89,7 @@ public sealed class AttachmentFeatureTests
         await new SqliteDiaryRepository(options).ListAsync();
         var repository = new SqliteAttachmentRepository(options);
         var attachments = await repository.ListByEntryAsync(Guid.Empty);
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         await using var verify = new SqliteConnection($"Data Source={databasePath}");
         await verify.OpenAsync();

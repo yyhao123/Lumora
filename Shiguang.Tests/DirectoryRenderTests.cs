@@ -299,6 +299,277 @@ public sealed class DirectoryRenderTests
         return new Avalonia.Rect(origin, control.Bounds.Size);
     }
 
+    [HostedFact]
+    public void NestedDirectories_MobileTreeBreadcrumbAndMovePicker_Render()
+    {
+        Session.Dispatch(async () =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(
+                Path.GetTempPath(), "shiguang-dir-nested-" + Guid.NewGuid().ToString("N")));
+            try
+            {
+                var options = new StorageOptions(Path.Combine(dir.FullName, "shiguang.db"));
+                var entries = new SqliteDiaryRepository(options);
+                var directories = new SqliteDirectoryRepository(options, entries);
+                var aiStore = new SqliteAiAccessStore(options);
+
+                var docs = await directories.CreateAsync(
+                    "文档", DirectoryKind.Knowledge, null, "folder", "blue");
+                var stm = await directories.CreateAsync(
+                    "STM32", DirectoryKind.Knowledge, null, "folder", "blue", docs.Id);
+                var usb = await directories.CreateAsync(
+                    "USB", DirectoryKind.Knowledge, null, "folder", "blue", stm.Id);
+                var comm = await directories.CreateAsync(
+                    "通信协议", DirectoryKind.Knowledge, null, "folder", "blue", docs.Id);
+                var tech = await directories.CreateAsync(
+                    "技术方案", DirectoryKind.Knowledge, null, "code", "teal");
+                var client = new AiClientRecord
+                {
+                    DisplayName = "Codex",
+                    ProviderName = "OpenAI",
+                    TokenHash = AiToken.Hash(AiToken.Mint()),
+                    TokenPrefix = "sgmcp_nested…",
+                    ExpiresAt = DateTimeOffset.UtcNow.AddDays(180),
+                };
+                await aiStore.SaveClientAsync(client);
+                await aiStore.SetMasterEnabledAsync(true);
+                await aiStore.SetPermissionAsync(docs.Id, client.Id, AiPermissionLevel.ReadWrite);
+                await SeedEntry(entries, docs.Id, "文档总览");
+                await SeedEntry(entries, stm.Id, "STM32 USB Bulk 通信方案与性能优化",
+                    source: EntrySources.ForAiClient(client.Id),
+                    content: "USB Bulk 传输的吞吐、延迟与稳定性优化记录。",
+                    date: new DateOnly(2026, 12, 25));
+                await SeedEntry(entries, stm.Id, "USB 描述符与枚举流程笔记",
+                    content: "设备描述符、配置描述符与主机枚举时序整理。",
+                    date: new DateOnly(2026, 12, 20));
+                await SeedEntry(entries, usb.Id, "端点配置一");
+                await SeedEntry(entries, usb.Id, "端点配置二");
+                await SeedEntry(entries, comm.Id, "I2C 时序");
+
+                var vm = new DirectoriesViewModel(directories, aiStore, dir.FullName);
+                await vm.LoadAsync();
+
+                // Tree: level 2 visible by default, level 3 folded.
+                Assert.Equal(6, vm.Directories.Count);
+                Assert.Equal(
+                    ["生活日记", "文档", "STM32", "通信协议", "技术方案"],
+                    vm.VisibleDirectories.Select(r => r.Name).ToArray());
+                // Badges only on the top level; counts include children.
+                var docsRow = vm.Directories.Single(r => r.Name == "文档");
+                Assert.True(docsRow.ShowBadge);
+                Assert.Contains("Codex", docsRow.BadgeText);
+                Assert.Equal("共 6 篇", docsRow.CountText);
+                var stmRow = vm.Directories.Single(r => r.Name == "STM32");
+                Assert.False(stmRow.ShowBadge);
+                Assert.Equal(DirectoryBadgeKind.None, stmRow.BadgeKind);
+                Assert.Equal(2, stmRow.Depth);
+                Assert.Equal("4 篇", stmRow.CountText);
+                Assert.False(vm.Directories.Single(r => r.Name == "生活日记")
+                    .ShowExpandArrow);
+                // Desktop grant rows list top-level directories only.
+                Assert.Equal(3, vm.Permissions.Count);
+
+                var window = new Window
+                {
+                    Width = 390,
+                    Height = 844,
+                    Content = new DirectoriesView
+                    {
+                        DataContext = vm,
+                        Margin = new Avalonia.Thickness(12, 10, 12, 24),
+                    },
+                };
+                window.Show();
+                PumpDispatcher(500);
+                Shot(window, "actual-mobile-tree.png");
+
+                // Chevron fix A: every visible expand arrow is an
+                // independent >=44x44 hit zone that does not overlap
+                // the row (enter-directory) button, and tiles align
+                // whether or not the row has children.
+                var arrowButtons = window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .Where(b => b.Classes.Contains("tree-arrow") && b.IsVisible)
+                    .ToList();
+                Assert.Equal(2, arrowButtons.Count); // 文档 + STM32
+                foreach (var arrow in arrowButtons)
+                {
+                    Assert.True(arrow.Bounds.Width >= 44,
+                        $"arrow width {arrow.Bounds.Width}");
+                    Assert.True(arrow.Bounds.Height >= 44,
+                        $"arrow height {arrow.Bounds.Height}");
+                    var rowButton = window.GetVisualDescendants()
+                        .OfType<Button>()
+                        .Single(b => b.Classes.Contains("dir-row")
+                            && ReferenceEquals(b.DataContext, arrow.DataContext));
+                    var arrowRight = arrow.TranslatePoint(
+                        new Point(arrow.Bounds.Width, 0), window)!.Value.X;
+                    var rowLeft = rowButton.TranslatePoint(
+                        new Point(0, 0), window)!.Value.X;
+                    Assert.True(arrowRight <= rowLeft + 0.5,
+                        $"arrow right {arrowRight} overlaps row left {rowLeft}");
+                }
+                double TileLeft(string name) => window.GetVisualDescendants()
+                    .OfType<Button>()
+                    .Where(b => b.Classes.Contains("dir-row")
+                        && b.DataContext is DirectoryRowViewModel row
+                        && row.Name == name)
+                    .SelectMany(b => b.GetVisualDescendants().OfType<Border>())
+                    .Where(border => border.Bounds.Width == 42)
+                    .Select(border => border.TranslatePoint(
+                        new Point(0, 0), window)!.Value.X)
+                    .Single();
+                Assert.Equal(TileLeft("生活日记"), TileLeft("文档"), 0.5);
+
+                // Tapping the chevron only folds/unfolds, never enters
+                // the directory; tapping the row enters it.
+                docsRow.ToggleCommand.Execute(null);
+                Assert.False(vm.IsEntriesPage);
+                Assert.DoesNotContain(vm.VisibleDirectories,
+                    r => r.Name == "STM32");
+                docsRow.ToggleCommand.Execute(null);
+                Assert.False(vm.IsEntriesPage);
+                Assert.Contains(vm.VisibleDirectories, r => r.Name == "STM32");
+                PumpDispatcher(300);
+
+                // Expanding STM32 reveals USB (level 3).
+                stmRow.ToggleCommand.Execute(null);
+                Assert.Contains(vm.VisibleDirectories, r => r.Name == "USB");
+                PumpDispatcher(300);
+
+                // Entries page of a child: breadcrumb, inheritance bar,
+                // direct entries only, child hint at the bottom.
+                await vm.SelectDirectoryAsync(stm.Id);
+                Assert.True(vm.ShowBreadcrumb);
+                Assert.Equal(
+                    ["目录", "文档", "STM32"],
+                    vm.BreadcrumbItems.Select(b => b.Name).ToArray());
+                Assert.True(vm.ShowInheritBar);
+                Assert.True(vm.InheritBarHasGrant);
+                Assert.Contains("继承自「文档」", vm.InheritBarText);
+                Assert.Contains("Codex", vm.InheritBarText);
+                Assert.Equal(2, vm.Entries.Count);
+                var hint = Assert.Single(vm.ChildHints);
+                Assert.Contains("USB", hint.HintText);
+                Assert.Contains("2 篇", hint.HintText);
+                PumpDispatcher(500);
+                var entryTexts = Texts(window);
+                Assert.Contains(entryTexts, t => t.Contains("AI 权限继承自"));
+                Assert.Contains(entryTexts, t => t.Contains("子目录「USB」里还有 2 篇"));
+                Shot(window, "actual-mobile-entries.png");
+
+                // Entry move picker: current greyed, level 3 and life
+                // diary selectable, selection drives the confirm label.
+                vm.Entries[0].MoveCommand.Execute(null);
+                Assert.True(vm.IsMoveOpen);
+                var current = vm.MoveTargets.Single(t => t.Name == "STM32");
+                Assert.True(current.IsCurrent);
+                Assert.True(current.IsDisabled);
+                Assert.False(vm.MoveTargets.Single(t => t.Name == "USB").IsDisabled);
+                Assert.False(vm.MoveTargets.Single(t => t.Name == "生活日记").IsDisabled);
+                Assert.False(vm.CanConfirmMove);
+                vm.MoveTargets.Single(t => t.Name == "通信协议")
+                    .SelectCommand.Execute(null);
+                Assert.True(vm.CanConfirmMove);
+                Assert.Contains("通信协议", vm.MoveConfirmText);
+                PumpDispatcher(400);
+                Shot(window, "actual-mobile-move-picker.png");
+
+                // Moving the entry into the life diary warns first.
+                vm.MoveTargets.Single(t => t.Name == "生活日记")
+                    .SelectCommand.Execute(null);
+                await vm.ConfirmMoveCommand.ExecuteAsync(null);
+                Assert.True(vm.IsConfirmOpen);
+                Assert.Contains("会计入日记统计", vm.ConfirmText);
+                vm.ConfirmNoCommand.Execute(null);
+                vm.CancelMoveCommand.Execute(null);
+                Assert.False(vm.IsMoveOpen);
+
+                // Editor of a child: parent row, locked kind, inherited AI.
+                vm.EditSelectedDirectoryCommand.Execute(null);
+                Assert.True(vm.IsEditorPage);
+                Assert.True(vm.EditorIsChild);
+                Assert.True(vm.EditorKindLocked);
+                Assert.Equal("文档", vm.EditorParentName);
+                Assert.Contains("继承", vm.EditorAiStatusText);
+                Assert.Contains("Codex", vm.EditorAiStatusText);
+                Assert.Contains("上移到「文档」", vm.EditorDeleteNoteText);
+                PumpDispatcher(400);
+                Shot(window, "actual-mobile-edit-directory.png");
+                vm.CloseEditorCommand.Execute(null);
+
+                // AI page from a child lands on the root with a note.
+                vm.OpenSelectedAiPermissionCommand.Execute(null);
+                Assert.True(vm.IsAiPermissionOpen);
+                Assert.Equal("文档", vm.AiDirectoryName);
+                Assert.True(vm.ShowAiInheritedNote);
+                Assert.Contains("STM32", vm.AiInheritedNoteText);
+                vm.BackFromAiPermissionCommand.Execute(null);
+                vm.BackToDirectoriesCommand.Execute(null);
+
+                // Directory move picker grey-outs: self/subtree, life
+                // diary as parent, current parent, depth overflow
+                // (STM32 subtree is 2 high; 通信协议 is level 2).
+                vm.Directories.Single(r => r.Name == "STM32")
+                    .MenuCommand.Execute(null);
+                Assert.True(vm.IsMenuOpen);
+                Assert.True(vm.MenuCanNewChild);
+                vm.MenuMoveCommand.Execute(null);
+                Assert.True(vm.IsMoveOpen);
+                Assert.True(vm.MoveTargets.Single(t => t.Name == "STM32").IsDisabled);
+                Assert.True(vm.MoveTargets.Single(t => t.Name == "USB").IsDisabled);
+                var lifeTarget = vm.MoveTargets.Single(t => t.Name == "生活日记");
+                Assert.True(lifeTarget.IsDisabled);
+                Assert.Contains("不能有子目录", lifeTarget.DisabledReason);
+                Assert.True(vm.MoveTargets.Single(t => t.Name == "文档").IsCurrent);
+                var commTarget = vm.MoveTargets.Single(t => t.Name == "通信协议");
+                Assert.True(commTarget.IsDisabled);
+                Assert.Contains("3 层", commTarget.DisabledReason);
+                Assert.False(vm.MoveTargets.Single(t => t.Name == "技术方案").IsDisabled);
+                vm.CancelMoveCommand.Execute(null);
+
+                // Cross-root directory move warns about the grant root;
+                // same-root move (通信协议 under STM32 is depth-blocked,
+                // so use USB under 通信协议) does not.
+                vm.Directories.Single(r => r.Name == "通信协议")
+                    .MenuCommand.Execute(null);
+                vm.MenuMoveCommand.Execute(null);
+                vm.MoveTargets.Single(t => t.Name == "技术方案")
+                    .SelectCommand.Execute(null);
+                await vm.ConfirmMoveCommand.ExecuteAsync(null);
+                Assert.True(vm.IsConfirmOpen);
+                Assert.Contains("按「技术方案」算", vm.ConfirmText);
+                vm.ConfirmNoCommand.Execute(null);
+                vm.CancelMoveCommand.Execute(null);
+
+                vm.Directories.Single(r => r.Name == "USB")
+                    .MenuCommand.Execute(null);
+                Assert.False(vm.MenuCanNewChild);
+                Assert.True(vm.MenuShowMaxDepthNote);
+                vm.MenuMoveCommand.Execute(null);
+                vm.MoveTargets.Single(t => t.Name == "通信协议")
+                    .SelectCommand.Execute(null);
+                await vm.ConfirmMoveCommand.ExecuteAsync(null);
+                Assert.False(vm.IsConfirmOpen);
+                Assert.False(vm.IsMoveOpen);
+                var movedUsb = (await directories.GetAsync(usb.Id))!;
+                Assert.Equal(comm.Id, movedUsb.ParentId);
+                window.Close();
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(dir.FullName, recursive: true);
+                }
+                catch (Exception)
+                {
+                    // Temp cleanup best effort.
+                }
+            }
+        }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
     [Fact]
     public void ArchiveYear_SingleMonthCapsule_AndGridCells()
     {

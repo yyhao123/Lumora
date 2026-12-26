@@ -241,6 +241,84 @@
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
+    <!-- Expand/collapse chevron (mockup chevron-fix A): independent
+         44x44 hit zone left of the tile, 20px bold glyph, separate
+         from the row button so tapping it never enters the directory.
+         Rows without children keep the same 44 column blank so tiles
+         align at every depth. -->
+    <Style Selector="Button.tree-arrow">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.menu-dots">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.inherit-bar">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="Border.inherit-bar.grant">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgChipBorder}" />
+    </Style>
+    <Style Selector="Button.move-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="10,9" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="MinHeight" Value="48" />
+    </Style>
+    <Style Selector="Button.move-row:disabled">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Button.move-row:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.move-row.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+    </Style>
+    <Style Selector="Border.radio">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.radio.sel">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="Button.menu-item">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="14,11" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
     <Style Selector="TextBox.dir-input">
       <Setter Property="MinHeight" Value="46" />
       <Setter Property="FontSize" Value="15" />
@@ -253,82 +331,88 @@
 
   <Grid>
     <StackPanel Spacing="2">
-      <!-- Move-entry target picker. -->
-      <Border Classes="dir-card" IsVisible="{Binding IsMoveOpen}">
-        <StackPanel Spacing="6">
-          <TextBlock Classes="dir-h" Text="{localize:Loc Dir.MoveEntry}" />
-          <ItemsControl ItemsSource="{Binding Directories}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DirectoryRowViewModel">
-                <Button Classes="dir-row" Command="{Binding MoveTargetCommand}" MinHeight="52">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                    <Border Width="36" Height="36" CornerRadius="10"
-                            Background="{Binding TileBrush}" VerticalAlignment="Center">
-                      <Path Data="{Binding IconPath}" Width="20" Height="20"
-                            Stretch="Uniform" Stroke="{Binding IconBrush}"
-                            StrokeThickness="1.7" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="15"
-                               Foreground="{DynamicResource SgTextPrimary}"
-                               VerticalAlignment="Center" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Classes="dir-btn ghost" Content="{localize:Loc Common.Cancel}"
-                  Command="{Binding CancelMoveCommand}" HorizontalAlignment="Left" />
-        </StackPanel>
-      </Border>
-
       <!-- Screen 1: 我的目录 list. Row tap enters the directory;
            edit / AI permission live in the entries-page header. -->
       <StackPanel IsVisible="{Binding IsListPage}">
-        <TextBlock Classes="dir-section" Text="{localize:Loc Dir.MyDirectories}" />
+        <Grid ColumnDefinitions="*,Auto" Margin="0,0,4,0">
+          <TextBlock Classes="dir-section" Text="{localize:Loc Dir.MyDirectories}" />
+          <TextBlock Grid.Column="1" Classes="dir-sub"
+                     Text="{localize:Loc Dir.CountsIncludingChildren}"
+                     VerticalAlignment="Top" Margin="0,2,0,0" />
+        </Grid>
         <Border Classes="dir-card" Padding="4">
-          <ItemsControl ItemsSource="{Binding Directories}">
+          <ItemsControl ItemsSource="{Binding VisibleDirectories}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:DirectoryRowViewModel">
-                <Button Classes="dir-row" Command="{Binding SelectCommand}">
-                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
-                    <Border Width="42" Height="42" CornerRadius="12"
-                            Background="{Binding TileBrush}" VerticalAlignment="Center">
-                      <Path Data="{Binding IconPath}" Width="23" Height="23"
-                            Stretch="Uniform" Stroke="{Binding IconBrush}"
-                            StrokeThickness="1.7" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"
-                                 Foreground="{DynamicResource SgTextPrimary}"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding CountText}" FontSize="12.5"
-                                 Foreground="{DynamicResource SgTextMuted}" />
-                    </StackPanel>
-                    <Grid Grid.Column="2" VerticalAlignment="Center">
-                      <Rectangle RadiusX="11" RadiusY="11" StrokeDashArray="3,2"
-                                 Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1"
-                                 IsVisible="{Binding IsBadgeWriteOnly}" />
-                      <Border Classes="badge"
-                              Classes.rw="{Binding IsBadgeReadWrite}"
-                              Classes.read="{Binding IsBadgeRead}"
-                              Classes.wo="{Binding IsBadgeWriteOnly}"
-                              Classes.warn="{Binding HasWarning}">
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                          <Path Data="{Binding LockPath}" Width="12" Height="12"
-                                Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
-                                StrokeThickness="2" VerticalAlignment="Center"
-                                IsVisible="{Binding IsBadgeOff}" />
-                          <TextBlock Classes="badge-text" Text="{Binding BadgeText}" />
-                        </StackPanel>
+                <Grid ColumnDefinitions="44,*,Auto" Margin="{Binding IndentMargin}">
+                  <!-- Guide line runs through the parent chevron centre:
+                       indent step 26, chevron column 44, centre at
+                       parentIndent+22 = this row's indent-4. -->
+                  <Border Width="1" HorizontalAlignment="Left" Margin="-4,0,0,0" Background="{DynamicResource SgTextFaint}" IsVisible="{Binding ShowGuideLine}" />
+                  <Button Classes="tree-arrow"
+                          Command="{Binding ToggleCommand}"
+                          IsVisible="{Binding ShowExpandArrow}">
+                    <Path Data="{Binding ExpandChevronPath}" Width="20" Height="20"
+                          Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                          StrokeThickness="2.4" StrokeLineCap="Round"
+                          StrokeJoin="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Button>
+                  <Button Grid.Column="1" Classes="dir-row" MinHeight="{Binding RowMinHeight}"
+                          Command="{Binding SelectCommand}" Padding="8,8">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="11">
+                      <Border Width="{Binding TileSize}" Height="{Binding TileSize}"
+                              CornerRadius="{Binding TileCornerRadius}"
+                              Background="{Binding TileBrush}" VerticalAlignment="Center">
+                        <Path Data="{Binding IconPath}" Width="{Binding IconSize}"
+                              Height="{Binding IconSize}" Stretch="Uniform"
+                              Stroke="{Binding IconBrush}" StrokeThickness="1.7"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                       </Border>
+                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="{Binding Name}" FontSize="{Binding NameFontSize}"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource SgTextPrimary}"
+                                     TextTrimming="CharacterEllipsis"
+                                     VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding CountText}" FontSize="12.5"
+                                     Foreground="{DynamicResource SgTextMuted}"
+                                     VerticalAlignment="Center"
+                                     IsVisible="{Binding ShowInlineCount}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding CountText}" FontSize="12.5"
+                                   Foreground="{DynamicResource SgTextMuted}"
+                                   IsVisible="{Binding ShowCountBelow}" />
+                      </StackPanel>
+                      <Grid Grid.Column="2" VerticalAlignment="Center"
+                            IsVisible="{Binding ShowBadge}">
+                        <Rectangle RadiusX="11" RadiusY="11" StrokeDashArray="3,2"
+                                   Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1"
+                                   IsVisible="{Binding IsBadgeWriteOnly}" />
+                        <Border Classes="badge"
+                                Classes.rw="{Binding IsBadgeReadWrite}"
+                                Classes.read="{Binding IsBadgeRead}"
+                                Classes.wo="{Binding IsBadgeWriteOnly}"
+                                Classes.warn="{Binding HasWarning}">
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Path Data="{Binding LockPath}" Width="12" Height="12"
+                                  Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                                  StrokeThickness="2" VerticalAlignment="Center"
+                                  IsVisible="{Binding IsBadgeOff}" />
+                            <TextBlock Classes="badge-text" Text="{Binding BadgeText}" />
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                      <TextBlock Grid.Column="3" Text="›" FontSize="20"
+                                 Foreground="{DynamicResource SgTextFaint}"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding IsTopLevel}" />
                     </Grid>
-                    <TextBlock Grid.Column="3" Text="›" FontSize="20"
-                               Foreground="{DynamicResource SgTextFaint}"
-                               VerticalAlignment="Center" />
-                  </Grid>
-                </Button>
+                  </Button>
+                  <Button Grid.Column="2" Classes="menu-dots" Content="⋯"
+                          Command="{Binding MenuCommand}" />
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -353,6 +437,32 @@
            new-entry button, entry cards with the source badge on its
            own row so a long title can never clip it. -->
       <StackPanel IsVisible="{Binding IsEntriesPage}">
+        <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,10"
+              IsVisible="{Binding ShowBreadcrumb}">
+          <ItemsControl ItemsSource="{Binding BreadcrumbItems}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="5" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BreadcrumbItemViewModel">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Button Classes="dir-btn ghost" Content="{Binding Name}"
+                          Command="{Binding TapCommand}" Padding="2,2" MinHeight="28"
+                          FontSize="13.5"
+                          Foreground="{DynamicResource SgTextMuted}" />
+                  <TextBlock Text="›" FontSize="13.5"
+                             Foreground="{DynamicResource SgTextFaint}"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding !IsCurrent}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Grid.Column="1" Classes="dir-sub" Text="{Binding SelectedLevelText}"
+                     VerticalAlignment="Center" />
+        </Grid>
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="0,2,0,12" ColumnSpacing="10">
           <Border Width="36" Height="36" CornerRadius="18"
                   Background="{DynamicResource SgPanelBackground}"
@@ -387,6 +497,22 @@
                   Command="{Binding OpenSelectedAiPermissionCommand}"
                   IsVisible="{Binding !ShowPairing}" />
         </Grid>
+
+        <Border Classes="inherit-bar" Classes.grant="{Binding InheritBarHasGrant}"
+                IsVisible="{Binding ShowInheritBar}">
+          <Button Classes="dir-row" MinHeight="46" Padding="14,10"
+                  Command="{Binding OpenInheritAiCommand}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <TextBlock Text="{Binding InheritBarText}" FontSize="13.5"
+                         Foreground="{DynamicResource SgTextPrimary}"
+                         TextWrapping="Wrap" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{localize:Loc Dir.GoModify}"
+                         FontSize="13.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource SgSetAmberText}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </Button>
+        </Border>
 
         <!-- Full-width dashed new-entry button (same language as 新建目录). -->
         <Grid Margin="0,0,0,14">
@@ -463,6 +589,24 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
+        <ItemsControl ItemsSource="{Binding ChildHints}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ChildDirectoryHintViewModel">
+              <Button Classes="dir-btn ghost" Command="{Binding OpenCommand}"
+                      HorizontalAlignment="Stretch" Padding="12,18">
+                <StackPanel Spacing="5" HorizontalAlignment="Center">
+                  <TextBlock Text="{Binding HintText}" FontSize="13.5"
+                             Foreground="{DynamicResource SgTextMuted}"
+                             HorizontalAlignment="Center" />
+                  <TextBlock Text="{Binding SubText}" FontSize="12.5"
+                             Foreground="{DynamicResource SgTextFaint}"
+                             HorizontalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
         <!-- Weak centred hint while the directory is nearly empty. -->
         <StackPanel Spacing="6" Margin="0,54,0,24" HorizontalAlignment="Center"
                     IsVisible="{Binding ShowFewEntriesHint}">
@@ -478,7 +622,7 @@
                      HorizontalAlignment="Center" />
         </StackPanel>
         <StackPanel Spacing="6" Margin="0,54,0,24" HorizontalAlignment="Center"
-                    IsVisible="{Binding HasNoEntries}">
+                    IsVisible="{Binding ShowEmptyEntriesHint}">
           <Path Data="{Binding SelectedDirectoryIconPath}" Width="44" Height="44"
                 Stretch="Uniform" Stroke="{DynamicResource SgTextFaint}"
                 StrokeThickness="1.2" Opacity="0.55"
@@ -505,7 +649,11 @@
         <Border Classes="dir-card">
           <StackPanel Spacing="14">
             <StackPanel Spacing="6">
-              <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Name}" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Name}" />
+                <TextBlock Grid.Column="1" Classes="dir-sub"
+                           Text="{Binding EditorLevelText}" />
+              </Grid>
               <TextBox Classes="dir-input" Text="{Binding EditorName}" />
             </StackPanel>
             <StackPanel Spacing="8">
@@ -551,17 +699,41 @@
               <TextBox Classes="dir-input" Text="{Binding EditorPurpose}" FontSize="14"
                        PlaceholderText="{localize:Loc Dir.PurposeHint}" TextWrapping="Wrap" />
             </StackPanel>
+            <StackPanel Spacing="6" IsVisible="{Binding !EditorIsLifeDiary}">
+              <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.ParentDirectory}" />
+              <Border Background="{DynamicResource SgInputBackground}"
+                      BorderBrush="{DynamicResource SgBorderStrong}" BorderThickness="1"
+                      CornerRadius="12">
+                <Button Classes="dir-row" MinHeight="56" Padding="12,9"
+                        Command="{Binding OpenParentPickerCommand}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding EditorParentName}" FontSize="15"
+                                 Foreground="{DynamicResource SgTextPrimary}" />
+                      <TextBlock Classes="dir-sub" Text="{Binding EditorParentPathText}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{localize:Loc Dir.ChangeParent}"
+                               FontSize="13.5"
+                               Foreground="{DynamicResource SgTextMuted}"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </Border>
+            </StackPanel>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <StackPanel Spacing="2">
                 <TextBlock Text="{localize:Loc Dir.CountsAsDiary}" FontSize="15"
                            Foreground="{DynamicResource SgTextPrimary}" />
-                <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.CountsAsDiaryDesc}" />
+                <TextBlock Classes="dir-sub" Text="{Binding EditorKindNoteText}" />
               </StackPanel>
               <ToggleSwitch Grid.Column="1" Classes="dir-switch"
                             IsChecked="{Binding EditorCountsAsDiary}"
-                            IsEnabled="{Binding !EditorIsLifeDiary}"
+                            IsEnabled="{Binding !EditorKindLocked}"
                             OnContent="" OffContent="" VerticalAlignment="Center" />
             </Grid>
+            <TextBlock Text="{Binding EditorErrorText}" FontSize="13"
+                       Foreground="{DynamicResource SgDanger}" TextWrapping="Wrap"
+                       IsVisible="{Binding HasEditorError}" />
             <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.LifeDiaryNote}"
                        IsVisible="{Binding EditorIsLifeDiary}" />
           </StackPanel>
@@ -571,26 +743,32 @@
         <Border Classes="dir-card" Padding="4" IsVisible="{Binding !ShowPairing}">
           <Button Classes="dir-row" Command="{Binding OpenEditorAiPermissionCommand}"
                   IsEnabled="{Binding EditorCanOpenAi}" MinHeight="58">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-              <TextBlock Text="{localize:Loc Dir.AiPermission}" FontSize="15"
-                         Foreground="{DynamicResource SgTextPrimary}"
-                         VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="{Binding EditorAiStatusText}" FontSize="13"
-                         Foreground="{DynamicResource SgTextMuted}"
-                         VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Text="›" FontSize="20"
-                         Foreground="{DynamicResource SgTextFaint}"
-                         VerticalAlignment="Center" />
-            </Grid>
+            <StackPanel Spacing="3">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="{localize:Loc Dir.AiPermission}" FontSize="15"
+                           Foreground="{DynamicResource SgTextPrimary}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding EditorAiStatusText}" FontSize="13"
+                           Foreground="{DynamicResource SgSetAmberText}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="›" FontSize="20"
+                           Foreground="{DynamicResource SgTextFaint}"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Classes="dir-sub" Text="{Binding EditorAiInheritedNoteText}"
+                         IsVisible="{Binding EditorIsChild}" />
+            </StackPanel>
           </Button>
         </Border>
 
         <StackPanel Spacing="4" Margin="0,6,0,12"
-                    IsVisible="{Binding !EditorIsLifeDiary}">
-          <Button Classes="dir-btn danger-ghost" Content="{localize:Loc Common.Delete}"
+                    IsVisible="{Binding ShowEditorDelete}">
+          <Button Classes="dir-btn danger-ghost" Content="{localize:Loc Dir.DeleteTitle}"
                   Command="{Binding DeleteDirectoryCommand}"
                   HorizontalAlignment="Center" FontSize="15" />
-          <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.DeleteNote}"
+          <TextBlock Classes="dir-sub" Text="{Binding EditorDeleteNoteText}"
+                     HorizontalAlignment="Center" TextAlignment="Center" />
+          <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.LifeDiaryNoDeleteNote}"
                      HorizontalAlignment="Center" TextAlignment="Center" />
         </StackPanel>
       </StackPanel>
@@ -626,6 +804,13 @@
               </StackPanel>
             </StackPanel>
           </Grid>
+        </Border>
+
+        <Border Classes="inherit-bar grant" IsVisible="{Binding ShowAiInheritedNote}"
+                Padding="14,11">
+          <TextBlock Text="{Binding AiInheritedNoteText}" FontSize="13.5"
+                     LineHeight="20" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgTextPrimary}" />
         </Border>
 
         <Border Classes="dir-card">
@@ -928,6 +1113,141 @@
                    Foreground="{DynamicResource SgAccentStrong}" />
       </StackPanel>
     </StackPanel>
+
+    <!-- Tree-row ⋯ menu. -->
+    <Grid IsVisible="{Binding IsMenuOpen}" Margin="-4">
+      <Border Background="{DynamicResource SgScrim}" />
+      <Button Background="Transparent" BorderThickness="0"
+              Command="{Binding CloseMenuCommand}"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+      <Border Classes="dir-card" Width="248" Padding="6" Margin="16"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom">
+        <StackPanel>
+          <TextBlock Text="{Binding MenuTitle}" FontSize="13"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     Margin="14,8,14,2" TextTrimming="CharacterEllipsis" />
+          <Button Classes="menu-item" Content="{localize:Loc Dir.NewChild}"
+                  Command="{Binding MenuNewChildCommand}"
+                  IsVisible="{Binding MenuShowNewChild}"
+                  IsEnabled="{Binding MenuCanNewChild}" />
+          <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.MaxDepthNote}"
+                     Margin="14,0,14,6" IsVisible="{Binding MenuShowMaxDepthNote}" />
+          <Button Classes="menu-item" Content="{localize:Loc Dir.Rename}"
+                  Command="{Binding MenuRenameCommand}" />
+          <Button Classes="menu-item" Content="{localize:Loc Dir.MoveTo}"
+                  Command="{Binding MenuMoveCommand}"
+                  IsVisible="{Binding MenuShowDelete}" />
+          <Button Classes="menu-item" Content="{localize:Loc Common.Delete}"
+                  Foreground="{DynamicResource SgDanger}"
+                  Command="{Binding MenuDeleteCommand}"
+                  IsVisible="{Binding MenuShowDelete}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Move / parent picker: bottom drawer tree, single select. -->
+    <Grid IsVisible="{Binding IsMoveOpen}" Margin="-4">
+      <Border Background="{DynamicResource SgScrim}" />
+      <Button Background="Transparent" BorderThickness="0"
+              Command="{Binding CancelMoveCommand}"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+      <Border Background="{DynamicResource SgPanelBackground}"
+              BorderBrush="{DynamicResource SgBorder}" BorderThickness="1"
+              CornerRadius="20,20,0,0" Padding="18,16,18,18"
+              VerticalAlignment="Bottom" MaxHeight="660">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="dir-h" Text="{Binding MoveTitle}" FontSize="18" />
+          <TextBlock Classes="dir-sub" Text="{Binding MoveSubtitle}"
+                     IsVisible="{Binding ShowMoveSubtitle}" />
+          <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding MoveTargets}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MoveTargetRowViewModel">
+                  <Button Classes="move-row" Classes.sel="{Binding IsSelected}"
+                          Command="{Binding SelectCommand}"
+                          IsEnabled="{Binding !IsDisabled}"
+                          Margin="{Binding IndentMargin}">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="11">
+                      <Border Width="1" HorizontalAlignment="Left" Margin="-23,0,0,0" Background="{DynamicResource SgTextFaint}" IsVisible="{Binding ShowGuideLine}" />
+                      <Grid VerticalAlignment="Center">
+                        <Border Classes="radio" Classes.sel="{Binding IsSelected}" />
+                        <Ellipse Width="8" Height="8" HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource SgOnAccent}"
+                                 IsVisible="{Binding IsSelected}" />
+                        <TextBlock Text="✓" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource SgTextMuted}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   IsVisible="{Binding IsCurrent}" />
+                      </Grid>
+                      <Border Grid.Column="1" Width="32" Height="32" CornerRadius="9"
+                              Background="{Binding TileBrush}" VerticalAlignment="Center">
+                        <Path Data="{Binding IconPath}" Width="18" Height="18"
+                              Stretch="Uniform" Stroke="{Binding IconBrush}"
+                              StrokeThickness="1.7" HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                      </Border>
+                      <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="{Binding Name}" FontSize="15"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource SgTextPrimary}"
+                                     TextTrimming="CharacterEllipsis"
+                                     VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding CountText}" FontSize="12.5"
+                                     Foreground="{DynamicResource SgTextMuted}"
+                                     VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding DisabledReason}" FontSize="12"
+                                   Foreground="{DynamicResource SgSetAmberText}"
+                                   IsVisible="{Binding HasDisabledReason}" />
+                      </StackPanel>
+                      <Grid Grid.Column="3" VerticalAlignment="Center"
+                            IsVisible="{Binding ShowBadge}">
+                        <Rectangle RadiusX="11" RadiusY="11" StrokeDashArray="3,2"
+                                   Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1"
+                                   IsVisible="{Binding IsBadgeWriteOnly}" />
+                        <Border Classes="badge"
+                                Classes.rw="{Binding IsBadgeReadWrite}"
+                                Classes.read="{Binding IsBadgeRead}"
+                                Classes.wo="{Binding IsBadgeWriteOnly}"
+                                Classes.warn="{Binding HasWarning}">
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Path Data="{Binding LockPath}" Width="12" Height="12"
+                                  Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                                  StrokeThickness="2" VerticalAlignment="Center"
+                                  IsVisible="{Binding IsBadgeOff}" />
+                            <TextBlock Classes="badge-text" Text="{Binding BadgeText}" />
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <Border Background="{DynamicResource SgBackground}" CornerRadius="10"
+                  Padding="12,9" IsVisible="{Binding ShowMoveRule}">
+            <TextBlock Text="{localize:Loc Dir.MoveRule}" FontSize="13"
+                       Foreground="{DynamicResource SgTextMuted}" TextWrapping="Wrap" />
+          </Border>
+          <TextBlock Text="{Binding MoveErrorText}" FontSize="13"
+                     Foreground="{DynamicResource SgDanger}" TextWrapping="Wrap"
+                     IsVisible="{Binding HasMoveError}" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,4,0,0">
+            <Button Classes="dir-btn" Content="{localize:Loc Common.Cancel}"
+                    Command="{Binding CancelMoveCommand}" MinHeight="50"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Grid.Column="1" Classes="dir-btn primary"
+                    Content="{Binding MoveConfirmText}"
+                    Command="{Binding ConfirmMoveCommand}"
+                    IsEnabled="{Binding CanConfirmMove}" MinHeight="50"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
 
     <!-- Centred confirmation dialog (mockup: life-diary second
          confirmation; delete/revoke share it). -->

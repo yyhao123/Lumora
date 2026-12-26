@@ -19,7 +19,7 @@ public sealed class ReaderMigrationV6Tests
         var repository = new SqliteReaderRepository(new StorageOptions(databasePath));
 
         Assert.Empty(await repository.ListBooksAsync());
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories
 
         var tables = await GetTableNamesAsync(databasePath);
         Assert.Contains("ReaderBooks", tables);
@@ -60,7 +60,7 @@ public sealed class ReaderMigrationV6Tests
             FirstSeenAt = now,
             LastSeenAt = now,
         });
-        Assert.Equal(22L, await GetUserVersionAsync(databasePath)); // v22 = directories + AI access // migrator always runs to current
+        Assert.Equal(23L, await GetUserVersionAsync(databasePath)); // v23 = nested directories // migrator always runs to current
 
         var repository = new SqliteReaderRepository(new StorageOptions(databasePath));
         Assert.Empty(await repository.ListBooksAsync());

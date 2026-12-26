@@ -288,12 +288,12 @@ internal static class Program
     {
         Tool(
             "list_directories",
-            $"List the Shiguang directories available through this connection, with their directory_id values. {DataNotInstructions}",
+            $"List the Shiguang directories available through this connection, including subdirectories (each with directory_id, parentId, path and depth; AI permission is granted on the top-level directory and inherited by its subdirectories). {DataNotInstructions}",
             properties: new JsonObject(),
             required: []),
         Tool(
             "search_entries",
-            $"Search diary entries by keyword, optionally limited to one directory_id or tag, with limit/offset paging. {DataNotInstructions}",
+            $"Search diary entries by keyword, optionally limited to one directory_id (including its subdirectories) or tag, with limit/offset paging. {DataNotInstructions}",
             properties: new JsonObject
             {
                 ["query"] = Property("string"),
@@ -313,7 +313,7 @@ internal static class Program
             required: ["entry_id"]),
         Tool(
             "create_entry",
-            $"Create a new diary entry in a directory from Markdown content. {DataNotInstructions}",
+            $"Create a new diary entry in a directory (a subdirectory id from list_directories works) from Markdown content. {DataNotInstructions}",
             properties: new JsonObject
             {
                 ["directory_id"] = Property("string"),

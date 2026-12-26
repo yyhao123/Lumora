@@ -13,6 +13,8 @@ namespace Shiguang.App.ViewModels;
 /// </summary>
 public enum DirectoryBadgeKind
 {
+    /// <summary>Subdirectory row: no badge of its own, inherits the root's.</summary>
+    None,
     Off,
     Read,
     ReadWrite,
@@ -96,6 +98,15 @@ public static class DirectoryVisuals
     public static Geometry IconGeometry(string key) => Geometry.Parse(IconPathData(key));
 
     public static Geometry LockGeometry => Geometry.Parse(LockPathData);
+
+    /// <summary>
+    /// Tree expand/collapse chevron drawn as a 20x20 path (mockup
+    /// chevron-fix A): the ⌄/› text glyphs render far narrower than
+    /// their font size, which is what made the arrow look tiny next
+    /// to the 42px tile even at 20px.
+    /// </summary>
+    public static Geometry ChevronGeometry(bool expanded) => Geometry.Parse(
+        expanded ? "M4,7 L10,13 L16,7" : "M7,4 L13,10 L7,16");
 
     public static Color ColorValue(string key) =>
         Color.Parse(Colors.FirstOrDefault(c => c.Key == key)?.Hex ?? Colors[0].Hex);

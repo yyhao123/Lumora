@@ -127,6 +127,10 @@ namespace Shiguang.Infrastructure.Data;
 ///   directory. Plus the local-only AI access tables (AiClients /
 ///   AiDirectoryPermissions / AiAuditLog / AiIdempotency /
 ///   AiAccessMeta) which never enter WebDAV sync.
+/// - v23 (nested directories): DiaryDirectories gains ParentId
+///   (TEXT NULL, null = top level, max depth 3 enforced above the
+///   schema). Existing rows read as top level; the life diary
+///   stays parentless. Add-only.
 ///
 /// Rules: migrations run in place, never drop or recreate user tables, and
 /// are idempotent (column existence is checked before ALTER TABLE) so a
@@ -172,6 +176,7 @@ internal static class DatabaseMigrator
         new(20, MigrateToV20Async),
         new(21, MigrateToV21Async),
         new(22, MigrateToV22Async),
+        new(23, MigrateToV23Async),
     ];
 
     private static async Task MigrateToV22Async(SqliteConnection connection, CancellationToken cancellationToken)
@@ -179,8 +184,17 @@ internal static class DatabaseMigrator
         await EnsureDirectoryObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task MigrateToV23Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        // EnsureDirectoryObjectsAsync carries the ParentId column
+        // for both shapes: fresh tables are created with it, a v22
+        // table gains it via the idempotent column check.
+        await EnsureDirectoryObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
-    /// v22 objects, idempotent so the safety net can re-run it.
+    /// v22 objects plus the v23 ParentId column, idempotent so the
+    /// safety net can re-run it.
     /// The life-diary directory is inserted under its FIXED id:
     /// concurrent migration on two devices creates the same logical
     /// row, and sync converges instead of splitting entries between
@@ -192,6 +206,7 @@ internal static class DatabaseMigrator
         await ExecuteAsync(connection, """
             CREATE TABLE IF NOT EXISTS DiaryDirectories (
                 Id TEXT NOT NULL PRIMARY KEY,
+                ParentId TEXT NULL,
                 Name TEXT NOT NULL,
                 Kind INTEGER NOT NULL DEFAULT 1,
                 SortOrder INTEGER NOT NULL DEFAULT 0,
@@ -245,6 +260,18 @@ internal static class DatabaseMigrator
                 Value TEXT NULL
             );
             """, cancellationToken).ConfigureAwait(false);
+
+        // v23: a v22 DiaryDirectories table gains ParentId here
+        // (existing rows stay NULL = top level); a fresh table was
+        // created with the column above. Idempotent either way.
+        var directoryColumns = await GetColumnNamesAsync(
+            connection, "DiaryDirectories", cancellationToken).ConfigureAwait(false);
+        if (!directoryColumns.Contains("ParentId"))
+        {
+            await ExecuteAsync(connection,
+                "ALTER TABLE DiaryDirectories ADD COLUMN ParentId TEXT NULL;",
+                cancellationToken).ConfigureAwait(false);
+        }
 
         if (await TableExistsAsync(connection, "DiaryEntries", cancellationToken).ConfigureAwait(false))
         {
@@ -419,7 +446,17 @@ internal static class DatabaseMigrator
         }
 
         var count = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-        return count is long value && value >= ExpectedTables.Length;
+        if (count is not long value || value < ExpectedTables.Length)
+        {
+            return false;
+        }
+
+        // v23 column check: a database stamped current but missing
+        // ParentId (half-migrated) must fall into the safety net,
+        // whose EnsureDirectoryObjectsAsync adds the column.
+        var directoryColumns = await GetColumnNamesAsync(
+            connection, "DiaryDirectories", cancellationToken).ConfigureAwait(false);
+        return directoryColumns.Contains("ParentId");
     }
 
     /// <summary>Ensures the database behind an open connection is at <see cref="CurrentVersion"/>.</summary>

@@ -20,7 +20,7 @@ public sealed class DirectoryAiAccessTests
     // ---------- migration ----------
 
     [Fact]
-    public async Task Migration_FreshDatabase_HasFixedLifeDiaryAtV22()
+    public async Task Migration_FreshDatabase_HasFixedLifeDiaryAtV23()
     {
         var env = Fixture.Create();
 
@@ -32,7 +32,7 @@ public sealed class DirectoryAiAccessTests
         Assert.Equal(DirectoryKind.Diary, life.Kind);
         Assert.True(life.IsDefault);
         Assert.Equal(0, life.EntryCount);
-        Assert.Equal(22L, await GetUserVersionAsync(env.DatabasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(env.DatabasePath)); // v23 = nested directories
 
         // AI access exists but is off until the user enables it.
         Assert.False(await env.Store.GetMasterEnabledAsync());
@@ -61,7 +61,7 @@ public sealed class DirectoryAiAccessTests
 
         // First repository use upgrades in place.
         var entries = await reopenedEntries.ListAsync();
-        Assert.Equal(22L, await GetUserVersionAsync(env.DatabasePath)); // v22 = directories + AI access
+        Assert.Equal(23L, await GetUserVersionAsync(env.DatabasePath)); // v23 = nested directories
 
         var life = Assert.Single(await reopenedDirectories.ListAsync());
         Assert.Equal(DirectoryDefaults.LifeDiaryId, life.Id);
@@ -83,7 +83,7 @@ public sealed class DirectoryAiAccessTests
         await DatabaseMigrator.EnsureMigratedAsync(env.DatabasePath);
         await DatabaseMigrator.EnsureMigratedAsync(env.DatabasePath);
 
-        Assert.Equal(22L, await GetUserVersionAsync(env.DatabasePath));
+        Assert.Equal(23L, await GetUserVersionAsync(env.DatabasePath));
         Assert.Single(await reopenedDirectories.ListAsync());
         var after = await reopenedEntries.ListAsync();
         Assert.Equal(2, after.Count);
