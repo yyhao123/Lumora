@@ -16,7 +16,7 @@ public static class DesktopWritingLayout
     public const double RailWidth = 62;
 
     /// <summary>Middle entry-column width.</summary>
-    public const double EntryListWidth = 300;
+    public const double EntryListWidth = 320;
 
     /// <summary>Writing column max width (paper card + Vditor page inset).</summary>
     public const double PaperMaxWidth = 720;

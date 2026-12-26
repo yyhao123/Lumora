@@ -6318,4 +6318,61 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
   <data name="Ai.AppendTarget" xml:space="preserve">
     <value>追加到《{0}》</value>
   </data>
+  <data name="Dir.Desktop.SearchPlaceholder" xml:space="preserve">
+    <value>搜本目录（含子目录）</value>
+  </data>
+  <data name="Dir.Desktop.SearchEmpty" xml:space="preserve">
+    <value>这个目录和子目录里没有匹配的条目</value>
+  </data>
+  <data name="Dir.Desktop.NewChildHere" xml:space="preserve">
+    <value>在选中目录下新建子目录</value>
+  </data>
+  <data name="Dir.Desktop.ArchiveEntry" xml:space="preserve">
+    <value>归档 · 按年月查看</value>
+  </data>
+  <data name="Dir.Desktop.InspectorTitle" xml:space="preserve">
+    <value>AI 权限</value>
+  </data>
+  <data name="Dir.Desktop.CurrentDirectory" xml:space="preserve">
+    <value>当前目录</value>
+  </data>
+  <data name="Dir.Desktop.GoTopLevel" xml:space="preserve">
+    <value>去顶层修改 ›</value>
+  </data>
+  <data name="Dir.Desktop.ConfigureModel" xml:space="preserve">
+    <value>去配置模型 ›</value>
+  </data>
+  <data name="Dir.Desktop.TokensEntry" xml:space="preserve">
+    <value>AI 接入与令牌 ›</value>
+  </data>
+  <data name="Dir.Desktop.AuditEntry" xml:space="preserve">
+    <value>AI 操作记录 ›</value>
+  </data>
+  <data name="Dir.Desktop.SettingsGuide" xml:space="preserve">
+    <value>每个目录给谁开什么权限，在日记页「目录」分页里点开目录改。这里只管 AI 通道、总开关、接入配对、令牌和操作记录。</value>
+  </data>
+  <data name="Dir.Desktop.LockedNote" xml:space="preserve">
+    <value>已锁定。解锁后才能看接入方和操作记录。</value>
+  </data>
+  <data name="Dir.Desktop.NoExternalClient" xml:space="preserve">
+    <value>还没有外部 AI 接入。在设置里配对 Codex 等工具后，再到「目录」分页给目录开权限。</value>
+  </data>
+  <data name="Dir.Desktop.EditDirectory" xml:space="preserve">
+    <value>编辑目录</value>
+  </data>
+  <data name="Dir.Desktop.CloseInspector" xml:space="preserve">
+    <value>收起 AI 权限栏</value>
+  </data>
+  <data name="Dir.Desktop.OpenInspector" xml:space="preserve">
+    <value>AI 权限</value>
+  </data>
+  <data name="Desktop.WriteTodayShort" xml:space="preserve">
+    <value>写今天</value>
+  </data>
+  <data name="Panel.DiaryOnly" xml:space="preserve">
+    <value>只看日记</value>
+  </data>
+  <data name="Dir.AiBadgeMulti" xml:space="preserve">
+    <value>{0}个AI·{1}</value>
+  </data>
 </root>

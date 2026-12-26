@@ -1,0 +1,576 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.DesktopDirectoriesView"
+             x:Name="DirectoriesRoot"
+             x:DataType="vm:MainViewModel">
+  <!-- Desktop 目录 tab: lives in the 320px list column, same
+       density as entry/archive rows. Directory rows are one
+       46px line (small icon, name, AI small text, count right).
+       Detail is content-first: child directories + direct
+       entries first, AI permission as a one-line summary at the
+       bottom that expands to the four-level grant cards; the
+       master switch lives in settings only. -->
+  <UserControl.Resources>
+    <DataTemplate x:Key="DirectoryRowTemplate"
+                  x:DataType="vm:DirectoryRowViewModel">
+      <Border Classes="dir-row" Classes.sel="{Binding IsSelected}"
+              Height="46" Margin="{Binding DesktopIndentMargin}">
+        <Grid ColumnDefinitions="28,*,Auto">
+          <Button Classes="dir-arrow"
+                  Command="{Binding ToggleCommand}"
+                  IsVisible="{Binding ShowExpandArrow}">
+            <Path Data="{Binding ExpandChevronPath}" Width="14" Height="14"
+                  Stretch="Uniform" Stroke="{DynamicResource SgTextMuted}"
+                  StrokeThickness="2.4" StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
+          <Button Grid.Column="1" Classes="dir-main"
+                  Command="{Binding SelectCommand}">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+              <Path Data="{Binding IconPath}" Width="17" Height="17"
+                    Stretch="Uniform" Stroke="{Binding IconBrush}"
+                    StrokeThickness="1.7" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Classes="dir-name"
+                         Text="{Binding Name}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2" Classes="dir-ai"
+                         Classes.rw="{Binding IsBadgeReadWrite}"
+                         Classes.read="{Binding IsBadgeRead}"
+                         Classes.warn="{Binding HasWarning}"
+                         Text="{Binding DesktopBadgeText}"
+                         TextTrimming="None" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="3" Classes="dir-count"
+                         Text="{Binding CountText}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </Button>
+          <Button Grid.Column="2" Classes="menu-dots" Content="⋯"
+                  Command="{Binding MenuCommand}"
+                  IsVisible="{Binding ShowMenu}" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Border.dir-row">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="Border.dir-row.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+    </Style>
+    <Style Selector="Button.dir-arrow">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.dir-main">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.menu-dots">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.dir-name">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Border.dir-row.sel TextBlock.dir-name">
+      <Setter Property="Foreground" Value="{DynamicResource SgAccent}" />
+    </Style>
+    <Style Selector="TextBlock.dir-ai">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+    </Style>
+    <Style Selector="TextBlock.dir-ai.rw">
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.dir-ai.read">
+      <Setter Property="Foreground" Value="{DynamicResource SgSuccess}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.dir-ai.warn">
+      <Setter Property="Foreground" Value="{DynamicResource SgDangerOnSurface}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.dir-count">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.dashed-new">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.dir-crumb">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="2,2" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.dir-small">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.perm-card">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="12" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Border.perm-card.builtin">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+    </Style>
+    <Style Selector="TextBlock.perm-sub">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="17" />
+    </Style>
+    <Style Selector="Border.seg-track">
+      <Setter Property="Background" Value="{DynamicResource SgBackground}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="3" />
+    </Style>
+    <Style Selector="Button.seg">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="2,4" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.seg.on">
+      <Setter Property="Background" Value="{DynamicResource SgSurfaceAlt}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.seg.rw">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.status-badge">
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.status-badge.read">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgSuccess}" />
+    </Style>
+    <Style Selector="TextBlock.status-badge-text">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Border.status-badge.read TextBlock.status-badge-text">
+      <Setter Property="Foreground" Value="{DynamicResource SgSuccess}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.perm-summary">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,10" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+    </Style>
+    <Style Selector="Button.perm-entry">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+    </Style>
+    <Style Selector="Button.perm-link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.dir-entry-card">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgHairline}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="8,9" />
+    </Style>
+    <Style Selector="Border.dir-entry-card.sel">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Button.entry-open">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.child-hint">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,9" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.dir-ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextFaint}" />
+      <Setter Property="MinHeight" Value="26" />
+    </Style>
+    <Style Selector="Border.source-badge">
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.source-badge TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SgSetAmberText}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled">
+    <Panel Margin="12,6,12,16">
+      <!-- ===== Directory list page: rows only, no group titles ===== -->
+      <StackPanel x:Name="DirectoryListPage"
+                  IsVisible="{Binding !Directories.IsEntriesOpen}">
+        <ContentControl x:Name="LifeDiaryRowHost"
+                        Content="{Binding Directories.LifeDiaryRow}"
+                        ContentTemplate="{StaticResource DirectoryRowTemplate}" />
+        <ItemsControl x:Name="DiaryDirectoryItems"
+                      ItemsSource="{Binding Directories.DesktopDiaryDirectories}"
+                      ItemTemplate="{StaticResource DirectoryRowTemplate}" />
+        <ItemsControl x:Name="KnowledgeDirectoryItems"
+                      ItemsSource="{Binding Directories.DesktopKnowledgeDirectories}"
+                      ItemTemplate="{StaticResource DirectoryRowTemplate}" />
+        <Grid Margin="0,10,0,0">
+          <Rectangle RadiusX="10" RadiusY="10" StrokeDashArray="5,4"
+                     Stroke="{DynamicResource SgTextFaint}" StrokeThickness="1" />
+          <Button Classes="dashed-new" x:Name="NewDirectoryButton"
+                  Content="{localize:Loc Dir.New}"
+                  Command="{Binding Directories.NewDirectoryCommand}" />
+        </Grid>
+      </StackPanel>
+
+      <!-- ===== Directory detail: content first, permission last ===== -->
+      <StackPanel x:Name="DirectoryDetailPage" Spacing="6"
+                  IsVisible="{Binding Directories.IsEntriesOpen}">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+          <ItemsControl ItemsSource="{Binding Directories.BreadcrumbItems}"
+                        VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="5" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BreadcrumbItemViewModel">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Button Classes="dir-crumb" Content="{Binding Name}"
+                          Command="{Binding TapCommand}" />
+                  <TextBlock Text="›" FontSize="13"
+                             Foreground="{DynamicResource SgTextFaint}"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding !IsCurrent}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Grid.Column="1" Classes="dir-small"
+                  x:Name="EditDirectoryButton"
+                  Content="{localize:Loc Dir.Desktop.EditDirectory}"
+                  Command="{Binding Directories.EditSelectedDirectoryCommand}"
+                  IsVisible="{Binding !Directories.SelectedIsLifeDiary}" />
+          <Button Grid.Column="2" Classes="dir-small"
+                  Content="{localize:Loc Dir.NewChild}"
+                  Command="{Binding Directories.NewChildOfSelectedCommand}"
+                  IsVisible="{Binding Directories.ShowNewChildOfSelected}"
+                  IsEnabled="{Binding Directories.CanNewChildOfSelected}" />
+        </Grid>
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="4,0,4,2">
+          <Path Data="{Binding Directories.SelectedDirectoryIconPath}"
+                Width="18" Height="18" Stretch="Uniform"
+                Stroke="{Binding Directories.SelectedDirectoryIconBrush}"
+                StrokeThickness="1.7" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding Directories.SelectedDirectoryName}"
+                     FontSize="16" FontWeight="Bold"
+                     Foreground="{DynamicResource SgTextPrimary}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <TextBlock Grid.Column="2" FontSize="12"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     VerticalAlignment="Center">
+            <Run Text="{Binding Directories.SelectedDirectoryCountText}" />
+            <Run Text=" · " />
+            <Run Text="{Binding Directories.SelectedDirectoryKindText}" />
+          </TextBlock>
+        </Grid>
+
+        <!-- Child directories first -->
+        <ItemsControl x:Name="ChildHintRows"
+                      ItemsSource="{Binding Directories.ChildHints}"
+                      IsVisible="{Binding Directories.ShowChildHints}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ChildDirectoryHintViewModel">
+              <Button Classes="child-hint" Command="{Binding OpenCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding HintText}" FontSize="13"
+                             Foreground="{DynamicResource SgTextPrimary}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="›" FontSize="15"
+                             Foreground="{DynamicResource SgTextFaint}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Direct entries -->
+        <ItemsControl x:Name="DirectoryEntryCards"
+                      ItemsSource="{Binding Directories.Entries}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DirectoryEntryRowViewModel">
+              <Border Classes="dir-entry-card"
+                      Classes.sel="{Binding IsSelected}">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <Button Classes="entry-open" Command="{Binding OpenCommand}">
+                      <TextBlock Text="{Binding Title}" FontSize="14"
+                                 FontWeight="SemiBold" LineHeight="20"
+                                 MaxLines="2" TextWrapping="Wrap"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource SgTextPrimary}" />
+                    </Button>
+                    <Border Grid.Column="1" Classes="source-badge"
+                            IsVisible="{Binding HasSourceBadge}">
+                      <TextBlock Text="{Binding SourceBadge}" />
+                    </Border>
+                    <Button Grid.Column="2" Classes="dir-ghost"
+                            Content="⋯" FontSize="16" Padding="6,0"
+                            Command="{Binding MoveCommand}"
+                            ToolTip.Tip="{localize:Loc Dir.MoveTo}" />
+                  </Grid>
+                  <TextBlock Text="{Binding Summary}" FontSize="12.5"
+                             LineHeight="18" MaxLines="1"
+                             TextWrapping="Wrap"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource SgTextMuted}"
+                             IsVisible="{Binding HasSummary}" />
+                  <TextBlock Text="{Binding DateText}" FontSize="12"
+                             Foreground="{DynamicResource SgTextFaint}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Spacing="4" Margin="0,14,0,6"
+                    HorizontalAlignment="Center"
+                    IsVisible="{Binding Directories.ShowEmptyEntriesHint}">
+          <TextBlock Text="{localize:Loc Dir.EmptyEntries}" FontSize="13"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="{localize:Loc Dir.EmptyEntriesSub}"
+                     FontSize="12"
+                     Foreground="{DynamicResource SgTextFaint}"
+                     HorizontalAlignment="Center" />
+        </StackPanel>
+        <Grid Margin="0,6,0,0">
+          <Rectangle RadiusX="10" RadiusY="10" StrokeDashArray="5,4"
+                     Stroke="{DynamicResource SgBorderStrong}"
+                     StrokeThickness="1" />
+          <Button Classes="dashed-new" x:Name="CreateEntryHereButton"
+                  MinHeight="42"
+                  Command="{Binding Directories.CreateEntryHereCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="7"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+              <TextBlock Text="+" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource SgSetAmberText}"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="{localize:Loc Dir.NewEntry}" FontSize="13.5"
+                         Foreground="{DynamicResource SgTextPrimary}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <!-- AI permission: one line at the bottom, expand on demand.
+             Child directories show the inherit line + go-to-root. -->
+        <Border Height="1" Background="{DynamicResource SgHairline}"
+                Margin="0,10,0,0" />
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding Directories.SelectedIsChild}">
+          <TextBlock x:Name="InheritSummaryText"
+                     Text="{Binding Directories.DesktopPermissionSummaryText}"
+                     FontSize="12.5" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     VerticalAlignment="Center" Margin="8,10" />
+          <Button Grid.Column="1" Classes="perm-link"
+                  Content="{localize:Loc Dir.Desktop.GoTopLevel}"
+                  Command="{Binding Directories.SelectRootOfSelectedCommand}"
+                  VerticalAlignment="Center" Margin="0,0,8,0" />
+        </Grid>
+        <Button Classes="perm-summary" x:Name="PermissionSummaryButton"
+                Command="{Binding Directories.ToggleDesktopPermissionCommand}"
+                IsVisible="{Binding !Directories.SelectedIsChild}">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="PermissionSummaryText"
+                       Text="{Binding Directories.DesktopPermissionSummaryText}"
+                       FontSize="12.5" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource SgTextMuted}"
+                       VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="›" FontSize="15"
+                       Foreground="{DynamicResource SgTextFaint}"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+        <StackPanel x:Name="PermissionExpanded" Spacing="0"
+                    IsVisible="{Binding Directories.IsDesktopPermissionExpanded}">
+          <Grid ColumnDefinitions="*,Auto" Margin="4,2,4,8">
+            <TextBlock Text="{localize:Loc AiAccess.Accessors}" FontSize="13"
+                       Foreground="{DynamicResource SgTextMuted}" />
+            <TextBlock Grid.Column="1" Text="{localize:Loc AiAccess.LocalOnlyNote}"
+                       FontSize="12"
+                       Foreground="{DynamicResource SgTextFaint}" />
+          </Grid>
+          <ItemsControl x:Name="PermissionGrants"
+                        ItemsSource="{Binding Directories.ClientGrants}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:AiClientGrantRowViewModel">
+                <Border Classes="perm-card" Classes.builtin="{Binding IsBuiltin}">
+                  <StackPanel Spacing="9">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Name}" FontSize="14.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SgTextPrimary}" />
+                        <TextBlock Classes="perm-sub" Text="{Binding DetailText}" />
+                      </StackPanel>
+                      <Border Grid.Column="1" Classes="status-badge"
+                              Classes.read="{Binding StatusBadgeIsConnected}"
+                              IsVisible="{Binding HasStatusBadge}">
+                        <TextBlock Classes="status-badge-text"
+                                   Text="{Binding StatusBadgeText}" />
+                      </Border>
+                    </Grid>
+                    <Button Classes="perm-link"
+                            Content="{localize:Loc Dir.Desktop.ConfigureModel}"
+                            IsVisible="{Binding IsBuiltinNotConfigured}"
+                            Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).OpenSettingsAiCommand}" />
+                    <Border Classes="seg-track" IsEnabled="{Binding IsEnabled}">
+                      <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="2">
+                        <Button Classes="seg" Classes.on="{Binding IsOff}"
+                                Content="{localize:Loc Dir.Level.Off}"
+                                Command="{Binding SetOffCommand}" />
+                        <Button Grid.Column="1" Classes="seg"
+                                Classes.on="{Binding IsRead}"
+                                Content="{localize:Loc Dir.Level.Read}"
+                                Command="{Binding SetReadCommand}" />
+                        <Button Grid.Column="2" Classes="seg"
+                                Classes.rw="{Binding IsReadWrite}"
+                                Content="{localize:Loc Dir.Level.ReadWrite}"
+                                Command="{Binding SetReadWriteCommand}" />
+                        <Button Grid.Column="3" Classes="seg"
+                                Classes.on="{Binding IsWriteOnly}"
+                                Content="{localize:Loc Dir.Level.WriteOnlyShort}"
+                                Command="{Binding SetWriteOnlyCommand}" />
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Classes="perm-card"
+                  IsVisible="{Binding Directories.HasNoClients}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="perm-sub"
+                         Text="{localize:Loc Dir.Desktop.NoExternalClient}" />
+              <Button Classes="perm-link"
+                      Content="{localize:Loc Dir.Desktop.TokensEntry}"
+                      Command="{Binding OpenSettingsAiCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="perm-card"
+                  Background="{DynamicResource SgAccentWash}"
+                  BorderBrush="{DynamicResource SgChipBorder}">
+            <TextBlock Text="{localize:Loc AiAccess.DisclosureShort}"
+                       FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SgTextPrimary}" />
+          </Border>
+          <Border Classes="perm-card" Padding="0">
+            <StackPanel>
+              <Button Classes="perm-entry"
+                      Content="{localize:Loc Dir.Desktop.AuditEntry}"
+                      Command="{Binding OpenSettingsAiCommand}" />
+              <Border Height="1" Background="{DynamicResource SgHairline}"
+                      Margin="12,0" />
+              <Button Classes="perm-entry"
+                      Content="{localize:Loc Dir.Desktop.TokensEntry}"
+                      Command="{Binding OpenSettingsAiCommand}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </Panel>
+  </ScrollViewer>
+</UserControl>

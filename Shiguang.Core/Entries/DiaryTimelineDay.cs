@@ -16,7 +16,8 @@ public sealed record DiaryTimelineEntry(
     // hydrates it on viewport entry / in background batches via
     // IDiaryTimelineService.HydrateSnippetsAsync; the final text is
     // identical to the old eager snippet.
-    bool NeedsSnippet = false);
+    bool NeedsSnippet = false,
+    Guid DirectoryId = default);
 
 /// <summary>All entries of one diary date, newest activity first; days are returned newest date first.</summary>
 public sealed record DiaryTimelineDay(

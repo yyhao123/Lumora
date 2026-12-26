@@ -37,6 +37,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     private string _builtinProviderName = string.Empty;
     private string _builtinModelName = string.Empty;
 
+    // Summary cache for the detail entry cards: hydrated summaries
+    // survive row rebuilds without re-decrypting bodies.
+    private readonly Dictionary<Guid, string> _summaryCache = [];
+    private Guid? _selectedEntryId;
+
     private IReadOnlyList<DiaryDirectory> _directoryData = [];
     private IReadOnlyList<AiClientRecord> _clientData = [];
     private IReadOnlyList<AiDirectoryPermission> _permissionData = [];
@@ -46,6 +51,47 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private bool _isEntriesOpen;
+
+    /// <summary>
+    /// Desktop detail: AI permission is a one-line summary at the
+    /// bottom (content first); expanding reveals the four-level
+    /// grant cards. Reset on every directory change.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isDesktopPermissionExpanded;
+
+    [RelayCommand]
+    private void ToggleDesktopPermission() =>
+        IsDesktopPermissionExpanded = !IsDesktopPermissionExpanded;
+
+    /// <summary>One-line permission summary for the desktop detail bottom.</summary>
+    public string DesktopPermissionSummaryText
+    {
+        get
+        {
+            var title = Localizer.GetString("Dir.Desktop.InspectorTitle");
+            if (SelectedIsChild)
+            {
+                return InheritBarText;
+            }
+
+            var grants = ClientGrants
+                .Where(g => g.Level != AiPermissionLevel.Off)
+                .Select(g => string.Format(
+                    CultureInfo.CurrentCulture,
+                    Localizer.GetString("Dir.AiBadge"), g.Name, LevelText(g.Level)))
+                .ToList();
+            if (grants.Count == 0)
+            {
+                return $"{title} · {Localizer.GetString("Dir.AiOff")}";
+            }
+
+            var text = $"{title} · {string.Join(" · ", grants)}";
+            return MasterEnabled
+                ? text
+                : $"{text} · {Localizer.GetString("AiAccess.Master")}{LevelText(AiPermissionLevel.Off)}";
+        }
+    }
 
     [ObservableProperty]
     private string _selectedDirectoryName = string.Empty;
@@ -157,6 +203,89 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     [ObservableProperty]
     private bool _isAiSectionOpen;
 
+    /// <summary>True after ClearForLock until an explicit unlock reload.</summary>
+    [ObservableProperty]
+    private bool _isClearedForLock;
+
+    /// <summary>
+    /// The desktop 目录 tab is showing (set by the shell). While
+    /// active, selection drives the detail permission card, editor
+    /// close keeps the detail, and breadcrumb root returns to the
+    /// directory list. Mobile never sets it.
+    /// </summary>
+    public bool DesktopActive { get; set; }
+
+    public bool ShowChildHints => ChildHints.Count > 0;
+
+    public bool HasSelectedDirectory => SelectedDirectory is not null;
+
+    public Guid? SelectedDirectoryId => _selectedDirectoryId;
+
+    public bool SelectedIsChild => SelectedDirectory is { } d && DepthOf(d) > 1;
+
+    public string SelectedDirectoryKindText => SelectedDirectory is { } d
+        ? Localizer.GetString(d.Kind == DirectoryKind.Diary
+            ? "Dir.KindDiary" : "Dir.KindKnowledge")
+        : string.Empty;
+
+    /// <summary>Dashed 新建子目录 under the selected directory (desktop detail).</summary>
+    public bool ShowNewChildOfSelected =>
+        SelectedDirectory is { IsLifeDiary: false };
+
+    public bool CanNewChildOfSelected =>
+        SelectedDirectory is { IsLifeDiary: false } d && DepthOf(d) < 3;
+
+    [RelayCommand]
+    private void NewChildOfSelected()
+    {
+        if (CanNewChildOfSelected && _selectedDirectoryId is { } id)
+        {
+            NewChildDirectory(id);
+        }
+    }
+
+    /// <summary>去顶层修改: select the root the grants live on.</summary>
+    [RelayCommand]
+    private async Task SelectRootOfSelectedAsync()
+    {
+        if (SelectedDirectory is { } directory)
+        {
+            await SelectDirectoryAsync(RootOf(directory).Id).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Highlight the entry open in the desktop editor.</summary>
+    public void SetSelectedEntry(Guid? entryId)
+    {
+        _selectedEntryId = entryId;
+        foreach (var row in Entries)
+        {
+            row.IsSelected = row.EntryId == entryId;
+        }
+    }
+
+    /// <summary>
+    /// Leaving the desktop 目录 tab for another mode
+    /// （列表/归档/时间线/全局搜索）: no directory stays selected or
+    /// highlighted behind the original list.
+    /// </summary>
+    public void ClearDesktopSelection()
+    {
+        _selectedDirectoryId = null;
+        _selectedEntryId = null;
+        SelectedDirectoryName = string.Empty;
+        Entries.Clear();
+        _aiDirectoryId = null;
+        _aiInheritedFromId = null;
+        IsEntriesOpen = false;
+        IsDesktopPermissionExpanded = false;
+        RebuildRows();
+        NotifySelectedDirectory();
+    }
+
+    /// <summary>Raised when breadcrumb root is tapped on desktop: back to the directory list.</summary>
+    public event EventHandler? DirectoryListRequested;
+
     [RelayCommand]
     private void ToggleAiSection() => IsAiSectionOpen = !IsAiSectionOpen;
 
@@ -165,6 +294,23 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     /// <summary>Rows visible in the mobile tree given expansion state.</summary>
     public ObservableCollection<DirectoryRowViewModel> VisibleDirectories { get; } = [];
+
+    /// <summary>
+    /// Desktop 目录 tab groups: 生活日记 pinned first, then diary-kind
+    /// directories, then knowledge directories — each depth-first
+    /// with the same expansion state as the mobile tree. Mobile
+    /// keeps binding <see cref="VisibleDirectories"/> untouched.
+    /// </summary>
+    public ObservableCollection<DirectoryRowViewModel> DesktopDiaryDirectories { get; } = [];
+
+    public ObservableCollection<DirectoryRowViewModel> DesktopKnowledgeDirectories { get; } = [];
+
+    [ObservableProperty]
+    private DirectoryRowViewModel? _lifeDiaryRow;
+
+    public bool HasDesktopDiaryDirectories => DesktopDiaryDirectories.Count > 0;
+
+    public bool HasDesktopKnowledgeDirectories => DesktopKnowledgeDirectories.Count > 0;
 
     public ObservableCollection<MoveTargetRowViewModel> MoveTargets { get; } = [];
 
@@ -213,12 +359,16 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     partial void OnIsEntriesOpenChanged(bool value) => NotifyPages();
 
+    partial void OnMasterEnabledChanged(bool value) =>
+        OnPropertyChanged(nameof(DesktopPermissionSummaryText));
+
     partial void OnIsAiSectionOpenChanged(bool value) => NotifyPages();
 
     partial void OnIsEditorOpenChanged(bool value)
     {
         NotifyPages();
         NotifyEditorDerived();
+        OnPropertyChanged(nameof(HasDesktopOverlayOpen));
     }
 
     partial void OnEditorNameChanged(string value) =>
@@ -432,6 +582,14 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(FewEntriesHintText));
         OnPropertyChanged(nameof(HasNoEntries));
         OnPropertyChanged(nameof(ShowEmptyEntriesHint));
+        OnPropertyChanged(nameof(HasSelectedDirectory));
+        OnPropertyChanged(nameof(SelectedIsLifeDiary));
+        OnPropertyChanged(nameof(SelectedIsChild));
+        OnPropertyChanged(nameof(SelectedDirectoryKindText));
+        OnPropertyChanged(nameof(ShowNewChildOfSelected));
+        OnPropertyChanged(nameof(CanNewChildOfSelected));
+        OnPropertyChanged(nameof(ShowChildHints));
+        OnPropertyChanged(nameof(DesktopPermissionSummaryText));
     }
 
     private DiaryDirectory? AiDirectory => _aiDirectoryId is { } id
@@ -534,6 +692,20 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     public bool IsMoveOpen => _moveMode != MovePickerMode.None;
 
+    /// <summary>
+    /// Desktop overlay cards (menu / move / editor / confirm). The
+    /// overlay host binds IsVisible to this so a closed overlay
+    /// never sits over the diary page eating clicks.
+    /// </summary>
+    public bool HasDesktopOverlayOpen =>
+        IsMenuOpen || IsMoveOpen || IsEditorOpen || IsConfirmOpen;
+
+    partial void OnIsMenuOpenChanged(bool value) =>
+        OnPropertyChanged(nameof(HasDesktopOverlayOpen));
+
+    partial void OnIsConfirmOpenChanged(bool value) =>
+        OnPropertyChanged(nameof(HasDesktopOverlayOpen));
+
     public string MoveTitle => Localizer.GetString(_moveMode switch
     {
         MovePickerMode.Directory => "Dir.MoveDirectoryTitle",
@@ -578,6 +750,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     private void NotifyMove()
     {
         OnPropertyChanged(nameof(IsMoveOpen));
+        OnPropertyChanged(nameof(HasDesktopOverlayOpen));
         OnPropertyChanged(nameof(MoveTitle));
         OnPropertyChanged(nameof(MoveSubtitle));
         OnPropertyChanged(nameof(ShowMoveSubtitle));
@@ -602,6 +775,9 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     public bool MenuShowDelete => MenuDirectory is { IsLifeDiary: false };
 
+    /// <summary>Desktop ⋯ menu: the life diary cannot be renamed/moved/deleted.</summary>
+    public bool MenuShowRename => MenuDirectory is { IsLifeDiary: false };
+
     private void NotifyMenu()
     {
         OnPropertyChanged(nameof(MenuTitle));
@@ -609,6 +785,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(MenuCanNewChild));
         OnPropertyChanged(nameof(MenuShowMaxDepthNote));
         OnPropertyChanged(nameof(MenuShowDelete));
+        OnPropertyChanged(nameof(MenuShowRename));
     }
 
     public string AiInheritedNoteText =>
@@ -624,6 +801,43 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 Localizer.GetString("AiAccess.PermissionsFor"), client.DisplayName)
             : Localizer.GetString("AiAccess.SelectClient");
 
+    /// <summary>Selected directory is the life diary (detail hides edit/delete/move).</summary>
+    public bool SelectedIsLifeDiary => SelectedDirectory is { IsLifeDiary: true };
+
+    /// <summary>Full directory path (「文档 / STM32」) for the editor header; empty when unknown/locked.</summary>
+    public string DirectoryPathFor(Guid directoryId) =>
+        ById(directoryId) is { } directory
+            ? string.Join(" / ", PathOf(directory).Select(d => d.Name))
+            : string.Empty;
+
+    /// <summary>
+    /// Badge for a knowledge entry mixed into desktop lists: its
+    /// directory name. Diary-kind (and unknown) directories get no
+    /// badge — the mixed list only needs knowledge marked.
+    /// </summary>
+    public string? KnowledgeBadgeFor(Guid directoryId) =>
+        ById(directoryId) is { } directory
+        && RootOf(directory).Kind == DirectoryKind.Knowledge
+            ? directory.Name
+            : null;
+
+    /// <summary>Desktop detail → directory list (breadcrumb root / 目录 tab re-tap).</summary>
+    public void BackToDirectoryList()
+    {
+        IsEntriesOpen = false;
+        _selectedDirectoryId = null;
+        _selectedEntryId = null;
+        SelectedDirectoryName = string.Empty;
+        Entries.Clear();
+        _aiDirectoryId = null;
+        _aiInheritedFromId = null;
+        CloseMovePicker();
+        IsMenuOpen = false;
+        _menuDirectoryId = null;
+        RebuildRows();
+        NotifySelectedDirectory();
+    }
+
     /// <summary>Display name of a paired client (for source badges in other lists).</summary>
     public string? ClientDisplayName(Guid clientId) =>
         _clientData.FirstOrDefault(c => c.Id == clientId)?.DisplayName;
@@ -634,8 +848,25 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     /// <summary>Raised for "new entry in this directory"; the shell creates + opens it.</summary>
     public event EventHandler<Guid>? CreateEntryRequested;
 
+    /// <summary>
+    /// Unlock reload: the only path that repopulates after
+    /// ClearForLock. Plain LoadAsync while cleared is a no-op, so
+    /// opening settings AI while locked cannot bring directory
+    /// names back into memory.
+    /// </summary>
+    public async Task UnlockReloadAsync(CancellationToken cancellationToken = default)
+    {
+        IsClearedForLock = false;
+        await LoadAsync(cancellationToken).ConfigureAwait(true);
+    }
+
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        if (IsClearedForLock)
+        {
+            return;
+        }
+
         await RefreshBuiltinStateAsync(cancellationToken).ConfigureAwait(true);
         MasterEnabled = await _aiStore.GetMasterEnabledAsync(cancellationToken).ConfigureAwait(true);
         _directoryData = await _directories.ListAsync(cancellationToken).ConfigureAwait(true);
@@ -648,11 +879,47 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 ?? _clientData.FirstOrDefault()?.Id;
         }
 
+        if (_selectedDirectoryId is { } selectedId
+            && _directoryData.All(d => d.Id != selectedId))
+        {
+            _selectedDirectoryId = null;
+            SelectedDirectoryName = string.Empty;
+            IsEntriesOpen = false;
+            Entries.Clear();
+        }
+
+        if (DesktopActive)
+        {
+            SyncPermissionCardToSelected();
+        }
+
         RebuildRows();
         await LoadAuditAsync(cancellationToken).ConfigureAwait(true);
         if (_selectedDirectoryId is { } selected && IsEntriesOpen)
         {
             await LoadEntriesAsync(selected, cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Point the directory-centred grant rows (ClientGrants) at the
+    /// selected directory's root — the desktop detail permission
+    /// card edits the same rows the mobile AI-permission page does,
+    /// without opening that page. Children inherit: the target is
+    /// always the root.
+    /// </summary>
+    private void SyncPermissionCardToSelected()
+    {
+        if (SelectedDirectory is { } directory)
+        {
+            var root = RootOf(directory);
+            _aiDirectoryId = root.Id;
+            _aiInheritedFromId = root.Id != directory.Id ? directory.Id : null;
+        }
+        else
+        {
+            _aiDirectoryId = null;
+            _aiInheritedFromId = null;
         }
     }
 
@@ -698,6 +965,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     public async Task RefreshBuiltinConfigurationAsync(
         CancellationToken cancellationToken = default)
     {
+        if (IsClearedForLock)
+        {
+            return;
+        }
+
         await RefreshBuiltinStateAsync(cancellationToken).ConfigureAwait(true);
         _clientData = await _aiStore.ListClientsAsync(cancellationToken)
             .ConfigureAwait(true);
@@ -752,8 +1024,18 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             }
         }
 
+        if (_aiDirectoryId is { } aiId
+            && _directoryData.All(d => d.Id != aiId))
+        {
+            _aiDirectoryId = null;
+            _aiInheritedFromId = null;
+        }
+
         Directories.Clear();
         VisibleDirectories.Clear();
+        DesktopDiaryDirectories.Clear();
+        DesktopKnowledgeDirectories.Clear();
+        LifeDiaryRow = null;
         void Visit(Guid? parentId, int depth, bool parentVisible)
         {
             foreach (var directory in ChildrenOf(parentId))
@@ -763,7 +1045,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 var row = new DirectoryRowViewModel(
                     directory,
                     // Badges live on the top level only; a child row
-                    // carries just the neutral 继承 chip for desktop.
+                    // carries just the neutral 继承 chip.
                     isTop ? BadgeText(directory)
                         : Localizer.GetString("Dir.InheritedShort"),
                     isTop ? BadgeKindOf(directory) : DirectoryBadgeKind.None,
@@ -777,7 +1059,13 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                     onSelect: row => _ = SelectDirectoryAsync(row.Id),
                     onEdit: row => OpenEditor(row.Id),
                     onToggle: row => ToggleExpanded(row.Id),
-                    onMenu: row => OpenMenu(row.Id));
+                    onMenu: row => OpenMenu(row.Id),
+                    desktopBadgeText: isTop
+                        ? DesktopBadgeText(directory)
+                        : Localizer.GetString("Dir.InheritedShort"))
+                {
+                    IsSelected = directory.Id == _selectedDirectoryId,
+                };
                 Directories.Add(row);
                 if (parentVisible)
                 {
@@ -790,6 +1078,27 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         }
 
         Visit(null, 1, parentVisible: true);
+
+        // Desktop groups project the same visible rows: life diary
+        // pinned, diary-kind next, knowledge last. Children stay
+        // under their root's group (kind is inherited).
+        LifeDiaryRow = VisibleDirectories.FirstOrDefault(r => r.IsLifeDiary);
+        DesktopDiaryDirectories.Clear();
+        DesktopKnowledgeDirectories.Clear();
+        foreach (var row in VisibleDirectories)
+        {
+            if (row.IsLifeDiary)
+            {
+                continue;
+            }
+
+            (row.Kind == DirectoryKind.Diary
+                ? DesktopDiaryDirectories
+                : DesktopKnowledgeDirectories).Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasDesktopDiaryDirectories));
+        OnPropertyChanged(nameof(HasDesktopKnowledgeDirectories));
 
         Clients.Clear();
         foreach (var client in _clientData)
@@ -849,9 +1158,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         }
 
         OnPropertyChanged(nameof(HasNoClients));
+        OnPropertyChanged(nameof(DesktopPermissionSummaryText));
         OnPropertyChanged(nameof(HasOnlyLifeDiary));
         OnPropertyChanged(nameof(PermissionsTitle));
         OnPropertyChanged(nameof(IsMoveOpen));
+        OnPropertyChanged(nameof(HasDesktopOverlayOpen));
         OnPropertyChanged(nameof(AiDirectoryName));
         OnPropertyChanged(nameof(AiDirectoryCountText));
         OnPropertyChanged(nameof(AiDirectoryKindNote));
@@ -895,11 +1206,23 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             return;
         }
 
-        if (DepthOf(selected) > 1)
         {
+            // Items are always built (the desktop detail shows the
+            // path at every depth); the mobile entries page gates
+            // visibility on ShowBreadcrumb (depth > 1) as before.
             BreadcrumbItems.Add(new BreadcrumbItemViewModel(
                 Localizer.GetString("Dir.BreadcrumbRoot"), isCurrent: false,
-                () => BackToDirectories()));
+                () =>
+                {
+                    if (DesktopActive)
+                    {
+                        DirectoryListRequested?.Invoke(this, EventArgs.Empty);
+                    }
+                    else
+                    {
+                        BackToDirectories();
+                    }
+                }));
             foreach (var ancestor in PathOf(selected))
             {
                 var id = ancestor.Id;
@@ -1040,6 +1363,36 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             : text;
     }
 
+    /// <summary>
+    /// Desktop list badge: several grants collapse to
+    /// 「2个AI·读写」 (count + highest level) so the badge never
+    /// clips in the 320px list column; the detail permission card
+    /// shows each accessor's exact level. Mobile keeps the
+    /// per-client <see cref="BadgeText"/>.
+    /// </summary>
+    private string DesktopBadgeText(DiaryDirectory directory)
+    {
+        var grants = _permissionData
+            .Where(p => p.DirectoryId == directory.Id && p.Level != AiPermissionLevel.Off)
+            .Where(p => _clientData.Any(c => c.Id == p.ClientId && c.RevokedAt is null))
+            .ToList();
+        if (grants.Count <= 1)
+        {
+            return BadgeText(directory);
+        }
+
+        var highest = grants.Any(g => g.Level == AiPermissionLevel.ReadWrite)
+            ? AiPermissionLevel.ReadWrite
+            : grants.Any(g => g.Level == AiPermissionLevel.Read)
+                ? AiPermissionLevel.Read
+                : AiPermissionLevel.WriteOnly;
+        var text = Fmt("Dir.AiBadgeMulti", grants.Count, LevelText(highest));
+        return HasWarningGrant(directory)
+            ? string.Format(CultureInfo.CurrentCulture,
+                Localizer.GetString("Dir.AiWarning"), text)
+            : text;
+    }
+
     private bool HasWarningGrant(DiaryDirectory directory) =>
         directory.Kind == DirectoryKind.Diary
         && _permissionData.Any(p => p.DirectoryId == directory.Id && p.Level.CanRead()
@@ -1058,9 +1411,13 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     public async Task SelectDirectoryAsync(Guid directoryId)
     {
         _selectedDirectoryId = directoryId;
+        IsDesktopPermissionExpanded = false;
         SelectedDirectoryName = _directoryData.FirstOrDefault(d => d.Id == directoryId)?.Name
             ?? string.Empty;
         IsEntriesOpen = true;
+        ExpandAncestorsOf(directoryId);
+        SyncPermissionCardToSelected();
+        RebuildRows();
         NotifySelectedDirectory();
         await LoadEntriesAsync(directoryId).ConfigureAwait(true);
     }
@@ -1073,10 +1430,20 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         Entries.Clear();
         foreach (var entry in entries)
         {
-            Entries.Add(new DirectoryEntryRowViewModel(
+            var row = new DirectoryEntryRowViewModel(
                 entry, SourceBadgeText(entry), Localizer,
-                onOpen: row => EntryOpenRequested?.Invoke(this, row.EntryId),
-                onMove: row => OpenMoveEntry(row.EntryId, row.Title)));
+                onOpen: r => EntryOpenRequested?.Invoke(this, r.EntryId),
+                onMove: r => OpenMoveEntry(r.EntryId, r.Title),
+                directoryName: ById(entry.DirectoryId)?.Name ?? string.Empty)
+            {
+                IsSelected = entry.Id == _selectedEntryId,
+            };
+            if (_summaryCache.TryGetValue(entry.Id, out var cached))
+            {
+                row.ApplySummary(cached);
+            }
+
+            Entries.Add(row);
         }
 
         NotifySelectedDirectory();
@@ -1093,7 +1460,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     {
         foreach (var row in rows)
         {
-            if (!IsEntriesOpen || _selectedDirectoryId != directoryId
+            if (IsClearedForLock || !IsEntriesOpen
+                || _selectedDirectoryId != directoryId
                 || !Entries.Contains(row))
             {
                 return;
@@ -1103,9 +1471,12 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             {
                 var entry = await _directories.GetEntryAsync(row.EntryId)
                     .ConfigureAwait(true);
-                if (entry is not null && Entries.Contains(row))
+                if (entry is not null && Entries.Contains(row)
+                    && !IsClearedForLock)
                 {
-                    row.ApplySummary(MobileEntryCardViewModel.SnippetFor(entry));
+                    var summary = MobileEntryCardViewModel.SnippetFor(entry);
+                    _summaryCache[row.EntryId] = summary;
+                    row.ApplySummary(summary);
                 }
             }
             catch (Exception ex)
@@ -1140,30 +1511,82 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     }
 
     /// <summary>
-    /// Lock cleanup: every sub-page closes and entry rows leave
-    /// memory, so the login page never covers plaintext titles or
-    /// a half-edited directory name.
+    /// Lock cleanup: directory names, entry titles/summaries, audit
+    /// text, editor drafts, search text and pairing snippets all
+    /// leave memory — the login page / locked settings page never
+    /// cover plaintext. LoadAsync stays a no-op until
+    /// UnlockReloadAsync (unlock path) repopulates.
     /// </summary>
-    public void ResetToListPage()
+    public void ClearForLock()
     {
+        IsClearedForLock = true;
+        _directoryData = [];
+        _clientData = [];
+        _permissionData = [];
+        _summaryCache.Clear();
+        _expandedIds.Clear();
+        _knownDirectoryIds.Clear();
+        Directories.Clear();
+        VisibleDirectories.Clear();
+        DesktopDiaryDirectories.Clear();
+        DesktopKnowledgeDirectories.Clear();
+        LifeDiaryRow = null;
+        MoveTargets.Clear();
+        BreadcrumbItems.Clear();
+        ChildHints.Clear();
         Entries.Clear();
-        NotifySelectedDirectory();
-        IsEntriesOpen = false;
-        IsEditorOpen = false;
-        IsAiPermissionOpen = false;
-        IsConfirmOpen = false;
-        IsAuditOpen = false;
-        IsMenuOpen = false;
-        _menuDirectoryId = null;
-        CloseMovePicker();
+        Clients.Clear();
+        Permissions.Clear();
+        Audit.Clear();
+        ClientGrants.Clear();
+        EditorIconOptions.Clear();
+        EditorColorOptions.Clear();
+        _selectedDirectoryId = null;
+        _selectedClientId = null;
+        _selectedEntryId = null;
+        _editingDirectoryId = null;
+        _moveEntryId = null;
         _aiDirectoryId = null;
         _aiInheritedFromId = null;
+        _menuDirectoryId = null;
         _editorParentId = null;
         _confirmAction = null;
+        _builtinConfigured = false;
+        _builtinProviderName = string.Empty;
+        _builtinModelName = string.Empty;
+        MasterEnabled = false;
+        SelectedDirectoryName = string.Empty;
         EditorName = string.Empty;
         EditorPurpose = string.Empty;
         EditorErrorText = string.Empty;
         MoveErrorText = string.Empty;
+        CustomClientName = string.Empty;
+        ConfigSnippet = string.Empty;
+        ConfigCommand = string.Empty;
+        StatusText = string.Empty;
+        ConfirmText = string.Empty;
+        ConfirmTitle = string.Empty;
+        ConfirmYesText = string.Empty;
+        IsEntriesOpen = false;
+        IsEditorOpen = false;
+        IsAiPermissionOpen = false;
+        IsAiSectionOpen = false;
+        IsDesktopPermissionExpanded = false;
+        IsConfirmOpen = false;
+        IsAuditOpen = false;
+        IsMenuOpen = false;
+        CloseMovePicker();
+        NotifyPages();
+        NotifySelectedDirectory();
+        NotifyEditorDerived();
+        NotifyMenu();
+        OnPropertyChanged(nameof(HasNoClients));
+        OnPropertyChanged(nameof(HasOnlyLifeDiary));
+        OnPropertyChanged(nameof(HasNoEntries));
+        OnPropertyChanged(nameof(HasNoAudit));
+        OnPropertyChanged(nameof(HasConfigSnippet));
+        OnPropertyChanged(nameof(AiDirectoryName));
+        OnPropertyChanged(nameof(PermissionsTitle));
     }
 
     [RelayCommand]
@@ -1545,13 +1968,17 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                     IsEditorOpen = false;
                 }
 
-                if (_selectedDirectoryId == id)
+                var wasSelected = _selectedDirectoryId == id;
+                if (wasSelected)
                 {
                     IsEntriesOpen = false;
                     _selectedDirectoryId = null;
-                }
+                    SelectedDirectoryName = string.Empty;
+                            }
 
                 await LoadAsync().ConfigureAwait(true);
+                // Desktop: deleting the open directory returns to
+                // the directory list (IsEntriesOpen already false).
             },
             titleKey: "Dir.DeleteTitle");
     }
@@ -1623,11 +2050,26 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         NotifyEditorDerived();
     }
 
+    /// <summary>
+    /// Desktop editor-card AI row: close the card and drill into
+    /// the edited directory's detail, where the permission card
+    /// lives (the mobile AI-permission page is not used on desktop).
+    /// </summary>
+    public async Task CloseEditorShowPermissionsAsync()
+    {
+        var targetId = _editingDirectoryId ?? _selectedDirectoryId;
+        CloseEditor();
+        if (targetId is { } id && ById(id) is not null)
+        {
+            await SelectDirectoryAsync(id).ConfigureAwait(true);
+        }
+    }
+
     [RelayCommand]
     private void CloseEditor()
     {
         IsEditorOpen = false;
-        if (!_editorReturnToEntries)
+        if (!_editorReturnToEntries && !DesktopActive)
         {
             IsEntriesOpen = false;
         }
@@ -1697,6 +2139,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             return;
         }
 
+        var savedDirectoryId = _editingDirectoryId;
+
         // Children inherit the root kind; the life diary stays diary.
         var kind = EditorIsChild && EditorRoot is { } root
             ? root.Kind
@@ -1716,11 +2160,12 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             }
             else
             {
-                await _directories.CreateAsync(
+                var created = await _directories.CreateAsync(
                     name, kind,
                     EditorPurpose.Trim() is { Length: > 0 } purpose ? purpose : null,
                     EditorIcon, EditorColor, _editorParentId)
                     .ConfigureAwait(true);
+                savedDirectoryId = created.Id;
             }
         }
         catch (InvalidOperationException ex)
@@ -1735,12 +2180,20 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         ExpandAncestorsOf(_editorParentId);
 
         IsEditorOpen = false;
-        if (!_editorReturnToEntries)
+        if (!_editorReturnToEntries && !DesktopActive)
         {
             IsEntriesOpen = false;
         }
 
         await LoadAsync().ConfigureAwait(true);
+        if (DesktopActive && savedDirectoryId is { } savedId
+            && _directoryData.Any(d => d.Id == savedId))
+        {
+            // Desktop: the just-created/renamed directory is what
+            // the user is looking at — drill into its detail
+            // instead of leaving a stale list behind.
+            await SelectDirectoryAsync(savedId).ConfigureAwait(true);
+        }
     }
 
     [RelayCommand]
@@ -2045,12 +2498,15 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
         Action<DirectoryRowViewModel> onSelect,
         Action<DirectoryRowViewModel> onEdit,
         Action<DirectoryRowViewModel> onToggle,
-        Action<DirectoryRowViewModel> onMenu)
+        Action<DirectoryRowViewModel> onMenu,
+        string? desktopBadgeText = null)
     {
         Id = directory.Id;
         Name = directory.Name;
         CountText = countText;
         BadgeText = badgeText;
+        DesktopBadgeText = desktopBadgeText ?? badgeText;
+        Kind = directory.Kind;
         BadgeKind = badgeKind;
         Depth = depth;
         HasChildren = hasChildren;
@@ -2076,6 +2532,14 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
 
     public string BadgeText { get; }
 
+    /// <summary>Desktop list badge (multi-grant summary, never clipped).</summary>
+    public string DesktopBadgeText { get; }
+
+    public DirectoryKind Kind { get; }
+
+    /// <summary>Desktop ⋯ menu: hidden for the life diary (no rename/move/delete).</summary>
+    public bool ShowMenu => !IsLifeDiary;
+
     public DirectoryBadgeKind BadgeKind { get; }
 
     public int Depth { get; }
@@ -2098,6 +2562,13 @@ public sealed partial class DirectoryRowViewModel : ViewModelBase
     public Geometry ExpandChevronPath => DirectoryVisuals.ChevronGeometry(IsExpanded);
 
     public Thickness IndentMargin => new((Depth - 1) * 26, 0, 0, 0);
+
+    /// <summary>Desktop list indent: tighter step so depth 3 still fits 320px.</summary>
+    public Thickness DesktopIndentMargin => new((Depth - 1) * 14, 0, 0, 0);
+
+    /// <summary>Selected in the desktop tree / mobile entries page.</summary>
+    [ObservableProperty]
+    private bool _isSelected;
 
     public bool ShowGuideLine => Depth > 1;
 
@@ -2284,8 +2755,10 @@ public sealed partial class DirectoryEntryRowViewModel : ViewModelBase
     public DirectoryEntryRowViewModel(
         DiaryEntry entry, string sourceBadge, IFuXLocalizer localizer,
         Action<DirectoryEntryRowViewModel> onOpen,
-        Action<DirectoryEntryRowViewModel> onMove)
+        Action<DirectoryEntryRowViewModel> onMove,
+        string directoryName = "")
     {
+        DirectoryName = directoryName;
         EntryId = entry.Id;
         Title = string.IsNullOrWhiteSpace(entry.Title)
             ? localizer.GetString("Mobile.Diary.Empty")
@@ -2305,6 +2778,12 @@ public sealed partial class DirectoryEntryRowViewModel : ViewModelBase
     public string SourceBadge { get; }
 
     public bool HasSourceBadge => SourceBadge.Length > 0;
+
+    /// <summary>Owning directory (search results span subdirectories).</summary>
+    public string DirectoryName { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
 
     [ObservableProperty]
     private string _summary = string.Empty;
@@ -2585,6 +3064,9 @@ public sealed partial class AiClientGrantRowViewModel : ViewModelBase
 
     /// <summary>Green badge only when actually connected; 未配置 stays grey.</summary>
     public bool StatusBadgeIsConnected { get; }
+
+    /// <summary>时光AI without a model channel: inspector shows 去配置模型.</summary>
+    public bool IsBuiltinNotConfigured => IsBuiltin && !IsEnabled;
 
     public bool IsOff => Level == AiPermissionLevel.Off;
 

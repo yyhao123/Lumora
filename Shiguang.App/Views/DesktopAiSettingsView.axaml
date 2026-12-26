@@ -1,0 +1,260 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Shiguang.App.ViewModels"
+             xmlns:localize="using:FuX.Core.Aot.Localization"
+             x:Class="Shiguang.App.Views.DesktopAiSettingsView"
+             x:DataType="vm:DirectoriesViewModel">
+  <!-- Settings → AI, slimmed (batch 1): channel config lives in
+       the settings page above this view; here: master switch,
+       guidance to the 目录 tab detail for per-directory grants,
+       pairing / token controls (batch 2 redesigns this surface)
+       and the audit list (batch 3). No directory list and no
+       client-centred grant form here — one place changes a grant:
+       the directory detail permission card. While locked
+       (ClearForLock) only the locked note shows. -->
+  <UserControl.Styles>
+    <Style Selector="TextBlock.ai-section">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="Margin" Value="4,14,0,8" />
+    </Style>
+    <Style Selector="TextBlock.ai-sub">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="19" />
+    </Style>
+    <Style Selector="Border.ai-card">
+      <Setter Property="Background" Value="{DynamicResource SgPanelBackground}" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="14" />
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style Selector="Button.ai-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="MinHeight" Value="56" />
+    </Style>
+    <Style Selector="Button.ai-btn">
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="14,7" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource SgControlBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextPrimary}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgControlBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="13.5" />
+    </Style>
+    <Style Selector="Button.ai-btn.primary">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.ai-btn.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgTextMuted}" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="MinHeight" Value="36" />
+    </Style>
+    <Style Selector="Button.ai-btn.danger-ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SgDanger}" />
+    </Style>
+    <Style Selector="TextBox.ai-input">
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource SgInputBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorderStrong}" />
+      <Setter Property="Padding" Value="12,10" />
+    </Style>
+    <Style Selector="ToggleSwitch.dir-switch">
+      <Setter Property="MinWidth" Value="46" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ToggleSwitch.dir-switch:checked /template/ Border#OuterBorder, ToggleSwitch.dir-switch:checked /template/ Border#SwitchKnobBounds">
+      <Setter Property="Background" Value="{DynamicResource SgAccent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccent}" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel>
+    <Border Classes="ai-card" x:Name="AiSettingsLockedNote"
+            IsVisible="{Binding IsClearedForLock}">
+      <TextBlock Classes="ai-sub"
+                 Text="{localize:Loc Dir.Desktop.LockedNote}" />
+    </Border>
+
+    <StackPanel IsVisible="{Binding !IsClearedForLock}">
+      <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Title}"
+                 Margin="4,0,0,8" />
+      <Border Classes="ai-card">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="2">
+            <TextBlock Text="{localize:Loc AiAccess.Master}" FontSize="15"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource SgTextPrimary}" />
+            <TextBlock Classes="ai-sub"
+                       Text="{localize:Loc AiAccess.MasterDesc}" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" Classes="dir-switch"
+                        IsChecked="{Binding MasterEnabled, Mode=OneWay}"
+                        Command="{Binding ToggleMasterCommand}"
+                        OnContent="" OffContent=""
+                        VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <!-- Where grants are changed now -->
+      <Border Classes="ai-card" x:Name="AiSettingsGuideCard"
+              Background="{DynamicResource SgAccentWash}"
+              BorderBrush="{DynamicResource SgChipBorder}">
+        <TextBlock Text="{localize:Loc Dir.Desktop.SettingsGuide}"
+                   FontSize="13.5" LineHeight="21" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SgTextPrimary}" />
+      </Border>
+
+      <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Clients}" />
+      <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.NoClients}"
+                 IsVisible="{Binding HasNoClients}" Margin="4,0,4,12" />
+      <ItemsControl x:Name="AiSettingsClients" ItemsSource="{Binding Clients}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AiClientRowViewModel">
+            <Border Classes="ai-card" Padding="6">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <Button Classes="ai-row" Command="{Binding SelectCommand}">
+                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SgTextPrimary}" />
+                    <TextBlock Classes="ai-sub" Text="{Binding DetailText}" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="1" Classes="ai-btn ghost"
+                        Content="{localize:Loc AiAccess.Regenerate}"
+                        Command="{Binding RegenerateCommand}"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding !IsBuiltin}" />
+                <Button Grid.Column="2" Classes="ai-btn danger-ghost"
+                        Content="{localize:Loc AiAccess.Revoke}"
+                        Command="{Binding RevokeCommand}"
+                        VerticalAlignment="Center"
+                        Margin="4,0,6,0" IsVisible="{Binding IsUsable}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- Pairing controls keep their existing function (batch 2) -->
+      <StackPanel IsVisible="{Binding ShowPairing}" Spacing="10"
+                  Margin="0,2,0,12">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Classes="ai-btn primary"
+                  Content="{localize:Loc AiAccess.AddCodex}"
+                  Command="{Binding PairCodexCommand}" />
+          <Button Classes="ai-btn"
+                  Content="{localize:Loc AiAccess.AddClaude}"
+                  Command="{Binding PairClaudeCommand}" />
+        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBox Classes="ai-input" Text="{Binding CustomClientName}"
+                   PlaceholderText="{localize:Loc AiAccess.CustomName}" />
+          <Button Grid.Column="1" Classes="ai-btn"
+                  Content="{localize:Loc AiAccess.AddCustom}"
+                  Command="{Binding PairCustomCommand}" />
+        </Grid>
+        <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Pairing}"
+                   Margin="4,6,0,0" />
+        <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.PairingSteps}"
+                   Margin="4,0" />
+        <Border Classes="ai-card" IsVisible="{Binding HasConfigSnippet}"
+                Margin="0">
+          <StackPanel Spacing="10">
+            <SelectableTextBlock Text="{Binding ConfigSnippet}"
+                                 FontFamily="Consolas,Menlo,monospace"
+                                 FontSize="12.5"
+                                 Foreground="{DynamicResource SgTextPrimary}"
+                                 TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding ConfigCommand}"
+                                 FontFamily="Consolas,Menlo,monospace"
+                                 FontSize="12.5"
+                                 Foreground="{DynamicResource SgTextMuted}"
+                                 TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button Classes="ai-btn"
+                      Content="{localize:Loc AiAccess.CopySnippet}"
+                      Command="{Binding CopySnippetCommand}" />
+              <Button Classes="ai-btn"
+                      Content="{localize:Loc AiAccess.CopyCommand}"
+                      Command="{Binding CopyCommandCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <TextBlock Classes="ai-section" Text="{localize:Loc AiAccess.Audit}" />
+      <TextBlock Classes="ai-sub" Text="{localize:Loc AiAccess.AuditEmpty}"
+                 IsVisible="{Binding HasNoAudit}" Margin="4,0,4,12" />
+      <Border Classes="ai-card" Padding="14,8"
+              IsVisible="{Binding !HasNoAudit}">
+        <ItemsControl x:Name="AiSettingsAudit" ItemsSource="{Binding Audit}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:AiAuditRowViewModel">
+              <Grid ColumnDefinitions="Auto,*" Margin="0,5" ColumnSpacing="12">
+                <TextBlock Classes="ai-sub" Text="{Binding TimeText}" />
+                <TextBlock Grid.Column="1" Classes="ai-sub"
+                           Text="{Binding Text}"
+                           Foreground="{DynamicResource SgTextPrimary}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+
+      <TextBlock Classes="ai-sub" Text="{Binding StatusText}"
+                 Margin="4,0,4,12"
+                 Foreground="{DynamicResource SgAccentStrong}" />
+    </StackPanel>
+
+    <!-- Confirmation for revoke etc. (settings surface) -->
+    <Border Background="{DynamicResource SgScrim}"
+            IsVisible="{Binding IsConfirmOpen}" CornerRadius="16">
+      <Border Classes="ai-card" MaxWidth="380" Margin="24" Padding="22"
+              HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding ConfirmTitle}" FontSize="16"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource SgTextPrimary}"
+                     HorizontalAlignment="Center" TextAlignment="Center"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ConfirmText}" FontSize="13.5"
+                     LineHeight="20"
+                     Foreground="{DynamicResource SgTextMuted}"
+                     TextAlignment="Center" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,4,0,0">
+            <Button Classes="ai-btn" Content="{localize:Loc Common.Cancel}"
+                    Command="{Binding ConfirmNoCommand}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" />
+            <Button Grid.Column="1" Classes="ai-btn primary"
+                    Content="{Binding ConfirmYesText}"
+                    Command="{Binding ConfirmYesCommand}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+  </StackPanel>
+</UserControl>

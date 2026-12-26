@@ -321,9 +321,9 @@ public sealed class DesktopModuleShellTests
             }
 
             // Diary-internal nav all present in the list header:
-            // 写今天 + 全部/收藏/日历/时间线 + 分类/标签/统计.
+            // 写今天 on the rail top + 全部/收藏/日历/时间线 + 分类/标签/统计.
             Assert.NotNull(view.GetVisualDescendants().OfType<Button>()
-                .SingleOrDefault(b => b.Name == "WriteTodayCta"));
+                .SingleOrDefault(b => b.Name == "WriteTodayRailButton"));
             var chipLabels = view.GetVisualDescendants().OfType<Button>()
                 .Where(b => b.Classes.Contains("diary-chip"))
                 .Select(b => b.Content as string
