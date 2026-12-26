@@ -15,12 +15,6 @@ public static class DesktopWritingLayout
     /// <summary>Left icon-rail width (A2).</summary>
     public const double RailWidth = 62;
 
-    /// <summary>Directory tree column width (batch 1 workspace).</summary>
-    public const double DirectoryTreeWidth = 228;
-
-    /// <summary>AI-permission inspector column width (batch 1).</summary>
-    public const double DirectoryInspectorWidth = 308;
-
     /// <summary>Middle entry-column width.</summary>
     public const double EntryListWidth = 320;
 

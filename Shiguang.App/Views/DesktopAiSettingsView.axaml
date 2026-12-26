@@ -4,13 +4,14 @@
              xmlns:localize="using:FuX.Core.Aot.Localization"
              x:Class="Shiguang.App.Views.DesktopAiSettingsView"
              x:DataType="vm:DirectoriesViewModel">
-  <!-- Settings → AI, slimmed (batch 1): master switch, guidance to
-       the diary workspace inspector for per-directory grants,
+  <!-- Settings → AI, slimmed (batch 1): channel config lives in
+       the settings page above this view; here: master switch,
+       guidance to the 目录 tab detail for per-directory grants,
        pairing / token controls (batch 2 redesigns this surface)
-       and the audit list (batch 3). No directory tree and no
-       client-centred grant form here any more — one place changes
-       a grant: the inspector. While locked (ClearForLock) only the
-       locked note shows; no directory/client/audit names. -->
+       and the audit list (batch 3). No directory list and no
+       client-centred grant form here — one place changes a grant:
+       the directory detail permission card. While locked
+       (ClearForLock) only the locked note shows. -->
   <UserControl.Styles>
     <Style Selector="TextBlock.ai-section">
       <Setter Property="FontSize" Value="13" />

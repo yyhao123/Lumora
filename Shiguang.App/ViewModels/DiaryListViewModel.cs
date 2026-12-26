@@ -96,6 +96,22 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     /// <summary>The structured filter behind the current list, when in filter mode.</summary>
     public DiaryListFilter? ActiveFilter => _activeFilter;
 
+    /// <summary>
+    /// 「只看日记」 scope for the all / by-date / filtered loads.
+    /// Default true — the mobile shell never touches this, so its
+    /// list stays diary-kind only exactly as before. The desktop
+    /// shell flips it from its persisted switch; off mixes
+    /// knowledge-directory entries into the list. Directory loads
+    /// (<see cref="LoadDirectoryAsync"/>) ignore it: opening a
+    /// directory always shows that directory.
+    /// </summary>
+    public bool DiaryOnly { get; set; } = true;
+
+    private Task<IReadOnlyList<DiaryEntry>> ListScopedMetadataAsync() =>
+        DiaryOnly
+            ? _diaryRepository.ListDiaryEntryMetadataAsync()
+            : _diaryRepository.ListMetadataAsync();
+
     public async Task LoadAsync(Guid? selectedEntryId = null)
     {
         _mode = ListMode.All;
@@ -107,7 +123,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
             // title/date/markers; the body is hydrated by id when an
             // entry is opened. Decrypting every body here made unlock
             // wait grow with library size.
-            var entries = await _diaryRepository.ListDiaryEntryMetadataAsync();
+            var entries = await ListScopedMetadataAsync();
             ReplaceEntries(entries, selectedEntryId);
         }
         finally
@@ -124,7 +140,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            var all = await _diaryRepository.ListDiaryEntryMetadataAsync();
+            var all = await ListScopedMetadataAsync();
             var entries = all.Where(entry => entry.DiaryDate == date).ToList();
             ReplaceEntries(entries, selectedEntryId);
         }
@@ -135,7 +151,7 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
     }
 
     /// <summary>
-    /// Desktop directory sidebar: the middle column lists one user
+    /// Desktop directory detail: the list column lists one user
     /// directory's entries (knowledge directories included — this is
     /// the one list surface that shows them on desktop). Refresh
     /// stays in the directory until another load replaces the mode.
@@ -173,6 +189,18 @@ public sealed partial class DiaryListViewModel : LocalizedViewModelBase
         try
         {
             var entries = await _diaryRepository.ListFilteredMetadataAsync(filter);
+            if (DiaryOnly)
+            {
+                // The filtered query spans every directory; the
+                // diary-only scope intersects it with the diary-kind
+                // metadata ids (unknown-directory rows stay visible,
+                // same rule as ListDiaryEntryMetadataAsync).
+                var diaryIds = (await _diaryRepository
+                        .ListDiaryEntryMetadataAsync())
+                    .Select(entry => entry.Id).ToHashSet();
+                entries = entries.Where(entry => diaryIds.Contains(entry.Id)).ToList();
+            }
+
             ReplaceEntries(entries, selectedEntryId);
         }
         finally

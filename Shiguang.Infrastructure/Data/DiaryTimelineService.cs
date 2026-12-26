@@ -85,7 +85,8 @@ public sealed class DiaryTimelineService : IDiaryTimelineService
                             entry.IsPinned,
                             entry.IsFavorite,
                             entry.UpdatedAt,
-                            NeedsSnippet: !hasBody);
+                            NeedsSnippet: !hasBody,
+                            DirectoryId: entry.DirectoryId);
                     })
                     .ToArray()))
             .ToArray();

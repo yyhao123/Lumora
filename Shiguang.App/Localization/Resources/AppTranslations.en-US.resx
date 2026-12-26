@@ -6349,13 +6349,13 @@ Grants apply on this device only and do not sync; subdirectories inherit the top
     <value>AI activity ›</value>
   </data>
   <data name="Dir.Desktop.SettingsGuide" xml:space="preserve">
-    <value>Per-directory access is changed in the diary page: select a directory and use the AI access column on the right. This page only handles pairing, tokens and activity.</value>
+    <value>Per-directory access is changed in the diary page 目录 tab: open a directory to edit its access. This page handles the AI channel, master switch, pairing, tokens and activity.</value>
   </data>
   <data name="Dir.Desktop.LockedNote" xml:space="preserve">
     <value>Locked. Unlock to see clients and activity.</value>
   </data>
   <data name="Dir.Desktop.NoExternalClient" xml:space="preserve">
-    <value>No external AI paired yet. Pair Codex or another tool below, then grant directory access from the diary page.</value>
+    <value>No external AI paired yet. Pair Codex or another tool in Settings, then grant directory access from the 目录 tab.</value>
   </data>
   <data name="Dir.Desktop.EditDirectory" xml:space="preserve">
     <value>Edit directory</value>
@@ -6365,5 +6365,14 @@ Grants apply on this device only and do not sync; subdirectories inherit the top
   </data>
   <data name="Dir.Desktop.OpenInspector" xml:space="preserve">
     <value>AI access</value>
+  </data>
+  <data name="Desktop.WriteTodayShort" xml:space="preserve">
+    <value>Write today</value>
+  </data>
+  <data name="Panel.DiaryOnly" xml:space="preserve">
+    <value>Diary only</value>
+  </data>
+  <data name="Dir.AiBadgeMulti" xml:space="preserve">
+    <value>{0} AIs · {1}</value>
   </data>
 </root>

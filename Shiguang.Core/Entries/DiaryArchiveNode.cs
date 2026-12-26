@@ -7,4 +7,5 @@ public sealed record DiaryArchiveNode(
     int Count,
     Guid? EntryId,
     DateOnly? Date,
-    IReadOnlyList<DiaryArchiveNode> Children);
+    IReadOnlyList<DiaryArchiveNode> Children,
+    Guid DirectoryId = default);

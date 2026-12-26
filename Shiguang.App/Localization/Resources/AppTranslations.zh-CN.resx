@@ -6349,13 +6349,13 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
     <value>AI 操作记录 ›</value>
   </data>
   <data name="Dir.Desktop.SettingsGuide" xml:space="preserve">
-    <value>每个目录给谁开什么权限，在日记页选中目录后，在右侧 AI 权限栏里改。这里只管接入配对、令牌和操作记录。</value>
+    <value>每个目录给谁开什么权限，在日记页「目录」分页里点开目录改。这里只管 AI 通道、总开关、接入配对、令牌和操作记录。</value>
   </data>
   <data name="Dir.Desktop.LockedNote" xml:space="preserve">
     <value>已锁定。解锁后才能看接入方和操作记录。</value>
   </data>
   <data name="Dir.Desktop.NoExternalClient" xml:space="preserve">
-    <value>还没有外部 AI 接入。在下面配对 Codex 等工具后，再到日记页右侧给目录开权限。</value>
+    <value>还没有外部 AI 接入。在设置里配对 Codex 等工具后，再到「目录」分页给目录开权限。</value>
   </data>
   <data name="Dir.Desktop.EditDirectory" xml:space="preserve">
     <value>编辑目录</value>
@@ -6365,5 +6365,14 @@ AI 的每次读写都记在操作记录里；AI 不能永久删除条目，也�
   </data>
   <data name="Dir.Desktop.OpenInspector" xml:space="preserve">
     <value>AI 权限</value>
+  </data>
+  <data name="Desktop.WriteTodayShort" xml:space="preserve">
+    <value>写今天</value>
+  </data>
+  <data name="Panel.DiaryOnly" xml:space="preserve">
+    <value>只看日记</value>
+  </data>
+  <data name="Dir.AiBadgeMulti" xml:space="preserve">
+    <value>{0}个AI·{1}</value>
   </data>
 </root>

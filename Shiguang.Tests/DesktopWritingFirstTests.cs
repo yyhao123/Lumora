@@ -102,8 +102,6 @@ public sealed class DesktopWritingFirstTests
     {
         Assert.Equal(62, DesktopWritingLayout.RailWidth);
         Assert.Equal(320, DesktopWritingLayout.EntryListWidth);
-        Assert.Equal(228, DesktopWritingLayout.DirectoryTreeWidth);
-        Assert.Equal(308, DesktopWritingLayout.DirectoryInspectorWidth);
         Assert.Equal(720, DesktopWritingLayout.PaperMaxWidth);
         Assert.InRange(DesktopWritingLayout.PaperTitleFontSize, 24, 26);
     }
@@ -428,9 +426,9 @@ public sealed class DesktopWritingFirstTests
                 .Single(pane => pane.Name == "NavigationPane");
             Assert.Equal(DesktopWritingLayout.RailWidth, rail.Bounds.Width);
 
-            // CTA is the amber icon button carrying write-today.
+            // 写今天 is resident at the rail top.
             var cta = view.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "WriteTodayCta");
+                .Single(button => button.Name == "WriteTodayRailButton");
             Assert.Same(fixture.Shell.WriteTodaysDiaryCommand, cta.Command);
 
             // Diary navigation is labelled chips in the list header.

@@ -110,11 +110,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     // overwrite the stored values they have not read yet.
     private bool _layoutPreferencesLoaded;
 
-    partial void OnIsSidebarVisibleChanged(bool value)
-    {
+    partial void OnIsSidebarVisibleChanged(bool value) =>
         PersistLayoutPreference(SettingKeys.DesktopSidebarVisible, value);
-        OnPropertyChanged(nameof(TreeColumnWidth));
-    }
 
     private void PersistLayoutPreference<T>(string key, T value)
     {
@@ -152,6 +149,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             SettingKeys.DesktopSidebarVisible, SettingKeys.DefaultDesktopSidebarVisible);
         var mode = await _settingsService.GetAsync(
             SettingKeys.DesktopListMode, SettingKeys.DefaultDesktopListMode);
+        IsDiaryOnly = await _settingsService.GetAsync(
+            SettingKeys.DesktopDiaryOnly, SettingKeys.DefaultDesktopDiaryOnly);
         var startPage = await _settingsService.GetAsync(
             SettingKeys.DesktopStartPage, "Last");
         // Apply the saved preference even if settings is never opened.
@@ -164,9 +163,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private void ApplyListMode(string mode)
     {
-        IsEntryListMode = mode is not ("Archive" or "Timeline");
+        IsEntryListMode = mode is not ("Archive" or "Timeline" or "Directories");
         IsArchiveMode = mode == "Archive";
         IsTimelineMode = mode == "Timeline";
+        IsDirectoriesMode = mode == "Directories";
+        if (IsDirectoriesMode && Directories is not null)
+        {
+            Directories.DesktopActive = true;
+        }
     }
 
     public MainViewModel(
@@ -225,12 +229,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 _ = OpenDirectoryEntryAsync(entryId);
             Directories.CreateEntryRequested += (_, directoryId) =>
                 _ = CreateEntryInDirectoryAsync(directoryId);
-            Directories.WorkspaceExitRequested += (_, _) =>
-            {
-                ExitDirectoryWorkspace();
-                ShowEntryListMode();
-                _ = ShowAllEntriesAsync();
-            };
+            Directories.DirectoryListRequested += (_, _) =>
+                Directories.BackToDirectoryList();
         }
         _encryptionSession = encryptionSession;
         _rebuildJob = rebuildJob;
@@ -406,6 +406,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         RebuildSearchMoodOptions();
         SetStatus("Shell.Status.Loading");
 
+        DiaryList.DiaryOnly = IsDiaryOnly;
         DiaryList.EntrySelected += OnEntrySelected;
         DiaryList.EntryDeleted += OnEntriesChanged;
         DiaryList.EntryCreated += OnEntriesChanged;
@@ -429,6 +430,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                 var switched = selectedId != _lastSelectedEntryId;
                 _lastSelectedEntryId = selectedId;
                 SyncEntrySelection();
+                NotifyCurrentEntryDirectory();
                 if (switched
                     && _syncCoordinator is not null
                     && _syncCoordinator.IsEditingSession)
@@ -803,17 +805,16 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         Accounting?.ClearForLock();
         Report?.ClearForLock();
         AiChat?.ClearForLock();
-        // Directory workspace: names/entries/audit/drafts leave
-        // memory and the browse state collapses back to the plain
-        // list + editor shell behind the login page.
-        IsDirectoryWorkspace = false;
-        IsDirectoryEditing = false;
-        IsInspectorOpen = false;
+        // Directory tab: names/entries/audit/drafts leave memory
+        // behind the login page; the tab itself may stay selected
+        // (it renders empty until the unlock reload).
         if (Directories is not null)
         {
-            Directories.DesktopWorkspaceActive = false;
+            Directories.DesktopActive = false;
             Directories.ClearForLock();
         }
+
+        NotifyCurrentEntryDirectory();
     }
 
     private async Task OnBookLoginSucceededAsync()
@@ -828,7 +829,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             // snapshot. The unlock dialog closes on this, not on
             // every panel (unlock-performance fix: the old sequence
             // decrypted the whole library 7 times before revealing).
-            var snapshot = await FetchDiarySnapshotAsync();
+            var snapshot = await FetchVisibleSnapshotAsync();
             await DiaryList.RefreshAsync(diarySnapshot: snapshot);
         }
         catch (Exception ex)
@@ -866,7 +867,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     {
         try
         {
-            var snapshot = await FetchDiarySnapshotAsync();
+            var snapshot = await FetchVisibleSnapshotAsync();
             await DiaryList.RefreshAsync(diarySnapshot: snapshot);
         }
         catch (Exception ex)
@@ -890,9 +891,32 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         _syncCoordinator?.ReleaseUnlockSyncGate();
     }
 
-    /// <summary>One metadata read of the diary-kind library, shared by every surface in a refresh.</summary>
+    /// <summary>One metadata read of the diary-kind library (streak/report口径).</summary>
     private Task<IReadOnlyList<DiaryEntry>> FetchDiarySnapshotAsync() =>
         _diaryRepository.ListDiaryEntryMetadataAsync();
+
+    /// <summary>
+    /// The visible-scope snapshot for list/archive/timeline/
+    /// calendar/counts: diary-kind only while 「只看日记」 is on,
+    /// every directory while it is off.
+    /// </summary>
+    private async Task<IReadOnlyList<DiaryEntry>> FetchVisibleSnapshotAsync() =>
+        IsDiaryOnly
+            ? await FetchDiarySnapshotAsync()
+            : await _diaryRepository.ListMetadataAsync();
+
+    private async Task<(IReadOnlyList<DiaryEntry> All, IReadOnlyList<DiaryEntry> Diary, IReadOnlyList<DiaryEntry> Visible)>
+        FetchSnapshotsAsync()
+    {
+        var (all, diary) = await _diaryRepository.ListMetadataSnapshotsAsync();
+        return (all, diary, IsDiaryOnly ? diary : all);
+    }
+
+    /// <summary>Knowledge badge resolver for mixed lists; null while diary-only.</summary>
+    private Func<Guid, string?>? DirectoryBadgeResolver =>
+        IsDiaryOnly || Directories is null
+            ? null
+            : Directories.KnowledgeBadgeFor;
 
     private bool _surfaceRefreshRunning;
     private bool _surfaceRefreshQueued;
@@ -975,24 +999,30 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// </summary>
     private async Task RefreshBookSurfacesAsync(bool includeList = true)
     {
-        var (allSnapshot, snapshot) = await _diaryRepository.ListMetadataSnapshotsAsync();
+        var (allSnapshot, diarySnapshot, visibleSnapshot) =
+            await FetchSnapshotsAsync();
         if (includeList)
         {
-            await DiaryList.RefreshAsync(diarySnapshot: snapshot);
+            await DiaryList.RefreshAsync(diarySnapshot: visibleSnapshot);
         }
 
-        await Calendar.LoadAsync(snapshot: snapshot);
-        await Tags.LoadAsync();
-        await Archive.LoadAsync(snapshot);
-        await Categories.LoadAsync(allEntriesSnapshot: allSnapshot);
-        await Timeline.LoadAsync(snapshot);
-        await Statistics.LoadAsync(snapshot);
         if (Directories is not null)
         {
             // RefreshBookSurfaces only runs while readable, so this
             // is the unlock reload that may repopulate after lock.
+            // It runs first so knowledge badges resolve against
+            // fresh directory data.
             await Directories.UnlockReloadAsync();
         }
+
+        await Calendar.LoadAsync(snapshot: visibleSnapshot);
+        await Tags.LoadAsync();
+        await Archive.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        await Categories.LoadAsync(allEntriesSnapshot: allSnapshot);
+        await Timeline.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        // Streak/on-this-day stay diary-kind; totals follow the switch.
+        await Statistics.LoadAsync(diarySnapshot, visibleSnapshot);
+        NotifyCurrentEntryDirectory();
 
         await RefreshSearchFilterOptionsAsync();
         await DiaryEditor.RefreshStatusCountsAsync();
@@ -1265,7 +1295,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // the results are what the user sees. Session-only — the
         // persisted layout preference is not overwritten.
         ApplyListMode(SettingKeys.DefaultDesktopListMode);
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         IsSearchActive = true;
         SetStatus("Shell.Status.SearchResults", results.Count);
         RefreshRebuildingFlag();
@@ -1295,7 +1325,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ShowFavoritesAsync()
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         if (!CanLoadBookSurfaces)
         {
             SubmitBookIntent(new BookUnlockIntent(
@@ -1317,7 +1347,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task ShowAllEntriesAsync()
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         if (!CanLoadBookSurfaces)
         {
             SubmitBookIntent(new BookUnlockIntent(
@@ -1332,19 +1362,23 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     // ---- Middle-column modes (entry list / archive / timeline) ----
 
     [RelayCommand]
-    private void ShowEntryListMode() => SetListMode(SettingKeys.DefaultDesktopListMode);
+    private void ShowEntryListMode()
+    {
+        ExitDirectoryTab();
+        SetListMode(SettingKeys.DefaultDesktopListMode);
+    }
 
     [RelayCommand]
     private void ShowArchiveMode()
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         SetListMode("Archive");
     }
 
     [RelayCommand]
     private void ShowTimelineMode()
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         SetListMode("Timeline");
     }
 
@@ -1377,7 +1411,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
                     : "earlier";
             grouped[key].Add(new DiaryEntryListItemViewModel(
                 entry, Localizer, ResolveCategoryName,
-                clientId => Directories?.ClientDisplayName(clientId))
+                clientId => Directories?.ClientDisplayName(clientId),
+                DirectoryBadgeResolver)
             {
                 IsSelected = DiaryList.SelectedEntry?.Id == entry.Id
             });
@@ -1927,7 +1962,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     [RelayCommand]
     private async Task GoToTodayAsync()
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         var today = DateOnly.FromDateTime(DateTime.Now);
         await Calendar.LoadAsync(today);
         await DiaryList.LoadByDateAsync(today);
@@ -1950,7 +1985,9 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
+        ShowEntryListMode();
+        await SwitchToModuleAsync(DesktopModule.Diary);
         await Calendar.LoadAsync(today);
         DiaryList.CurrentDate = today;
         var entry = await DiaryList.CreateNewEntryAsync(defaultTemplate?.Content);
@@ -2166,16 +2203,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     /// </summary>
     public DirectoriesViewModel? Directories { get; }
 
-    /// <summary>Directory tree row: enter the three-column workspace.</summary>
-    [RelayCommand]
-    private async Task SelectDirectoryChipAsync(DirectoryRowViewModel? row) =>
-        await SelectDirectoryWorkspaceAsync(row);
-
-    /// <summary>"全部" navigation: back to the diary-kind list + editor.</summary>
+    /// <summary>"全部" navigation: back to the scoped list + editor.</summary>
     [RelayCommand]
     private async Task SelectAllDiaryChipAsync()
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         ShowEntryListModeCommand.Execute(null);
         await DiaryList.LoadAsync();
     }
@@ -2203,7 +2235,8 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
     private async Task CreateEntryInDirectoryAsync(Guid directoryId)
     {
         await DiaryList.LoadDirectoryAsync(directoryId);
-        var entry = await DiaryList.CreateNewEntryAsync(directoryId: directoryId);
+        var entry = await DiaryList.CreateNewEntryAsync(
+            reloadList: false, directoryId: directoryId);
         if (entry is not null)
         {
             DiaryList.SelectedEntry = entry;
@@ -2313,6 +2346,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(ShowSearchResults));
         OnPropertyChanged(nameof(ShowArchiveTree));
         OnPropertyChanged(nameof(ShowTimelineDays));
+        OnPropertyChanged(nameof(ShowDirectories));
     }
 
     private void OnEditorReadingRequested(object? sender, EventArgs e)
@@ -2527,7 +2561,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         _encryptionSession?.Touch();
         var entryDate = preferredDate ?? entry.DiaryDate;
         await Calendar.LoadAsync(entryDate);
@@ -2615,14 +2649,14 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        var snapshot = await FetchDiarySnapshotAsync();
-        await Calendar.LoadAsync(snapshot: snapshot);
+        var (allSnapshot, diarySnapshot, visibleSnapshot) =
+            await FetchSnapshotsAsync();
+        await Calendar.LoadAsync(snapshot: visibleSnapshot);
         await Tags.LoadAsync();
-        await Archive.LoadAsync(snapshot);
-        await Categories.LoadAsync(
-            allEntriesSnapshot: await _diaryRepository.ListMetadataAsync());
-        await Timeline.LoadAsync(snapshot);
-        await Statistics.LoadAsync(snapshot);
+        await Archive.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        await Categories.LoadAsync(allEntriesSnapshot: allSnapshot);
+        await Timeline.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        await Statistics.LoadAsync(diarySnapshot, visibleSnapshot);
         await RefreshSearchFilterOptionsAsync();
         RebuildEntryGroups();
         SetStatus("Shell.Status.Updated");
@@ -2630,7 +2664,7 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
 
     private async void OnCategoryFilterChanged(object? sender, DiaryListFilter? filter)
     {
-        ExitDirectoryWorkspace();
+        ExitDirectoryTab();
         if (!CanLoadBookSurfaces)
         {
             return;
@@ -2720,15 +2754,15 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
             return;
         }
 
-        var snapshot = await FetchDiarySnapshotAsync();
-        await DiaryList.RefreshAsync(entry.Id, snapshot);
-        await Calendar.LoadAsync(entry.DiaryDate, snapshot);
+        var (allSnapshot, diarySnapshot, visibleSnapshot) =
+            await FetchSnapshotsAsync();
+        await DiaryList.RefreshAsync(entry.Id, visibleSnapshot);
+        await Calendar.LoadAsync(entry.DiaryDate, visibleSnapshot);
         await Tags.LoadAsync();
-        await Archive.LoadAsync(snapshot);
-        await Categories.LoadAsync(
-            allEntriesSnapshot: await _diaryRepository.ListMetadataAsync());
-        await Timeline.LoadAsync(snapshot);
-        await Statistics.LoadAsync(snapshot);
+        await Archive.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        await Categories.LoadAsync(allEntriesSnapshot: allSnapshot);
+        await Timeline.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        await Statistics.LoadAsync(diarySnapshot, visibleSnapshot);
         await RefreshSearchFilterOptionsAsync();
         await DiaryEditor.RefreshStatusCountsAsync();
         EditorStatus.Update(DiaryEditor.GetStatus());
@@ -2745,11 +2779,11 @@ public sealed partial class MainViewModel : LocalizedViewModelBase
         // Quiet refresh only: never reload the list selection or the editor
         // document, so auto-save cannot disturb typing.
         await DiaryList.UpdateEntryInPlaceAsync(entry.Id);
-        var snapshot = await FetchDiarySnapshotAsync();
-        await Categories.LoadAsync(
-            allEntriesSnapshot: await _diaryRepository.ListMetadataAsync());
-        await Timeline.LoadAsync(snapshot);
-        await Statistics.LoadAsync(snapshot);
+        var (allSnapshot, diarySnapshot, visibleSnapshot) =
+            await FetchSnapshotsAsync();
+        await Categories.LoadAsync(allEntriesSnapshot: allSnapshot);
+        await Timeline.LoadAsync(visibleSnapshot, DirectoryBadgeResolver);
+        await Statistics.LoadAsync(diarySnapshot, visibleSnapshot);
         EditorStatus.Update(DiaryEditor.GetStatus());
     }
 

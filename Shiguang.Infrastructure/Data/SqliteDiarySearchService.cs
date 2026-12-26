@@ -141,8 +141,10 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
         AddFilterConditions(command, conditions, query);
 
         command.CommandText = $"""
-            SELECT e.Id, e.Title, e.Content, e.DiaryDate, e.Mood, e.UpdatedAt, e.Encryption
+            SELECT e.Id, e.Title, e.Content, e.DiaryDate, e.Mood, e.UpdatedAt, e.Encryption,
+                   e.DirectoryId, COALESCE(d.Name, '')
             FROM DiaryEntries e
+            LEFT JOIN DiaryDirectories d ON d.Id = e.DirectoryId AND d.DeletedAt IS NULL
             WHERE {string.Join(" AND ", conditions)}
             ORDER BY e.DiaryDate DESC, e.UpdatedAt DESC
             LIMIT {ResultLimit};
@@ -191,7 +193,10 @@ public sealed class SqliteDiarySearchService : IDiarySearchService
                 reader.IsDBNull(4) ? null : reader.GetString(4),
                 DateTimeOffset.Parse(reader.GetString(5)),
                 IsEncrypted: encrypted,
-                DecryptionFailed: decryptionFailed));
+                DecryptionFailed: decryptionFailed,
+                DirectoryId: Guid.TryParse(reader.GetString(7), out var directoryId)
+                    ? directoryId : Guid.Empty,
+                DirectoryName: reader.GetString(8)));
         }
 
         return results;

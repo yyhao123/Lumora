@@ -1,177 +1,110 @@
-using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Shiguang.Core.Services;
 using CommunityToolkit.Mvvm.Input;
 
 namespace Shiguang.App.ViewModels;
 
 /// <summary>
-/// Desktop directory workspace (batch 1, mockup
-/// shi-guang-zhuo-mian-mu-lu-yu-aiquan-xian-xiao-guo-tu): the diary
-/// page gains a 228px directory tree (left), the entry column
-/// (~320px, middle) and a 308px AI-permission inspector (right,
-/// directory-centred axis, same rows as mobile).
+/// Desktop directory tab + 「只看日记」 switch (batch 1, final form
+/// after the three-column layout was rejected on device): the
+/// diary page stays two columns — the 320px list column and the
+/// editor. 目录 is the fourth list-column tab （列表/归档/时间线/目录）;
+/// the directory list and the drilled-in detail (breadcrumb, AI
+/// permission card, direct entries) live in that same column, and
+/// clicking an entry opens it in the editor on the right. No tree
+/// column, no inspector column, no drawer.
 ///
-/// States:
-/// - Non-directory mode （全部/收藏/日历/时间线/归档/全局搜索）:
-///   tree + original entry list + editor, exactly the old behaviour
-///   with the tree added on the left.
-/// - Directory browse: tree + directory entries + inspector; the
-///   editor is hidden, never unloaded (WebView/cursor survive).
-/// - Directory edit (entry clicked / created here): tree + entries
-///   + editor; the inspector closes and can be reopened as its own
-///   column — it never overlays the native WebView (airspace),
-///   except in the narrow-window drawer, which suppresses the
-///   native surface while open (MainView code-behind).
-///
-/// Column widths are fixed constants (never copy-driven); the
-/// middle column is the flexible one only while browsing, with a
-/// 320px floor. The sidebar toggle folds tree + entries together
-/// (its old semantics: fold the diary list column).
+/// 「只看日记」 (default on, persisted): on = list / archive /
+/// timeline / calendar / entry counts cover diary-kind directories
+/// only; off = knowledge entries mix in carrying a directory
+/// badge. Streak, writing reminder and the annual report always
+/// count diary-kind only; search always spans every directory and
+/// labels hits with their directory.
 /// </summary>
 public sealed partial class MainViewModel
 {
-    public const double DirectoryTreeWidth = 228;
-    public const double DirectoryInspectorWidth = 308;
-    public const double DirectoryEntriesWidth = 320;
-
-    /// <summary>Below this the inspector becomes a drawer while browsing.</summary>
-    public const double InspectorDrawerBelowWidth = 960;
-
-    /// <summary>
-    /// Below this the inspector becomes a drawer while editing —
-    /// as a column it would squeeze the editor under ~360px
-    /// (62 rail + 228 tree + 320 entries + 308 inspector).
-    /// </summary>
-    public const double InspectorDrawerBelowWidthEditing = 1280;
+    [ObservableProperty]
+    private bool _isDirectoriesMode;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsDirectoryBrowseState))]
-    [NotifyPropertyChangedFor(nameof(ShowDirectoryEditor))]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorColumn))]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorDrawer))]
-    [NotifyPropertyChangedFor(nameof(TreeColumnWidth))]
-    [NotifyPropertyChangedFor(nameof(EntriesColumnWidth))]
-    [NotifyPropertyChangedFor(nameof(EditorColumnWidth))]
-    [NotifyPropertyChangedFor(nameof(InspectorColumnWidth))]
-    private bool _isDirectoryWorkspace;
+    private bool _isDiaryOnly = SettingKeys.DefaultDesktopDiaryOnly;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsDirectoryBrowseState))]
-    [NotifyPropertyChangedFor(nameof(ShowDirectoryEditor))]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorColumn))]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorDrawer))]
-    [NotifyPropertyChangedFor(nameof(EntriesColumnWidth))]
-    [NotifyPropertyChangedFor(nameof(EditorColumnWidth))]
-    [NotifyPropertyChangedFor(nameof(InspectorColumnWidth))]
-    private bool _isDirectoryEditing;
+    /// <summary>The directory list/detail surface shows only in 目录 mode.</summary>
+    public bool ShowDirectories => IsDirectoriesMode;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorColumn))]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorDrawer))]
-    [NotifyPropertyChangedFor(nameof(InspectorColumnWidth))]
-    private bool _isInspectorOpen;
-
-    /// <summary>Window width, fed by MainView on resize (drawer decision).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorColumn))]
-    [NotifyPropertyChangedFor(nameof(ShowInspectorDrawer))]
-    [NotifyPropertyChangedFor(nameof(InspectorColumnWidth))]
-    private double _desktopWindowWidth = 1280;
-
-    /// <summary>Browse state: three columns, editor hidden not unloaded.</summary>
-    public bool IsDirectoryBrowseState => IsDirectoryWorkspace && !IsDirectoryEditing;
-
-    /// <summary>Editor column shows outside browse state (non-directory or editing).</summary>
-    public bool ShowDirectoryEditor => !IsDirectoryBrowseState;
-
-    private bool InspectorAsDrawer => DesktopWindowWidth
-        < (IsDirectoryEditing
-            ? InspectorDrawerBelowWidthEditing
-            : InspectorDrawerBelowWidth);
-
-    /// <summary>Inspector as its own 308px column (never over the WebView).</summary>
-    public bool ShowInspectorColumn =>
-        IsDirectoryWorkspace && IsInspectorOpen && !InspectorAsDrawer;
-
-    /// <summary>
-    /// Narrow-window inspector drawer. While open the editor's
-    /// native surface is suppressed (airspace), restored on close.
-    /// </summary>
-    public bool ShowInspectorDrawer =>
-        IsDirectoryWorkspace && IsInspectorOpen && InspectorAsDrawer;
-
-    public GridLength TreeColumnWidth => IsSidebarVisible
-        ? new GridLength(DirectoryTreeWidth)
-        : new GridLength(0);
-
-    public GridLength EntriesColumnWidth => IsDirectoryBrowseState
-        ? new GridLength(1, GridUnitType.Star)
-        : new GridLength(DirectoryEntriesWidth);
-
-    public GridLength EditorColumnWidth => IsDirectoryBrowseState
-        ? new GridLength(0)
-        : new GridLength(1, GridUnitType.Star);
-
-    public GridLength InspectorColumnWidth => ShowInspectorColumn
-        ? new GridLength(DirectoryInspectorWidth)
-        : new GridLength(0);
-
-    /// <summary>Tree row tap: enter (or stay in) the workspace, browse state.</summary>
-    [RelayCommand]
-    private async Task SelectDirectoryWorkspaceAsync(DirectoryRowViewModel? row)
+    partial void OnIsDirectoriesModeChanged(bool value)
     {
-        if (row is null || Directories is null)
+        NotifyListSurfacesChanged();
+        OnPropertyChanged(nameof(ShowDirectories));
+    }
+
+    partial void OnIsDiaryOnlyChanged(bool value)
+    {
+        DiaryList.DiaryOnly = value;
+        if (!_layoutPreferencesLoaded)
         {
             return;
         }
 
-        IsDirectoryWorkspace = true;
-        IsDirectoryEditing = false;
-        IsInspectorOpen = true;
-        Directories.DesktopWorkspaceActive = true;
-        ShowEntryListMode();
-        await Directories.SelectDirectoryAsync(row.Id);
+        PersistLayoutPreference(SettingKeys.DesktopDiaryOnly, value);
+        if (CanLoadBookSurfaces)
+        {
+            // List / archive / timeline / calendar / counts all
+            // re-scope from one shared snapshot pair.
+            QueueSurfaceRefresh(full: true);
+        }
     }
 
     /// <summary>
-    /// Leave the workspace for a non-directory mode. The original
-    /// list + editor behaviour resumes untouched; no directory
-    /// stays selected/highlighted behind it.
+    /// 目录 tab: enter (or, re-tapped from a detail, return to) the
+    /// directory list in the list column. The editor stays resident
+    /// on the right exactly as in every other tab.
     /// </summary>
-    public void ExitDirectoryWorkspace()
+    [RelayCommand]
+    private async Task ShowDirectoriesModeAsync()
     {
-        if (!IsDirectoryWorkspace)
+        if (IsDirectoriesMode)
         {
+            Directories?.BackToDirectoryList();
             return;
         }
 
-        IsDirectoryWorkspace = false;
-        IsDirectoryEditing = false;
-        IsInspectorOpen = false;
+        SetListMode("Directories");
         if (Directories is not null)
         {
-            Directories.DesktopWorkspaceActive = false;
-            Directories.ClearDesktopSelection();
+            Directories.DesktopActive = true;
+            if (CanLoadBookSurfaces)
+            {
+                await Directories.LoadAsync();
+            }
         }
     }
 
-    [RelayCommand]
-    private void ToggleInspector() => IsInspectorOpen = !IsInspectorOpen;
-
-    [RelayCommand]
-    private void CloseInspector() => IsInspectorOpen = false;
-
-    /// <summary>Left-column archive entry: jump to the existing archive mode.</summary>
-    [RelayCommand]
-    private void OpenArchiveFromTree()
+    /// <summary>
+    /// Leave the 目录 tab for another mode: no directory stays
+    /// selected/highlighted behind the original list.
+    /// </summary>
+    public void ExitDirectoryTab()
     {
-        ExitDirectoryWorkspace();
-        ShowArchiveMode();
+        if (Directories is not null)
+        {
+            Directories.DesktopActive = false;
+            Directories.ClearDesktopSelection();
+        }
+
+        if (DiaryList.CurrentDirectoryId is not null)
+        {
+            // Opening a directory entry scoped the shared list to
+            // that directory; leaving the tab restores the scoped
+            // (只看日记) all-entries list, keeping the open entry
+            // selected in the editor.
+            _ = DiaryList.LoadAsync(DiaryList.SelectedEntry?.Id);
+        }
     }
 
     /// <summary>
-    /// Inspector 操作记录 / AI 接入与令牌 entries (batch 2/3 surfaces
-    /// live there): jump to settings → AI, pairing/audit as-is.
+    /// Settings → AI entries （操作记录 / AI 接入与令牌， batch 2/3
+    /// surfaces live there): jump to settings → AI as-is.
     /// </summary>
     [RelayCommand]
     private void OpenSettingsAi()
@@ -183,38 +116,49 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// Directory-editor AI row (desktop overlay): close the editor
-    /// panel and show the inspector instead of the mobile
-    /// AI-permission page.
+    /// card and show the directory detail's permission card instead
+    /// of the mobile AI-permission page.
     /// </summary>
     [RelayCommand]
-    private void CloseDirectoryEditorShowInspector()
+    private async Task CloseDirectoryEditorShowPermissionsAsync()
     {
-        Directories?.CloseEditorCommand.Execute(null);
-        if (IsDirectoryWorkspace)
-        {
-            IsInspectorOpen = true;
-        }
-    }
-
-    /// <summary>
-    /// Entry opened/created from the directory column: browse →
-    /// edit (inspector closes, reopenable as a column). Clicking
-    /// another entry while already editing keeps the inspector as
-    /// the user left it.
-    /// </summary>
-    private void EnterDirectoryEditing(Guid entryId)
-    {
-        if (!IsDirectoryWorkspace)
+        if (Directories is null)
         {
             return;
         }
 
-        if (!IsDirectoryEditing)
+        if (!IsDirectoriesMode)
         {
-            IsInspectorOpen = false;
+            SetListMode("Directories");
+            Directories.DesktopActive = true;
         }
 
-        IsDirectoryEditing = true;
+        await Directories.CloseEditorShowPermissionsAsync();
+    }
+
+    /// <summary>
+    /// Entry opened/created from the directory detail: highlight it
+    /// in the detail list; the editor on the right is already the
+    /// destination (two columns, nothing to collapse).
+    /// </summary>
+    private void EnterDirectoryEditing(Guid entryId) =>
         Directories?.SetSelectedEntry(entryId);
+
+    /// <summary>
+    /// Editor header directory label: the open entry's directory
+    /// path, so a knowledge article never reads as a diary entry.
+    /// </summary>
+    public string CurrentEntryDirectoryText =>
+        DiaryList.SelectedEntry is { } entry && Directories is not null
+            ? Directories.DirectoryPathFor(entry.DirectoryId)
+            : string.Empty;
+
+    public bool HasCurrentEntryDirectory =>
+        CurrentEntryDirectoryText.Length > 0;
+
+    private void NotifyCurrentEntryDirectory()
+    {
+        OnPropertyChanged(nameof(CurrentEntryDirectoryText));
+        OnPropertyChanged(nameof(HasCurrentEntryDirectory));
     }
 }

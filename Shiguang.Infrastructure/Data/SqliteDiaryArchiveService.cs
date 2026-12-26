@@ -44,7 +44,8 @@ public sealed class SqliteDiaryArchiveService : IDiaryArchiveService
                                         1,
                                         entry.Id,
                                         entry.DiaryDate,
-                                        []))
+                                        [],
+                                        entry.DirectoryId))
                                     .ToArray();
 
                                 return new DiaryArchiveNode(

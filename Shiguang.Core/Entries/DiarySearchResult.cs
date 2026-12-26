@@ -20,4 +20,8 @@ public sealed record DiarySearchResult(
     string? Mood,
     DateTimeOffset UpdatedAt,
     bool IsEncrypted = false,
-    bool DecryptionFailed = false);
+    bool DecryptionFailed = false,
+    // Search always spans every directory; the owning directory
+    // rides along so results can be labelled with it.
+    Guid DirectoryId = default,
+    string DirectoryName = "");

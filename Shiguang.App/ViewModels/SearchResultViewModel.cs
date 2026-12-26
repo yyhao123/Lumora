@@ -49,6 +49,11 @@ public sealed class SearchResultViewModel : ViewModelBase
 
     public Guid EntryId { get; }
 
+    /// <summary>Owning directory — search spans all directories, so hits are labelled.</summary>
+    public string DirectoryName => _result.DirectoryName;
+
+    public bool HasDirectoryName => DirectoryName.Length > 0;
+
     /// <summary>True when the hit row is ciphertext (locked or unlocked).</summary>
     public bool IsEncrypted { get; }
 

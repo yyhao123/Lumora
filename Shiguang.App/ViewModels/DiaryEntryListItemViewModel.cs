@@ -22,7 +22,8 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
 
     public DiaryEntryListItemViewModel(
         DiaryEntry entry, IFuXLocalizer localizer, Func<Guid?, string?> categoryNameResolver,
-        Func<Guid, string?>? aiClientNameResolver = null)
+        Func<Guid, string?>? aiClientNameResolver = null,
+        Func<Guid, string?>? directoryBadgeResolver = null)
     {
         Entry = entry;
         Title = UiFormat.Title(localizer, entry.Title);
@@ -62,6 +63,10 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
         meta.Add(localizer.GetFormatString("Format.Words", entry.WordCount));
         MetaText = string.Join("  ·  ", meta);
 
+        // Knowledge entries mixed into the list (「只看日记」 off)
+        // carry their directory as a badge; diary entries don't.
+        DirectoryBadgeText = directoryBadgeResolver?.Invoke(entry.DirectoryId)
+            ?? string.Empty;
         IsPinned = entry.IsPinned;
         PinText = localizer.GetString("Diary.Editor.Pin");
         // AI-written entries carry a visible provenance badge so they
@@ -93,6 +98,10 @@ public sealed partial class DiaryEntryListItemViewModel : ViewModelBase
     public string SourceBadgeText { get; } = string.Empty;
 
     public bool HasSourceBadge => SourceBadgeText.Length > 0;
+
+    public string DirectoryBadgeText { get; } = string.Empty;
+
+    public bool HasDirectoryBadge => DirectoryBadgeText.Length > 0;
 
     private static string CollapsedSnippet(string plain)
     {

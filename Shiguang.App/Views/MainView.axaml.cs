@@ -57,7 +57,6 @@ public partial class MainView : UserControl
         {
             ApplyTitleBarWidth(e.NewSize.Width);
             ApplySshLayout(e.NewSize.Width);
-            ApplyDirectoryWorkspaceWidth(e.NewSize.Width);
         };
     }
 
@@ -219,7 +218,6 @@ public partial class MainView : UserControl
             directories.PropertyChanged += OnDirectoriesPropertyChanged;
         }
 
-        ApplyDirectoryWorkspaceWidth(Bounds.Width);
         ApplyWorkspaceLayout();
         ApplySidebarVisibility(_viewModel.IsSidebarVisible);
         BuildFormatMenus();
@@ -246,9 +244,10 @@ public partial class MainView : UserControl
     {
         if (_viewModel is not null)
         {
-            // Ctrl+F is the global search: leave the directory
-            // workspace so the search box it focuses is on screen.
-            _viewModel.ExitDirectoryWorkspace();
+            // Ctrl+F is the global search: leave the 目录 tab so
+            // the search box it focuses is on screen.
+            _viewModel.ExitDirectoryTab();
+            _viewModel.ShowEntryListModeCommand.Execute(null);
             _viewModel.IsSidebarVisible = true;
         }
         else
@@ -524,18 +523,14 @@ public partial class MainView : UserControl
     /// </summary>
     private void ApplyNativeSurfaceSuppression()
     {
-        // Directory workspace: browse state hides the editor,
-        // the narrow inspector drawer and the directory overlays
-        // (menu/move/confirm/editor cards) sit over the diary
-        // page — all of them need the native WebView out of the
-        // way (airspace), hidden never unloaded.
+        // The directory overlays (menu/move/confirm/editor cards)
+        // sit over the diary page and need the native WebView out
+        // of the way (airspace), hidden never unloaded.
         var directories = _viewModel?.Directories;
         EditorView.SuppressNativeSurfaces =
             _settingsOverlayOpen
             || _viewModel is { IsBookSetupWizardOpen: true }
             || _viewModel is { IsDiaryModule: false }
-            || _viewModel is { IsDirectoryBrowseState: true }
-            || _viewModel is { ShowInspectorDrawer: true }
             || directories is { IsMenuOpen: true }
             || directories is { IsMoveOpen: true }
             || directories is { IsEditorOpen: true }
@@ -552,22 +547,6 @@ public partial class MainView : UserControl
         {
             ApplyNativeSurfaceSuppression();
         }
-    }
-
-    /// <summary>
-    /// Feed the window width to the workspace state: below the
-    /// drawer thresholds the inspector overlays as a drawer
-    /// instead of taking a column (860px narrow window).
-    /// </summary>
-    private void ApplyDirectoryWorkspaceWidth(double width)
-    {
-        if (_viewModel is null || width <= 0)
-        {
-            return;
-        }
-
-        _viewModel.DesktopWindowWidth = width;
-        ApplyNativeSurfaceSuppression();
     }
 
     private async Task ShowBookManagementDialogAsync(Window owner)
@@ -747,12 +726,6 @@ public partial class MainView : UserControl
             ApplySshLayout(Bounds.Width);
         }
 
-        if (e.PropertyName is nameof(MainViewModel.ShowInspectorDrawer)
-            or nameof(MainViewModel.IsDirectoryBrowseState)
-            or nameof(MainViewModel.IsDirectoryWorkspace))
-        {
-            ApplyNativeSurfaceSuppression();
-        }
     }
 
     private void ApplySidebarVisibility(bool showSidebar)

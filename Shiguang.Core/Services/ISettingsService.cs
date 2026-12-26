@@ -76,9 +76,18 @@ public static class SettingKeys
 
     /// <summary>
     /// Desktop writing-first layout: middle-column mode name —
-    /// "EntryList" / "Archive" / "Timeline" (string).
+    /// "EntryList" / "Archive" / "Timeline" / "Directories" (string).
     /// </summary>
     public const string DesktopListMode = "DesktopListMode";
+
+    /// <summary>
+    /// Desktop 「只看日记」 switch (bool, default on): on = list /
+    /// archive / timeline / calendar / entry counts cover diary-kind
+    /// directories only; off = knowledge entries mix in with a
+    /// directory badge. Streak, reminders, the annual report and
+    /// search ignore this switch (diary-only / all respectively).
+    /// </summary>
+    public const string DesktopDiaryOnly = "DesktopDiaryOnly";
 
     /// <summary>
     /// BYOK AI master switch (bool, default off). Only the switch and
@@ -126,6 +135,8 @@ public static class SettingKeys
     public const bool DefaultDesktopSidebarVisible = true;
 
     public const string DefaultDesktopListMode = "EntryList";
+
+    public const bool DefaultDesktopDiaryOnly = true;
 
     public const string DefaultProfileNickname = "我的时光";
 

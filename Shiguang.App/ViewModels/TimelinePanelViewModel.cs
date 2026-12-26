@@ -16,6 +16,7 @@ public sealed class TimelineEntryViewModel : ViewModelBase
     public TimelineEntryViewModel(DiaryTimelineEntry entry, IFuXLocalizer localizer)
     {
         EntryId = entry.EntryId;
+        DirectoryId = entry.DirectoryId;
         Title = UiFormat.Title(localizer, entry.Title);
         _snippet = entry.Snippet;
         NeedsSnippet = entry.NeedsSnippet;
@@ -49,6 +50,20 @@ public sealed class TimelineEntryViewModel : ViewModelBase
     }
 
     public Guid EntryId { get; }
+
+    public Guid DirectoryId { get; }
+
+    /// <summary>Knowledge-directory badge (desktop 「只看日记」 off); empty otherwise.</summary>
+    public string DirectoryBadgeText { get; private set; } = string.Empty;
+
+    public bool HasDirectoryBadge => DirectoryBadgeText.Length > 0;
+
+    internal void ApplyDirectoryBadge(string badgeText)
+    {
+        DirectoryBadgeText = badgeText;
+        OnPropertyChanged(nameof(DirectoryBadgeText));
+        OnPropertyChanged(nameof(HasDirectoryBadge));
+    }
 
     public bool IsPinned { get; }
 
@@ -139,7 +154,9 @@ public sealed partial class TimelinePanelViewModel : LocalizedViewModelBase
 
     public event EventHandler<Guid>? EntryOpenRequested;
 
-    public async Task LoadAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
+    public async Task LoadAsync(
+        IReadOnlyList<DiaryEntry>? snapshot = null,
+        Func<Guid, string?>? directoryBadgeResolver = null)
     {
         var generation = ++_loadGeneration;
         var days = await _timelineService.GetTimelineAsync(snapshot);
@@ -147,6 +164,15 @@ public sealed partial class TimelinePanelViewModel : LocalizedViewModelBase
         foreach (var day in days)
         {
             Days.Add(new TimelineDayViewModel(day, Localizer));
+        }
+
+        if (directoryBadgeResolver is not null)
+        {
+            foreach (var entry in Days.SelectMany(day => day.Entries))
+            {
+                entry.ApplyDirectoryBadge(
+                    directoryBadgeResolver(entry.DirectoryId) ?? string.Empty);
+            }
         }
 
         // Entries past the first screen carry no snippet yet (bodies

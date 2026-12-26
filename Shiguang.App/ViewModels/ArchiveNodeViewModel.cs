@@ -17,6 +17,7 @@ public sealed class ArchiveNodeViewModel : ViewModelBase
             : node.Title;
         Count = node.Count;
         EntryId = node.EntryId;
+        DirectoryId = node.DirectoryId;
         Date = node.Date;
         GuideLevels = [.. Enumerable.Range(0, level)];
         Children = new ObservableCollection<ArchiveNodeViewModel>(
@@ -34,6 +35,26 @@ public sealed class ArchiveNodeViewModel : ViewModelBase
     public int Count { get; }
 
     public Guid? EntryId { get; }
+
+    public Guid DirectoryId { get; }
+
+    /// <summary>Knowledge-directory badge on entry nodes (desktop 「只看日记」 off).</summary>
+    public string DirectoryBadgeText { get; private set; } = string.Empty;
+
+    public bool HasDirectoryBadge => IsEntry && DirectoryBadgeText.Length > 0;
+
+    internal void ApplyDirectoryBadge(Func<Guid, string?> resolver)
+    {
+        DirectoryBadgeText = IsEntry
+            ? resolver(DirectoryId) ?? string.Empty
+            : string.Empty;
+        OnPropertyChanged(nameof(DirectoryBadgeText));
+        OnPropertyChanged(nameof(HasDirectoryBadge));
+        foreach (var child in Children)
+        {
+            child.ApplyDirectoryBadge(resolver);
+        }
+    }
 
     public DateOnly? Date { get; }
 

@@ -146,15 +146,27 @@ public sealed partial class StatisticsPanelViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(HasOnThisDay));
     }
 
-    public async Task LoadAsync(IReadOnlyList<DiaryEntry>? snapshot = null)
+    /// <summary>
+    /// <paramref name="snapshot"/> is the diary-kind snapshot: streak,
+    /// has-entry-today and on-this-day always come from it, whatever
+    /// the desktop 「只看日记」 switch says. <paramref name="countsSnapshot"/>,
+    /// when given, only widens the totals （篇数/天数/字数） to the
+    /// visible scope; mobile never passes it.
+    /// </summary>
+    public async Task LoadAsync(
+        IReadOnlyList<DiaryEntry>? snapshot = null,
+        IReadOnlyList<DiaryEntry>? countsSnapshot = null)
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         var statistics = await _statisticsService.GetStatisticsAsync(today, snapshot);
-        TotalEntries = statistics.TotalEntries;
-        TotalDays = statistics.TotalDays;
+        var counts = countsSnapshot is null
+            ? statistics
+            : await _statisticsService.GetStatisticsAsync(today, countsSnapshot);
+        TotalEntries = counts.TotalEntries;
+        TotalDays = counts.TotalDays;
         CurrentStreak = statistics.CurrentStreak;
         LongestStreak = statistics.LongestStreak;
-        TotalWords = statistics.TotalWords;
+        TotalWords = counts.TotalWords;
         HasEntryToday = statistics.HasEntryToday;
 
         var onThisDay = await _statisticsService.GetOnThisDayAsync(today, snapshot);

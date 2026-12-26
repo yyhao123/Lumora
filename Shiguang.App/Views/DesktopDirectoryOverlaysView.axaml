@@ -177,7 +177,7 @@
   </UserControl.Styles>
 
   <Grid>
-    <!-- Tree-row ⋯ menu -->
+    <!-- Directory-row ⋯ menu -->
     <Grid IsVisible="{Binding Directories.IsMenuOpen}">
       <Border Background="{DynamicResource SgScrim}" />
       <Button Background="Transparent" BorderThickness="0"
@@ -198,7 +198,8 @@
                      Margin="14,0,14,6"
                      IsVisible="{Binding Directories.MenuShowMaxDepthNote}" />
           <Button Classes="menu-item" Content="{localize:Loc Dir.Rename}"
-                  Command="{Binding Directories.MenuRenameCommand}" />
+                  Command="{Binding Directories.MenuRenameCommand}"
+                  IsVisible="{Binding Directories.MenuShowRename}" />
           <Button Classes="menu-item" Content="{localize:Loc Dir.MoveTo}"
                   Command="{Binding Directories.MenuMoveCommand}"
                   IsVisible="{Binding Directories.MenuShowDelete}" />
@@ -470,7 +471,7 @@
                       HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Stretch"
                       IsEnabled="{Binding Directories.EditorCanOpenAi}"
-                      Command="{Binding CloseDirectoryEditorShowInspectorCommand}">
+                      Command="{Binding CloseDirectoryEditorShowPermissionsCommand}">
                 <StackPanel Spacing="3">
                   <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                     <TextBlock Text="{localize:Loc Dir.AiPermission}"
