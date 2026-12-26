@@ -14,6 +14,7 @@ public enum AppThemeChoice
     Light,
     Dark,
     EyeCare,
+    Navy,
 }
 
 /// <summary>
@@ -27,4 +28,7 @@ public enum AppThemeChoice
 public static class AppThemeVariants
 {
     public static readonly ThemeVariant EyeCare = new("EyeCare", ThemeVariant.Dark);
+
+    /// <summary>藏青 navy palette, inheriting Dark like EyeCare.</summary>
+    public static readonly ThemeVariant Navy = new("Navy", ThemeVariant.Dark);
 }

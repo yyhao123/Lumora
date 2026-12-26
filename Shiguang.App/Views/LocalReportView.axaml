@@ -96,6 +96,30 @@
             <GradientStop Color="#F1E6C8" Offset="1" />
           </LinearGradientBrush>
         </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.Navy}">
+          <SolidColorBrush x:Key="RepPageBg" Color="#0F131A" />
+          <SolidColorBrush x:Key="RepSurface" Color="#141A24" />
+          <SolidColorBrush x:Key="RepCard" Color="#232D3F" />
+          <SolidColorBrush x:Key="RepNested" Color="#2B3648" />
+          <SolidColorBrush x:Key="RepTrack" Color="#111722" />
+          <SolidColorBrush x:Key="RepBorder" Color="#12FFFFFF" />
+          <SolidColorBrush x:Key="RepBorderStrong" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="RepText" Color="#E8EDF5" />
+          <SolidColorBrush x:Key="RepText2" Color="#A9B6C9" />
+          <SolidColorBrush x:Key="RepText3" Color="#8B9BB4" />
+          <SolidColorBrush x:Key="RepAccent" Color="#F6A609" />
+          <SolidColorBrush x:Key="RepAccentBright" Color="#FFB92E" />
+          <SolidColorBrush x:Key="RepGreen" Color="#45C483" />
+          <SolidColorBrush x:Key="RepSalmon" Color="#F08A6B" />
+          <SolidColorBrush x:Key="RepBlue" Color="#5B8DEF" />
+          <SolidColorBrush x:Key="RepAccentWash" Color="#29F6A609" />
+          <SolidColorBrush x:Key="RepAccentBorder" Color="#73F6A609" />
+          <SolidColorBrush x:Key="RepInsightBg" Color="#8C2B313B" />
+          <LinearGradientBrush x:Key="RepStatGradient" StartPoint="0%,0%" EndPoint="60%,100%">
+            <GradientStop Color="#263144" Offset="0" />
+            <GradientStop Color="#1C2433" Offset="1" />
+          </LinearGradientBrush>
+        </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </UserControl.Resources>

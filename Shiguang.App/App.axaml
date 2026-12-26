@@ -9,7 +9,7 @@
   </Application.DataTemplates>
 
   <!-- Global theme palettes (Phase 2 package F). Dark is the shipped
-       dark + amber定版, value-for-value; Light and EyeCare are derived
+       dark + amber定版, value-for-value; Light, EyeCare and Navy are derived
        from it by role (warm paper surfaces, deepened amber). Views
        reference these brushes via DynamicResource only — no hard-coded
        palette hexes outside the reader module (its own theme system)
@@ -196,6 +196,66 @@
           <SolidColorBrush x:Key="SgSetDangerText" Color="#B03A28" />
           <SolidColorBrush x:Key="SgSetGreen" Color="#3D8A3D" />
           <SolidColorBrush x:Key="SgScrollBase" Color="#38301F" />
+
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static theming:AppThemeVariants.Navy}">
+          <SolidColorBrush x:Key="SgBackground" Color="#1C2433" />
+          <SolidColorBrush x:Key="SgWindowBackground" Color="#0F131A" />
+          <SolidColorBrush x:Key="SgChromeBackground" Color="#111722" />
+          <SolidColorBrush x:Key="SgNavBackground" Color="#141A24" />
+          <SolidColorBrush x:Key="SgListBackground" Color="#171E2A" />
+          <SolidColorBrush x:Key="SgEditorStageBackground" Color="#1A2230" />
+          <SolidColorBrush x:Key="SgTextWeak" Color="#8B9BB4" />
+          <SolidColorBrush x:Key="SgSuccess" Color="#7BC47F" />
+          <SolidColorBrush x:Key="SgHairline" Color="#0DFFFFFF" />
+          <SolidColorBrush x:Key="SgHoverWash" Color="#0FFFFFFF" />
+          <SolidColorBrush x:Key="SgHoverWashStrong" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="SgPanelBackground" Color="#232D3F" />
+          <SolidColorBrush x:Key="SgSurface" Color="#263144" />
+          <SolidColorBrush x:Key="SgSurfaceAlt" Color="#2E3A50" />
+          <SolidColorBrush x:Key="SgEditorBackground" Color="#1C2433" />
+          <SolidColorBrush x:Key="SgInputBackground" Color="#232D3F" />
+          <SolidColorBrush x:Key="SgControlBackground" Color="#2B3648" />
+          <SolidColorBrush x:Key="SgControlHover" Color="#34415A" />
+          <SolidColorBrush x:Key="SgControlPressed" Color="#3E4D68" />
+          <SolidColorBrush x:Key="SgToolbarBackground" Color="#3A465C" />
+          <SolidColorBrush x:Key="SgBorder" Color="#1E2838" />
+          <SolidColorBrush x:Key="SgBorderStrong" Color="#3A465C" />
+          <SolidColorBrush x:Key="SgControlBorder" Color="#46536B" />
+          <SolidColorBrush x:Key="SgMidGray" Color="#7E8CA3" />
+          <SolidColorBrush x:Key="SgTextPrimary" Color="#E8EDF5" />
+          <SolidColorBrush x:Key="SgTextMuted" Color="#A9B6C9" />
+          <SolidColorBrush x:Key="SgTextFaint" Color="#7E8CA3" />
+          <SolidColorBrush x:Key="SgAccent" Color="#F59E0B" />
+          <SolidColorBrush x:Key="SgAccentBright" Color="#FBBF24" />
+          <SolidColorBrush x:Key="SgAccentStrong" Color="#D97706" />
+          <SolidColorBrush x:Key="SgAccentDark" Color="#C98216" />
+          <SolidColorBrush x:Key="SgOnAccent" Color="#1C2433" />
+          <SolidColorBrush x:Key="SgOnAccentSoft" Color="#FFF7ED" />
+          <SolidColorBrush x:Key="SgDanger" Color="#F87171" />
+          <SolidColorBrush x:Key="SgDangerSurface" Color="#7F1D1D" />
+          <SolidColorBrush x:Key="SgDangerOnSurface" Color="#FECACA" />
+          <SolidColorBrush x:Key="SgScrim" Color="#99000000" />
+          <SolidColorBrush x:Key="SgChipBorder" Color="#8A6D2F" />
+          <Color x:Key="SgControlBackgroundColor">#2B3648</Color>
+          <Color x:Key="SgAccentWashColor">#38331F</Color>
+          <SolidColorBrush x:Key="SgAccentWash" Color="#38331F" />
+          <SolidColorBrush x:Key="SgSetBg" Color="#0F131A" />
+          <SolidColorBrush x:Key="SgSetSide" Color="#141A24" />
+          <SolidColorBrush x:Key="SgSetPanel" Color="#232D3F" />
+          <SolidColorBrush x:Key="SgSetInset" Color="#232D3F" />
+          <SolidColorBrush x:Key="SgSetText" Color="#E8EDF5" />
+          <SolidColorBrush x:Key="SgSetText2" Color="#A9B6C9" />
+          <SolidColorBrush x:Key="SgSetText3" Color="#8B9BB4" />
+          <SolidColorBrush x:Key="SgSetLine" Color="#17E6E8EA" />
+          <SolidColorBrush x:Key="SgSetAmber" Color="#D99A4E" />
+          <SolidColorBrush x:Key="SgSetAmberSoft" Color="#24D99A4E" />
+          <SolidColorBrush x:Key="SgSetAmberText" Color="#EEC088" />
+          <SolidColorBrush x:Key="SgSetOnAmber" Color="#241806" />
+          <SolidColorBrush x:Key="SgSetDangerBg" Color="#29C44A3A" />
+          <SolidColorBrush x:Key="SgSetDangerText" Color="#FF9D8A" />
+          <SolidColorBrush x:Key="SgSetGreen" Color="#7FC97F" />
+          <SolidColorBrush x:Key="SgScrollBase" Color="#E8EDF5" />
 
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>

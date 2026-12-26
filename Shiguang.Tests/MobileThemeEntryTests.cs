@@ -49,7 +49,7 @@ public sealed class MobileThemeEntryTests
             var options = list.ItemsSource as IReadOnlyList<ThemeOption>;
             Assert.NotNull(options);
             Assert.Equal(
-                [AppThemeChoice.System, AppThemeChoice.Light, AppThemeChoice.Dark, AppThemeChoice.EyeCare],
+                [AppThemeChoice.System, AppThemeChoice.Light, AppThemeChoice.Dark, AppThemeChoice.EyeCare, AppThemeChoice.Navy],
                 options.Select(option => option.Choice).ToArray());
 
             // Default selection is the shipped dark theme.
@@ -103,7 +103,7 @@ public sealed class MobileThemeEntryTests
 
             var segments = fixture.Settings.ThemeSegments;
             Assert.Equal(
-                [AppThemeChoice.System, AppThemeChoice.Dark, AppThemeChoice.Light],
+                [AppThemeChoice.System, AppThemeChoice.Dark, AppThemeChoice.Navy, AppThemeChoice.Light],
                 segments.Select(segment => segment.Choice).ToArray());
 
             fixture.Settings.SelectThemeCommand.Execute(AppThemeChoice.Light);
