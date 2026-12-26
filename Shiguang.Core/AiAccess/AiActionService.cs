@@ -24,10 +24,15 @@ namespace Shiguang.Core.AiAccess;
 /// create_entry may write into a subdirectory, search covers the
 /// authorized readable subtrees.
 ///
-/// Phase-2 scope: list / search / read / create / append. While the
-/// diary is locked every tool refuses with LOCKED (the encrypted
-/// inbox is phase 3) — an external process never sees plaintext
-/// from a locked book, and never silently writes into it either.
+/// Scope: list / search / read / create / append / update / delete
+/// (phase 3 slim: update is whole-entry replace with an optimistic
+/// version check, delete goes to the recycle bin — no version
+/// history, no audit undo, by user ruling). Update/delete need the
+/// ReadWrite tier: WriteOnly is a drop box and must never rewrite
+/// or remove existing entries, Read cannot write. While the diary
+/// is locked every tool refuses with LOCKED (no inbox, by user
+/// ruling) — an external process never sees plaintext from a
+/// locked book, and never silently writes into it either.
 /// </summary>
 public sealed class AiActionService
 {
@@ -512,6 +517,180 @@ public sealed class AiActionService
                 ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())), "ok",
             cancellationToken).ConfigureAwait(false);
         return AiActionResult<AiAppendResult>.Success(new AiAppendResult(entry.Id, VersionOf(entry)));
+    }
+
+
+    public async Task<AiActionResult<AiUpdateResult>> UpdateEntryAsync(
+        AiClientRecord client, Guid entryId, string title, string contentMarkdown,
+        string? expectedVersion = null, CancellationToken cancellationToken = default)
+    {
+        if (await GateAsync(client, "update_entry", write: true, cancellationToken).ConfigureAwait(false)
+            is { } failure)
+        {
+            return AiActionResult<AiUpdateResult>.Fail(failure.Code, failure.Message);
+        }
+
+        title = (title ?? string.Empty).Trim();
+        contentMarkdown ??= string.Empty;
+        if (title.Length is 0 or > MaxTitleChars)
+        {
+            await AuditAsync(client, "update_entry", "denied", null, entryId,
+                Detail(("reason", "invalid_title"), ("titleChars", title.Length)),
+                AiErrorCodes.ValidationError, cancellationToken).ConfigureAwait(false);
+            return AiActionResult<AiUpdateResult>.Fail(
+                AiErrorCodes.ValidationError, $"title 不能为空且不超过 {MaxTitleChars} 字。");
+        }
+
+        if (Encoding.UTF8.GetByteCount(contentMarkdown) > MaxContentBytes)
+        {
+            await AuditAsync(client, "update_entry", "denied", null, entryId,
+                Detail(("reason", "payload_too_large"), ("chars", contentMarkdown.Length)),
+                AiErrorCodes.PayloadTooLarge, cancellationToken).ConfigureAwait(false);
+            return AiActionResult<AiUpdateResult>.Fail(
+                AiErrorCodes.PayloadTooLarge, "正文超过 200KB 上限，请拆分文档。");
+        }
+
+        var (entry, level, tree, error) = await ResolveWritableEntryAsync(
+            client, "update_entry", entryId, cancellationToken).ConfigureAwait(false);
+        if (error is not null)
+        {
+            return AiActionResult<AiUpdateResult>.Fail(error.Value.Code, error.Value.Message);
+        }
+
+        if (entry!.DecryptionFailed)
+        {
+            await AuditAsync(client, "update_entry", "denied", entry.DirectoryId, entryId,
+                Detail(("reason", "decryption_failed"),
+                    ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())),
+                AiErrorCodes.ValidationError, cancellationToken).ConfigureAwait(false);
+            return AiActionResult<AiUpdateResult>.Fail(
+                AiErrorCodes.ValidationError, "该文档当前无法解密，不能修改。");
+        }
+
+        // Optimistic check: the version read_entry/search returned.
+        // A mismatch means someone (user or another AI) changed the
+        // entry since; refuse instead of silently overwriting.
+        if (!string.IsNullOrWhiteSpace(expectedVersion)
+            && !string.Equals(expectedVersion.Trim(), VersionOf(entry), StringComparison.Ordinal))
+        {
+            await AuditAsync(client, "update_entry", "denied", entry.DirectoryId, entryId,
+                Detail(("reason", "version_conflict"), ("title", entry.Title),
+                    ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())),
+                AiErrorCodes.VersionConflict, cancellationToken).ConfigureAwait(false);
+            return AiActionResult<AiUpdateResult>.Fail(
+                AiErrorCodes.VersionConflict,
+                "文档已被修改（版本不一致），请重新 read_entry 后再改，避免覆盖新内容。");
+        }
+
+        var oldChars = PlainText(entry).Length;
+        entry.Title = title;
+        entry.Content = contentMarkdown;
+        entry.EditorMode = EntryEditorMode.Markdown;
+        // Badge follows the last AI writer, same as create.
+        entry.Source = EntrySources.ForAiClient(client.Id);
+        entry.UpdatedAt = _now();
+        await _entries.SaveAsync(entry, cancellationToken).ConfigureAwait(false);
+
+        await AuditAsync(client, "update_entry", "update", entry.DirectoryId, entry.Id,
+            Detail(("title", title), ("chars", contentMarkdown.Length),
+                ("oldChars", oldChars),
+                ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())), "ok",
+            cancellationToken).ConfigureAwait(false);
+        return AiActionResult<AiUpdateResult>.Success(
+            new AiUpdateResult(entry.Id, VersionOf(entry), oldChars, contentMarkdown.Length));
+    }
+
+    public async Task<AiActionResult<AiDeleteResult>> DeleteEntryAsync(
+        AiClientRecord client, Guid entryId, string? expectedVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (await GateAsync(client, "delete_entry", write: true, cancellationToken).ConfigureAwait(false)
+            is { } failure)
+        {
+            return AiActionResult<AiDeleteResult>.Fail(failure.Code, failure.Message);
+        }
+
+        var (entry, level, tree, error) = await ResolveWritableEntryAsync(
+            client, "delete_entry", entryId, cancellationToken).ConfigureAwait(false);
+        if (error is not null)
+        {
+            return AiActionResult<AiDeleteResult>.Fail(error.Value.Code, error.Value.Message);
+        }
+
+        if (!string.IsNullOrWhiteSpace(expectedVersion)
+            && !string.Equals(expectedVersion.Trim(), VersionOf(entry!), StringComparison.Ordinal))
+        {
+            await AuditAsync(client, "delete_entry", "denied", entry!.DirectoryId, entryId,
+                Detail(("reason", "version_conflict"), ("title", entry.Title),
+                    ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())),
+                AiErrorCodes.VersionConflict, cancellationToken).ConfigureAwait(false);
+            return AiActionResult<AiDeleteResult>.Fail(
+                AiErrorCodes.VersionConflict,
+                "文档已被修改（版本不一致），请重新确认后再删。");
+        }
+
+        var title = entry!.Title;
+        var chars = PlainText(entry).Length;
+        // Recycle bin only — the user can restore; AI never
+        // permanently deletes.
+        await _entries.DeleteAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+
+        await AuditAsync(client, "delete_entry", "delete", entry.DirectoryId, entry.Id,
+            Detail(("title", title), ("chars", chars),
+                ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())), "ok",
+            cancellationToken).ConfigureAwait(false);
+        return AiActionResult<AiDeleteResult>.Success(new AiDeleteResult(entry.Id, title));
+    }
+
+    /// <summary>
+    /// Shared update/delete gate: entry must exist live in a
+    /// directory granted ReadWrite to this client. Off (or missing /
+    /// already recycled) is uniform NOT_FOUND; Read and WriteOnly
+    /// are PERMISSION_DENIED with the reason named — the directory
+    /// is already visible to those tiers, so naming it leaks
+    /// nothing. Denials are audited here.
+    /// </summary>
+    private async Task<(
+        DiaryEntry? Entry,
+        AiPermissionLevel Level,
+        IReadOnlyDictionary<Guid, DirectoryTreeNode> Tree,
+        (string Code, string Message)? Error)> ResolveWritableEntryAsync(
+        AiClientRecord client, string tool, Guid entryId,
+        CancellationToken cancellationToken)
+    {
+        var entry = await _entries.GetByIdAsync(entryId, cancellationToken).ConfigureAwait(false);
+        var (grants, _, tree) = await LoadTreeAsync(client, cancellationToken)
+            .ConfigureAwait(false);
+        var level = entry is null
+            ? AiPermissionLevel.Off
+            : LevelFor(tree, grants, entry.DirectoryId);
+        if (entry is null || entry.DeletedAt is not null || level == AiPermissionLevel.Off)
+        {
+            await AuditAsync(client, tool, "denied", entry?.DirectoryId, entryId,
+                Detail(("reason", entry is null || entry.DeletedAt is not null
+                        ? "entry_not_found" : "directory_not_authorized"),
+                    ("level", level.ToWire())),
+                AiErrorCodes.NotFound, cancellationToken).ConfigureAwait(false);
+            return (null, level, tree,
+                (AiErrorCodes.NotFound, "文档不存在或所在目录未授权。"));
+        }
+
+        if (level != AiPermissionLevel.ReadWrite)
+        {
+            await AuditAsync(client, tool, "denied", entry.DirectoryId, entryId,
+                Detail(("reason", level == AiPermissionLevel.WriteOnly
+                        ? "write_only_cannot_modify" : "read_only"),
+                    ("title", entry.Title),
+                    ("dirPath", PathFor(tree, entry.DirectoryId)), ("level", level.ToWire())),
+                AiErrorCodes.PermissionDenied, cancellationToken).ConfigureAwait(false);
+            return (null, level, tree,
+                (AiErrorCodes.PermissionDenied,
+                    level == AiPermissionLevel.WriteOnly
+                        ? "只写投递不能修改或删除已有文档，只能新建和追加自己创建的。"
+                        : "该目录对你是只读的，不能修改或删除。"));
+        }
+
+        return (entry, level, tree, null);
     }
 
     // ---- pipeline helpers ----

@@ -753,6 +753,96 @@ public sealed class DirectoryAiAccessTests
         Assert.Equal(2, (await env.Directories.ListEntriesAsync(directory.Id)).Count);
     }
 
+
+    // ---------- phase-3 slim: update / delete ----------
+
+    [Fact]
+    public async Task UpdateDelete_PermissionMatrix_RecycleAndRestore()
+    {
+        var env = Fixture.Create();
+        var directory = await env.Directories.CreateAsync("技术笔记", DirectoryKind.Knowledge);
+        var entry = await env.SeedUserEntryAsync(directory.Id, "旧标题", "旧正文内容");
+        var (client, _) = await env.AddClientAsync();
+
+        // Off: uniform NOT_FOUND, nothing changes.
+        AssertFail(await env.Service.UpdateEntryAsync(
+            client, entry.Id, "新标题", "新正文"), AiErrorCodes.NotFound);
+        AssertFail(await env.Service.DeleteEntryAsync(client, entry.Id),
+            AiErrorCodes.NotFound);
+
+        // Read: PERMISSION_DENIED.
+        await env.Store.SetPermissionAsync(directory.Id, client.Id, AiPermissionLevel.Read);
+        AssertFail(await env.Service.UpdateEntryAsync(
+            client, entry.Id, "新标题", "新正文"), AiErrorCodes.PermissionDenied);
+        AssertFail(await env.Service.DeleteEntryAsync(client, entry.Id),
+            AiErrorCodes.PermissionDenied);
+
+        // WriteOnly drop box: cannot modify/delete existing entries,
+        // not even its own creations.
+        await env.Store.SetPermissionAsync(
+            directory.Id, client.Id, AiPermissionLevel.WriteOnly);
+        var own = Ok(await env.Service.CreateEntryAsync(
+            client, directory.Id, "投递", "投递正文"));
+        AssertFail(await env.Service.UpdateEntryAsync(
+            client, own.EntryId, "改", "改"), AiErrorCodes.PermissionDenied);
+        AssertFail(await env.Service.DeleteEntryAsync(client, entry.Id),
+            AiErrorCodes.PermissionDenied);
+        Assert.Equal("旧正文内容",
+            (await env.Entries.GetByIdAsync(entry.Id))!.Content);
+
+        // ReadWrite: update replaces whole entry, badge follows AI.
+        await env.Store.SetPermissionAsync(
+            directory.Id, client.Id, AiPermissionLevel.ReadWrite);
+        var read = Ok(await env.Service.ReadEntryAsync(client, entry.Id));
+        var updated = Ok(await env.Service.UpdateEntryAsync(
+            client, entry.Id, "新标题", "新正文更长一些", read.Version));
+        Assert.Equal(5, updated.OldChars);
+        Assert.Equal(7, updated.NewChars);
+        var stored = await env.Entries.GetByIdAsync(entry.Id);
+        Assert.Equal("新标题", stored!.Title);
+        Assert.Equal("新正文更长一些", stored.Content);
+        Assert.Equal(EntrySources.ForAiClient(client.Id), stored.Source);
+
+        // Stale version: conflict, no overwrite (update and delete).
+        AssertFail(await env.Service.UpdateEntryAsync(
+            client, entry.Id, "覆盖", "覆盖正文", read.Version),
+            AiErrorCodes.VersionConflict);
+        AssertFail(await env.Service.DeleteEntryAsync(client, entry.Id, read.Version),
+            AiErrorCodes.VersionConflict);
+        Assert.Equal("新正文更长一些",
+            (await env.Entries.GetByIdAsync(entry.Id))!.Content);
+
+        // Delete with current version: recycle bin, restorable.
+        var current = Ok(await env.Service.ReadEntryAsync(client, entry.Id));
+        var deleted = Ok(await env.Service.DeleteEntryAsync(
+            client, entry.Id, current.Version));
+        Assert.Equal("新标题", deleted.Title);
+        Assert.Contains(await env.Entries.ListDeletedAsync(),
+            e => e.Id == entry.Id);
+        AssertFail(await env.Service.ReadEntryAsync(client, entry.Id),
+            AiErrorCodes.NotFound);
+        // Deleting again is NOT_FOUND, never permanent.
+        AssertFail(await env.Service.DeleteEntryAsync(client, entry.Id),
+            AiErrorCodes.NotFound);
+        await env.Entries.RestoreAsync(entry.Id);
+        Assert.Equal("新正文更长一些",
+            (await env.Entries.GetByIdAsync(entry.Id))!.Content);
+
+        // Audit: update/delete recorded with char counts; summary
+        // counts them as writes.
+        var audit = await env.Store.ListAuditAsync(100);
+        Assert.Contains(audit, a => a.Tool == "update_entry"
+            && a.Action == "update" && a.Result == "ok"
+            && a.Detail!.Contains("\"oldChars\":5"));
+        Assert.Contains(audit, a => a.Tool == "delete_entry"
+            && a.Action == "delete" && a.Result == "ok");
+        Assert.Contains(audit, a => a.Tool == "update_entry"
+            && a.Result == AiErrorCodes.VersionConflict);
+        var summary = await env.Store.AuditSummaryAsync(
+            DateTimeOffset.UtcNow.AddDays(-30));
+        Assert.True(summary.Writes >= 3); // create + update + delete
+    }
+
     // ---------- fixture & helpers ----------
 
     private sealed class Fixture

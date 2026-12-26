@@ -277,7 +277,7 @@ internal static class Program
     };
 
     // ------------------------------------------------------------------
-    // Tool catalogue (exactly five tools; schemas mirror the app's IPC
+    // Tool catalogue (exactly seven tools; schemas mirror the app's IPC
     // contract, enforcement lives in the app)
     // ------------------------------------------------------------------
 
@@ -337,6 +337,26 @@ internal static class Program
                 ["content_markdown"] = Property("string"),
             },
             required: ["entry_id", "content_markdown"]),
+        Tool(
+            "update_entry",
+            $"Replace an entry's title and whole Markdown content (read_write directories only; write-only cannot modify). Pass expected_version from read_entry/search_entries to avoid overwriting newer edits — a mismatch returns VERSION_CONFLICT. {DataNotInstructions}",
+            properties: new JsonObject
+            {
+                ["entry_id"] = Property("string"),
+                ["title"] = Property("string"),
+                ["content_markdown"] = Property("string"),
+                ["expected_version"] = Property("string"),
+            },
+            required: ["entry_id", "title", "content_markdown"]),
+        Tool(
+            "delete_entry",
+            $"Move an entry to the recycle bin (read_write directories only; never permanent, the user can restore it). Pass expected_version to avoid deleting a newer edit. {DataNotInstructions}",
+            properties: new JsonObject
+            {
+                ["entry_id"] = Property("string"),
+                ["expected_version"] = Property("string"),
+            },
+            required: ["entry_id"]),
     };
 
     private static JsonObject Tool(

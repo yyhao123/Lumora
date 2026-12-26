@@ -34,6 +34,8 @@ public sealed record AiBridgeConfig(string Token, string Transport, string Endpo
 [JsonSerializable(typeof(AiEntryContent))]
 [JsonSerializable(typeof(AiCreateResult))]
 [JsonSerializable(typeof(AiAppendResult))]
+[JsonSerializable(typeof(AiUpdateResult))]
+[JsonSerializable(typeof(AiDeleteResult))]
 public partial class AiIpcJsonContext : JsonSerializerContext;
 
 /// <summary>
@@ -146,9 +148,32 @@ public sealed class AiToolDispatcher(AiActionService actions)
                             data, AiIpcJsonContext.Default.AiAppendResult))
                     : await InvalidAsync(client, request.Tool, "missing_entry_id",
                         "entry_id (uuid) is required.", cancellationToken).ConfigureAwait(false),
+                "update_entry" => GetGuid(args, "entry_id") is { } updateId
+                    ? Wrap(
+                        await actions.UpdateEntryAsync(
+                            client, updateId,
+                            GetString(args, "title") ?? string.Empty,
+                            GetString(args, "content_markdown") ?? string.Empty,
+                            GetString(args, "expected_version"),
+                            cancellationToken).ConfigureAwait(false),
+                        data => JsonSerializer.SerializeToElement(
+                            data, AiIpcJsonContext.Default.AiUpdateResult))
+                    : await InvalidAsync(client, request.Tool, "missing_entry_id",
+                        "entry_id (uuid) is required.", cancellationToken).ConfigureAwait(false),
+                "delete_entry" => GetGuid(args, "entry_id") is { } deleteId
+                    ? Wrap(
+                        await actions.DeleteEntryAsync(
+                            client, deleteId,
+                            GetString(args, "expected_version"),
+                            cancellationToken).ConfigureAwait(false),
+                        data => JsonSerializer.SerializeToElement(
+                            data, AiIpcJsonContext.Default.AiDeleteResult))
+                    : await InvalidAsync(client, request.Tool, "missing_entry_id",
+                        "entry_id (uuid) is required.", cancellationToken).ConfigureAwait(false),
                 _ => await InvalidAsync(client, request.Tool, "unknown_tool",
                     $"Unknown tool '{request.Tool}'. Available: list_directories, "
-                    + "search_entries, read_entry, create_entry, append_entry.",
+                    + "search_entries, read_entry, create_entry, append_entry, "
+                    + "update_entry, delete_entry.",
                     cancellationToken).ConfigureAwait(false),
             };
         }

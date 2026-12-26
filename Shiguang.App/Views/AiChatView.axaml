@@ -135,7 +135,7 @@
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                           <TextBlock FontSize="13" FontWeight="SemiBold"
                                      Foreground="{DynamicResource SgAccent}">
-                            <Run Text="{localize:Loc Ai.WritePreviewTitle}" />
+                            <Run Text="{Binding PreviewTitleText}" />
                           </TextBlock>
                           <Border Grid.Column="1" CornerRadius="11" Padding="8,2"
                                   Background="{DynamicResource SgAccentWash}"
@@ -149,7 +149,11 @@
                                    Foreground="{DynamicResource SgTextMuted}" />
                         <TextBlock Text="{Binding TitleText}" FontSize="15"
                                    FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <ScrollViewer MaxHeight="180">
+                        <TextBlock Text="{Binding CharsText}" FontSize="13"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SgTextMuted}"
+                                   IsVisible="{Binding HasChars}" />
+                        <ScrollViewer MaxHeight="180" IsVisible="{Binding HasBody}">
                           <TextBlock Text="{Binding BodyText}" FontSize="13.5"
                                      TextWrapping="Wrap" LineHeight="20" />
                         </ScrollViewer>

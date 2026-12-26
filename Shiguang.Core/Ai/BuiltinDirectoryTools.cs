@@ -28,7 +28,14 @@ public sealed record DirectoryWritePreview(
     string TargetPath,
     string Title,
     string ContentMarkdown,
-    bool IsAppend);
+    bool IsAppend,
+    int OldChars = 0,
+    string? ExpectedVersion = null)
+{
+    public bool IsUpdate => ToolName == AiTools.UpdateEntry;
+    public bool IsDelete => ToolName == AiTools.DeleteEntry;
+    public int NewChars => ContentMarkdown.Length;
+}
 
 /// <summary>
 /// Adapter between the built-in chat and the directory
@@ -134,7 +141,7 @@ public sealed class BuiltinDirectoryTools
                 {
                     text.AppendLine(
                         $"- entry_id={hit.EntryId} directory={hit.DirectoryName} "
-                        + $"date={hit.Date} title={hit.Title}\n  摘要：{hit.Snippet}");
+                        + $"date={hit.Date} title={hit.Title} version={hit.Version}\n  摘要：{hit.Snippet}");
                     if (DateOnly.TryParse(hit.Date, out var date))
                     {
                         sources.Add(new AiSource(hit.EntryId, date, hit.Title));
@@ -182,7 +189,7 @@ public sealed class BuiltinDirectoryTools
                     .ConfigureAwait(false);
                 var text =
                     $"[条目整篇] title={entry.Title} date={entry.Date} "
-                    + $"directory={entry.DirectoryName}\n{entry.ContentMarkdown}"
+                    + $"directory={entry.DirectoryName} version={entry.Version}\n{entry.ContentMarkdown}"
                     + (entry.Truncated ? "\n[内容过长，已截断]" : string.Empty);
                 var sources = DateOnly.TryParse(entry.Date, out var date)
                     ? new[] { new AiSource(entry.EntryId, date, entry.Title) }
@@ -286,6 +293,53 @@ public sealed class BuiltinDirectoryTools
                 entry.Title, content, IsAppend: true), null);
         }
 
+        if (toolName is AiTools.UpdateEntry or AiTools.DeleteEntry)
+        {
+            if (args.EntryId is not { } targetId)
+            {
+                return (null, "[工具结果] VALIDATION_ERROR：entry_id 缺失或格式不对。");
+            }
+
+            var target = await _entries.GetByIdAsync(targetId, cancellationToken)
+                .ConfigureAwait(false);
+            if (target is null || target.DeletedAt is not null
+                || !authorized.TryGetValue(target.DirectoryId, out var targetDirectory))
+            {
+                return (null, "[工具结果] NOT_FOUND：文档不存在或所在目录未授权。");
+            }
+
+            // 改删仅读写档：只写投递不能改删已有，只读不能写。
+            if (AiPermissionLevelExtensions.FromWire(targetDirectory.Permission)
+                != AiPermissionLevel.ReadWrite)
+            {
+                return (null,
+                    "[工具结果] PERMISSION_DENIED：该目录对时光AI不是读写档，不能修改或删除。");
+            }
+
+            var oldChars = target.Content.Length;
+            if (toolName == AiTools.DeleteEntry)
+            {
+                return (new DirectoryWritePreview(
+                    toolName, target.DirectoryId, targetId,
+                    DisplayPath(targetDirectory.Path), target.Title,
+                    string.Empty, IsAppend: false, oldChars,
+                    args.ExpectedVersion), null);
+            }
+
+            var newTitle = (args.Title ?? string.Empty).Trim();
+            if (newTitle.Length is 0 or > AiActionService.MaxTitleChars)
+            {
+                return (null,
+                    $"[工具结果] VALIDATION_ERROR：title 不能为空且不超过 {AiActionService.MaxTitleChars} 字。");
+            }
+
+            return (new DirectoryWritePreview(
+                toolName, target.DirectoryId, targetId,
+                DisplayPath(targetDirectory.Path), newTitle,
+                content, IsAppend: false, oldChars,
+                args.ExpectedVersion), null);
+        }
+
         return (null, $"[工具结果] VALIDATION_ERROR：未知写入工具 {toolName}。");
     }
 
@@ -299,6 +353,33 @@ public sealed class BuiltinDirectoryTools
         CancellationToken cancellationToken = default)
     {
         var client = await ClientAsync(cancellationToken).ConfigureAwait(false);
+        if (preview.IsDelete)
+        {
+            var deleted = await _actions.DeleteEntryAsync(
+                    client, preview.EntryId!.Value, preview.ExpectedVersion,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return deleted.Ok
+                ? (true, deleted.Data!.EntryId,
+                    $"[工具结果] 已把《{preview.Title}》移入回收站（{preview.TargetPath}），可在回收站恢复。")
+                : (false, null, $"[工具结果] {deleted.ErrorCode}：{deleted.Message}");
+        }
+
+        if (preview.IsUpdate)
+        {
+            var updated = await _actions.UpdateEntryAsync(
+                    client, preview.EntryId!.Value, preview.Title,
+                    preview.ContentMarkdown, preview.ExpectedVersion,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return updated.Ok
+                ? (true, updated.Data!.EntryId,
+                    $"[工具结果] 已修改《{preview.Title}》（{preview.TargetPath}），"
+                    + $"{updated.Data.OldChars} 字 → {updated.Data.NewChars} 字，"
+                    + $"entry_id={updated.Data.EntryId}。")
+                : (false, null, $"[工具结果] {updated.ErrorCode}：{updated.Message}");
+        }
+
         if (preview.IsAppend)
         {
             var result = await _actions.AppendEntryAsync(

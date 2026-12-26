@@ -254,6 +254,48 @@ public sealed class AccountingTests
         }
     }
 
+
+    [Fact]
+    public async Task AiAccountingAdd_PostsDirectly_WithReceiptFields()
+    {
+        var (session, _) = await NewSessionAsync();
+        var service = new AccountingService(new MemoryAccountingStore(), session);
+        var tools = new Shiguang.Core.Ai.BuiltinAccountingTools(service);
+
+        var (receipt, error) = await tools.AddAsync(
+            "{\"amount\":35.5,\"type\":\"expense\",\"category\":\"餐饮\",\"note\":\"午饭\"}");
+        Assert.Null(error);
+        Assert.NotNull(receipt);
+        Assert.False(receipt!.IsIncome);
+        Assert.Equal(3550, receipt.AmountMinor);
+        Assert.Equal("餐饮", receipt.CategoryName);
+        Assert.Equal("现金", receipt.AccountName);
+
+        // Direct post: already a live transaction, no confirm step.
+        var snapshot = await service.LoadAsync();
+        var tx = Assert.Single(snapshot.Transactions);
+        Assert.Equal(receipt.TransactionId, tx.Id);
+        Assert.Equal(3550, tx.Payload.AmountMinor);
+        Assert.Equal("午饭", tx.Payload.Note);
+        Assert.Equal(
+            AccountingService.SeedCategoryId("food"), tx.Payload.CategoryId);
+
+        // Income + unknown category falls back to 其他收入, receipt
+        // shows the actual category used.
+        var (income, incomeError) = await tools.AddAsync(
+            "{\"amount\":10000,\"type\":\"income\",\"category\":\"不存在的分类\"}");
+        Assert.Null(incomeError);
+        Assert.Equal("其他收入", income!.CategoryName);
+        Assert.Equal(2, (await service.LoadAsync()).Transactions.Count);
+
+        // Invalid amount/type post nothing.
+        var (bad, badError) = await tools.AddAsync(
+            "{\"amount\":0,\"type\":\"expense\",\"category\":\"餐饮\"}");
+        Assert.Null(bad);
+        Assert.NotNull(badError);
+        Assert.Equal(2, (await service.LoadAsync()).Transactions.Count);
+    }
+
     [Fact]
     public async Task Seed_CreatesLedgerAccountAnd8Plus4Categories_Idempotently()
     {

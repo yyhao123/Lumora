@@ -6427,7 +6427,7 @@ Grants apply on this device only and do not sync; subdirectories inherit the top
     <value>Write failed</value>
   </data>
   <data name="Ai.WriteNote" xml:space="preserve">
-    <value>Create / append only; existing entries are never edited or deleted.</value>
+    <value>Edits/deletes only in read-write directories; deletes go to the recycle bin.</value>
   </data>
   <data name="Ai.ViewEntry" xml:space="preserve">
     <value>View entry ›</value>
@@ -6461,6 +6461,39 @@ Grants apply on this device only and do not sync; subdirectories inherit the top
   </data>
   <data name="Ai.WriteIntro" xml:space="preserve">
     <value>Ready — confirm to write:</value>
+  </data>
+  <data name="Ai.UpdatePreviewTitle" xml:space="preserve">
+    <value>Edit entry preview</value>
+  </data>
+  <data name="Ai.DeletePreviewTitle" xml:space="preserve">
+    <value>Delete entry preview</value>
+  </data>
+  <data name="Ai.UpdateApplied" xml:space="preserve">
+    <value>Updated “{0}”</value>
+  </data>
+  <data name="Ai.DeleteApplied" xml:space="preserve">
+    <value>Moved to recycle bin “{0}”</value>
+  </data>
+  <data name="Ai.UpdateChars" xml:space="preserve">
+    <value>{0} → {1} chars</value>
+  </data>
+  <data name="Ai.DeleteWarning" xml:space="preserve">
+    <value>Goes to the recycle bin; restorable, never permanent.</value>
+  </data>
+  <data name="Ai.AccountingReceipt" xml:space="preserve">
+    <value>Recorded: {0} ¥{1} · {2} · {3}</value>
+  </data>
+  <data name="Ai.AccountingExpense" xml:space="preserve">
+    <value>Expense</value>
+  </data>
+  <data name="Ai.AccountingIncome" xml:space="preserve">
+    <value>Income</value>
+  </data>
+  <data name="AiAccess.AuditActionUpdate" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="AiAccess.AuditActionDelete" xml:space="preserve">
+    <value>Delete</value>
   </data>
   <data name="Ai.AppendTarget" xml:space="preserve">
     <value>Append to &quot;{0}&quot;</value>

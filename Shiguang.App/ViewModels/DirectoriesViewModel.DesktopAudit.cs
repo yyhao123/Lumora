@@ -139,6 +139,8 @@ public sealed partial class DirectoriesViewModel
             new("search", Localizer.GetString("AiAccess.AuditActionSearch")),
             new("create", Localizer.GetString("AiAccess.AuditActionCreate")),
             new("append", Localizer.GetString("AiAccess.AuditActionAppend")),
+            new("update", Localizer.GetString("AiAccess.AuditActionUpdate")),
+            new("delete", Localizer.GetString("AiAccess.AuditActionDelete")),
             new("denied", Localizer.GetString("AiAccess.AuditActionDenied")),
         ]);
         ReplaceOptions(AuditTimeOptions,
@@ -297,6 +299,8 @@ public sealed partial class DesktopAuditRowViewModel : ViewModelBase
             "search" => "AiAccess.AuditActionSearch",
             "create" => "AiAccess.AuditActionCreate",
             "append" => "AiAccess.AuditActionAppend",
+            "update" => "AiAccess.AuditActionUpdate",
+            "delete" => "AiAccess.AuditActionDelete",
             _ => "AiAccess.AuditActionDenied",
         });
         var title = DetailString(record.Detail, "title");
@@ -351,6 +355,13 @@ public sealed partial class DesktopAuditRowViewModel : ViewModelBase
         {
             lines.Add(string.Format(CultureInfo.CurrentCulture,
                 localizer.GetString("AiAccess.AuditDetailChars"), chars));
+        }
+
+        if (DetailInt(record.Detail, "oldChars") is { } oldChars
+            && DetailInt(record.Detail, "chars") is { } newChars)
+        {
+            lines.Add(string.Format(CultureInfo.CurrentCulture,
+                localizer.GetString("Ai.UpdateChars"), oldChars, newChars));
         }
 
         if (DetailInt(record.Detail, "hits") is { } hits)
