@@ -236,6 +236,21 @@ public sealed partial class MobileDiaryViewModel : LocalizedViewModelBase
         await LoadReviewAsync();
     }
 
+    /// <summary>
+    /// Returning to the 目录 segment from another tab (e.g. after
+    /// configuring the AI channel under 我的）: the segment was
+    /// already selected, so ShowArchiveSegment never re-ran and
+    /// the built-in AI card kept its stale 未配置 state. Refresh
+    /// just that state; no full directory reload.
+    /// </summary>
+    public async Task RefreshDirectoryBuiltinStateAsync()
+    {
+        if (IsArchiveSegment && Directories is not null)
+        {
+            await Directories.RefreshBuiltinConfigurationAsync();
+        }
+    }
+
     [RelayCommand]
     private async Task ShowReviewSegmentAsync()
     {

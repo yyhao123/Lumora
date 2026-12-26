@@ -154,7 +154,7 @@ public sealed class DirectoryRenderTests
                 Shot(mobileWindow, "mobile-editor-390x844.png");
 
                 // Directory-centred AI permission page (screen 3).
-                mobileVm.OpenEditorAiPermissionCommand.Execute(null);
+                await mobileVm.OpenEditorAiPermissionCommand.ExecuteAsync(null);
                 Assert.True(mobileVm.IsAiPermissionOpen);
                 Assert.Single(mobileVm.ClientGrants);
                 Assert.True(mobileVm.ClientGrants[0].IsReadWrite);
@@ -169,7 +169,7 @@ public sealed class DirectoryRenderTests
                 // Life-diary second confirmation is a centred dialog.
                 var life = mobileVm.Directories.Single(r => r.Name == "生活日记");
                 await mobileVm.SelectDirectoryAsync(life.Id);
-                mobileVm.OpenSelectedAiPermissionCommand.Execute(null);
+                await mobileVm.OpenSelectedAiPermissionCommand.ExecuteAsync(null);
                 mobileVm.ClientGrants[0].SetReadCommand.Execute(null);
                 Assert.True(mobileVm.IsConfirmOpen);
                 PumpDispatcher(400);
@@ -213,7 +213,7 @@ public sealed class DirectoryRenderTests
                     Shot(emptyWindow, "mobile-empty-390x844.png");
                     var emptyLife = emptyVm.Directories.Single();
                     await emptyVm.SelectDirectoryAsync(emptyLife.Id);
-                    emptyVm.OpenSelectedAiPermissionCommand.Execute(null);
+                    await emptyVm.OpenSelectedAiPermissionCommand.ExecuteAsync(null);
                     Assert.Empty(emptyVm.ClientGrants);
                     PumpDispatcher(400);
                     Shot(emptyWindow, "mobile-ai-noclient-390x844.png");
@@ -499,7 +499,7 @@ public sealed class DirectoryRenderTests
                 vm.CloseEditorCommand.Execute(null);
 
                 // AI page from a child lands on the root with a note.
-                vm.OpenSelectedAiPermissionCommand.Execute(null);
+                await vm.OpenSelectedAiPermissionCommand.ExecuteAsync(null);
                 Assert.True(vm.IsAiPermissionOpen);
                 Assert.Equal("文档", vm.AiDirectoryName);
                 Assert.True(vm.ShowAiInheritedNote);

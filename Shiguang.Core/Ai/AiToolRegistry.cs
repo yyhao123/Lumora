@@ -12,6 +12,9 @@ public enum AiToolSensitivity
     /// <summary>Body snippets (L2, preview-confirmed).</summary>
     Snippet,
 
+    /// <summary>Whole entry inside a user-granted directory (directory authorization).</summary>
+    FullEntry,
+
     /// <summary>Writes local data; only ever runs from a user-approved card, never from the model.</summary>
     Write,
 }
@@ -69,6 +72,19 @@ public sealed class AiToolRegistry
             "search_diary", AiToolSensitivity.Snippet, IsWrite: false));
         registry.Register(new AiToolDescriptor(
             "organize_candidates", AiToolSensitivity.Snippet, IsWrite: false));
+        // Directory tools exist only when the user granted 时光AI a
+        // top-level directory; AiActionService gates every call and
+        // writes additionally pass a user preview-confirm card.
+        registry.Register(new AiToolDescriptor(
+            AiTools.ListDirectories, AiToolSensitivity.Metadata, IsWrite: false));
+        registry.Register(new AiToolDescriptor(
+            AiTools.SearchEntries, AiToolSensitivity.Snippet, IsWrite: false));
+        registry.Register(new AiToolDescriptor(
+            AiTools.ReadEntry, AiToolSensitivity.FullEntry, IsWrite: false));
+        registry.Register(new AiToolDescriptor(
+            AiTools.CreateEntry, AiToolSensitivity.Write, IsWrite: true));
+        registry.Register(new AiToolDescriptor(
+            AiTools.AppendEntry, AiToolSensitivity.Write, IsWrite: true));
         return registry;
     }
 }

@@ -109,6 +109,19 @@
       <Setter Property="Foreground" Value="{DynamicResource SgOnAccent}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="Border.dir-card.builtin">
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+    </Style>
+    <Style Selector="Border.glossary-cell">
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.glossary-cell.selected">
+      <Setter Property="Background" Value="{DynamicResource SgAccentWash}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SgAccentStrong}" />
+    </Style>
     <!-- Semantic grant badge: amber=读写, green=只读, dashed=只写, grey+lock=AI关. -->
     <Style Selector="Border.badge">
       <Setter Property="CornerRadius" Value="11" />
@@ -784,7 +797,7 @@
         </Grid>
 
         <Border Classes="dir-card">
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
             <Border Width="42" Height="42" CornerRadius="12"
                     Background="{Binding AiDirectoryTileBrush}" VerticalAlignment="Center">
               <Path Data="{Binding AiDirectoryIconPath}" Width="23" Height="23"
@@ -803,6 +816,13 @@
                            Foreground="{DynamicResource SgTextMuted}" />
               </StackPanel>
             </StackPanel>
+            <Border Grid.Column="2" Classes="badge"
+                    Classes.rw="{Binding AiBadgeIsReadWrite}"
+                    Classes.read="{Binding AiBadgeIsRead}"
+                    Classes.wo="{Binding AiBadgeIsWriteOnly}"
+                    Classes.warn="{Binding AiBadgeIsWarning}">
+              <TextBlock Classes="badge-text" Text="{Binding AiDirectoryBadgeText}" />
+            </Border>
           </Grid>
         </Border>
 
@@ -827,19 +847,30 @@
           </Grid>
         </Border>
 
-        <TextBlock Classes="dir-sub" Text="{localize:Loc AiAccess.NoClients}"
-                   IsVisible="{Binding HasNoClients}" Margin="4,0,4,12" />
+        <Grid ColumnDefinitions="*,Auto" Margin="4,2,4,8">
+          <TextBlock Text="{localize:Loc AiAccess.Accessors}" FontSize="13"
+                     Foreground="{DynamicResource SgTextMuted}" />
+          <TextBlock Grid.Column="1" Text="{localize:Loc AiAccess.LocalOnlyNote}"
+                     FontSize="12" Foreground="{DynamicResource SgTextFaint}" />
+        </Grid>
         <ItemsControl ItemsSource="{Binding ClientGrants}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:AiClientGrantRowViewModel">
-              <Border Classes="dir-card">
+              <Border Classes="dir-card" Classes.builtin="{Binding IsBuiltin}">
                 <StackPanel Spacing="10">
-                  <StackPanel Spacing="2">
-                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
-                               Foreground="{DynamicResource SgTextPrimary}" />
-                    <TextBlock Classes="dir-sub" Text="{Binding DetailText}" />
-                  </StackPanel>
-                  <Border Classes="seg-track" IsEnabled="{Binding !IsRevoked}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource SgTextPrimary}" />
+                      <TextBlock Classes="dir-sub" Text="{Binding DetailText}" />
+                    </StackPanel>
+                    <Border Grid.Column="1" Classes="badge"
+                            Classes.read="{Binding StatusBadgeIsConnected}"
+                            IsVisible="{Binding HasStatusBadge}">
+                      <TextBlock Classes="badge-text" Text="{Binding StatusBadgeText}" />
+                    </Border>
+                  </Grid>
+                  <Border Classes="seg-track" IsEnabled="{Binding IsEnabled}">
                     <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="2">
                       <Button Classes="seg" Classes.on="{Binding IsOff}"
                               Content="{localize:Loc Dir.Level.Off}"
@@ -861,24 +892,28 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- Not-yet-connected accessors from the mockup, shown greyed
-             and inert: no fake function behind them. -->
-        <Border Classes="dir-card" Opacity="0.55">
-          <StackPanel Spacing="10">
+        <!-- Amber disclosure card; semantics unchanged, plain lines. -->
+        <Border Classes="dir-card" Background="{DynamicResource SgAccentWash}"
+                BorderBrush="{DynamicResource SgChipBorder}">
+          <TextBlock Text="{localize:Loc AiAccess.DisclosureShort}" FontSize="13.5"
+                     LineHeight="21" TextWrapping="Wrap"
+                     Foreground="{DynamicResource SgTextPrimary}" />
+        </Border>
+
+        <!-- No external client paired on this device: Codex is a
+             desktop pairing, shown as guidance, not a fake switch. -->
+        <Border Classes="dir-card" IsVisible="{Binding HasNoClients}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <StackPanel Spacing="2">
-              <TextBlock Text="{localize:Loc AiAccess.BuiltinAi}" FontSize="15"
-                         FontWeight="SemiBold" Foreground="{DynamicResource SgTextPrimary}" />
-              <TextBlock Classes="dir-sub" Text="{localize:Loc AiAccess.BuiltinAiDesc}" />
+              <TextBlock Text="Codex" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource SgTextPrimary}" />
+              <TextBlock Classes="dir-sub"
+                         Text="{localize:Loc AiAccess.CodexPlaceholderDesc}" />
             </StackPanel>
-            <Border Classes="seg-track" IsEnabled="False">
-              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="2">
-                <Button Classes="seg on" Content="{localize:Loc Dir.Level.Off}" />
-                <Button Grid.Column="1" Classes="seg" Content="{localize:Loc Dir.Level.Read}" />
-                <Button Grid.Column="2" Classes="seg" Content="{localize:Loc Dir.Level.ReadWrite}" />
-                <Button Grid.Column="3" Classes="seg" Content="{localize:Loc Dir.Level.WriteOnlyShort}" />
-              </Grid>
-            </Border>
-          </StackPanel>
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13"
+                       Foreground="{DynamicResource SgTextMuted}"
+                       Text="{localize:Loc AiAccess.CodexPlaceholderAction}" />
+          </Grid>
         </Border>
         <Border Classes="dir-card" Opacity="0.55">
           <StackPanel Spacing="10">
@@ -901,36 +936,39 @@
         <!-- Four-level glossary (mockup screen 3). -->
         <Border Classes="dir-card">
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
-                ColumnSpacing="14" RowSpacing="10">
+                ColumnSpacing="10" RowSpacing="10">
+            <Border Classes="glossary-cell" Classes.selected="{Binding BuiltinIsOff}">
             <StackPanel Spacing="2">
               <TextBlock Text="{localize:Loc Dir.Level.Off}" FontSize="13.5"
                          FontWeight="SemiBold" Foreground="{DynamicResource SgTextPrimary}" />
               <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Level.OffDesc}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="2">
+            </Border>
+            <Border Grid.Column="1" Classes="glossary-cell"
+                    Classes.selected="{Binding BuiltinIsRead}">
+            <StackPanel Spacing="2">
               <TextBlock Text="{localize:Loc Dir.Level.Read}" FontSize="13.5"
                          FontWeight="SemiBold" Foreground="{DynamicResource SgSuccess}" />
               <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Level.ReadDesc}" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Spacing="2">
+            </Border>
+            <Border Grid.Row="1" Classes="glossary-cell"
+                    Classes.selected="{Binding BuiltinIsReadWrite}">
+            <StackPanel Spacing="2">
               <TextBlock Text="{localize:Loc Dir.Level.ReadWrite}" FontSize="13.5"
                          FontWeight="SemiBold" Foreground="{DynamicResource SgSetAmberText}" />
               <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Level.ReadWriteDesc}" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
+            </Border>
+            <Border Grid.Row="1" Grid.Column="1" Classes="glossary-cell"
+                    Classes.selected="{Binding BuiltinIsWriteOnly}">
+            <StackPanel Spacing="2">
               <TextBlock Text="{localize:Loc Dir.Level.WriteOnly}" FontSize="13.5"
                          FontWeight="SemiBold" Foreground="{DynamicResource SgTextPrimary}" />
               <TextBlock Classes="dir-sub" Text="{localize:Loc Dir.Level.WriteOnlyDesc}" />
             </StackPanel>
+            </Border>
           </Grid>
-        </Border>
-
-        <!-- Amber disclosure card; semantics unchanged, plain lines. -->
-        <Border Classes="dir-card" Background="{DynamicResource SgAccentWash}"
-                BorderBrush="{DynamicResource SgChipBorder}">
-          <TextBlock Text="{localize:Loc AiAccess.DisclosureShort}" FontSize="13.5"
-                     LineHeight="21" TextWrapping="Wrap"
-                     Foreground="{DynamicResource SgTextPrimary}" />
         </Border>
 
         <Border Classes="dir-card" Padding="4">
@@ -986,7 +1024,7 @@
 
         <Border Classes="dir-card" Background="{DynamicResource SgAccentWash}"
                 BorderBrush="{DynamicResource SgChipBorder}">
-          <TextBlock Text="{localize:Loc AiAccess.DisclosureShort}" FontSize="13"
+          <TextBlock Text="{Binding AiDisclosureText}" FontSize="13"
                      LineHeight="20" TextWrapping="Wrap"
                      Foreground="{DynamicResource SgTextPrimary}" />
         </Border>
@@ -1011,7 +1049,7 @@
                   <Button Grid.Column="1" Classes="dir-btn ghost"
                           Content="{localize:Loc AiAccess.Regenerate}"
                           Command="{Binding RegenerateCommand}" VerticalAlignment="Center"
-                          IsVisible="{Binding $parent[UserControl].((vm:DirectoriesViewModel)DataContext).ShowPairing}" />
+                          IsVisible="{Binding !IsBuiltin}" />
                   <Button Grid.Column="2" Classes="dir-btn danger-ghost"
                           Content="{localize:Loc AiAccess.Revoke}"
                           Command="{Binding RevokeCommand}" VerticalAlignment="Center"

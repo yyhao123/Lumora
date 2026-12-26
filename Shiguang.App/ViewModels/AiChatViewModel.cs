@@ -10,13 +10,68 @@ using Shiguang.Core.Services;
 
 namespace Shiguang.App.ViewModels;
 
-/// <summary>One chat bubble; assistant bubbles may carry tappable sources.</summary>
-public sealed class AiChatMessageViewModel
+/// <summary>One visible directory-tool step inside a process card.</summary>
+public sealed class AiProcessStepViewModel
+{
+    public required string Text { get; init; }
+    public string Detail { get; init; } = string.Empty;
+    public bool HasDetail => Detail.Length > 0;
+}
+
+/// <summary>
+/// One directory write awaiting the user's preview-confirm.
+/// Inert until confirmed: nothing is stored while pending or
+/// after cancel; confirm executes through AiActionService.
+/// </summary>
+public sealed partial class AiWritePreviewCardViewModel : ObservableObject
+{
+    public required DirectoryWritePreview Preview { get; init; }
+    public required string IdempotencyKey { get; init; }
+    public string TargetPath => Preview.TargetPath;
+    public string Title => Preview.Title;
+    public string TitleText { get; init; } = string.Empty;
+    public string BodyText => Preview.ContentMarkdown;
+    public bool IsAppend => Preview.IsAppend;
+
+    [ObservableProperty]
+    private string _state = "pending"; // pending/applied/cancelled/failed
+
+    [ObservableProperty]
+    private string _statusText = string.Empty;
+
+    [ObservableProperty]
+    private string _providerNameText = string.Empty;
+
+    public Guid? EntryId { get; set; }
+    public bool IsPending => State == "pending";
+    public bool IsApplied => State == "applied";
+    public bool ShowStatus => !IsPending && StatusText.Length > 0;
+
+    partial void OnStateChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsPending));
+        OnPropertyChanged(nameof(IsApplied));
+        OnPropertyChanged(nameof(ShowStatus));
+    }
+
+    partial void OnStatusTextChanged(string value) =>
+        OnPropertyChanged(nameof(ShowStatus));
+}
+
+/// <summary>One chat bubble; assistant bubbles may carry sources, process steps, a write card.</summary>
+public sealed partial class AiChatMessageViewModel : ObservableObject
 {
     public required bool IsUser { get; init; }
     public required string Text { get; init; }
     public IReadOnlyList<AiSource> Sources { get; init; } = [];
     public bool HasSources => Sources.Count > 0;
+    public System.Collections.ObjectModel.ObservableCollection<AiProcessStepViewModel>
+        ProcessSteps { get; init; } = [];
+    public bool HasProcessSteps => ProcessSteps.Count > 0;
+    public string FooterText { get; init; } = string.Empty;
+    public bool HasFooter => FooterText.Length > 0;
+    public AiWritePreviewCardViewModel? WriteCard { get; init; }
+    public bool HasWriteCard => WriteCard is not null;
 }
 
 /// <summary>One organize approval card: inert until the user approves or rejects it.</summary>
@@ -73,6 +128,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     private readonly IAiAuditLog _audit;
     private readonly AiContextBuilder _contextBuilder = new();
     private readonly AiOrganizeService _organize;
+    private readonly BuiltinDirectoryTools? _directoryTools;
     private readonly AiToolRegistry _tools = AiToolRegistry.CreateDefault();
     private CancellationTokenSource? _sendCts;
     private AiSendPreview? _pendingPreview;
@@ -83,6 +139,11 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     // assistant + approved tool results). Cleared on lock.
     private readonly List<AiChatMessageDto> _conversation = [];
     private List<AiChatMessageDto>? _pendingToolMessages;
+    private readonly Dictionary<string, string> _pendingToolResults = [];
+    private readonly Queue<(AiWritePreviewCardViewModel Card, AiToolCallDto Call)>
+        _pendingWrites = new();
+    private bool _directoryAvailable;
+    private int _roundWholeReads;
     private AiCredentials? _pendingCredentials;
     private int _toolRounds;
     private readonly List<AiSource> _roundSources = [];
@@ -100,7 +161,8 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         AccountingService accounting,
         IAiAuditLog audit,
         IFuXLocalizer? localizer = null,
-        IAiChatClient? client = null)
+        IAiChatClient? client = null,
+        BuiltinDirectoryTools? directoryTools = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _custody = custody ?? throw new ArgumentNullException(nameof(custody));
@@ -113,6 +175,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
         _client = client ?? new OpenAiCompatibleChatClient();
         _organize = new AiOrganizeService(diary, tags, diaryCategories);
+        _directoryTools = directoryTools;
         _tags = tags;
     }
 
@@ -159,6 +222,9 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
 
     [ObservableProperty]
     private string _statusText = string.Empty;
+
+    [ObservableProperty]
+    private string _providerNameText = string.Empty;
 
     [ObservableProperty]
     private string _question = string.Empty;
@@ -270,6 +336,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         {
             IsConfigured = true;
             HasSavedKey = true;
+            ProviderNameText = credentials.ProviderDisplayName;
             BaseUrl = credentials.BaseUrl;
             Model = credentials.Model;
             ApiKey = string.Empty; // never echo the saved key back into the form
@@ -280,7 +347,22 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             HasSavedKey = false;
         }
 
+        await RefreshDirectoryAvailabilityAsync();
         NotifyCanUse();
+    }
+
+    private async Task RefreshDirectoryAvailabilityAsync()
+    {
+        if (_directoryTools is null || IsLocked)
+        {
+            _directoryAvailable = false;
+            return;
+        }
+
+        var credentials = await LoadCredentialsAsync();
+        _directoryAvailable = credentials is not null
+            && await _directoryTools.IsAvailableAsync(
+                credentials.ProviderDisplayName);
     }
 
     /// <summary>Lock cleanup: messages, suggestions, preview and any typed key leave memory.</summary>
@@ -291,7 +373,14 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         Messages.Clear();
         _conversation.Clear();
         _pendingToolMessages = null;
+        _pendingToolResults.Clear();
+        while (_pendingWrites.Count > 0)
+        {
+            _pendingWrites.Dequeue().Card.State = "cancelled";
+        }
+
         _pendingCredentials = null;
+        _directoryAvailable = false;
         Suggestions.Clear();
         Question = string.Empty;
         ApiKey = string.Empty;
@@ -304,6 +393,12 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     /// <summary>Mobile back-stack: preview first, then the page itself.</summary>
     public bool TryHandleBack()
     {
+        if (_pendingWrites.Count > 0)
+        {
+            _ = CancelWriteAsync(_pendingWrites.Peek().Card);
+            return true;
+        }
+
         if (IsPreviewVisible)
         {
             CancelPreview();
@@ -438,7 +533,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     {
         var question = Question.Trim();
         if (question.Length == 0 || IsBusy || !CanUseAi
-            || IsPreviewVisible)
+            || IsPreviewVisible || _pendingWrites.Count > 0)
         {
             return;
         }
@@ -454,6 +549,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         // definitions) leaves the device. The model decides
         // whether it needs diary/accounting tools; general
         // questions are answered directly with no personal data.
+        await RefreshDirectoryAvailabilityAsync();
         Messages.Add(new AiChatMessageViewModel { IsUser = true, Text = question });
         Question = string.Empty;
         if (_conversation.Count == 0)
@@ -465,6 +561,16 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             });
         }
 
+        if (_directoryAvailable
+            && _conversation.All(m => m.Content != AiTools.DirectorySystemGuidance))
+        {
+            _conversation.Add(new AiChatMessageDto
+            {
+                Role = "system",
+                Content = AiTools.DirectorySystemGuidance,
+            });
+        }
+
         _conversation.Add(new AiChatMessageDto
         {
             Role = "user",
@@ -473,6 +579,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         _toolRounds = 0;
         _roundSources.Clear();
         _roundTools.Clear();
+        _roundWholeReads = 0;
         _roundLevel = AiPrivacyLevel.L0Aggregate;
         await ChatRoundAsync(credentials);
     }
@@ -481,27 +588,35 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     {
         IsBusy = true;
         StatusText = Localizer.GetString("Ai.Sending");
-        _sendCts = new CancellationTokenSource();
+        var sendCts = new CancellationTokenSource();
+        _sendCts = sendCts;
         var outcome = "ok";
         var awaitingApproval = false;
+        var continuing = false;
         try
         {
             var result = await _client.CompleteWithToolsAsync(
                 credentials,
                 _conversation,
-                AiTools.DefinitionsFor(PrivacyLevel),
-                _sendCts.Token);
+                AiTools.DefinitionsFor(PrivacyLevel, _directoryAvailable),
+                sendCts.Token);
             if (result.ToolCalls.Count > 0 && _toolRounds < 3)
             {
-                // Model wants local data: execute read-only tools
-                // on-device, then approval preview of the exact
-                // result payload before anything is sent back.
-                var preview = await BuildToolPreviewAsync(result.ToolCalls);
-                _pendingPreview = preview;
-                _pendingIsOrganize = false;
-                _pendingCredentials = credentials;
-                awaitingApproval = true;
-                ShowPreview(preview);
+                // Directory reads execute under the grant and show
+                // a process card (no modal); directory writes stop
+                // at a preview-confirm card; legacy L0-L2 tools keep
+                // the exact-payload preview gate.
+                awaitingApproval = await HandleToolCallsAsync(
+                    result.ToolCalls, credentials);
+                if (awaitingApproval)
+                {
+                    return;
+                }
+
+                // All calls were directory reads: results are in
+                // the conversation, let the model continue now.
+                continuing = true;
+                await ChatRoundAsync(credentials);
                 return;
             }
 
@@ -515,6 +630,11 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             {
                 IsUser = false,
                 Text = answer,
+                FooterText = _roundWholeReads > 0
+                    ? Localizer.GetFormatString(
+                        "Ai.ReadFooter", _roundWholeReads,
+                        credentials.ProviderDisplayName)
+                    : string.Empty,
                 Sources = _roundSources
                     .GroupBy(src => src.EntryId)
                     .Select(g => g.First())
@@ -545,16 +665,22 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         finally
         {
             IsBusy = false;
-            _sendCts.Dispose();
-            _sendCts = null;
-            if (!awaitingApproval)
+            if (_sendCts == sendCts)
+            {
+                _sendCts = null;
+            }
+
+            sendCts.Dispose();
+            if (!awaitingApproval && !continuing)
             {
                 await _audit.AppendAsync(new AiAuditEntryDto
                 {
                     At = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
                     Level = _roundTools.Count == 0
                         ? "none"
-                        : _roundLevel.ToString(),
+                        : _roundWholeReads > 0
+                            ? "directory"
+                            : _roundLevel.ToString(),
                     Feature = "chat",
                     Tools = _roundTools.ToList(),
                     Entries = _roundSources.Count,
@@ -567,7 +693,262 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task<AiSendPreview> BuildToolPreviewAsync(
+    /// <summary>
+    /// Dispatches one round of tool calls. Directory reads run
+    /// under the grant with a visible process card and no modal;
+    /// directory writes stop at preview-confirm cards (nothing
+    /// stored before confirm, cancel stores nothing); legacy
+    /// L0-L2 tools keep the exact-payload preview gate. Returns
+    /// true while waiting on the user.
+    /// </summary>
+    private async Task<bool> HandleToolCallsAsync(
+        IReadOnlyList<AiToolCallDto> toolCalls, AiCredentials credentials)
+    {
+        _pendingCredentials = credentials;
+        _pendingToolResults.Clear();
+        _pendingWrites.Clear();
+        _pendingToolMessages =
+        [
+            new AiChatMessageDto
+            {
+                Role = "assistant",
+                Content = null,
+                ToolCalls = toolCalls.ToList(),
+            },
+        ];
+        _roundTools.AddRange(toolCalls.Select(c => c.Function!.Name));
+        var steps = new List<AiProcessStepViewModel>();
+        var legacyCalls = new List<AiToolCallDto>();
+        foreach (var call in toolCalls)
+        {
+            var name = call.Function!.Name;
+            if (!AiTools.IsDirectoryTool(name))
+            {
+                legacyCalls.Add(call);
+                continue;
+            }
+
+            if (_directoryTools is null || !_directoryAvailable)
+            {
+                _pendingToolResults[call.Id] =
+                    "[工具结果] PERMISSION_DENIED：时光AI未获目录授权。";
+                steps.Add(StepView(new DirectoryToolStep(
+                    "denied", name, "PERMISSION_DENIED")));
+                continue;
+            }
+
+            var args = AiTools.ParseDirectoryArguments(call.Function.Arguments);
+            if (AiTools.IsDirectoryWriteTool(name))
+            {
+                var (preview, errorText) = await _directoryTools
+                    .PrepareWriteAsync(name, args);
+                if (preview is null)
+                {
+                    _pendingToolResults[call.Id] = errorText
+                        ?? "[工具结果] NOT_FOUND：目录不存在或未授权。";
+                    steps.Add(StepView(new DirectoryToolStep(
+                        "denied", name, "NOT_FOUND")));
+                    continue;
+                }
+
+                var card = new AiWritePreviewCardViewModel
+                {
+                    Preview = preview,
+                    TitleText = preview.IsAppend
+                        ? Localizer.GetFormatString("Ai.AppendTarget", preview.Title)
+                        : preview.Title,
+                    IdempotencyKey = Guid.NewGuid().ToString("N"),
+                };
+                _pendingWrites.Enqueue((card, call));
+                Messages.Add(new AiChatMessageViewModel
+                {
+                    IsUser = false,
+                    Text = Localizer.GetString("Ai.WriteIntro"),
+                    WriteCard = card,
+                });
+                continue;
+            }
+
+            var outcome = await _directoryTools.ExecuteReadAsync(name, args);
+            _pendingToolResults[call.Id] = outcome.Text;
+            steps.AddRange(outcome.Steps.Select(StepView));
+            _roundSources.AddRange(outcome.Sources);
+            _roundWholeReads += outcome.WholeEntriesRead;
+        }
+
+        if (steps.Count > 0)
+        {
+            // Consecutive tool rounds share one process card
+            // (search -> read), as in the mockup.
+            if (Messages.LastOrDefault() is { HasProcessSteps: true } last)
+            {
+                foreach (var step in steps)
+                {
+                    last.ProcessSteps.Add(step);
+                }
+            }
+            else
+            {
+                Messages.Add(new AiChatMessageViewModel
+                {
+                    IsUser = false,
+                    Text = string.Empty,
+                    ProcessSteps = new(steps),
+                });
+            }
+        }
+
+        if (legacyCalls.Count > 0)
+        {
+            var preview = await BuildLegacyPreviewAsync(legacyCalls);
+            _pendingPreview = preview;
+            _pendingIsOrganize = false;
+            ShowPreview(preview);
+            return true;
+        }
+
+        if (_pendingWrites.Count > 0)
+        {
+            StatusText = string.Empty;
+            return true;
+        }
+
+        AppendToolResults();
+        return false;
+    }
+
+    private AiProcessStepViewModel StepView(DirectoryToolStep step) => step.Kind switch
+    {
+        "list" => new AiProcessStepViewModel
+        {
+            Text = Localizer.GetString("Ai.ProcessList"),
+            Detail = Localizer.GetFormatString(
+                "Ai.ProcessListCount", int.TryParse(step.Detail, out var n) ? n : 0),
+        },
+        "search" => new AiProcessStepViewModel
+        {
+            Text = step.Subject.Length > 0
+                ? Localizer.GetFormatString("Ai.ProcessSearch", step.Subject)
+                : Localizer.GetString("Ai.ProcessSearchAll"),
+            Detail = Localizer.GetFormatString(
+                "Ai.ProcessSearchHits", int.TryParse(step.Detail, out var h) ? h : 0),
+        },
+        "read" => new AiProcessStepViewModel
+        {
+            Text = Localizer.GetFormatString("Ai.ProcessRead", step.Subject),
+            Detail = Localizer.GetFormatString(
+                "Ai.ProcessReadGrant",
+                step.Detail.Split('|') is [var root, var level, ..]
+                    ? $"「{root}」{level}"
+                    : step.Detail),
+        },
+        _ => new AiProcessStepViewModel
+        {
+            Text = Localizer.GetFormatString("Ai.ProcessDenied", step.Detail),
+        },
+    };
+
+    /// <summary>Appends assistant tool calls + results, in call order.</summary>
+    private void AppendToolResults()
+    {
+        if (_pendingToolMessages is not { Count: > 0 } messages)
+        {
+            return;
+        }
+
+        _conversation.Add(messages[0]);
+        foreach (var call in messages[0].ToolCalls ?? [])
+        {
+            _conversation.Add(new AiChatMessageDto
+            {
+                Role = "tool",
+                ToolCallId = call.Id,
+                Content = _pendingToolResults.GetValueOrDefault(
+                    call.Id, "[工具结果] 已取消，未执行。"),
+            });
+        }
+
+        _pendingToolMessages = null;
+        _pendingToolResults.Clear();
+        _pendingCredentials = null;
+        _toolRounds++;
+    }
+
+    private async Task FinishToolRoundAsync()
+    {
+        var credentials = _pendingCredentials;
+        AppendToolResults();
+        if (credentials is not null)
+        {
+            await ChatRoundAsync(credentials);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ConfirmWriteAsync(AiWritePreviewCardViewModel? card)
+    {
+        if (card is null || !card.IsPending || _pendingWrites.Count == 0
+            || _pendingWrites.Peek().Card != card || _directoryTools is null)
+        {
+            return;
+        }
+
+        var (_, call) = _pendingWrites.Dequeue();
+        IsBusy = true;
+        try
+        {
+            var (ok, entryId, text) = await _directoryTools.ExecuteWriteAsync(
+                card.Preview, card.IdempotencyKey);
+            card.EntryId = entryId;
+            card.State = ok ? "applied" : "failed";
+            card.StatusText = ok
+                ? Localizer.GetFormatString(
+                    card.IsAppend ? "Ai.AppendApplied" : "Ai.WriteApplied",
+                    card.TargetPath)
+                : Localizer.GetString("Ai.WriteFailed");
+            _pendingToolResults[call.Id] = text;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (_pendingWrites.Count == 0)
+        {
+            await FinishToolRoundAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task CancelWriteAsync(AiWritePreviewCardViewModel? card)
+    {
+        if (card is null || !card.IsPending || _pendingWrites.Count == 0
+            || _pendingWrites.Peek().Card != card)
+        {
+            return;
+        }
+
+        var (_, call) = _pendingWrites.Dequeue();
+        card.State = "cancelled";
+        card.StatusText = Localizer.GetString("Ai.WriteCancelled");
+        _pendingToolResults[call.Id] =
+            "[工具结果] 用户取消了写入，未落库。不要重试同一写入，除非用户再次明确要求。";
+        if (_pendingWrites.Count == 0)
+        {
+            await FinishToolRoundAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void OpenWriteEntry(AiWritePreviewCardViewModel? card)
+    {
+        if (card?.EntryId is { } entryId)
+        {
+            EntryOpenRequested?.Invoke(this, entryId);
+        }
+    }
+
+    private async Task<AiSendPreview> BuildLegacyPreviewAsync(
         IReadOnlyList<AiToolCallDto> toolCalls)
     {
         var entries = await _diary.ListDiaryEntriesAsync();
@@ -581,15 +962,6 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
 
         var text = new System.Text.StringBuilder();
         text.AppendLine("[AI 请求调用工具]");
-        var toolMessages = new List<AiChatMessageDto>
-        {
-            new()
-            {
-                Role = "assistant",
-                Content = null,
-                ToolCalls = toolCalls.ToList(),
-            },
-        };
         var sources = new List<AiSource>();
         var level = AiPrivacyLevel.L0Aggregate;
         var diaryCount = 0;
@@ -634,17 +1006,10 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
             sources.AddRange(result.Sources);
             text.AppendLine();
             text.AppendLine(result.Text);
-            toolMessages.Add(new AiChatMessageDto
-            {
-                Role = "tool",
-                ToolCallId = call.Id,
-                Content = result.Text,
-            });
+            _pendingToolResults[call.Id] = result.Text;
         }
 
-        _pendingToolMessages = toolMessages;
         _roundSources.AddRange(sources);
-        _roundTools.AddRange(toolCalls.Select(c => c.Function!.Name));
         _roundLevel = (AiPrivacyLevel)Math.Max((int)_roundLevel, (int)level);
         return new AiSendPreview(
             level,
@@ -818,27 +1183,39 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
 
         var isOrganize = _pendingIsOrganize;
         var candidates = _pendingCandidates;
-        var toolMessages = _pendingToolMessages;
-        var credentials = _pendingCredentials;
-        DismissPreview();
         if (isOrganize)
         {
+            DismissPreview();
             await SendOrganizeAsync(preview, candidates);
         }
-        else if (toolMessages is not null && credentials is not null)
+        else if (_pendingWrites.Count > 0)
         {
-            // Approved: tool results enter the conversation and
-            // the model continues (may request more tools, each
-            // round previewed again).
-            _conversation.AddRange(toolMessages);
-            _toolRounds++;
-            await ChatRoundAsync(credentials);
+            // Legacy results approved; directory writes still need
+            // their own preview-confirm before anything is stored
+            // or sent back to the model.
+            IsPreviewVisible = false;
+            PreviewText = string.Empty;
+            PreviewMetaText = string.Empty;
+            _pendingPreview = null;
+            StatusText = string.Empty;
+        }
+        else
+        {
+            DismissPreview(keepToolState: true);
+            await FinishToolRoundAsync();
         }
     }
 
     [RelayCommand]
     private void CancelPreview()
     {
+        while (_pendingWrites.Count > 0)
+        {
+            var (card, _) = _pendingWrites.Dequeue();
+            card.State = "cancelled";
+            card.StatusText = Localizer.GetString("Ai.WriteCancelled");
+        }
+
         if (_pendingToolMessages is not null)
         {
             // Tool results discarded, never sent. Keep the
@@ -860,7 +1237,7 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         DismissPreview();
     }
 
-    private void DismissPreview()
+    private void DismissPreview(bool keepToolState = false)
     {
         IsPreviewVisible = false;
         PreviewText = string.Empty;
@@ -868,8 +1245,12 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
         _pendingPreview = null;
         _pendingQuestion = string.Empty;
         _pendingCandidates = [];
-        _pendingToolMessages = null;
-        _pendingCredentials = null;
+        if (!keepToolState)
+        {
+            _pendingToolMessages = null;
+            _pendingToolResults.Clear();
+            _pendingCredentials = null;
+        }
     }
 
     [RelayCommand]
@@ -897,7 +1278,8 @@ public sealed partial class AiChatViewModel : LocalizedViewModelBase
     {
         IsBusy = true;
         StatusText = Localizer.GetString("Ai.Sending");
-        _sendCts = new CancellationTokenSource();
+        var sendCts = new CancellationTokenSource();
+        _sendCts = sendCts;
         var outcome = "ok";
         try
         {

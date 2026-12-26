@@ -52,7 +52,7 @@
 
   <Grid RowDefinitions="Auto,Auto,*,Auto">
     <!-- Header -->
-    <Grid x:Name="HeaderRow" ColumnDefinitions="Auto,*" Margin="8,10,8,2">
+    <Grid x:Name="HeaderRow" ColumnDefinitions="Auto,*,Auto" Margin="8,10,8,2">
       <Button x:Name="BackButton" Background="Transparent"
               Command="{Binding CloseCommand}" Padding="8,6">
         <Path Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
@@ -62,6 +62,13 @@
       <TextBlock Grid.Column="1" Text="{localize:Loc Ai.Title}"
                  FontSize="17" FontWeight="SemiBold"
                  VerticalAlignment="Center" Margin="4,0,0,0" />
+      <Border Grid.Column="2" CornerRadius="11" Padding="9,3"
+              BorderBrush="{DynamicResource SgBorderStrong}" BorderThickness="1"
+              VerticalAlignment="Center" Margin="0,0,8,0"
+              IsVisible="{Binding ProviderNameText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <TextBlock Text="{Binding ProviderNameText}" FontSize="12"
+                   Foreground="{DynamicResource SgTextMuted}" />
+      </Border>
     </Grid>
 
     <!-- Segments: 问答 / 整理日记 / AI 通道 -->
@@ -99,7 +106,84 @@
                         MaxWidth="520">
                   <StackPanel Spacing="6">
                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                               FontSize="14" />
+                               FontSize="14"
+                               IsVisible="{Binding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <!-- Directory read process card: search -> read whole, grant named. -->
+                    <Border Background="{DynamicResource SgBackground}"
+                            BorderBrush="{DynamicResource SgBorder}" BorderThickness="1"
+                            CornerRadius="10" Padding="10,8"
+                            IsVisible="{Binding HasProcessSteps}">
+                      <ItemsControl ItemsSource="{Binding ProcessSteps}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:AiProcessStepViewModel">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2" ColumnSpacing="10">
+                              <TextBlock Text="{Binding Text}" FontSize="13"
+                                         TextWrapping="Wrap" />
+                              <TextBlock Grid.Column="1" Text="{Binding Detail}"
+                                         FontSize="12" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource SgTextMuted}"
+                                         IsVisible="{Binding HasDetail}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Border>
+                    <!-- Directory write preview: confirm stores, cancel stores nothing. -->
+                    <Border Background="{DynamicResource SgBackground}"
+                            BorderBrush="{DynamicResource SgAccentStrong}" BorderThickness="1"
+                            CornerRadius="12" Padding="12"
+                            IsVisible="{Binding HasWriteCard}">
+                      <StackPanel Spacing="7" DataContext="{Binding WriteCard}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                          <TextBlock FontSize="13" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource SgAccent}">
+                            <Run Text="{localize:Loc Ai.WritePreviewTitle}" />
+                          </TextBlock>
+                          <Border Grid.Column="1" CornerRadius="11" Padding="8,2"
+                                  Background="{DynamicResource SgAccentWash}"
+                                  BorderBrush="{DynamicResource SgAccentStrong}"
+                                  BorderThickness="1">
+                            <TextBlock Text="{localize:Loc Ai.WriteBadge}" FontSize="11.5"
+                                       Foreground="{DynamicResource SgAccent}" />
+                          </Border>
+                        </Grid>
+                        <TextBlock Text="{Binding TargetPath}" FontSize="13"
+                                   Foreground="{DynamicResource SgTextMuted}" />
+                        <TextBlock Text="{Binding TitleText}" FontSize="15"
+                                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <ScrollViewer MaxHeight="180">
+                          <TextBlock Text="{Binding BodyText}" FontSize="13.5"
+                                     TextWrapping="Wrap" LineHeight="20" />
+                        </ScrollViewer>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10"
+                              IsVisible="{Binding IsPending}">
+                          <Button Classes="ai-chip" HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Center"
+                                  Content="{localize:Loc Ai.PreviewCancel}"
+                                  Command="{Binding $parent[UserControl].DataContext.CancelWriteCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="1" Classes="ai-primary"
+                                  HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Center"
+                                  Content="{localize:Loc Ai.WriteConfirm}"
+                                  Command="{Binding $parent[UserControl].DataContext.ConfirmWriteCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10"
+                              IsVisible="{Binding ShowStatus}">
+                          <TextBlock Text="{Binding StatusText}" FontSize="13"
+                                     TextWrapping="Wrap"
+                                     Foreground="{DynamicResource SgSuccess}" />
+                          <Button Grid.Column="1" Background="Transparent" Padding="0"
+                                  Content="{localize:Loc Ai.ViewEntry}"
+                                  Foreground="{DynamicResource SgAccent}"
+                                  IsVisible="{Binding IsApplied}"
+                                  Command="{Binding $parent[UserControl].DataContext.OpenWriteEntryCommand}"
+                                  CommandParameter="{Binding}" />
+                        </Grid>
+                        <TextBlock Text="{localize:Loc Ai.WriteNote}" Classes="hint" />
+                      </StackPanel>
+                    </Border>
                     <ItemsControl ItemsSource="{Binding Sources}"
                                   IsVisible="{Binding HasSources}">
                       <ItemsControl.ItemTemplate>
@@ -118,6 +202,10 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <TextBlock Text="{Binding FooterText}" FontSize="11.5"
+                               Foreground="{DynamicResource SgTextFaint}"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding HasFooter}" />
                   </StackPanel>
                 </Border>
               </DataTemplate>

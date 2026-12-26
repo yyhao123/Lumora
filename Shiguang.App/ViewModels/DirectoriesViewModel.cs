@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FuX.Core.Aot.Localization;
 using Shiguang.App.Diagnostics;
+using Shiguang.Core.Ai;
 using Shiguang.Core.AiAccess;
 using Shiguang.Core.Entities;
 using Shiguang.Core.Platform;
@@ -30,7 +31,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     private readonly IDirectoryRepository _directories;
     private readonly IAiAccessStore _aiStore;
     private readonly ISecureClipboardService? _clipboard;
+    private readonly IAiCredentialCustodyService? _aiCustody;
     private readonly string _dataDirectory;
+    private bool _builtinConfigured;
+    private string _builtinProviderName = string.Empty;
+    private string _builtinModelName = string.Empty;
 
     private IReadOnlyList<DiaryDirectory> _directoryData = [];
     private IReadOnlyList<AiClientRecord> _clientData = [];
@@ -134,13 +139,15 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         IAiAccessStore aiStore,
         string dataDirectory,
         ISecureClipboardService? clipboard = null,
-        IFuXLocalizer? localizer = null)
+        IFuXLocalizer? localizer = null,
+        IAiCredentialCustodyService? aiCustody = null)
         : base(localizer ?? LocalizationService.Instance)
     {
         _directories = directories;
         _aiStore = aiStore;
         _dataDirectory = dataDirectory;
         _clipboard = clipboard;
+        _aiCustody = aiCustody;
     }
 
     /// <summary>Desktop settings shows pairing/token controls; mobile hides them.</summary>
@@ -379,11 +386,13 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         : string.Empty;
 
     [RelayCommand]
-    private void OpenInheritAi()
+    private async Task OpenInheritAiAsync()
     {
         if (SelectedDirectory is { } directory)
         {
-            OpenAiPermission(RootOf(directory).Id, returnToEditor: false);
+            await OpenAiPermissionAsync(
+                RootOf(directory).Id, returnToEditor: false)
+                .ConfigureAwait(true);
         }
     }
 
@@ -452,6 +461,50 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         ? DirectoryVisuals.TileBrush(DirectoryVisuals.ResolveColorKey(directory))
         : DirectoryVisuals.TileBrush("blue");
 
+    /// <summary>Grant badge on the permission page header card (mockup).</summary>
+    public string AiDirectoryBadgeText => AiDirectory is { } directory
+        ? BadgeText(directory)
+        : string.Empty;
+
+    public DirectoryBadgeKind AiDirectoryBadgeKind => AiDirectory is { } directory
+        ? BadgeKindOf(directory)
+        : DirectoryBadgeKind.Off;
+
+    public bool AiBadgeIsReadWrite =>
+        AiDirectoryBadgeKind == DirectoryBadgeKind.ReadWrite;
+    public bool AiBadgeIsRead => AiDirectoryBadgeKind == DirectoryBadgeKind.Read;
+    public bool AiBadgeIsWriteOnly =>
+        AiDirectoryBadgeKind == DirectoryBadgeKind.WriteOnly;
+    public bool AiBadgeIsWarning =>
+        AiDirectoryBadgeKind == DirectoryBadgeKind.Warning;
+
+    /// <summary>时光AI grant level on the open directory (glossary highlight).</summary>
+    public AiPermissionLevel BuiltinLevelForAiDirectory => _aiDirectoryId is { } id
+        ? _permissionData
+            .FirstOrDefault(p => p.ClientId == BuiltinAiClient.Id
+                                 && p.DirectoryId == id)
+            ?.Level ?? AiPermissionLevel.Off
+        : AiPermissionLevel.Off;
+
+    public bool BuiltinIsOff => BuiltinLevelForAiDirectory == AiPermissionLevel.Off;
+    public bool BuiltinIsRead => BuiltinLevelForAiDirectory == AiPermissionLevel.Read;
+    public bool BuiltinIsReadWrite =>
+        BuiltinLevelForAiDirectory == AiPermissionLevel.ReadWrite;
+    public bool BuiltinIsWriteOnly =>
+        BuiltinLevelForAiDirectory == AiPermissionLevel.WriteOnly;
+
+    /// <summary>
+    /// Amber disclosure on the permission page: whole granted
+    /// entries go to the user's own provider, ungranted stay at
+    /// snippets, vault never enters, grants are local-only.
+    /// </summary>
+    public string AiDisclosureText => string.Format(
+        CultureInfo.CurrentCulture,
+        Localizer.GetString("AiAccess.DisclosureBuiltin"),
+        _builtinProviderName.Length > 0
+            ? _builtinProviderName
+            : Localizer.GetString("AiAccess.ProviderGeneric"));
+
     private void RefreshEditorOptions()
     {
         EditorIconOptions.Clear();
@@ -469,7 +522,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         }
     }
 
-    public bool HasNoClients => Clients.Count == 0;
+    public bool HasNoClients => _clientData.All(c => BuiltinAiClient.IsBuiltin(c));
 
     public bool HasOnlyLifeDiary => _directoryData.Count <= 1;
 
@@ -583,6 +636,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        await RefreshBuiltinStateAsync(cancellationToken).ConfigureAwait(true);
         MasterEnabled = await _aiStore.GetMasterEnabledAsync(cancellationToken).ConfigureAwait(true);
         _directoryData = await _directories.ListAsync(cancellationToken).ConfigureAwait(true);
         _clientData = await _aiStore.ListClientsAsync(cancellationToken).ConfigureAwait(true);
@@ -599,6 +653,86 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         if (_selectedDirectoryId is { } selected && IsEntriesOpen)
         {
             await LoadEntriesAsync(selected, cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The built-in 时光AI client always exists as a grant target;
+    /// whether it can actually run depends on a configured model
+    /// channel. No key = card shows 未配置模型 and its segmented
+    /// control is disabled (no fake switch).
+    /// </summary>
+    private async Task RefreshBuiltinStateAsync(CancellationToken cancellationToken)
+    {
+        _builtinConfigured = false;
+        _builtinProviderName = string.Empty;
+        _builtinModelName = string.Empty;
+        if (_aiCustody is not null)
+        {
+            var stored = await _aiCustody.TryRetrieveAsync(cancellationToken)
+                .ConfigureAwait(true);
+            if (stored.Outcome == AiCredentialRetrieveOutcome.Retrieved
+                && stored.Credentials is { } credentials)
+            {
+                _builtinConfigured = true;
+                _builtinProviderName = credentials.ProviderDisplayName;
+                _builtinModelName = credentials.Model;
+            }
+        }
+
+        await BuiltinAiClient.EnsureAsync(
+            _aiStore,
+            _builtinProviderName.Length > 0 ? _builtinProviderName : null,
+            cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Re-reads the built-in AI channel configuration without a
+    /// full directory reload. The channel is configured on a
+    /// different page (AI通道), so returning to the directory /
+    /// AI-permission page must not keep showing the stale
+    /// 未配置 state captured by the last LoadAsync. Page state
+    /// (open permission/editor page) is preserved across the
+    /// row rebuild.
+    /// </summary>
+    public async Task RefreshBuiltinConfigurationAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await RefreshBuiltinStateAsync(cancellationToken).ConfigureAwait(true);
+        _clientData = await _aiStore.ListClientsAsync(cancellationToken)
+            .ConfigureAwait(true);
+        var aiDirectoryId = _aiDirectoryId;
+        var aiInheritedFromId = _aiInheritedFromId;
+        var aiReturnToEditor = _aiReturnToEditor;
+        var isAiPermissionOpen = IsAiPermissionOpen;
+        var isAuditOpen = IsAuditOpen;
+        var editorName = EditorName;
+        var editorPurpose = EditorPurpose;
+        var editorError = EditorErrorText;
+        var editorParentId = _editorParentId;
+        RebuildRows();
+        _aiDirectoryId = aiDirectoryId;
+        _aiInheritedFromId = aiInheritedFromId;
+        _aiReturnToEditor = aiReturnToEditor;
+        EditorName = editorName;
+        EditorPurpose = editorPurpose;
+        EditorErrorText = editorError;
+        _editorParentId = editorParentId;
+        if (isAiPermissionOpen)
+        {
+            // RebuildRows ran with the permission target cleared by
+            // NotifySelectedDirectory, so ClientGrants is empty;
+            // rebuild once more now that the target is restored.
+            RebuildRows();
+            _aiDirectoryId = aiDirectoryId;
+            _aiInheritedFromId = aiInheritedFromId;
+            _aiReturnToEditor = aiReturnToEditor;
+            EditorName = editorName;
+            EditorPurpose = editorPurpose;
+            EditorErrorText = editorError;
+            _editorParentId = editorParentId;
+            IsAiPermissionOpen = true;
+            IsAuditOpen = isAuditOpen;
         }
     }
 
@@ -664,6 +798,9 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 client,
                 client.Id == _selectedClientId,
                 Localizer,
+                builtinDetail: BuiltinAiClient.IsBuiltin(client)
+                    ? BuiltinDetailText()
+                    : null,
                 onSelect: row =>
                 {
                     _selectedClientId = row.Id;
@@ -697,14 +834,17 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         ClientGrants.Clear();
         if (_aiDirectoryId is { } aiDirectoryId)
         {
-            foreach (var client in _clientData)
+            foreach (var client in _clientData
+                         .OrderByDescending(c => BuiltinAiClient.IsBuiltin(c)))
             {
                 var level = _permissionData
                     .FirstOrDefault(p => p.ClientId == client.Id && p.DirectoryId == aiDirectoryId)
                     ?.Level ?? AiPermissionLevel.Off;
                 ClientGrants.Add(new AiClientGrantRowViewModel(
                     client, level, Localizer,
-                    (row, newLevel) => _ = SetPermissionAsync(aiDirectoryId, row.ClientId, newLevel)));
+                    (row, newLevel) => _ = SetPermissionAsync(aiDirectoryId, row.ClientId, newLevel),
+                    builtinConfigured: _builtinConfigured,
+                    builtinDetail: BuiltinDetailText()));
             }
         }
 
@@ -719,6 +859,17 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(AiDirectoryIconBrush));
         OnPropertyChanged(nameof(AiDirectoryTileBrush));
         OnPropertyChanged(nameof(AiInheritedNoteText));
+        OnPropertyChanged(nameof(AiDirectoryBadgeText));
+        OnPropertyChanged(nameof(AiDirectoryBadgeKind));
+        OnPropertyChanged(nameof(AiBadgeIsReadWrite));
+        OnPropertyChanged(nameof(AiBadgeIsRead));
+        OnPropertyChanged(nameof(AiBadgeIsWriteOnly));
+        OnPropertyChanged(nameof(AiBadgeIsWarning));
+        OnPropertyChanged(nameof(AiDisclosureText));
+        OnPropertyChanged(nameof(BuiltinIsOff));
+        OnPropertyChanged(nameof(BuiltinIsRead));
+        OnPropertyChanged(nameof(BuiltinIsReadWrite));
+        OnPropertyChanged(nameof(BuiltinIsWriteOnly));
         OnPropertyChanged(nameof(ShowAiInheritedNote));
         NotifySelectedDirectory();
         NotifyEditorDerived();
@@ -853,6 +1004,12 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             }
         }
     }
+
+    private string BuiltinDetailText() => _builtinConfigured
+        ? string.Format(CultureInfo.CurrentCulture,
+            Localizer.GetString("AiAccess.BuiltinConfigured"),
+            _builtinProviderName, _builtinModelName)
+        : Localizer.GetString("AiAccess.BuiltinNotConfigured");
 
     private DirectoryBadgeKind BadgeKindOf(DiaryDirectory directory) =>
         DirectoryVisuals.BadgeKind(
@@ -1019,11 +1176,12 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void OpenSelectedAiPermission()
+    private async Task OpenSelectedAiPermissionAsync()
     {
         if (_selectedDirectoryId is { } id)
         {
-            OpenAiPermission(id, returnToEditor: false);
+            await OpenAiPermissionAsync(id, returnToEditor: false)
+                .ConfigureAwait(true);
         }
     }
 
@@ -1476,7 +1634,7 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
     }
 
     [RelayCommand]
-    private void OpenEditorAiPermission()
+    private async Task OpenEditorAiPermissionAsync()
     {
         // Children grant on the root; OpenAiPermission redirects and
         // notes the inheritance. Unsaved child: root already exists.
@@ -1485,12 +1643,20 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
             : _editingDirectoryId;
         if (targetId is { } id)
         {
-            OpenAiPermission(id, returnToEditor: true);
+            await OpenAiPermissionAsync(id, returnToEditor: true)
+                .ConfigureAwait(true);
         }
     }
 
-    private void OpenAiPermission(Guid directoryId, bool returnToEditor)
+    private async Task OpenAiPermissionAsync(
+        Guid directoryId, bool returnToEditor)
     {
+        // The model channel is configured elsewhere (AI通道);
+        // re-read it on every open so a just-saved key shows
+        // 已接入 immediately instead of the stale 未配置 state
+        // from the last full load.
+        await RefreshBuiltinStateAsync(default).ConfigureAwait(true);
+        _clientData = await _aiStore.ListClientsAsync().ConfigureAwait(true);
         // Grants live on the top level only: opening a child's AI
         // page lands on its root, with a note saying whose
         // inheritance is being edited. Never a fake child grant.
@@ -1613,7 +1779,8 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
         {
             var root = RootOf(directory);
             StatusText = Fmt("Dir.AiOnlyTopLevel", root.Name);
-            OpenAiPermission(directory.Id, _aiReturnToEditor);
+            await OpenAiPermissionAsync(directory.Id, _aiReturnToEditor)
+                .ConfigureAwait(true);
             return;
         }
 
@@ -1626,18 +1793,31 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
                 string.Format(CultureInfo.CurrentCulture,
                     Localizer.GetString("AiAccess.LifeConfirm"),
                     directory.Name, client.DisplayName, LevelText(level)),
-                async () =>
-                {
-                    await _aiStore.SetPermissionAsync(directoryId, clientId, level)
-                        .ConfigureAwait(true);
-                    await LoadAsync().ConfigureAwait(true);
-                },
+                () => ApplyPermissionAsync(directoryId, clientId, level),
                 confirmKey: "AiAccess.LifeConfirmYes",
                 titleKey: "AiAccess.LifeConfirmTitle");
             return;
         }
 
-        await _aiStore.SetPermissionAsync(directoryId, clientId, level).ConfigureAwait(true);
+        await ApplyPermissionAsync(directoryId, clientId, level).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Stores a grant; opening any grant also flips the master
+    /// switch on (like pairing does), so a level the user just set
+    /// never silently does nothing behind a second switch.
+    /// </summary>
+    private async Task ApplyPermissionAsync(
+        Guid directoryId, Guid clientId, AiPermissionLevel level)
+    {
+        if (level != AiPermissionLevel.Off && !MasterEnabled)
+        {
+            MasterEnabled = true;
+            await _aiStore.SetMasterEnabledAsync(true).ConfigureAwait(true);
+        }
+
+        await _aiStore.SetPermissionAsync(directoryId, clientId, level)
+            .ConfigureAwait(true);
         await LoadAsync().ConfigureAwait(true);
     }
 
@@ -1683,6 +1863,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     private async Task RegenerateClientAsync(Guid clientId)
     {
+        if (BuiltinAiClient.IsBuiltin(clientId))
+        {
+            return; // built-in client has no token to regenerate
+        }
+
         var client = _clientData.FirstOrDefault(c => c.Id == clientId);
         if (client is null)
         {
@@ -1704,6 +1889,11 @@ public sealed partial class DirectoriesViewModel : LocalizedViewModelBase
 
     private async Task RevokeClientAsync(Guid clientId)
     {
+        if (BuiltinAiClient.IsBuiltin(clientId))
+        {
+            return; // turn 时光AI off per-directory or via the master switch
+        }
+
         var client = _clientData.FirstOrDefault(c => c.Id == clientId);
         if (client is null)
         {
@@ -2143,12 +2333,22 @@ public sealed partial class AiClientRowViewModel : ViewModelBase
         AiClientRecord client, bool isSelected, IFuXLocalizer localizer,
         Action<AiClientRowViewModel> onSelect,
         Action<AiClientRowViewModel> onRevoke,
-        Action<AiClientRowViewModel> onRegenerate)
+        Action<AiClientRowViewModel> onRegenerate,
+        string? builtinDetail = null)
     {
         Id = client.Id;
         Name = client.DisplayName;
         IsSelected = isSelected;
+        IsBuiltin = BuiltinAiClient.IsBuiltin(client);
         IsRevoked = client.RevokedAt is not null;
+        if (IsBuiltin)
+        {
+            DetailText = builtinDetail ?? string.Empty;
+            _onSelect = onSelect;
+            _onRevoke = onRevoke;
+            _onRegenerate = onRegenerate;
+            return;
+        }
         var parts = new List<string>
         {
             string.Format(CultureInfo.CurrentCulture,
@@ -2186,7 +2386,9 @@ public sealed partial class AiClientRowViewModel : ViewModelBase
 
     public bool IsRevoked { get; }
 
-    public bool IsUsable => !IsRevoked;
+    public bool IsBuiltin { get; }
+
+    public bool IsUsable => !IsRevoked && !IsBuiltin;
 
     [RelayCommand]
     private void Select() => _onSelect(this);
@@ -2334,13 +2536,25 @@ public sealed partial class AiClientGrantRowViewModel : ViewModelBase
 
     public AiClientGrantRowViewModel(
         AiClientRecord client, AiPermissionLevel level, IFuXLocalizer localizer,
-        Action<AiClientGrantRowViewModel, AiPermissionLevel> onSet)
+        Action<AiClientGrantRowViewModel, AiPermissionLevel> onSet,
+        bool builtinConfigured = false,
+        string? builtinDetail = null)
     {
         ClientId = client.Id;
         Name = client.DisplayName;
         Level = level;
+        IsBuiltin = BuiltinAiClient.IsBuiltin(client);
         IsRevoked = client.RevokedAt is not null;
-        DetailText = IsRevoked
+        IsEnabled = IsBuiltin ? builtinConfigured : !IsRevoked;
+        StatusBadgeText = IsBuiltin
+            ? localizer.GetString(builtinConfigured
+                ? "AiAccess.BuiltinConnected"
+                : "AiAccess.BuiltinNotConnected")
+            : string.Empty;
+        StatusBadgeIsConnected = IsBuiltin && builtinConfigured;
+        DetailText = IsBuiltin
+            ? builtinDetail ?? string.Empty
+            : IsRevoked
             ? localizer.GetString("AiAccess.Revoked")
             : client.LastUsedAt is { } used
                 ? string.Format(CultureInfo.CurrentCulture,
@@ -2359,6 +2573,18 @@ public sealed partial class AiClientGrantRowViewModel : ViewModelBase
     public AiPermissionLevel Level { get; }
 
     public bool IsRevoked { get; }
+
+    public bool IsBuiltin { get; }
+
+    /// <summary>Segmented control enabled: external not revoked; built-in needs a model channel.</summary>
+    public bool IsEnabled { get; }
+
+    public string StatusBadgeText { get; }
+
+    public bool HasStatusBadge => StatusBadgeText.Length > 0;
+
+    /// <summary>Green badge only when actually connected; 未配置 stays grey.</summary>
+    public bool StatusBadgeIsConnected { get; }
 
     public bool IsOff => Level == AiPermissionLevel.Off;
 
