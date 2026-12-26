@@ -273,13 +273,13 @@
       <StackPanel>
         <!-- Header: back / title / local pill + hide-amounts eye -->
         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-          <Button x:Name="BackButton" Width="38" Height="38" Padding="0"
+          <Button x:Name="BackButton" Width="44" Height="44" Padding="0"
                   Background="{DynamicResource RepCard}"
                   BorderBrush="{DynamicResource RepBorder}" BorderThickness="1"
                   CornerRadius="11"
                   Command="{Binding CloseCommand}">
-            <Path Data="M15 5 L8 12 L15 19" Width="19" Height="19"
-                  Stretch="Uniform" StrokeThickness="2.2"
+            <Path Data="M15 5 L8 12 L15 19" Width="22" Height="22"
+                  Stretch="Uniform" StrokeThickness="2.4"
                   Stroke="{DynamicResource RepText}"
                   StrokeLineCap="Round" StrokeJoin="Round" />
           </Button>

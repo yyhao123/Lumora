@@ -253,12 +253,18 @@ public static class AppBootstrapper
         services.AddSingleton<Services.AiIpcServer>(provider =>
             new Services.AiIpcServer(
                 provider.GetRequiredService<AiToolDispatcher>(), dataDirectory));
+        services.AddSingleton<BuiltinDirectoryTools>(provider =>
+            new BuiltinDirectoryTools(
+                provider.GetRequiredService<AiActionService>(),
+                provider.GetRequiredService<IAiAccessStore>(),
+                provider.GetRequiredService<IDiaryRepository>()));
         services.AddTransient<DirectoriesViewModel>(provider =>
             new DirectoriesViewModel(
                 provider.GetRequiredService<IDirectoryRepository>(),
                 provider.GetRequiredService<IAiAccessStore>(),
                 dataDirectory,
-                provider.GetService<ISecureClipboardService>()));
+                provider.GetService<ISecureClipboardService>(),
+                aiCustody: provider.GetService<IAiCredentialCustodyService>()));
         services.AddSingleton<IDiaryTagRepository, SqliteDiaryTagRepository>();
         services.AddSingleton<IAttachmentRepository, SqliteAttachmentRepository>();
         services.AddSingleton<IAttachmentStorageService, AttachmentStorageService>();
@@ -366,7 +372,8 @@ public static class AppBootstrapper
             provider.GetRequiredService<IDiaryCategoryRepository>(),
             provider.GetRequiredService<IDiarySearchService>(),
             provider.GetRequiredService<AccountingService>(),
-            provider.GetRequiredService<IAiAuditLog>()));
+            provider.GetRequiredService<IAiAuditLog>(),
+            directoryTools: provider.GetRequiredService<BuiltinDirectoryTools>()));
         services.AddTransient<AccountingViewModel>(provider => new AccountingViewModel(
             provider.GetRequiredService<AccountingService>(),
             sync: provider.GetRequiredService<Services.AccountingSyncCoordinator>(),

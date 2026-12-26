@@ -654,6 +654,11 @@ public sealed partial class MobileMainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowQuickActions));
         GuardSelectedTab(value);
         NotifyBookGateChanged();
+        if (value == DiaryTabIndex
+            && _bookGate.State != BookGateState.Locked)
+        {
+            _ = Diary.RefreshDirectoryBuiltinStateAsync();
+        }
     }
 
     /// <summary>

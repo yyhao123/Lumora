@@ -16,7 +16,13 @@ public enum AiPrivacyLevel
     /// <summary>L1 + locally retrieved diary snippets (truncated). Every send is previewed and confirmed first.</summary>
     L2Snippets = 2,
 
-    /// <summary>Whole entries / per-transaction detail. Forbidden by default; no code path builds it.</summary>
+    /// <summary>
+    /// Whole entries. Never a chat privacy tier: whole-entry access
+    /// exists only inside a top-level directory the user explicitly
+    /// granted to 时光AI (directory authorization, peer to Codex),
+    /// gated by AiActionService. Ungranted directories stay at the
+    /// L0–L2 ceiling above.
+    /// </summary>
     L3Raw = 3,
 }
 
@@ -32,6 +38,20 @@ public sealed record AiCredentials(string BaseUrl, string ApiKey, string Model)
     /// <summary>Host only, for honest "data goes to X" copy and the audit log. Never the full URL.</summary>
     public string ProviderHost =>
         Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
+
+    /// <summary>Friendly provider name for disclosure copy ("DeepSeek"), host as fallback.</summary>
+    public string ProviderDisplayName => ProviderHost.ToLowerInvariant() switch
+    {
+        var h when h.Contains("deepseek") => "DeepSeek",
+        var h when h.Contains("openai") => "OpenAI",
+        var h when h.Contains("anthropic") => "Anthropic",
+        var h when h.Contains("googleapis") || h.Contains("gemini") => "Gemini",
+        var h when h.Contains("moonshot") => "Moonshot",
+        var h when h.Contains("dashscope") || h.Contains("aliyuncs") => "通义千问",
+        var h when h.Contains("bigmodel") => "智谱",
+        var h when h.Length > 0 => h,
+        _ => "模型供应商",
+    };
 }
 
 /// <summary>One diary source cited under an AI answer; tapping opens the entry.</summary>

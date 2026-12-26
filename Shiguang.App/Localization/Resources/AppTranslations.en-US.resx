@@ -6224,4 +6224,98 @@ Directory names and entry titles are plaintext in the sync space; bodies and att
   <data name="Dir.InheritedShort" xml:space="preserve">
     <value>Inherited</value>
   </data>
+  <data name="AiAccess.BuiltinConfigured" xml:space="preserve">
+    <value>Model {0} · {1} · your key</value>
+  </data>
+  <data name="AiAccess.BuiltinNotConfigured" xml:space="preserve">
+    <value>No model configured · set one up in AI chat settings first</value>
+  </data>
+  <data name="AiAccess.BuiltinConnected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="AiAccess.BuiltinNotConnected" xml:space="preserve">
+    <value>Not configured</value>
+  </data>
+  <data name="AiAccess.DisclosureBuiltin" xml:space="preserve">
+    <value>Whole entries in granted directories are sent to your configured model provider ({0}); ungranted directories only ever send snippets. The vault never enters AI.
+Grants apply on this device only and do not sync; subdirectories inherit the top-level grant.</value>
+  </data>
+  <data name="AiAccess.ProviderGeneric" xml:space="preserve">
+    <value>your model provider</value>
+  </data>
+  <data name="AiAccess.CodexPlaceholderDesc" xml:space="preserve">
+    <value>Pair on desktop · not paired on this device</value>
+  </data>
+  <data name="AiAccess.CodexPlaceholderAction" xml:space="preserve">
+    <value>Use desktop ›</value>
+  </data>
+  <data name="AiAccess.Accessors" xml:space="preserve">
+    <value>Accessors</value>
+  </data>
+  <data name="AiAccess.LocalOnlyNote" xml:space="preserve">
+    <value>Grants apply on this device only</value>
+  </data>
+  <data name="Ai.WritePreviewTitle" xml:space="preserve">
+    <value>New entry preview</value>
+  </data>
+  <data name="Ai.AppendPreviewTitle" xml:space="preserve">
+    <value>Append preview</value>
+  </data>
+  <data name="Ai.WriteBadge" xml:space="preserve">
+    <value>Written by Shiguang AI</value>
+  </data>
+  <data name="Ai.WriteConfirm" xml:space="preserve">
+    <value>Confirm write</value>
+  </data>
+  <data name="Ai.WriteApplied" xml:space="preserve">
+    <value>Written to &quot;{0}&quot;</value>
+  </data>
+  <data name="Ai.AppendApplied" xml:space="preserve">
+    <value>Appended to &quot;{0}&quot;</value>
+  </data>
+  <data name="Ai.WriteCancelled" xml:space="preserve">
+    <value>Write cancelled, nothing stored</value>
+  </data>
+  <data name="Ai.WriteFailed" xml:space="preserve">
+    <value>Write failed</value>
+  </data>
+  <data name="Ai.WriteNote" xml:space="preserve">
+    <value>Create / append only; existing entries are never edited or deleted.</value>
+  </data>
+  <data name="Ai.ViewEntry" xml:space="preserve">
+    <value>View entry ›</value>
+  </data>
+  <data name="Ai.ReadFooter" xml:space="preserve">
+    <value>Read {0} whole entr(ies) this turn · sent to {1}</value>
+  </data>
+  <data name="Ai.ProcessSearch" xml:space="preserve">
+    <value>Search &quot;{0}&quot;</value>
+  </data>
+  <data name="Ai.ProcessSearchAll" xml:space="preserve">
+    <value>Search granted directories</value>
+  </data>
+  <data name="Ai.ProcessSearchHits" xml:space="preserve">
+    <value>{0} hit(s)</value>
+  </data>
+  <data name="Ai.ProcessRead" xml:space="preserve">
+    <value>Read &quot;{0}&quot; whole</value>
+  </data>
+  <data name="Ai.ProcessReadGrant" xml:space="preserve">
+    <value>Read under the {0} grant</value>
+  </data>
+  <data name="Ai.ProcessList" xml:space="preserve">
+    <value>List granted directories</value>
+  </data>
+  <data name="Ai.ProcessListCount" xml:space="preserve">
+    <value>{0} directories</value>
+  </data>
+  <data name="Ai.ProcessDenied" xml:space="preserve">
+    <value>Tool not executed ({0})</value>
+  </data>
+  <data name="Ai.WriteIntro" xml:space="preserve">
+    <value>Ready — confirm to write:</value>
+  </data>
+  <data name="Ai.AppendTarget" xml:space="preserve">
+    <value>Append to &quot;{0}&quot;</value>
+  </data>
 </root>
